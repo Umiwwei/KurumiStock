@@ -1,0 +1,2 @@
+# KurumiStock
+A stock simullator .
