@@ -1,5 +1,4 @@
 # KurumiStock
-
 A stock simullator .
 
 # 功能规划
