@@ -23,5 +23,9 @@ A stock simullator .
 
 # 参考网站
 stockscan.io/stock-market-simulator
+# 参考资料
+菜鸟教程 Python量化交易
+https://www.runoob.com/python-qt/qt-step1.html
+
 
 # 技术栈
