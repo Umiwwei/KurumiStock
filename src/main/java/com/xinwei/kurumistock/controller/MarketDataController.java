@@ -1,4 +1,5 @@
 package com.xinwei.kurumistock.controller;
 
-public class ProductController {
+public class MarketDataController
+{
 }

@@ -77,6 +77,48 @@ Kurumistock/
 ├── .gitignore                # Git忽略文件
 └── README.md                 # 项目说明文档
 ```
+# 后端结构
+1. config 包
+   作用：包含应用程序的配置类。
+    - 存放各种 Spring 配置类，如数据源配置、安全配置、Web MVC 配置等。
+    - 通常使用 @Configuration 注解标记这些类。
+      例如：DatabaseConfig.java, SecurityConfig.java, WebConfig.java
+
+2. controller 包
+   作用：包含 HTTP 请求处理器。
+    - 处理来自客户端的 HTTP 请求，并返回响应。
+    - 通常使用 @RestController 或 @Controller 注解标记这些类。
+    - 负责请求的路由和简单的请求处理逻辑。
+      例如：UserController.java, MarketDataController.java
+
+3. model 包
+   作用：包含应用程序的数据模型（实体类）。
+    - 代表数据库表的 Java 对象。
+    - 通常使用 JPA 注解（如 @Entity）标记这些类。
+    - 可能还包括 DTO（数据传输对象）和 VO（视图对象）。
+      例如：User.java, MarketData.java
+
+4. repository 包
+   作用：包含数据访问层接口。
+    - 定义与数据库交互的方法。
+    - 通常扩展 Spring Data 接口，如 JpaRepository。
+    - 使用 @Repository 注解标记这些接口。
+      例如：UserRepository.java, MarketDataRepository.java
+
+5. service 包
+   作用：包含业务逻辑处理类。
+    - 实现核心业务逻辑。
+    - 协调不同的 repository 和外部服务。
+    - 通常使用 @Service 注解标记这些类。
+      例如：UserService.java, MarketDataService.java
+
+6. util 包
+   作用：包含通用工具类。
+    - 存放可以在整个应用程序中重用的辅助方法和类。
+    - 通常是静态方法的集合或通用功能的实现。
+      例如：DateUtils.java, StringUtils.java
+
+
 
 # 参考网站
 
