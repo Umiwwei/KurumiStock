@@ -180,6 +180,16 @@ const routes: Array<RouteRecordRaw> = [
           import("@/views/crafted/modals/wizards/CreateAccount.vue"),
       },
       {
+        path:"/crafted/financial/chat",
+        name: "widgets-financial_chat",
+        component:()=>import("@/views/crafted/Financial/chat.vue")
+      },
+      {
+        path:"/crafted/financial/table",
+        name: "widgets-financial_table",
+        component:()=>import("@/views/crafted/Financial/table.vue")
+      },
+      {
         path: "/crafted/widgets/lists",
         name: "widgets-list",
         component: () => import("@/views/crafted/widgets/Lists.vue"),

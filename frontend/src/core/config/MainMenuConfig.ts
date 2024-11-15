@@ -190,6 +190,22 @@ const DocMenuConfig = [
         ],
       },
       {
+        sectionTitle: "financial",
+        route: "/financial",
+        svgIcon: "media/icons/duotune/general/gen024.svg",
+        fontIcon: "bi-layers",
+        sub:[
+          {
+            heading: "financialTable",
+            route: "/crafted/Financial/table",
+          },
+          {
+            heading: "financialChat",
+            route: "/crafted/Financial/chat",
+          }
+        ]
+      },
+      {
         sectionTitle: "widgets",
         route: "/widgets",
         svgIcon: "media/icons/duotune/general/gen025.svg",
