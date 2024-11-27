@@ -2,7 +2,11 @@
   <!--begin::Statistics Widget 1-->
   <div
     :class="widgetClasses"
-    :style="`background-image: url('media/svg/shapes/${background}')`"
+    :style="{
+      backgroundImage: `url(${getAssetPath(
+        '/media/svg/shapes/' + background
+      )})`,
+    }"
     class="card bgi-no-repeat"
     style="background-position: right top; background-size: 30% auto"
   >
@@ -10,13 +14,13 @@
     <div class="card-body">
       <a
         href="#"
-        class="card-title fw-bolder text-muted text-hover-primary fs-4"
+        class="card-title fw-bold text-muted text-hover-primary fs-4"
         >{{ title }}</a
       >
 
-      <div class="fw-bolder text-primary my-6">{{ time }}</div>
+      <div class="fw-bold text-primary my-6">{{ time }}</div>
 
-      <p class="text-dark-75 fw-bold fs-5 m-0">
+      <p class="text-gray-900-75 fw-semibold fs-5 m-0">
         <span v-html="description"></span>
       </p>
     </div>
@@ -26,6 +30,7 @@
 </template>
 
 <script lang="ts">
+import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
@@ -38,5 +43,10 @@ export default defineComponent({
     description: String,
   },
   components: {},
+  setup() {
+    return {
+      getAssetPath,
+    };
+  },
 });
 </script>

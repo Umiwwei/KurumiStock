@@ -22,16 +22,14 @@
             class="btn btn-sm btn-icon btn-active-color-primary"
             data-bs-dismiss="modal"
           >
-            <span class="svg-icon svg-icon-1">
-              <inline-svg src="media/icons/duotune/arrows/arr061.svg" />
-            </span>
+            <KTIcon icon-name="cross" icon-class="fs-1" />
           </div>
           <!--end::Close-->
         </div>
         <!--end::Modal header-->
 
         <!--begin::Form-->
-        <Form
+        <VForm
           id="kt_modal_create_api_key_form"
           class="form"
           @submit="submit"
@@ -51,24 +49,17 @@
               data-kt-scroll-offset="300px"
             >
               <div
-                class="
-                  notice
-                  d-flex
-                  bg-light-warning
-                  rounded
-                  border-warning border border-dashed
-                  mb-10
-                  p-6
-                "
+                class="notice d-flex bg-light-warning rounded border-warning border border-dashed mb-10 p-6"
               >
-                <span class="svg-icon svg-icon-2tx svg-icon-warning me-4">
-                  <inline-svg src="media/icons/duotune/general/gen044.svg" />
-                </span>
+                <KTIcon
+                  icon-name="information-5"
+                  icon-class="fs-2tx text-warning me-4"
+                />
                 <!--begin::Wrapper-->
                 <div class="d-flex flex-stack flex-grow-1">
                   <!--begin::Content-->
-                  <div class="fw-bold">
-                    <h4 class="text-gray-800 fw-bolder">Please Note!</h4>
+                  <div class="fw-semibold">
+                    <h4 class="text-gray-800 fw-bold">Please Note!</h4>
                     <div class="fs-6 text-gray-600">
                       Adding new API key may afftect to your
                       <a href="#">Affiliate Income</a>
@@ -82,7 +73,7 @@
               <!--begin::Input group-->
               <div class="mb-5 fv-row">
                 <!--begin::Label-->
-                <label class="required fs-5 fw-bold mb-2">API Name</label>
+                <label class="required fs-5 fw-semibold mb-2">API Name</label>
                 <!--end::Label-->
 
                 <!--begin::Input-->
@@ -105,7 +96,7 @@
               <!--begin::Input group-->
               <div class="d-flex flex-column mb-5 fv-row">
                 <!--begin::Label-->
-                <label class="required fs-5 fw-bold mb-2"
+                <label class="required fs-5 fw-semibold mb-2"
                   >Short Description</label
                 >
                 <!--end::Label-->
@@ -131,7 +122,7 @@
               <!--begin::Input group-->
               <div class="d-flex flex-column mb-10 fv-row">
                 <!--begin::Label-->
-                <label class="required fs-5 fw-bold mb-2">Category</label>
+                <label class="required fs-5 fw-semibold mb-2">Category</label>
                 <!--end::Label-->
 
                 <!--begin::Select-->
@@ -164,7 +155,7 @@
                 <!--begin::Heading-->
                 <div class="mb-3">
                   <!--begin::Label-->
-                  <label class="d-flex align-items-center fs-5 fw-bold">
+                  <label class="d-flex align-items-center fs-5 fw-semibold">
                     <span class="required">Specify Your API Method</span>
 
                     <i
@@ -176,7 +167,7 @@
                   <!--end::Label-->
 
                   <!--begin::Description-->
-                  <div class="fs-7 fw-bold text-gray-400">
+                  <div class="fs-7 fw-semibold text-gray-500">
                     If you need more info, please check budget planning
                   </div>
                   <!--end::Description-->
@@ -222,7 +213,7 @@
             <button
               type="reset"
               id="kt_modal_create_api_key_cancel"
-              class="btn btn-white me-3"
+              class="btn btn-light me-3"
             >
               Discard
             </button>
@@ -246,7 +237,7 @@
             <!--end::Button-->
           </div>
           <!--end::Modal footer-->
-        </Form>
+        </VForm>
         <!--end::Form-->
       </div>
       <!--end::Modal content-->
@@ -257,9 +248,10 @@
 </template>
 
 <script lang="ts">
+import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent, ref } from "vue";
-import { hideModal } from "@/core/helpers/dom";
-import { ErrorMessage, Field, Form } from "vee-validate";
+import { hideModal } from "@/core/helpers/modal";
+import { ErrorMessage, Field, Form as VForm } from "vee-validate";
 import * as Yup from "yup";
 import Swal from "sweetalert2/dist/sweetalert2.js";
 
@@ -275,7 +267,7 @@ export default defineComponent({
   components: {
     ErrorMessage,
     Field,
-    Form,
+    VForm,
   },
   setup() {
     const submitButtonRef = ref<null | HTMLButtonElement>(null);
@@ -318,6 +310,7 @@ export default defineComponent({
           icon: "success",
           buttonsStyling: false,
           confirmButtonText: "Ok, got it!",
+          heightAuto: false,
           customClass: {
             confirmButton: "btn btn-primary",
           },
@@ -334,6 +327,7 @@ export default defineComponent({
       submitButtonRef,
       modalRef,
       createAPIKeyModalRef,
+      getAssetPath,
     };
   },
 });

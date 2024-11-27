@@ -4,41 +4,26 @@
 // are not accessible in this file but you can override any global variable as shown below:
 //
 
+
 // Theme colors
-// Primary
-$primary:       									#04C8C8;
-$primary-active:    								#00AFAF;
-$primary-light:    									#DCFDFD;
-$primary-inverse:  									#FFFFFF;
+// Primary colors
+$success:						#1B84FF !default;
+$success-active:				#056EE9 !default;
+$success-light: 				#E9F3FF !default;
+$success-clarity: 				rgba(#1B84FF, 0.2) !default;
 
-// Success
-$success:       									#366CF9;
-$success-active:    								#4A7DFF;
-$success-light:    									#F1F5FF;
-$success-inverse:  									#FFFFFF;
+$success-dark:						#006AE6 !default;
+$success-active-dark:				#107EFF !default;
+$success-light-dark: 				#172331 !default;
+$success-clarity-dark: 				rgba(#006AE6, 0.2) !default;
 
-// Info
-$info:       									    #7239EA;
-$info-active:    									#5014D0;
-$info-light:    									#F8F5FF;
-$info-inverse:  									#FFFFFF;
+// Success colors
+$primary: 						#17C653 !default; 
+$primary-active: 				#04B440 !default;
+$primary-light: 				#DFFFEA !default;
+$primary-clarity: 				rgba(#17C653, 0.2) !default;
 
-// Danger
-$danger:       									    #F1416C;
-$danger-active:    									#D9214E;
-$danger-light:    									#FFF5F8;
-$danger-inverse:  									#FFFFFF;
-
-// Warning
-$warning:       									#FFC700;
-$warning-active:    								#F1BC00;
-$warning-light:    									#FFF8DD;
-$warning-inverse:  									#FFFFFF;
-
-// Card Box Shadow                                  
-$card-box-shadow:                                   0px 10px 35px 0px rgba(56,71,109,0.075);
-$card-border-radius:                                0.85rem;
-
-// Font family
-$font-family-sans-serif:                            'Roboto', sans-serif;
-
+$primary-dark: 						#00A261 !default; 
+$primary-active-dark: 				#01BF73 !default;
+$primary-light-dark: 				#1F212A !default;
+$primary-clarity-dark: 				rgba(#00A261, 0.2) !default;

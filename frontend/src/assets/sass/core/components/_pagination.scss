@@ -18,14 +18,14 @@
 	// Pagination outline
 	&.pagination-outline {
 		.page-link {
-			border: 1px solid $border-color;
+			border: 1px solid var(--#{$prefix}border-color);
 		}
 
 		.page-item {
-			&:hover,
+			&:hover:not(.disabled),
 		    &.active {
 			    .page-link {
-			        border-color: $primary-light;
+			        border-color: var(--#{$prefix}primary-light);
 				}	
 			}
 		}
@@ -53,116 +53,124 @@
 			font-size: $pagination-icon-font-size;
 		}
 
+		/*rtl:options:{"autoRename":false}*/
 		.previous,
 		.next {
 			display: block;
 			height: $pagination-icon-height;
 			width: $pagination-icon-height;
+
+			/*rtl:raw:transform: rotateZ(-180deg);*/
+		}
+		/*rtl:end:ignore*/
+
+		.first {
+			@include svg-bg-icon(arrow-double-start, $pagination-color);
+		}
+
+		.previous {
+			@include svg-bg-icon(arrow-start, $pagination-color);
+		}
+
+		/*rtl:options:{"autoRename":false}*/
+		.next {
+			@include svg-bg-icon(arrow-end, $pagination-color);
+		}
+
+		/*rtl:options:{"autoRename":false}*/
+		.last {
+			@include svg-bg-icon(arrow-double-end, $pagination-color);
 		}
 	}
 
-	&.next:not(:hover):not(:focus):not(.disabled),
-	&.previous:not(:hover):not(:focus):not(.disabled) {
+	&:focus {
 		.page-link {
-			background-color: $pagination-item-bg;
+			color: var(--#{$prefix}pagination-focus-color);
 
+			.svg-icon,
 			i {
-				color: $pagination-color;
-			}
-	
-			.svg-icon {
-				@include svg-icon-color($pagination-color);
+				color: var(--#{$prefix}pagination-focus-color);
 			}
 
 			.previous {
-				@include svg-bg-icon(arrow-start, $pagination-color);
+				@include svg-bg-icon(arrow-start, var(--#{$prefix}pagination-focus-color));
 			}
 
+			/*rtl:options:{"autoRename":false}*/
 			.next {
-				@include svg-bg-icon(arrow-end, $pagination-color);
+				@include svg-bg-icon(arrow-end, var(--#{$prefix}pagination-focus-color));
 			}
 		}
 	}
 
-	&:focus:not(.disabled) {
+	&:hover:not(.active):not(.offset):not(.disabled) {
 		.page-link {
+			color: var(--#{$prefix}pagination-hover-color);
+			
+			&.page-text {
+				background-color: transparent;	
+			}
+
+			.svg-icon,
 			i {
-				color: $pagination-focus-color;
-			}
-	
-			.svg-icon {
-				@include svg-icon-color($pagination-focus-color);
-			}			
-
-			.previous {
-				@include svg-bg-icon(arrow-start, $pagination-focus-color);
-			}
-
-			.next {
-				@include svg-bg-icon(arrow-end, $pagination-focus-color);
-			}
-		}
-	}
-
-	&:hover:not(.disabled) {
-		.page-link {
-			i {
-				color: $pagination-hover-color;
-			}
-	
-			.svg-icon {
-				@include svg-icon-color($pagination-hover-color);
+				color: var(--#{$prefix}pagination-hover-color);
 			}
 
 			.previous {
-				@include svg-bg-icon(arrow-start, $pagination-hover-color);
+				@include svg-bg-icon(arrow-start, var(--#{$prefix}pagination-hover-color));
 			}
 
+			/*rtl:options:{"autoRename":false}*/
 			.next {
-				@include svg-bg-icon(arrow-end, $pagination-hover-color);
+				@include svg-bg-icon(arrow-end, var(--#{$prefix}pagination-hover-color));
 			}
 		}
 	}
 
 	&.active {
 		.page-link {
+			color: var(--#{$prefix}pagination-active-color);
+
+			&.page-text {
+				background-color: transparent;	
+			}
+
+			.svg-icon,
 			i {
-				color: $pagination-active-color;
+				color: var(--#{$prefix}pagination-active-color);;
 			}
-	
-			.svg-icon {
-				@include svg-icon-color($pagination-active-color);
-			}
-
+				
 			.previous {
-				@include svg-bg-icon(arrow-start, $pagination-active-color);
+				@include svg-bg-icon(arrow-start, var(--#{$prefix}pagination-active-color));
 			}
 
+			/*rtl:options:{"autoRename":false}*/
 			.next {
-				@include svg-bg-icon(arrow-end, $pagination-active-color);
+				@include svg-bg-icon(arrow-end, var(--#{$prefix}pagination-active-color));
 			}
 		}
 	}
 
 	&.disabled {
 		.page-link {
+			color: var(--#{$prefix}pagination-disabled-color);
+
+			.svg-icon,
 			i {
-				color: $pagination-disabled-color;
-			}
-	
-			.svg-icon {
-				@include svg-icon-color($pagination-disabled-color);
+				color: var(--#{$prefix}pagination-disabled-color);
 			}
 
 			.previous {
-				@include svg-bg-icon(arrow-start, $pagination-disabled-color);
+				@include svg-bg-icon(arrow-start, var(--#{$prefix}pagination-disabled-color));
 			}
 
+			/*rtl:options:{"autoRename":false}*/
 			.next {
-				@include svg-bg-icon(arrow-end, $pagination-disabled-color);
+				@include svg-bg-icon(arrow-end, var(--#{$prefix}pagination-disabled-color));
 			}
 		}
 	}
+	/*rtl:end:ignore*/
 }
 
 // Tablet & mobile modes
@@ -175,4 +183,3 @@
 		}
 	}
 }
-

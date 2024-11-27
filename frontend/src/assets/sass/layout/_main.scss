@@ -4,12 +4,16 @@
 
 
 body {
-	background-color: $page-bg;
+	background-color: var(--#{$prefix}page-bg);
 }
 
 // Font color from Content background color
 .text-page-bg {
 	color: $page-bg;
+}
+
+.app-blank {
+	background-color: var(--#{$prefix}app-blank-bg) !important;
 }
 
 // Desktop Mode

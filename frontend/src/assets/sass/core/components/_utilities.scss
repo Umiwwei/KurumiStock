@@ -5,10 +5,19 @@
 $utilities: map-merge(
     $utilities,
     (
+        "cursor": (
+            property: cursor,
+            values: help wait crosshair not-allowed zoom-in grab pointer
+        ),
         "position": (
             property: position,
             responsive: true,
             values: static relative absolute fixed sticky
+        ),
+        "overflow": (
+            property: overflow,
+            responsive: true,
+            values: auto hidden visible scroll,
         ),
         "opacity": (
             property: opacity,
@@ -106,6 +115,20 @@ $utilities: map-merge(
             property: letter-spacing,
             class: ls,
             values: $letter-spacing-values
+        ),
+        "rounded": (
+            property: border-radius,
+            class: rounded,
+            values: (
+                null: $border-radius,
+                0: 0,
+                1: $border-radius-sm,
+                2: $border-radius,
+                3: $border-radius-lg,
+                4: $border-radius-xl,
+                circle: 50%,
+                pill: $border-radius-pill
+            )
         )
     )
 );

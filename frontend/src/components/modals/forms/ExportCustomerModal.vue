@@ -12,7 +12,7 @@
         <!--begin::Modal header-->
         <div class="modal-header">
           <!--begin::Modal title-->
-          <h2 class="fw-bolder">Export Customers</h2>
+          <h2 class="fw-bold">Export Customers</h2>
           <!--end::Modal title-->
 
           <!--begin::Close-->
@@ -21,9 +21,7 @@
             data-bs-dismiss="modal"
             class="btn btn-icon btn-sm btn-active-icon-primary"
           >
-            <span class="svg-icon svg-icon-1">
-              <inline-svg src="media/icons/duotune/arrows/arr061.svg" />
-            </span>
+            <KTIcon icon-name="cross" icon-class="fs-1" />
           </div>
           <!--end::Close-->
         </div>
@@ -41,7 +39,7 @@
             <!--begin::Input group-->
             <div class="fv-row mb-10">
               <!--begin::Label-->
-              <label class="fs-5 fw-bold form-label mb-5"
+              <label class="fs-5 fw-semibold form-label mb-5"
                 >Select Date Range:</label
               >
               <!--end::Label-->
@@ -58,7 +56,7 @@
             <!--begin::Input group-->
             <div class="fv-row mb-10">
               <!--begin::Label-->
-              <label class="fs-5 fw-bold form-label mb-5"
+              <label class="fs-5 fw-semibold form-label mb-5"
                 >Select Export Format:</label
               >
               <!--end::Label-->
@@ -77,7 +75,9 @@
             <!--begin::Row-->
             <div class="row fv-row mb-15">
               <!--begin::Label-->
-              <label class="fs-5 fw-bold form-label mb-5">Payment Type:</label>
+              <label class="fs-5 fw-semibold form-label mb-5"
+                >Payment Type:</label
+              >
               <!--end::Label-->
 
               <!--begin::Radio group-->
@@ -124,9 +124,7 @@
               >
                 <span v-if="!loading" class="indicator-label">
                   Submit
-                  <span class="svg-icon svg-icon-3 ms-2 me-0">
-                    <inline-svg src="icons/duotune/arrows/arr064.svg" />
-                  </span>
+                  <KTIcon icon-name="arrow-right" icon-class="fs-3 ms-2 me-0" />
                 </span>
                 <span v-if="loading" class="indicator-progress">
                   Please wait...
@@ -156,7 +154,8 @@
 </style>
 
 <script lang="ts">
-import { defineComponent, reactive, toRefs, ref } from "vue";
+import { getAssetPath } from "@/core/helpers/assets";
+import { defineComponent, reactive, ref, toRefs } from "vue";
 import Swal from "sweetalert2/dist/sweetalert2.js";
 
 export default defineComponent({
@@ -218,7 +217,7 @@ export default defineComponent({
         return;
       }
 
-      formRef.value.validate((valid) => {
+      formRef.value.validate((valid: boolean) => {
         if (valid) {
           loading.value = true;
 
@@ -230,6 +229,7 @@ export default defineComponent({
               icon: "success",
               buttonsStyling: false,
               confirmButtonText: "Ok, got it!",
+              heightAuto: false,
               customClass: {
                 confirmButton: "btn btn-primary",
               },
@@ -243,6 +243,7 @@ export default defineComponent({
             icon: "error",
             buttonsStyling: false,
             confirmButtonText: "Ok, got it!",
+            heightAuto: false,
             customClass: {
               confirmButton: "btn btn-primary",
             },
@@ -259,6 +260,7 @@ export default defineComponent({
       submit,
       formRef,
       loading,
+      getAssetPath,
     };
   },
 });

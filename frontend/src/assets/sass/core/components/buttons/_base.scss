@@ -4,16 +4,18 @@
 
 // Button
 .btn {
+	--#{$prefix}btn-color: var(--#{$prefix}body-color);
+
 	// Reset outline
 	outline: none !important;	
 
 	// Reset focus shadow
-	&:not(.btn-shadow):not(.shadow):not(.shadow-sm):not(.shadow-lg) {
-		box-shadow: none !important;
+	&:not(.btn-shadow):not(.shadow):not(.shadow-sm):not(.shadow-lg):not(.shadow-xs) {
+		box-shadow: none;
 	}
 
 	// Remove border
-	&:not(.btn-outline):not(.btn-dashed):not(.border-hover):not(.border-active):not(.btn-flush):not(.btn-icon) {
+	&:not(.btn-outline):not(.btn-dashed):not(.btn-bordered):not(.border-hover):not(.border-active):not(.btn-flush):not(.btn-icon):not(.btn-hover-outline) {
 		border: 0;
 		padding: calc(#{$btn-padding-y} + #{$btn-border-width}) calc(#{$btn-padding-x} + #{$btn-border-width});
 
@@ -35,10 +37,15 @@
 		text-decoration: none;
 		font-weight: $btn-font-weight;
 	}
+ 
+	// Outline
+	&.btn-outline:not(.btn-outline-dashed) {
+		border: 1px solid $input-border-color;
+	}
 
 	// Outline dashed
 	&.btn-outline-dashed {
-		border: 1px dashed $border-dashed-color;
+		border: 1px dashed $input-border-color;
 	}
 
 	// Flush
@@ -51,24 +58,37 @@
 		display: inline-flex;
 		align-items: center;
 	}
+
+	// Align start
+	&.btn-trim-start {
+		justify-content: flex-start !important;
+		padding-left: 0 !important;		
+	}
+
+	// Align start
+	&.btn-trim-end {
+		justify-content: flex-end !important;
+		padding-right: 0 !important;	
+	} 
+}
+
+// Reset
+.btn-reset {
+	background-color: transparent;
+	border: 0;
+	box-shadow: none;
+	user-select: none;
+	outline: none;
 }
 
 // Icons
 .btn {
 	// Font icon
-	i {
+	> i {
 		display: inline-flex;
 		font-size: $font-size-base;
 		padding-right: 0.35rem;
 		vertical-align: middle;
-		line-height: 0;
-	}
-
-	// Svg icon
-	.svg-icon {
-		flex-shrink: 0;
-		line-height: 0;
-		margin-right: 0.5rem;
 	}
 
 	// Icon only button
@@ -79,6 +99,11 @@
 		padding: 0;
 		height: $input-height;
 		width: $input-height;
+		line-height: 1;
+
+		i {
+			padding-right: 0;	
+		}
 
 		// Remove border
 		&:not(.btn-outline):not(.btn-dashed):not(.border-hover):not(.border-active):not(.btn-flush) {
@@ -89,6 +114,7 @@
 		&.btn-sm {
 			height: $input-height-sm;
 			width: $input-height-sm;
+			 
 		}
 
 		&.btn-lg {
@@ -98,13 +124,6 @@
 
 		&.btn-circle {
 			border-radius: 50%;
-		}
-
-		i,
-		.svg-icon {
-			padding: 0;
-			margin: 0;
-			line-height: 1;
 		}
 	}
 }

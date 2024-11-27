@@ -9,16 +9,16 @@
         <div class="d-flex align-items-center flex-grow-1">
           <!--begin::Avatar-->
           <div class="symbol symbol-45px me-5">
-            <img src="media/avatars/150-17.jpg" alt="" />
+            <img :src="getAssetPath('media/avatars/300-13.jpg')" alt="" />
           </div>
           <!--end::Avatar-->
 
           <!--begin::Info-->
           <div class="d-flex flex-column">
-            <a href="#" class="text-gray-800 text-hover-primary fs-6 fw-bolder"
+            <a href="#" class="text-gray-800 text-hover-primary fs-6 fw-bold"
               >Mat Dillon</a
             >
-            <span class="text-gray-400 fw-bold">Last month</span>
+            <span class="text-gray-500 fw-semibold">Last month</span>
           </div>
           <!--end::Info-->
         </div>
@@ -28,16 +28,12 @@
         <div class="my-0">
           <button
             type="button"
-            class="
-              btn btn-sm btn-icon btn-color-primary btn-active-light-primary
-            "
+            class="btn btn-sm btn-icon btn-color-primary btn-active-light-primary"
             data-kt-menu-trigger="click"
             data-kt-menu-placement="bottom-end"
             data-kt-menu-flip="top-end"
           >
-            <span class="svg-icon svg-icon-2">
-              <inline-svg src="media/icons/duotune/general/gen024.svg" />
-            </span>
+            <KTIcon icon-name="category" icon-class="fs-2" />
           </button>
           <Dropdown3></Dropdown3>
         </div>
@@ -59,7 +55,7 @@
           <iframe
             class="embed-responsive-item rounded h-300px w-100"
             src="https://www.youtube.com/embed/qIHXpnASPAA"
-            allowfullscreen=""
+            :allowfullscreen="true"
           ></iframe>
         </div>
         <!--end::Video-->
@@ -68,30 +64,17 @@
         <div class="d-flex align-items-center mb-5">
           <a
             href="#"
-            class="
-              btn btn-sm btn-light btn-color-muted btn-active-light-success
-              px-4
-              py-2
-              me-4
-            "
+            class="btn btn-sm btn-light btn-color-muted btn-active-light-success px-4 py-2 me-4"
           >
-            <span class="svg-icon svg-icon-3">
-              <inline-svg src="media/icons/duotune/communication/com012.svg" />
-            </span>
+            <KTIcon icon-name="message-text-2" icon-class="fs-3" />
             189
           </a>
 
           <a
             href="#"
-            class="
-              btn btn-sm btn-light btn-color-muted btn-active-light-danger
-              px-4
-              py-2
-            "
+            class="btn btn-sm btn-light btn-color-muted btn-active-light-danger px-4 py-2"
           >
-            <span class="svg-icon svg-icon-2">
-              <inline-svg src="media/icons/duotune/general/gen030.svg" />
-            </span>
+            <KTIcon icon-name="heart" icon-class="fs-2" />
             229
           </a>
         </div>
@@ -114,15 +97,11 @@
 
         <div class="position-absolute top-0 end-0 me-n5">
           <span class="btn btn-icon btn-sm btn-active-color-primary pe-0 me-2">
-            <span class="svg-icon svg-icon-3 mb-3">
-              <inline-svg src="media/icons/duotune/communication/com008.svg" />
-            </span>
+            <KTIcon icon-name="paper-clip" icon-class="fs-3 mb-3" />
           </span>
 
           <span class="btn btn-icon btn-sm btn-active-color-primary ps-0">
-            <span class="svg-icon svg-icon-2 mb-3">
-              <inline-svg src="media/icons/duotune/general/gen018.svg" />
-            </span>
+            <KTIcon icon-name="geolocation" icon-class="fs-2 mb-3" />
           </span>
         </div>
       </form>
@@ -134,6 +113,7 @@
 </template>
 
 <script lang="ts">
+import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 import Dropdown3 from "@/components/dropdown/Dropdown3.vue";
 
@@ -144,6 +124,11 @@ export default defineComponent({
   },
   components: {
     Dropdown3,
+  },
+  setup() {
+    return {
+      getAssetPath,
+    };
   },
 });
 </script>

@@ -6,12 +6,12 @@
 .drawer {
 	display: flex !important;
 	overflow: auto;
-	z-index: get($drawer, z-index);
+	z-index: $drawer-z-index;
 	position: fixed;
 	top: 0;
 	bottom: 0;
-	background-color: get($drawer, bg-color);
-	transition: transform get($drawer, transition-speed) ease-in-out;
+	background-color: var(--#{$prefix}drawer-bg-color);
+	transition: transform $drawer-transition-speed ease-in-out !important;
 
 	&.drawer-start {
 		left: 0;
@@ -23,10 +23,26 @@
 		transform: translateX(100%);
 	}
 
+	&.drawer-bottom {
+		bottom: 0;
+		top: auto;
+		left: 0;
+		right: 0;
+		transform: translateY(100%);
+	}
+
+	&.drawer-top {
+		top: 0;
+		bottom: auto;
+		left: 0;
+		right: 0;
+		transform: translateY(-100%);
+	}
+
 	&.drawer-on {
 		transform: none;
-		box-shadow: get($drawer, box-shadow);
-		transition: transform get($drawer, transition-speed) ease-in-out;
+		box-shadow: var(--#{$prefix}drawer-box-shadow);
+		transition: transform $drawer-transition-speed ease-in-out !important;
 	}
 }
 
@@ -38,9 +54,9 @@
 	bottom: 0;
 	right: 0;
 	overflow: hidden;
-	z-index: get($drawer, z-index) - 1;
-	background-color: get($drawer, overlay-bg-color);
-	animation: animation-drawer-fade-in get($drawer, overlay-animation-speed) ease-in-out 1;
+	z-index: $drawer-z-index - 1;
+	background-color: var(--#{$prefix}drawer-overlay-bg-color);
+	animation: animation-drawer-fade-in $drawer-overlay-animation-speed ease-in-out 1;
 }
 
 // Initial state
