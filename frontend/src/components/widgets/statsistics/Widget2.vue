@@ -4,11 +4,11 @@
     <!--begin::Body-->
     <div class="card-body d-flex align-items-center pt-3 pb-0">
       <div class="d-flex flex-column flex-grow-1 py-2 py-lg-13 me-2">
-        <a href="#" class="fw-bolder text-dark fs-4 mb-2 text-hover-primary">{{
+        <a href="#" class="fw-bold text-gray-900 fs-4 mb-2 text-hover-primary">{{
           title
         }}</a>
 
-        <span class="fw-bold text-muted fs-5">{{ description }}</span>
+        <span class="fw-semibold text-muted fs-5">{{ description }}</span>
       </div>
 
       <img :src="avatar" alt="" class="align-self-end h-100px" />
@@ -19,6 +19,7 @@
 </template>
 
 <script lang="ts">
+import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
@@ -30,5 +31,10 @@ export default defineComponent({
     avatar: String,
   },
   components: {},
+  setup() {
+    return {
+      getAssetPath,
+    };
+  },
 });
 </script>

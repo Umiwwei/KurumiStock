@@ -12,22 +12,12 @@
             <span
               v-else
               :class="`bg-light-${color} text-${color}`"
-              class="symbol-label fs-5 fw-bolder"
+              class="symbol-label fs-5 fw-bold"
               >{{ initials }}</span
             >
             <div
               v-if="online"
-              class="
-                symbol-badge
-                bg-success
-                start-100
-                top-100
-                border-4
-                h-15px
-                w-15px
-                ms-n3
-                mt-n3
-              "
+              class="symbol-badge bg-success start-100 top-100 border-4 h-15px w-15px ms-n3 mt-n3"
             ></div>
           </div>
         </div>
@@ -36,48 +26,32 @@
         <!--begin::Name-->
         <a
           href="#"
-          class="fs-4 text-gray-800 text-hover-primary fw-bolder mb-0"
+          class="fs-4 text-gray-800 text-hover-primary fw-bold mb-0"
           >{{ name }}</a
         >
         <!--end::Name-->
 
         <!--begin::Position-->
-        <div class="fw-bold text-gray-400 mb-6">{{ position }}</div>
+        <div class="fw-semibold text-gray-400 mb-6">{{ position }}</div>
         <!--end::Position-->
 
         <!--begin::Info-->
         <div class="d-flex flex-center flex-wrap mb-5">
           <!--begin::Stats-->
           <div
-            class="
-              border border-gray-300 border-dashed
-              rounded
-              min-w-125px
-              py-3
-              px-4
-              mx-3
-              mb-3
-            "
+            class="border border-gray-300 border-dashed rounded min-w-125px py-3 px-4 mx-3 mb-3"
           >
-            <div class="fs-6 fw-bolder text-gray-700">{{ avgEarnings }}</div>
-            <div class="fw-bold text-gray-400">Avg. Earnings</div>
+            <div class="fs-6 fw-bold text-gray-700">{{ avgEarnings }}</div>
+            <div class="fw-semibold text-gray-500">Avg. Earnings</div>
           </div>
           <!--end::Stats-->
 
           <!--begin::Stats-->
           <div
-            class="
-              border border-gray-300 border-dashed
-              rounded
-              min-w-125px
-              py-3
-              mx-3
-              px-4
-              mb-3
-            "
+            class="border border-gray-300 border-dashed rounded min-w-125px py-3 mx-3 px-4 mb-3"
           >
-            <div class="fs-6 fw-bolder text-gray-700">{{ totalSales }}</div>
-            <div class="fw-bold text-gray-400">Total Sales</div>
+            <div class="fs-6 fw-bold text-gray-700">{{ totalSales }}</div>
+            <div class="fw-semibold text-gray-500">Total Sales</div>
           </div>
           <!--end::Stats-->
         </div>
@@ -85,7 +59,7 @@
 
         <!--begin::Link-->
         <button
-          class="btn btn-sm btn-light-primary fw-bolder"
+          class="btn btn-sm btn-light-primary fw-bold"
           data-kt-drawer-toggle="true"
           data-kt-drawer-target="#kt_drawer_chat"
           @click="openDrawer()"

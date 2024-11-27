@@ -8,8 +8,6 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: stretch;
-		position: relative;
-		z-index: 2;
 		height: get($header-config, desktop, default, height);
 		transition: left get($aside-config, transition-speed) ease;
 
@@ -20,8 +18,8 @@
 			right: 0;
 			left: 0;
 			z-index: get($header-config, desktop, fixed, z-index);
-			background-color: get($header-config, desktop, fixed, bg-color);
-			box-shadow: get($header-config, desktop, fixed, box-shadow);
+			background-color: var(--#{$prefix}header-desktop-fixed-bg-color);
+			box-shadow: var(--#{$prefix}header-desktop-fixed-box-shadow);
 			height: get($header-config, desktop, fixed, height);
 			padding: 0;
 		}
@@ -53,8 +51,6 @@
 		justify-content: space-between;
 		align-items: stretch;
 		height: get($header-config, tablet-and-mobile, default, height);
-		position: relative;
-		z-index: 3;
 
 		// Fixed header and header sticky modes
 		.header-tablet-and-mobile-fixed[data-kt-sticky-header="on"] & {
@@ -65,8 +61,8 @@
 			z-index: get($header-config, tablet-and-mobile, fixed, z-index);
 			height: get($header-config, tablet-and-mobile, fixed, height);
 			min-height: get($header-config, tablet-and-mobile, fixed, height);
-			background-color: get($header-config, tablet-and-mobile, fixed, bg-color);
-			box-shadow: get($header-config, tablet-and-mobile, fixed, box-shadow);
+			background-color: var(--#{$prefix}header-tablet-and-mobile-fixed-bg-color);
+			box-shadow: var(--#{$prefix}header-tablet-and-mobile-fixed-box-shadow);
 		}
 
 		// Page title

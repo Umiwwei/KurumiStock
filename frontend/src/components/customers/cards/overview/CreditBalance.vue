@@ -5,7 +5,7 @@
     <div class="card-header border-0">
       <!--begin::Card title-->
       <div class="card-title">
-        <h2 class="fw-bolder">Credit Balance</h2>
+        <h2 class="fw-bold">Credit Balance</h2>
       </div>
       <!--end::Card title-->
 
@@ -17,9 +17,7 @@
           data-bs-toggle="modal"
           data-bs-target="#kt_modal_adjust_balance"
         >
-          <span class="svg-icon svg-icon-3">
-            <inline-svg src="/media/icons/duotune/art/art005.svg" />
-          </span>
+          <KTIcon icon-name="pencil" icon-class="fs-3" />
           Adjust Balance
         </a>
       </div>
@@ -29,8 +27,8 @@
 
     <!--begin::Card body-->
     <div class="card-body pt-0">
-      <div class="fw-bolder fs-2">
-        $32,487.57 <span class="text-muted fs-4 fw-bold">USD</span>
+      <div class="fw-bold fs-2">
+        $32,487.57 <span class="text-muted fs-4 fw-semibold">USD</span>
         <div class="fs-7 fw-normal text-muted">
           Balance will increase the amount due on the customer's next invoice.
         </div>
@@ -42,6 +40,7 @@
 </template>
 
 <script lang="ts">
+import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
@@ -50,5 +49,10 @@ export default defineComponent({
     cardClasses: String,
   },
   components: {},
+  setup() {
+    return {
+      getAssetPath,
+    };
+  },
 });
 </script>

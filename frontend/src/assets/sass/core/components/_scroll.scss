@@ -5,6 +5,7 @@
 
 // Customize native scrollbars only for desktop mode
 @include media-breakpoint-up(lg) {
+    main,
     span,
     ol,
     ul,
@@ -14,18 +15,28 @@
         scrollbar-width: thin;
 
         // Webkit
-        &::-webkit-scrollbar {
-            width: get($scrollbar, width);
-            height: get($scrollbar, height);
+        &::-webkit-scrollbar {            
+            width: var(--#{$prefix}scrollbar-size);
+            height: var(--#{$prefix}scrollbar-size);
+        }
+
+        ::-webkit-scrollbar-track {
+           background-color: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            @include border-radius(var(--#{$prefix}scrollbar-size));
         }
 
         // Default color
-        @include scrollbar-color(get($scrollbar, color), get($scrollbar, hover-color));
+        @include scrollbar-color(var(--#{$prefix}scrollbar-color), var(--#{$prefix}scrollbar-hover-color));
     }
 }
 
-// Overflow scroll
-.scroll {
+// Scroll
+.scroll,
+.hover-scroll,
+.hover-scroll-overlay {
     overflow: scroll;
     position: relative;
 
@@ -35,7 +46,9 @@
     }
 }
 
-.scroll-x {
+.scroll-x,
+.hover-scroll-x,
+.hover-scroll-overlay-x {
     overflow-x: scroll;
     position: relative;
 
@@ -45,7 +58,9 @@
     }
 }
 
-.scroll-y {
+.scroll-y,
+.hover-scroll-y,
+.hover-scroll-overlay-y {
     overflow-y: scroll;
     position: relative;
 
@@ -55,121 +70,50 @@
     }
 }
 
-// Hover overflow scroll
-.hover-scroll {
-    position: relative;
-
-    // Desktop mode
-    @include media-breakpoint-up(lg) {
-        overflow: hidden;
-
-        border-right: get($scrollbar, width) solid transparent;
-        border-bottom: get($scrollbar, height) solid transparent;
-        margin-right: -#{get($scrollbar, width)};
-        margin-bottom: -#{get($scrollbar, height)};
-
-        &:hover {
-            overflow: scroll;
-            border-right: 0;
-            border-bottom: 0;
-        }
-
-        // Firefox hack
-        @-moz-document url-prefix() {
-            overflow: scroll;
-            position: relative;
-            border-right: 0;
-            border-bottom: 0;
-        }
-    }
-
-    // Tablet & mobile modes
-    @include media-breakpoint-down(lg) {
-        overflow: auto;
-    }
-}
-
-// Hover overflow scroll y
-.hover-scroll-y {
-    position: relative;
-
-    // Desktop mode
-    @include media-breakpoint-up(lg) {
-        overflow-y: hidden;
-        border-right: get($scrollbar, width) solid transparent;
-        margin-right: -#{get($scrollbar, width)};
-
-        &:hover {
-            overflow-y: scroll;
-            border-right: 0;
-        }
-
-        // Firefox hack
-        @-moz-document url-prefix() {
-            overflow-y: scroll;
-            position: relative;
-            border-right: 0;
-        }
-    }
-
-    // Tablet & mobile modes
-    @include media-breakpoint-down(lg) {
-        overflow-y: auto;
-    }
-}
-
-// Hover overflow scroll x
-.hover-scroll-x {
-    position: relative;
-
-    // Desktop mode
-    @include media-breakpoint-up(lg) {
-        overflow-x: hidden;
-        border-bottom: get($scrollbar, height) solid transparent;
-
-        &:hover {
-            overflow-x: scroll;
-            border-bottom: 0;
-        }
-
-        // Firefox hack
-        @-moz-document url-prefix() {
-            overflow-x: scroll;
-            position: relative;
-            border-bottom: 0;
-        }
-    }
-
-    // Tablet & mobile modes
-    @include media-breakpoint-down(lg) {
-        overflow-x: auto;
-    }
-}
-
-// Hover overflow overlay
+.hover-scroll,
+.hover-scroll-overlay,
+.hover-scroll-x,
+.hover-scroll-overlay-x,
+.hover-scroll-y,
 .hover-scroll-overlay-y {
-    overflow-y: hidden;
-    position: relative;
+    @include scrollbar-color(transparent, var(--#{$prefix}scrollbar-color));
+}
 
-    --scrollbar-space: #{get($scrollbar, space)};
+// Utilities
+@each $breakpoint in map-keys($grid-breakpoints) {
+    @include media-breakpoint-up($breakpoint) {
+        $infix: breakpoint-infix($breakpoint, $grid-breakpoints);
 
-    // Webkit
-    &::-webkit-scrollbar {
-        width: calc(#{get($scrollbar, width)} + var(--scrollbar-space));
-    }
+        .scroll#{$infix}-ps {
+            padding-left: var(--#{$prefix}scrollbar-size) !important;
+        }
 
-    &::-webkit-scrollbar-thumb {
-        background-clip: content-box;
-        border-right: var(--scrollbar-space) solid transparent;
-    }
+        .scroll#{$infix}-ms {
+            margin-left: var(--#{$prefix}scrollbar-size) !important;
+        }
 
-    &:hover {
-        overflow-y: overlay;
-    }
+        .scroll#{$infix}-mb {
+            margin-bottom: var(--#{$prefix}scrollbar-size) !important;
+        }
 
-    // Firefox hack
-    @-moz-document url-prefix() {
-        overflow-y: scroll;
-        position: relative;
+        .scroll#{$infix}-pe {
+            padding-right: var(--#{$prefix}scrollbar-size) !important;
+        }
+
+        .scroll#{$infix}-me {
+            margin-right: var(--#{$prefix}scrollbar-size) !important;
+        }
+
+        .scroll#{$infix}-px {
+            padding-left: var(--#{$prefix}scrollbar-size) !important;
+            padding-right: var(--#{$prefix}scrollbar-size) !important;
+        }
+
+        .scroll#{$infix}-mx {
+            margin-left: var(--#{$prefix}scrollbar-size) !important;
+            margin-right: var(--#{$prefix}scrollbar-size) !important;
+        }
     }
 }
+
+  

@@ -5,7 +5,8 @@
 // General mode(all devices)
 .aside {
 	display: flex;
-	box-shadow: get($aside-config, box-shadow);
+	box-shadow: var(--#{$prefix}aside-box-shadow);
+	background-color: var(--#{$prefix}aside-bg-color);
 	
 	// Aside primary panel
 	.aside-primary {
@@ -18,7 +19,7 @@
 
 		// Aside secondary enabled and aside minimized modes disabled mode
 		.aside-secondary-enabled:not([data-kt-aside-minimize="on"]) & {
-			border-right-color: $border-color;
+			border-right: var(--#{$prefix}aside-border);
 		}
 	}
 
@@ -38,6 +39,7 @@
 @include media-breakpoint-up(lg) {
 	.aside {
 		transition: width get($aside-config, transition-speed) ease;
+		border-right: var(--#{$prefix}aside-border);
 
 		// Aside primary
 		.aside-primary {
@@ -88,6 +90,19 @@
 			transition: width get($aside-config, transition-speed) ease;
 		}
 	}
+
+	[dir="rtl"] {
+        .aside-toggle {
+			i,
+            .svg-icon {
+                transform: rotateZ(180deg);
+            }
+
+            &.active .svg-icon {
+                transform: rotateZ(0deg) !important;
+            }
+        }
+    }
 }
 
 // Tablet & mobile modes

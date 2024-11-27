@@ -1,13 +1,22 @@
 import objectPath from "object-path";
-import { Actions } from "@/store/enums/StoreEnums";
-import store from "@/store/";
-import { config } from "@/core/helpers/config";
+import { config } from "@/layouts/default-layout/config/helper";
+import { useBodyStore } from "@/stores/body";
+import { useConfigStore } from "@/stores/config";
 
 class LayoutService {
+  public static bodyStore: any;
+  public static configStore: any;
+
   /**
    * @description initialize default layout
    */
   public static init(): void {
+    this.bodyStore = useBodyStore();
+    this.configStore = useConfigStore();
+
+    //empty body element classes and attributes
+    LayoutService.emptyElementClassesAndAttributes(document.body);
+
     LayoutService.initLayout();
     LayoutService.initHeader();
     LayoutService.initAside();
@@ -18,15 +27,10 @@ class LayoutService {
    * @description init layout
    */
   public static initLayout(): void {
-    store.dispatch(Actions.ADD_BODY_ATTRIBUTE, {
-      qulifiedName: "id",
+    this.bodyStore.addBodyAttribute({
+      qualifiedName: "id",
       value: "kt_body",
     });
-
-    if (objectPath.get(config.value, "loader.display")) {
-      store.dispatch(Actions.ADD_BODY_CLASSNAME, "page-loading-enabled");
-      store.dispatch(Actions.ADD_BODY_CLASSNAME, "page-loading");
-    }
   }
 
   /**
@@ -34,14 +38,11 @@ class LayoutService {
    */
   public static initHeader(): void {
     if (objectPath.get(config.value, "header.fixed.desktop")) {
-      store.dispatch(Actions.ADD_BODY_CLASSNAME, "header-fixed");
+      this.bodyStore.addBodyClassname("header-fixed");
     }
 
     if (objectPath.get(config.value, "header.fixed.tabletAndMobile")) {
-      store.dispatch(
-        Actions.ADD_BODY_CLASSNAME,
-        "header-tablet-and-mobile-fixed"
-      );
+      this.bodyStore.addBodyClassname("header-tablet-and-mobile-fixed");
     }
   }
 
@@ -54,33 +55,33 @@ class LayoutService {
     }
 
     // Enable Aside
-    store.dispatch(Actions.ADD_BODY_CLASSNAME, "aside-enabled");
+    this.bodyStore.addBodyClassname("aside-enabled");
 
     // Minimized
     if (
       objectPath.get(config.value, "aside.minimized") &&
       objectPath.get(config.value, "aside.toggle")
     ) {
-      store.dispatch(Actions.ADD_BODY_ATTRIBUTE, {
-        qulifiedName: "data-kt-aside-minimize",
+      this.bodyStore.addBodyAttribute({
+        qualifiedName: "data-kt-aside-minimize",
         value: "on",
       });
     }
 
     if (objectPath.get(config.value, "aside.fixed")) {
       // Fixed Aside
-      store.dispatch(Actions.ADD_BODY_CLASSNAME, "aside-fixed");
+      this.bodyStore.addBodyClassname("aside-fixed");
     }
 
     if (objectPath.get(config.value, "aside.secondaryDisplay")) {
       // Aside Secondary Enabled
-      store.dispatch(Actions.ADD_BODY_CLASSNAME, "aside-secondary-enabled");
+      this.bodyStore.addBodyClassname("aside-secondary-enabled");
     }
 
     // Default minimized
     if (objectPath.get(config.value, "aside.minimized")) {
-      store.dispatch(Actions.ADD_BODY_ATTRIBUTE, {
-        qulifiedName: "data-kt-aside-minimize",
+      this.bodyStore.addBodyAttribute({
+        qualifiedName: "data-kt-aside-minimize",
         value: "on",
       });
     }
@@ -92,8 +93,14 @@ class LayoutService {
   public static initFooter(): void {
     // Fixed header
     if (objectPath.get(config.value, "footer.width") === "fixed") {
-      store.dispatch(Actions.ADD_BODY_CLASSNAME, "footer-fixed");
+      this.bodyStore.addBodyClassname("footer-fixed");
     }
+  }
+
+  public static emptyElementClassesAndAttributes(element: HTMLElement): void {
+    element.className = "";
+    for (let i = element.attributes.length; i-- > 0; )
+      element.removeAttributeNode(element.attributes[i]);
   }
 }
 

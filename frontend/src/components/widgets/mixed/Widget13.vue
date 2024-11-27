@@ -2,7 +2,7 @@
   <!--begin::Mixed Widget 13-->
   <div
     :class="widgetClasses"
-    class="card"
+    class="card theme-dark-bg-body"
     :style="`background-color: ${widgetColor}`"
   >
     <!--begin::Body-->
@@ -10,15 +10,16 @@
       <!--begin::Wrapper-->
       <div class="d-flex flex-column flex-grow-1">
         <!--begin::Title-->
-        <a href="#" class="text-dark text-hover-primary fw-bolder fs-3"
+        <a href="#" class="text-gray-900 text-hover-primary fw-bold fs-3"
           >Contributors</a
         >
         <!--end::Title-->
 
         <!--begin::Chart-->
         <apexchart
+          ref="chartRef"
           class="mixed-widget-14-chart"
-          :options="chartOptions"
+          :options="chart"
           :series="series"
           :height="chartHeight"
           type="bar"
@@ -30,11 +31,11 @@
       <!--begin::Stats-->
       <div class="pt-5">
         <!--begin::Number-->
-        <span class="text-dark fw-bolder fs-3x me-2 lh-0">47</span>
+        <span class="text-gray-900 fw-bold fs-3x me-2 lh-0">47</span>
         <!--end::Number-->
 
         <!--begin::Text-->
-        <span class="text-dark fw-bolder fs-6 lh-0">- 12% this week</span>
+        <span class="text-gray-900 fw-bold fs-6 lh-0">- 12% this week</span>
         <!--end::Text-->
       </div>
       <!--end::Stats-->
@@ -44,8 +45,10 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from "vue";
-import { getCSSVariableValue } from "@/assets/ts/_utils";
+import { computed, defineComponent, onBeforeMount, ref, watch } from "vue";
+import type VueApexCharts from "vue3-apexcharts";
+import type { ApexOptions } from "apexcharts";
+import { useThemeStore } from "@/stores/theme";
 
 export default defineComponent({
   name: "widget-13",
@@ -55,99 +58,9 @@ export default defineComponent({
     chartHeight: String,
   },
   setup(props) {
-    const labelColor = getCSSVariableValue("--bs-" + "gray-800");
-
-    const chartOptions = {
-      chart: {
-        fontFamily: "inherit",
-        height: props.chartHeight,
-        type: "bar",
-        toolbar: {
-          show: false,
-        },
-      },
-      grid: {
-        show: false,
-        padding: {
-          top: 0,
-          bottom: 0,
-          left: 0,
-          right: 0,
-        },
-      },
-      colors: ["#ffffff"],
-      plotOptions: {
-        bar: {
-          borderRadius: 2.5,
-          dataLabels: {
-            position: "top", // top, center, bottom
-          },
-          columnWidth: "20%",
-        },
-      },
-      dataLabels: {
-        enabled: false,
-        formatter: function (val) {
-          return val + "%";
-        },
-        offsetY: -20,
-        style: {
-          fontSize: "12px",
-          colors: ["#304758"],
-        },
-      },
-      xaxis: {
-        labels: {
-          show: false,
-        },
-        categories: [
-          "Jan",
-          "Feb",
-          "Mar",
-          "Apr",
-          "May",
-          "Jun",
-          "Jul",
-          "Aug",
-          "Sep",
-          "Oct",
-          "Nov",
-          "Dec",
-          "Jan",
-          "Feb",
-          "Mar",
-        ],
-        position: "top",
-        axisBorder: {
-          show: false,
-        },
-        axisTicks: {
-          show: false,
-        },
-        crosshairs: {
-          show: false,
-        },
-        tooltip: {
-          enabled: false,
-        },
-      },
-      yaxis: {
-        show: false,
-        axisBorder: {
-          show: false,
-        },
-        axisTicks: {
-          show: false,
-          background: labelColor,
-        },
-        labels: {
-          show: false,
-          formatter: function (val) {
-            return val + "%";
-          },
-        },
-      },
-    };
+    const chartRef = ref<typeof VueApexCharts | null>(null);
+    const chart = ref<ApexOptions>({});
+    const store = useThemeStore();
 
     const series = [
       {
@@ -158,10 +71,124 @@ export default defineComponent({
       },
     ];
 
+    const themeMode = computed(() => {
+      return store.mode;
+    });
+
+    onBeforeMount(() => {
+      Object.assign(chart.value, chartOptions(props.chartHeight));
+    });
+
+    const refreshChart = () => {
+      if (!chartRef.value) {
+        return;
+      }
+
+      chartRef.value.updateOptions(chartOptions(props.chartHeight));
+    };
+
+    watch(themeMode, () => {
+      refreshChart();
+    });
+
     return {
+      chart,
       series,
-      chartOptions,
+      chartRef,
+      refreshChart,
     };
   },
 });
+
+const chartOptions = (chartHeight: string = "auto"): ApexOptions => {
+  return {
+    chart: {
+      fontFamily: "inherit",
+      height: chartHeight,
+      type: "bar",
+      toolbar: {
+        show: false,
+      },
+    },
+    grid: {
+      show: false,
+      padding: {
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+      },
+    },
+    colors: ["#ffffff"],
+    plotOptions: {
+      bar: {
+        dataLabels: {
+          position: "top", // top, center, bottom
+        },
+        columnWidth: "20%",
+      },
+    },
+    dataLabels: {
+      enabled: false,
+      formatter: function (val) {
+        return val + "%";
+      },
+      offsetY: -20,
+      style: {
+        fontSize: "12px",
+        colors: ["#304758"],
+      },
+    },
+    xaxis: {
+      labels: {
+        show: false,
+      },
+      categories: [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec",
+        "Jan",
+        "Feb",
+        "Mar",
+      ],
+      position: "top",
+      axisBorder: {
+        show: false,
+      },
+      axisTicks: {
+        show: false,
+      },
+      crosshairs: {
+        show: false,
+      },
+      tooltip: {
+        enabled: false,
+      },
+    },
+    yaxis: {
+      show: false,
+      axisBorder: {
+        show: false,
+      },
+      axisTicks: {
+        show: false,
+      },
+      labels: {
+        show: false,
+        formatter: function (val) {
+          return val + "%";
+        },
+      },
+    },
+  };
+};
 </script>

@@ -2,7 +2,7 @@
   <!--begin::Mixed Widget 12-->
   <div
     :class="widgetClasses"
-    class="card"
+    class="card theme-dark-bg-body"
     :style="`background-color: ${widgetColor}`"
   >
     <!--begin::Body-->
@@ -10,15 +10,16 @@
       <!--begin::Wrapper-->
       <div class="d-flex flex-column flex-grow-1">
         <!--begin::Title-->
-        <a href="#" class="text-dark text-hover-primary fw-bolder fs-3"
+        <a href="#" class="text-gray-900 text-hover-primary fw-bold fs-3"
           >Earnings</a
         >
         <!--end::Title-->
 
         <!--begin::Chart-->
         <apexchart
+          ref="chartRef"
           class="mixed-widget-13-chart"
-          :options="chartOptions"
+          :options="chart"
           :series="series"
           :height="chartHeight"
           type="area"
@@ -30,15 +31,15 @@
       <!--begin::Stats-->
       <div class="pt-5">
         <!--begin::Symbol-->
-        <span class="text-dark fw-bolder fs-2x lh-0">$</span>
+        <span class="text-gray-900 fw-bold fs-2x lh-0">$</span>
         <!--end::Symbol-->
 
         <!--begin::Number-->
-        <span class="text-dark fw-bolder fs-3x me-2 lh-0">560</span>
+        <span class="text-gray-900 fw-bold fs-3x me-2 lh-0">560</span>
         <!--end::Number-->
 
         <!--begin::Text-->
-        <span class="text-dark fw-bolder fs-6 lh-0">+ 28% this week</span>
+        <span class="text-gray-900 fw-bold fs-6 lh-0">+ 28% this week</span>
         <!--end::Text-->
       </div>
       <!--end::Stats-->
@@ -49,8 +50,12 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from "vue";
+import { getAssetPath } from "@/core/helpers/assets";
+import { computed, defineComponent, onBeforeMount, ref, watch } from "vue";
 import { getCSSVariableValue } from "@/assets/ts/_utils";
+import type VueApexCharts from "vue3-apexcharts";
+import type { ApexOptions } from "apexcharts";
+import { useThemeStore } from "@/stores/theme";
 
 export default defineComponent({
   name: "widget-12",
@@ -60,131 +65,9 @@ export default defineComponent({
     chartHeight: String,
   },
   setup(props) {
-    const labelColor = getCSSVariableValue("--bs-" + "gray-800");
-    const strokeColor = getCSSVariableValue("--bs-" + "gray-300");
-
-    const chartOptions = {
-      grid: {
-        show: false,
-        padding: {
-          top: 0,
-          bottom: 0,
-          left: 0,
-          right: 0,
-        },
-      },
-      chart: {
-        fontFamily: "inherit",
-        type: "area",
-        height: props.chartHeight,
-        toolbar: {
-          show: false,
-        },
-        zoom: {
-          enabled: false,
-        },
-        sparkline: {
-          enabled: true,
-        },
-      },
-      plotOptions: {},
-      legend: {
-        show: false,
-      },
-      dataLabels: {
-        enabled: false,
-      },
-      fill: {
-        type: "gradient",
-        gradient: {
-          opacityFrom: 0.4,
-          opacityTo: 0,
-          stops: [20, 120, 120, 120],
-        },
-      },
-      stroke: {
-        curve: "smooth",
-        show: true,
-        width: 3,
-        colors: ["#FFFFFF"],
-      },
-      xaxis: {
-        categories: ["Feb", "Mar", "Apr", "May", "Jun", "Jul"],
-        axisBorder: {
-          show: false,
-        },
-        axisTicks: {
-          show: false,
-        },
-        labels: {
-          show: false,
-          style: {
-            colors: labelColor,
-            fontSize: "12px",
-          },
-        },
-        crosshairs: {
-          show: false,
-          position: "front",
-          stroke: {
-            color: strokeColor,
-            width: 1,
-            dashArray: 3,
-          },
-        },
-        tooltip: {
-          enabled: false,
-        },
-      },
-      yaxis: {
-        min: 0,
-        max: 60,
-        labels: {
-          show: false,
-          style: {
-            colors: labelColor,
-            fontSize: "12px",
-          },
-        },
-      },
-      states: {
-        normal: {
-          filter: {
-            type: "none",
-            value: 0,
-          },
-        },
-        hover: {
-          filter: {
-            type: "none",
-            value: 0,
-          },
-        },
-        active: {
-          allowMultipleDataPointsSelection: false,
-          filter: {
-            type: "none",
-            value: 0,
-          },
-        },
-      },
-      tooltip: {
-        style: {
-          fontSize: "12px",
-        },
-        y: {
-          formatter: function (val) {
-            return "$" + val + " thousands";
-          },
-        },
-      },
-      colors: ["#ffffff"],
-      markers: {
-        colors: [labelColor],
-        strokeColor: [strokeColor],
-        strokeWidth: 3,
-      },
-    };
+    const chartRef = ref<typeof VueApexCharts | null>(null);
+    const chart = ref<ApexOptions>({});
+    const store = useThemeStore();
 
     const series = [
       {
@@ -193,10 +76,161 @@ export default defineComponent({
       },
     ];
 
+    const themeMode = computed(() => {
+      return store.mode;
+    });
+
+    onBeforeMount(() => {
+      Object.assign(chart.value, chartOptions(props.chartHeight));
+    });
+
+    const refreshChart = () => {
+      if (!chartRef.value) {
+        return;
+      }
+
+      chartRef.value.updateOptions(chartOptions(props.chartHeight));
+    };
+
+    watch(themeMode, () => {
+      refreshChart();
+    });
+
     return {
+      chart,
       series,
-      chartOptions,
+      chartRef,
+      refreshChart,
+      getAssetPath,
     };
   },
 });
+
+const chartOptions = (chartHeight: string = "auto"): ApexOptions => {
+  const labelColor = getCSSVariableValue("--bs-gray-800");
+  const strokeColor = getCSSVariableValue("--bs-gray-300");
+
+  return {
+    grid: {
+      show: false,
+      padding: {
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+      },
+    },
+    chart: {
+      fontFamily: "inherit",
+      type: "area",
+      height: chartHeight,
+      toolbar: {
+        show: false,
+      },
+      zoom: {
+        enabled: false,
+      },
+      sparkline: {
+        enabled: true,
+      },
+    },
+    plotOptions: {},
+    legend: {
+      show: false,
+    },
+    dataLabels: {
+      enabled: false,
+    },
+    fill: {
+      type: "gradient",
+      gradient: {
+        opacityFrom: 0.4,
+        opacityTo: 0,
+        stops: [20, 120, 120, 120],
+      },
+    },
+    stroke: {
+      curve: "smooth",
+      show: true,
+      width: 3,
+      colors: ["#FFFFFF"],
+    },
+    xaxis: {
+      categories: ["Feb", "Mar", "Apr", "May", "Jun", "Jul"],
+      axisBorder: {
+        show: false,
+      },
+      axisTicks: {
+        show: false,
+      },
+      labels: {
+        show: false,
+        style: {
+          colors: labelColor,
+          fontSize: "12px",
+        },
+      },
+      crosshairs: {
+        show: false,
+        position: "front",
+        stroke: {
+          color: strokeColor,
+          width: 1,
+          dashArray: 3,
+        },
+      },
+      tooltip: {
+        enabled: false,
+      },
+    },
+    yaxis: {
+      min: 0,
+      max: 60,
+      labels: {
+        show: false,
+        style: {
+          colors: labelColor,
+          fontSize: "12px",
+        },
+      },
+    },
+    states: {
+      normal: {
+        filter: {
+          type: "none",
+          value: 0,
+        },
+      },
+      hover: {
+        filter: {
+          type: "none",
+          value: 0,
+        },
+      },
+      active: {
+        allowMultipleDataPointsSelection: false,
+        filter: {
+          type: "none",
+          value: 0,
+        },
+      },
+    },
+    tooltip: {
+      style: {
+        fontSize: "12px",
+      },
+      y: {
+        formatter: function (val) {
+          return "$" + val + " thousands";
+        },
+      },
+    },
+    colors: ["#ffffff"],
+    markers: {
+      colors: [labelColor],
+      strokeColors: [strokeColor],
+      strokeWidth: 3,
+    },
+  };
+};
 </script>
