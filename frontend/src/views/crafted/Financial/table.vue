@@ -32,7 +32,31 @@ import ChartsWidget2 from "@/components/widgets/charts/Widget2.vue";
 import { setCurrentPageBreadcrumbs } from "@/core/helpers/breadcrumb";
 import { MenuComponent } from "@/assets/ts/components";
 import MixedWidget1 from "@/components/widgets/mixed/Widget1.vue";
+import axios from "axios";
 
+axios ({
+  method:'GET',
+  url:'http://localhost:8081/stock_data/000001',
+  headers: {
+    Accept: 'application/json'
+  },
+  data:{}
+})
+    .then(response => {
+      console.log(response.data);  // 处理 JSON 响应数据
+    })
+    .catch(error => {
+      if (error.response) {
+        // 请求已发送，服务器返回错误响应
+        console.error(error.response.status);
+      } else if (error.request) {
+        // 请求已发送，但未收到响应
+        console.error('No response received');
+      } else {
+        // 其他错误
+        console.error('Error:', error.message);
+      }
+    });
 export default defineComponent({
   name: "widgets-chart",
   components: {

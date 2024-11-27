@@ -14,4 +14,7 @@ public class StockDataBaseService {
     public List<Stock> getRecord(){
         return stockDataBaseMapper.findAll();
     }
+    public List<Stock> getRecordByStockNumber(String StockNumber){
+        return stockDataBaseMapper.findStockNumber(StockNumber);
+    }
 }
