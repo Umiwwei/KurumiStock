@@ -19,32 +19,54 @@
   <!--end::Input group-->
   <!--begin::Row-->
   <div class="row g-5 g-xl-8">
-    <div class="col-xl-6">
-      <ChartsWidget3 widget-classes="card-xl-stretch mb-xl-8"></ChartsWidget3>
+    <div class="col-xl-8">
+      <chart-line widget-classes="card-xl-stretch mb-xl-8"
+      :input-series="chartData"
+      ></chart-line>
     </div>
-    <div class="col-xl-6">
-      <ChartsWidget4 widget-classes="card-xl-stretch mb-xl-8"></ChartsWidget4>
+    <div class="col-xl-4">
+      <user-data-table
+        widget-classes="card-xl-stretch mb-xl-8"
+        widget-color="primary"
+      ></user-data-table>
     </div>
   </div>
   <!--end::Row-->
+  <div class="row g-5 g-xl-8">
+    <div class="col-xl-4">
+      <stock-data-overview
+        widget-classes="card-xl-stretch mb-xl-8"
+        widget-color="primary"
+      ></stock-data-overview>
+    </div>
+
+  </div>
 </template>
 
 <script lang="ts">
 import { defineComponent, ref } from "vue";
-import ChartsWidget3 from "@/components/widgets/charts/Widget3.vue";
-import ChartsWidget4 from "@/components/widgets/charts/Widget4.vue";
+import ChartLine from "@/components/widgets/charts/FinancialWidget1.vue";
 import axios from "axios";
-
+import UserDataTable from "@/components/widgets/chaRts/FinancialWidget3.vue";
+import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue"
 export default defineComponent({
   name: "widgets-chart",
   components: {
-    ChartsWidget3,
-    ChartsWidget4,
+    UserDataTable,
+    ChartLine,
+    StockDataOverview,
   },
   setup() {
+    let chartData=ref([
+      {
+        name: "close price",
+        data: [
+
+        ],
+      },
+    ]);
     // 创建一个响应式数据来存储股票代码
     const stockNumber = ref("");
-
     // query 函数
     const query = () => {
       if (stockNumber.value) {
@@ -53,17 +75,29 @@ export default defineComponent({
         axios.get(url)
           .then(res=>{
             console.log(res);
+            //对数据进行转化，转化为表格的数据格式
+            let records=res.data;
+            let datas=[];
+            for(let i in records){
+              let point=[]
+              point.push(new Date(records[i].get_time).getTime());
+              point.push(+records[i].close_price);
+              datas.push(point);
+            }
+            chartData.value[0].data=datas;
+            console.log(chartData);
           })
           .catch(err=>{
             console.log((err));
           })
-        // 这里可以添加实际的查询逻辑，例如 API 请求
+
       } else {
         alert("请输入股票代码");
       }
     };
 
     return {
+      chartData,
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
       query, // 将 query 方法暴露给模板
     };

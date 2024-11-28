@@ -45,7 +45,7 @@
     <!--begin::Body-->
     <div class="card-body">
       <!--begin::Chart-->
-      <apexchart type="area" :options="options" :series="series"></apexchart>
+      <apexchart type="area" :options="options" :series="inputSeries"></apexchart>
       <!--end::Chart-->
     </div>
     <!--end::Body-->
@@ -54,7 +54,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from "vue";
+import { defineComponent, type PropType } from "vue";
 import { getCSSVariableValue } from "@/assets/ts/_utils";
 
 
@@ -62,6 +62,9 @@ export default defineComponent({
   name: "widget-1",
   props: {
     widgetClasses: String,
+    inputSeries:{
+      type:Array as PropType<{name:string,data:[number,number]}>,
+    }
   },
   components: {},
   setup() {
@@ -96,8 +99,9 @@ export default defineComponent({
         width: 3,
         colors: [baseColor],
       },
+
       xaxis: {
-        categories: ["Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"],
+        type:"datetime",
         axisBorder: {
           show: false,
         },
@@ -157,7 +161,7 @@ export default defineComponent({
         },
         y: {
           formatter: function (val) {
-            return "$" + val + " thousands";
+            return "闭盘价格" + val + " 元";
           },
         },
       },
@@ -176,17 +180,8 @@ export default defineComponent({
         strokeWidth: 3,
       },
     };
-
-    const series = [
-      {
-        name: "Net Profit",
-        data: [30, 40, 40, 90, 90, 70, 70],
-      },
-    ];
-
     return {
       options,
-      series,
     };
   },
 });
