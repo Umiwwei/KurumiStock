@@ -21,7 +21,7 @@
   <div class="row g-5 g-xl-8">
     <div class="col-xl-8">
       <chart-line widget-classes="card-xl-stretch mb-xl-8"
-      :input-series="chartData"
+      :input-series="chartLineData"
       ></chart-line>
     </div>
     <div class="col-xl-4">
@@ -33,6 +33,12 @@
   </div>
   <!--end::Row-->
   <div class="row g-5 g-xl-8">
+    <div class="col-xl-8">
+      <chart-candle-stick
+        widget-classes="card-xl-tretch mb-xl-8"
+        :input-series="chartCandleData"
+        ></chart-candle-stick>
+    </div>
     <div class="col-xl-4">
       <stock-data-overview
         widget-classes="card-xl-stretch mb-xl-8"
@@ -49,55 +55,87 @@ import ChartLine from "@/components/widgets/charts/FinancialWidget1.vue";
 import axios from "axios";
 import UserDataTable from "@/components/widgets/chaRts/FinancialWidget3.vue";
 import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue"
+import ChartCandleStick from"@/components/widgets/charts/FinancialWidget4.vue"
 export default defineComponent({
   name: "widgets-chart",
   components: {
     UserDataTable,
     ChartLine,
     StockDataOverview,
+    ChartCandleStick,
   },
   setup() {
-    let chartData=ref([
+    let chartLineData=ref([
       {
         name: "close price",
-        data: [
-
-        ],
+        data: [],
+      },
+    ]);
+    let chartCandleData=ref([
+      {
+        data:[]
       },
     ]);
     // 创建一个响应式数据来存储股票代码
     const stockNumber = ref("");
+    // 将数据转化为折线图形式
+    let changeToLine=function(records){
+      let datas=[];
+      for(let i in records){
+        let point=[]
+        point.push(new Date(records[i].get_time).getTime());
+        point.push(+records[i].close_price);
+        datas.push(point);
+      }
+      chartLineData.value[0].data=datas;
+      console.log("line data :"+JSON.stringify(chartLineData.value));
+    }
+    let changeToCandle=function(records){
+      let datas=[];
+      for(let i in records){
+        let point={};
+        point.x=new Date(records[i].get_time).getTime();
+        let yArray=[];
+        yArray.push(records[i].open_price);
+        yArray.push(records[i].highest_price);
+        yArray.push(records[i].lowest_price);
+        yArray.push(records[i].close_price);
+        point.y=yArray;
+        datas.push(point);
+      }
+      chartCandleData.value[0].data=datas;
+      console.log("candlestick data:"+JSON.stringify(chartCandleData.value));
+    }
+    let getStockHistory=function(num){
+      console.log(`查询股票代码: ${num}`);
+      let url="/stock_data/" + num;
+      axios.get(url)
+        .then(res=>{
+          console.log("response:"+res);
+          //对数据进行转化，转化为折线图的数据格式
+          let records=res.data;
+          changeToLine(records);
+          changeToCandle(records);
+        })
+        .catch(err=>{
+          console.log((err));
+        })
+    }
+
     // query 函数
     const query = () => {
       if (stockNumber.value) {
-        console.log(`查询股票代码: ${stockNumber.value}`);
-        let url="/stock_data/" + stockNumber.value;
-        axios.get(url)
-          .then(res=>{
-            console.log(res);
-            //对数据进行转化，转化为表格的数据格式
-            let records=res.data;
-            let datas=[];
-            for(let i in records){
-              let point=[]
-              point.push(new Date(records[i].get_time).getTime());
-              point.push(+records[i].close_price);
-              datas.push(point);
-            }
-            chartData.value[0].data=datas;
-            console.log(chartData);
-          })
-          .catch(err=>{
-            console.log((err));
-          })
-
+        getStockHistory(stockNumber.value)
       } else {
         alert("请输入股票代码");
       }
     };
-
+    if(chartLineData.value[0].data.length==0){
+      getStockHistory("000001");
+    }
     return {
-      chartData,
+      chartLineData,
+      chartCandleData,
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
       query, // 将 query 方法暴露给模板
     };
