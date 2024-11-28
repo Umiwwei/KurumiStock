@@ -1,4 +1,23 @@
 <template>
+  <!--begin::Alert 股票代码-->
+  <div id="alert_stock_number"  class="alert alert-primary d-flex align-items-center p-5" v-if="alert_appear">
+    <!--begin::Icon-->
+    <i class="ki-duotone ki-shield-tick fs-2hx text-success me-4"><span class="path1"></span><span class="path2"></span></i>
+    <!--end::Icon-->
+
+    <!--begin::Wrapper-->
+    <div class="d-flex flex-column">
+      <!--begin::Title-->
+      <h4 class="mb-1 text-dark">提示</h4>
+      <!--end::Title-->
+
+      <!--begin::Content-->
+      <span>请输入股票代码!!!</span>
+      <!--end::Content-->
+    </div>
+    <!--end::Wrapper-->
+  </div>
+  <!--end::Alert-->
   <div class="row g-5 g-xl-8">
     <div class="col-xl-8"></div>
     <!-- 查询相应的股票代码信息 -->
@@ -47,6 +66,7 @@
     </div>
 
   </div>
+
 </template>
 
 <script lang="ts">
@@ -54,8 +74,8 @@ import { defineComponent, ref } from "vue";
 import ChartLine from "@/components/widgets/charts/FinancialWidget1.vue";
 import axios from "axios";
 import UserDataTable from "@/components/widgets/chaRts/FinancialWidget3.vue";
-import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue"
-import ChartCandleStick from"@/components/widgets/charts/FinancialWidget4.vue"
+import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue";
+import ChartCandleStick from"@/components/widgets/charts/FinancialWidget4.vue";
 export default defineComponent({
   name: "widgets-chart",
   components: {
@@ -76,6 +96,7 @@ export default defineComponent({
         data:[]
       },
     ]);
+    let alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
     const stockNumber = ref("");
     // 将数据转化为折线图形式
@@ -121,19 +142,23 @@ export default defineComponent({
           console.log((err));
         })
     }
-
     // query 函数
     const query = () => {
       if (stockNumber.value) {
+        alert_appear.value=false;
         getStockHistory(stockNumber.value)
       } else {
-        alert("请输入股票代码");
+        alert_appear.value=true;//显示alert
+        setTimeout(() => {
+          alert_appear.value = false; // 5秒后将 alert 置为 false
+        }, 4000); // 延迟4秒
       }
     };
     if(chartLineData.value[0].data.length==0){
       getStockHistory("000001");
     }
     return {
+      alert_appear,
       chartLineData,
       chartCandleData,
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
