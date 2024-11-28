@@ -352,14 +352,13 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
-        path:"/crafted/financial/chat",
-        name: "widgets-financial_chat",
-        component:()=>import("@/views/crafted/Financial/chat.vue")
-      },
-      {
-        path:"/crafted/financial/table",
-        name: "widgets-financial_table",
-        component:()=>import("@/views/crafted/Financial/table.vue")
+        path:"/crafted/Financial/table",
+        name:"financial-table",
+        component:()=>import("@/views/crafted/Financial/Table.vue"),
+        meta:{
+          pageTitle: "Financial",
+          breadcrumbs: ["Crafted","Financial"],
+        }
       },
       {
         path: "/crafted/widgets/lists",

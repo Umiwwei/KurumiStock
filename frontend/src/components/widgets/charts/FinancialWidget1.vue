@@ -56,7 +56,6 @@
 <script lang="ts">
 import { defineComponent } from "vue";
 import { getCSSVariableValue } from "@/assets/ts/_utils";
-import axios from "axios";
 
 
 export default defineComponent({

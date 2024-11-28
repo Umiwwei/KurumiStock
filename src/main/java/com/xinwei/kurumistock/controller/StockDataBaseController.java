@@ -3,11 +3,11 @@ package com.xinwei.kurumistock.controller;
 import com.xinwei.kurumistock.model.Stock;
 import com.xinwei.kurumistock.service.StockDataBaseService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
+
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-@CrossOrigin(origins = "http://localhost:8081")
+@CrossOrigin(origins = "http://localhost:5173")
 @RestController
 @RequestMapping("/stock_data")
 public class StockDataBaseController {

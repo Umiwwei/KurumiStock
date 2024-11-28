@@ -197,13 +197,13 @@ const MainMenuConfig: Array<MenuItem> = [
       },
       {
         sectionTitle: "Financial",
-        route: "/FinancialTable",
+        route: "/Financial",
         keenthemesIcon: "element-7",
         bootstrapIcon: "bi-layers",
         sub:[
           {
-            heading: "charts",
-            route: "/crafted/FinancialTable"
+            heading: "table",
+            route: "/crafted/Financial/table"
           }
         ],
       },
