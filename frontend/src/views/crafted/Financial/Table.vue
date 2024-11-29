@@ -1,4 +1,5 @@
 <template>
+
   <!--begin::Alert 股票代码-->
   <div id="alert_stock_number"  class="alert alert-primary d-flex align-items-center p-5" v-if="alert_appear">
     <!--begin::Icon-->
@@ -8,7 +9,6 @@
     <!--begin::Wrapper-->
     <div class="d-flex flex-column">
       <!--begin::Title-->
-      <h4 class="mb-1 text-dark">提示</h4>
       <!--end::Title-->
 
       <!--begin::Content-->
@@ -30,7 +30,7 @@
       <!--end::Input group-->
     </div>
     <div class="col-xl-2">
-      <a href="#" class="btn btn-light-primary" @click="query">查询</a>
+      <a href="#" class="btn btn-light-primary hover-scale" @click="query">查询</a>
     </div>
   </div>
   <!--begin::Input group-->
@@ -39,33 +39,74 @@
   <!--begin::Row-->
   <div class="row g-5 g-xl-8">
     <div class="col-xl-8">
-      <chart-line widget-classes="card-xl-stretch mb-xl-8"
-      :input-series="chartLineData"
-      ></chart-line>
+      <!-- linkTable begin     -->
+      <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
+        <li class="nav-item">
+          <a class="nav-link active" data-bs-toggle="tab" href="#kt_tab_pane_1">折线图</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_2">K线图</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_3">Link 3</a>
+        </li>
+      </ul>
+
+      <div class="tab-content" id="myTabContent">
+        <div class="tab-pane fade show active" id="kt_tab_pane_1" role="tabpanel">
+          <chart-line widget-classes="card-xl-stretch mb-xl-8"
+                      :input-series="chartLineData"
+          ></chart-line>
+        </div>
+        <div class="tab-pane fade" id="kt_tab_pane_2" role="tabpanel">
+          <chart-candle-stick
+            widget-classes="card-xl-tretch mb-xl-8"
+            :input-series="chartCandleData"
+          ></chart-candle-stick>
+        </div>
+        <div class="tab-pane fade" id="kt_tab_pane_3" role="tabpanel">
+          ...
+        </div>
+      </div>
+      <!--      LinkTable end-->
+
     </div>
     <div class="col-xl-4">
-      <user-data-table
-        widget-classes="card-xl-stretch mb-xl-8"
-        widget-color="primary"
-      ></user-data-table>
+      <!-- linkTable begin     -->
+      <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
+        <li class="nav-item">
+          <a class="nav-link active" data-bs-toggle="tab" href="#kt_tab_pane_overview_1">资产</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_2">股票概览</a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_3">Link 3</a>
+        </li>
+      </ul>
+
+      <div class="tab-content" id="myTabContent">
+        <div class="tab-pane fade show active" id="kt_tab_pane_overview_1" role="tabpanel">
+          <user-data-table
+            widget-classes="card-xl-stretch mb-xl-8"
+            widget-color="primary"
+          ></user-data-table>
+        </div>
+        <div class="tab-pane fade" id="kt_tab_pane_overview_2" role="tabpanel">
+          <stock-data-overview
+            widget-classes="card-xl-stretch mb-xl-8"
+            widget-color="primary"
+          ></stock-data-overview>
+        </div>
+        <div class="tab-pane fade" id="kt_tab_pane_overview_3" role="tabpanel">
+          ...
+        </div>
+      </div>
+      <!--      LinkTable end-->
     </div>
   </div>
   <!--end::Row-->
-  <div class="row g-5 g-xl-8">
-    <div class="col-xl-8">
-      <chart-candle-stick
-        widget-classes="card-xl-tretch mb-xl-8"
-        :input-series="chartCandleData"
-        ></chart-candle-stick>
-    </div>
-    <div class="col-xl-4">
-      <stock-data-overview
-        widget-classes="card-xl-stretch mb-xl-8"
-        widget-color="primary"
-      ></stock-data-overview>
-    </div>
 
-  </div>
 
 </template>
 
