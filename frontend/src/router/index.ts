@@ -361,6 +361,15 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path:"/crafted/Financial/chat",
+        name:"financial-chat",
+        component:()=>import("@/views/crafted/Financial/Chat.vue"),
+        meta:{
+          pageTitle: "Financial",
+          breadcrumbs: ["Crafted","Financial"],
+        }
+      },
+      {
         path: "/crafted/widgets/lists",
         name: "widgets-list",
         component: () => import("@/views/crafted/widgets/Lists.vue"),

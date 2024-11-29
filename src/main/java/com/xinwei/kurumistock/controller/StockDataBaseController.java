@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.Stock;
+import com.xinwei.kurumistock.model.StockInfo;
 import com.xinwei.kurumistock.service.StockDataBaseService;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -19,7 +20,10 @@ public class StockDataBaseController {
     }
     @RequestMapping("/{stock_number}")
     public List<Stock> getByStockNumber(@PathVariable String stock_number) {
-        System.out.println("收到");
         return stockDataBaseService.getRecordByStockNumber(stock_number);
+    }
+    @RequestMapping("/info/{stock_number}")
+    public List<StockInfo> getStockInfo(@PathVariable String stock_number) {
+        return stockDataBaseService.getInfoByStockNumber(stock_number);
     }
 }

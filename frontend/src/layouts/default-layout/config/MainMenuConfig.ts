@@ -204,6 +204,10 @@ const MainMenuConfig: Array<MenuItem> = [
           {
             heading: "table",
             route: "/crafted/Financial/table"
+          },
+          {
+            heading: "chat",
+            route:"/crafted/Financial/chat"
           }
         ],
       },

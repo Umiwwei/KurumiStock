@@ -4,41 +4,11 @@
     <!--begin::Header-->
     <div class="card-header border-0 pt-5">
       <h3 class="card-title align-items-start flex-column">
-        <span class="card-label fw-bolder fs-3 mb-1">Recent Transactions</span>
+        <span class="card-label fw-bolder fs-3 mb-1">股票名称:{{stockName}}</span>
 
-        <span class="text-muted fw-bold fs-7">More than 1000 new records</span>
+        <span class="text-muted fw-bold fs-7">股票代码:{{stockNumber}}</span>
       </h3>
 
-      <!--begin::Toolbar-->
-      <div class="card-toolbar" data-kt-buttons="true">
-        <a
-            class="
-            btn btn-sm btn-color-muted btn-active btn-active-primary
-            active
-            px-4
-            me-1
-          "
-            id="kt_charts_widget_3_year_btn"
-        >Year</a
-        >
-
-        <a
-            class="
-            btn btn-sm btn-color-muted btn-active btn-active-primary
-            px-4
-            me-1
-          "
-            id="kt_charts_widget_3_month_btn"
-        >Month</a
-        >
-
-        <a
-            class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4"
-            id="kt_charts_widget_3_week_btn"
-        >Week</a
-        >
-      </div>
-      <!--end::Toolbar-->
     </div>
     <!--end::Header-->
 
@@ -64,7 +34,10 @@ export default defineComponent({
     widgetClasses: String,
     inputSeries:{
       type:Array as PropType<{name:string,data:[number,number]}>,
-    }
+    },
+    stockName:String,
+    stockNumber:String,
+
   },
   components: {},
   setup() {

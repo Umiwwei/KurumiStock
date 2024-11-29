@@ -18,8 +18,51 @@
     <!--end::Wrapper-->
   </div>
   <!--end::Alert-->
+
   <div class="row g-5 g-xl-8">
-    <div class="col-xl-8"></div>
+
+      <div class="col-xl-2">
+        <!--begin::Input group-->
+        <div class="form-floating">
+          <select class="form-select" id="floatingSelect" aria-label="Floating label select example">
+            <option selected>最近两个月</option>
+            <option value="1">最近一周</option>
+            <option value="2">最近一个月</option>
+          </select>
+          <label for="floatingSelect">选择时间段</label>
+        </div>
+        <!--end::Input group-->
+      </div>
+      <div class="col-xl-6 row g-xl-8 g-5">
+        <div class="col-xl-6">
+
+        </div>
+        <div class="col-xl-6">
+          <!--    切换历史与实时-->
+          <a
+            class="
+            btn btn-sm btn-color-muted btn-active btn-active-primary
+            active
+            px-4
+            me-1
+          "
+            id="kt_charts_widget_3_year_btn"
+          >历史数据</a>
+
+          <a
+            class="
+            btn btn-sm btn-color-muted btn-active btn-active-primary
+            px-4
+            me-1
+          "
+            id="kt_charts_widget_3_month_btn"
+          >实时数据</a>
+        </div>
+      </div>
+
+<!--      <div class="col-xl-2">-->
+
+<!--      </div>-->
     <!-- 查询相应的股票代码信息 -->
     <div class="col-xl-2">
       <!--begin::Input group-->
@@ -56,12 +99,17 @@
         <div class="tab-pane fade show active" id="kt_tab_pane_1" role="tabpanel">
           <chart-line widget-classes="card-xl-stretch mb-xl-8"
                       :input-series="chartLineData"
+                      :stock-number="stockNumber"
+                      :stock-name="stockName"
+
           ></chart-line>
         </div>
         <div class="tab-pane fade" id="kt_tab_pane_2" role="tabpanel">
           <chart-candle-stick
             widget-classes="card-xl-tretch mb-xl-8"
             :input-series="chartCandleData"
+            :stock-name="stockName"
+            :stock-number="stockNumber"
           ></chart-candle-stick>
         </div>
         <div class="tab-pane fade" id="kt_tab_pane_3" role="tabpanel">
@@ -139,7 +187,8 @@ export default defineComponent({
     ]);
     let alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
-    const stockNumber = ref("");
+    let stockNumber = ref("");
+    let stockName=ref("");
     // 将数据转化为折线图形式
     let changeToLine=function(records){
       let datas=[];
@@ -176,6 +225,7 @@ export default defineComponent({
           console.log("response:"+res);
           //对数据进行转化，转化为折线图的数据格式
           let records=res.data;
+          stockNumber.value=num;
           changeToLine(records);
           changeToCandle(records);
         })
@@ -183,11 +233,26 @@ export default defineComponent({
           console.log((err));
         })
     }
+    let getStockInfo=function(stock_number){
+      console.log("query stock_info")
+      let url="/stock_data/info/"+stock_number;
+      axios.get(url)
+        .then(res=>{
+          console.log(res);
+          let record=res.data[0];
+          console.log(record);
+          stockName.value=record.stock_name;
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+    }
     // query 函数
     const query = () => {
       if (stockNumber.value) {
         alert_appear.value=false;
-        getStockHistory(stockNumber.value)
+        getStockHistory(stockNumber.value);
+        getStockInfo(stockNumber.value);
       } else {
         alert_appear.value=true;//显示alert
         setTimeout(() => {
@@ -197,8 +262,10 @@ export default defineComponent({
     };
     if(chartLineData.value[0].data.length==0){
       getStockHistory("000001");
+      getStockInfo("000001");
     }
     return {
+      stockName,
       alert_appear,
       chartLineData,
       chartCandleData,
