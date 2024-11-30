@@ -34,7 +34,7 @@
       <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_8">基金</a>
     </li>
     <li class="nav-item">
-      <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_9">Link 3</a>
+      <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_9">期货</a>
     </li>
 
   </ul>
