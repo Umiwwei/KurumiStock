@@ -22,17 +22,17 @@ const MainMenuConfig: Array<MenuItem> = [
     route: "/crafted",
     pages:[
       {
-        sectionTitle: "Financial",
+        sectionTitle: "金融交易系统子模块",
         route: "/Financial",
         keenthemesIcon: "element-7",
         bootstrapIcon: "bi-layers",
         sub:[
           {
-            heading: "table",
+            heading: "数据仓库",
             route: "/crafted/Financial/table"
           },
           {
-            heading: "chat",
+            heading: "客服",
             route:"/crafted/Financial/chat"
           }
         ],

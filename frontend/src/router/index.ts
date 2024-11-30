@@ -356,8 +356,8 @@ const routes: Array<RouteRecordRaw> = [
         name:"financial-table",
         component:()=>import("@/views/crafted/Financial/Table.vue"),
         meta:{
-          pageTitle: "Financial",
-          breadcrumbs: ["Crafted","Financial"],
+          pageTitle: "数据仓库界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
@@ -365,8 +365,8 @@ const routes: Array<RouteRecordRaw> = [
         name:"financial-chat",
         component:()=>import("@/views/crafted/Financial/Chat.vue"),
         meta:{
-          pageTitle: "Financial",
-          breadcrumbs: ["Crafted","Financial"],
+          pageTitle: "客服聊天界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
