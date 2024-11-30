@@ -18,12 +18,25 @@ const MainMenuConfig: Array<MenuItem> = [
     ],
   },
   {
-    heading: "craft",
+    heading: "Hasaci",
     route: "/crafted",
     pages:[
       {
-
-      }
+        sectionTitle: "Financial",
+        route: "/Financial",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "table",
+            route: "/crafted/Financial/table"
+          },
+          {
+            heading: "chat",
+            route:"/crafted/Financial/chat"
+          }
+        ],
+      },
     ]
   }
 ];
