@@ -71,6 +71,12 @@
 			<version>3.0.3</version>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<groupId>org.json</groupId>
+			<artifactId>json</artifactId>
+			<version>20210307</version> <!-- 请使用最新版本 -->
+		</dependency>
+
 	</dependencies>
 
 	<build>

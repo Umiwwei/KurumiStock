@@ -10,7 +10,7 @@
       >
         <!--begin::Heading-->
         <div class="d-flex flex-stack">
-          <h3 class="m-0 text-white fw-bold fs-3">Sales Summary</h3>
+          <h3 class="m-0 text-white fw-bold fs-3">用户的资产</h3>
 
           <div class="ms-1">
             <!--begin::Menu-->
@@ -32,8 +32,8 @@
 
         <!--begin::Balance-->
         <div class="d-flex text-center flex-column text-white pt-8">
-          <span class="fw-semibold fs-7">You Balance</span>
-          <span class="fw-bold fs-2x pt-1">$37,562.00</span>
+          <span class="fw-semibold fs-7">总资产</span>
+          <span class="fw-bold fs-2x pt-1">xxxx</span>
         </div>
         <!--end::Balance-->
       </div>
@@ -123,33 +123,34 @@ export default defineComponent({
   setup() {
     const items = [
       {
+        icon: "rocket",
+        title: "该股票收益",
+        description: "较昨日",
+        stats: "xxx",
+        arrow: "down",
+      },
+      {
         icon: "compass",
-        title: "Sales",
-        description: "100 Regions",
-        stats: "$2,5b",
+        title: "持仓数",
+        description: "较昨日",
+        stats: "xxx",
         arrow: "up",
       },
       {
         icon: "category",
-        title: "Revenue",
-        description: "Quarter 2/3",
-        stats: "$1,7b",
+        title: "今日收入",
+        description: "较昨日",
+        stats: "xx",
         arrow: "down",
       },
       {
         icon: "wifi",
-        title: "Growth",
-        description: "80% Rate",
-        stats: "$8,8m",
+        title: "今日交易次数",
+        description: "较昨日",
+        stats: "xxx",
         arrow: "up",
       },
-      {
-        icon: "rocket",
-        title: "Dispute",
-        description: "3090 Refunds",
-        stats: "$270m",
-        arrow: "down",
-      },
+
     ];
 
     return {

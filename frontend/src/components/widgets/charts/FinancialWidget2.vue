@@ -4,9 +4,9 @@
     <!--begin::Beader-->
     <div class="card-header border-0 py-5">
       <h3 class="card-title align-items-start flex-column">
-        <span class="card-label fw-bold fs-3 mb-1">Sales Overview</span>
+        <span class="card-label fw-bold fs-3 mb-1">股票概况</span>
 
-        <span class="text-muted fw-semibold fs-7">Recent sales statistics</span>
+        <span class="text-muted fw-semibold fs-7">最近两个月</span>
       </h3>
 
       <div class="card-toolbar">
@@ -35,12 +35,12 @@
           <!--begin::Col-->
           <div class="col mr-8">
             <!--begin::Label-->
-            <div class="fs-7 text-muted fw-semibold">Average Sale</div>
+            <div class="fs-7 text-muted fw-semibold">换手率</div>
             <!--end::Label-->
 
             <!--begin::Stat-->
             <div class="d-flex align-items-center">
-              <div class="fs-4 fw-bold">$650</div>
+              <div class="fs-4 fw-bold">xxx</div>
               <KTIcon
                 icon-name="arrow-up"
                 icon-class="fs-5 text-success d-block ms-1"
@@ -53,11 +53,11 @@
           <!--begin::Col-->
           <div class="col">
             <!--begin::Label-->
-            <div class="fs-7 text-muted fw-semibold">Commission</div>
+            <div class="fs-7 text-muted fw-semibold">单价</div>
             <!--end::Label-->
 
             <!--begin::Stat-->
-            <div class="fs-4 fw-bold">$233,600</div>
+            <div class="fs-4 fw-bold">xxx</div>
             <!--end::Stat-->
           </div>
           <!--end::Col-->
@@ -69,11 +69,11 @@
           <!--begin::Col-->
           <div class="col mr-8">
             <!--begin::Label-->
-            <div class="fs-7 text-muted fw-semibold">Annual Taxes 2019</div>
+            <div class="fs-7 text-muted fw-semibold">单日成交额度</div>
             <!--end::Label-->
 
             <!--begin::Stat-->
-            <div class="fs-4 fw-bold">$29,004</div>
+            <div class="fs-4 fw-bold">xxx</div>
             <!--end::Stat-->
           </div>
           <!--end::Col-->
@@ -81,12 +81,12 @@
           <!--begin::Col-->
           <div class="col">
             <!--begin::Label-->
-            <div class="fs-7 text-muted fw-semibold">Annual Income</div>
+            <div class="fs-7 text-muted fw-semibold">价格振幅</div>
             <!--end::Label-->
 
             <!--begin::Stat-->
             <div class="d-flex align-items-center">
-              <div class="fs-4 fw-bold">$1,480,00</div>
+              <div class="fs-4 fw-bold">xxx</div>
               <KTIcon
                 icon-name="arrow-down"
                 icon-class="fs-5 text-danger ms-1"

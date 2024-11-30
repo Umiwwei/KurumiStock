@@ -24,10 +24,10 @@
       <div class="col-xl-2">
         <!--begin::Input group-->
         <div class="form-floating">
-          <select class="form-select" id="floatingSelect" aria-label="Floating label select example">
-            <option selected>最近两个月</option>
-            <option value="1">最近一周</option>
-            <option value="2">最近一个月</option>
+          <select class="form-select" id="TimeSelect" aria-label="Floating label select example" v-model="selectedTime">
+            <option value="2" >最近两个月</option>
+            <option value="0">最近一周</option>
+            <option value="1">最近一个月</option>
           </select>
           <label for="floatingSelect">选择时间段</label>
         </div>
@@ -40,23 +40,23 @@
         <div class="col-xl-6">
           <!--    切换历史与实时-->
           <a
-            class="
-            btn btn-sm btn-color-muted btn-active btn-active-primary
-            active
-            px-4
-            me-1
-          "
+            class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
+            :class="{ active: stockHisOrReal === 'history' }"
             id="kt_charts_widget_3_year_btn"
-          >历史数据</a>
+            @click="stockHisOrReal = 'history'"
+          >
+            历史数据
+          </a>
 
           <a
-            class="
-            btn btn-sm btn-color-muted btn-active btn-active-primary
-            px-4
-            me-1
-          "
+            class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
+            :class="{ active:stockHisOrReal === 'realtime' }"
             id="kt_charts_widget_3_month_btn"
-          >实时数据</a>
+            @click="stockHisOrReal = 'realtime'"
+          >
+            实时数据
+          </a>
+
         </div>
       </div>
 
@@ -189,6 +189,9 @@ export default defineComponent({
     // 创建一个响应式数据来存储股票代码
     let stockNumber = ref("");
     let stockName=ref("");
+    let stockHisOrReal=ref("history");
+    let selectedTime=ref(2);
+    //绑定数据结束
     // 将数据转化为折线图形式
     let changeToLine=function(records){
       let datas=[];
@@ -217,10 +220,28 @@ export default defineComponent({
       chartCandleData.value[0].data=datas;
       console.log("candlestick data:"+JSON.stringify(chartCandleData.value));
     }
+    let addTime=function(data,type){
+      let time;
+      let days=60;
+      if(type=='0'){
+        days=7;
+      }
+      if(type=='1') {
+        days=30;
+      }
+      time=new Date().getTime()
+      time-=days*24*60*60*1000;
+      time =new Date(time);
+      data.beginTime=time;
+      return data;
+    }
     let getStockHistory=function(num){
       console.log(`查询股票代码: ${num}`);
       let url="/stock_data/" + num;
-      axios.get(url)
+      let data={};
+      data=addTime(data,selectedTime.value);
+      console.log(data);
+      axios.post(url,data)
         .then(res=>{
           console.log("response:"+res);
           //对数据进行转化，转化为折线图的数据格式
@@ -265,6 +286,8 @@ export default defineComponent({
       getStockInfo("000001");
     }
     return {
+      selectedTime,
+      stockHisOrReal,
       stockName,
       alert_appear,
       chartLineData,

@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.controller;
 import com.xinwei.kurumistock.model.Stock;
 import com.xinwei.kurumistock.model.StockInfo;
 import com.xinwei.kurumistock.service.StockDataBaseService;
+import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import org.springframework.web.bind.annotation.*;
@@ -18,9 +19,17 @@ public class StockDataBaseController {
     public List<Stock> getStockData() {
     return stockDataBaseService.getRecord();
     }
-    @RequestMapping("/{stock_number}")
+    @GetMapping("/{stock_number}")
     public List<Stock> getByStockNumber(@PathVariable String stock_number) {
+
         return stockDataBaseService.getRecordByStockNumber(stock_number);
+    }
+    @PostMapping("/{stock_number}")
+    public List<Stock> getByStockNumberQuery(@PathVariable String stock_number,
+                                             @RequestBody String body) {
+        System.out.println(body);
+        JSONObject json=new JSONObject(body);
+        return stockDataBaseService.getRecordByStockNumberQuery(stock_number,json);
     }
     @RequestMapping("/info/{stock_number}")
     public List<StockInfo> getStockInfo(@PathVariable String stock_number) {
