@@ -169,6 +169,7 @@ import { useAuthStore, type User } from "@/stores/auth";
 import { useRouter } from "vue-router";
 import Swal from "sweetalert2/dist/sweetalert2.js";
 import * as Yup from "yup";
+import axios from "axios";
 
 export default defineComponent({
   name: "sign-in",
@@ -201,12 +202,15 @@ export default defineComponent({
         // Activate indicator
         submitButton.value.setAttribute("data-kt-indicator", "on");
       }
-
+      console.log("send");
+      axios.get("/users").then(res=>{console.log(res)})
+        .catch(err=>{console.log(err)});
       // Send login request
       // await store.login(values);
       const error = Object.values(store.errors);
 
       if (error.length === 0) {
+
         Swal.fire({
           text: "You have successfully logged in!",
           icon: "success",
