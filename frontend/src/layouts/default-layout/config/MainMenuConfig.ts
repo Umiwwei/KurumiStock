@@ -212,6 +212,22 @@ const MainMenuConfig: Array<MenuItem> = [
         ],
       },
       {
+        sectionTitle: "News",
+        route: "/news",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "table",
+            route: "/news/table"
+          },
+          {
+            heading: "chat",
+            route:"/news/chat"
+          }
+        ],
+      },
+      {
         sectionTitle: "widgets",
         route: "/widgets",
         keenthemesIcon: "element-7",

@@ -37,6 +37,22 @@ const MainMenuConfig: Array<MenuItem> = [
           }
         ],
       },
+      {
+        sectionTitle: "新闻子模块",
+        route: "/news",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "新闻列表",
+            route: "/news/newsTable"
+          },
+          {
+            heading: "RSS订阅管理",
+            route:"/news/rssTable"
+          }
+        ],
+      },
     ]
   }
 ];

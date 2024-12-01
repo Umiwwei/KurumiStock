@@ -369,6 +369,26 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
+
+      {
+        path:"/news/newsTable",
+        name:"financial-table",
+        component:()=>import("@/views/news/newsTable.vue"),
+        meta:{
+          pageTitle: "新闻·KURUMI",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
+      {
+        path:"/news/rssTable",
+        name:"financial-chat",
+        component:()=>import("@/views/news/rssTable.vue"),
+        meta:{
+          pageTitle: "RSS订阅管理·KURUMI",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
+
       {
         path: "/crafted/widgets/lists",
         name: "widgets-list",
