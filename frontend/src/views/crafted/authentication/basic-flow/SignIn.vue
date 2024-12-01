@@ -203,7 +203,7 @@ export default defineComponent({
       }
 
       // Send login request
-      await store.login(values);
+      // await store.login(values);
       const error = Object.values(store.errors);
 
       if (error.length === 0) {

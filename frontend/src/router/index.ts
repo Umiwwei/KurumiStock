@@ -12,7 +12,8 @@ const routes: Array<RouteRecordRaw> = [
     redirect: "/dashboard",
     component: () => import("@/layouts/default-layout/DefaultLayout.vue"),
     meta: {
-      middleware: "auth",
+      // TODO:
+      // middleware: "auth",
     },
     children: [
       {

@@ -34,6 +34,10 @@ const MainMenuConfig: Array<MenuItem> = [
           {
             heading: "客服",
             route:"/crafted/Financial/chat"
+          },
+          {
+            heading: "自选管理",
+            route: "/crafted/Financial/PickStockManagement"
           }
         ],
       },
