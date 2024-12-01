@@ -215,7 +215,7 @@
 import { defineComponent, ref } from "vue";
 import ChartLine from "@/components/widgets/charts/FinancialWidget1.vue";
 import axios from "axios";
-import UserDataTable from "@/components/widgets/chaRts/FinancialWidget3.vue";
+import UserDataTable from "@/components/widgets/charts/FinancialWidget3.vue";
 import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue";
 import ChartCandleStick from"@/components/widgets/charts/FinancialWidget4.vue";
 export default defineComponent({
