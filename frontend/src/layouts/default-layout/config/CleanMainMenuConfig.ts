@@ -29,11 +29,11 @@ const MainMenuConfig: Array<MenuItem> = [
         sub:[
           {
             heading: "数据仓库",
-            route: "/crafted/Financial/table"
+            route: "/exchange/table"
           },
           {
             heading: "客服",
-            route:"/crafted/Financial/chat"
+            route:"/customer/chat"
           }
         ],
       },
