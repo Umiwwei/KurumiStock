@@ -18,7 +18,7 @@ const MainMenuConfig: Array<MenuItem> = [
     ],
   },
   {
-    heading: "Hasaci",
+    heading: "模块列表",
     route: "/crafted",
     pages:[
       {

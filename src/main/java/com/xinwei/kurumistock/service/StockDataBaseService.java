@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.service;
 import com.xinwei.kurumistock.mapper.StockDataBaseMapper;
 import com.xinwei.kurumistock.model.Stock;
 import com.xinwei.kurumistock.model.StockInfo;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -29,7 +30,11 @@ public class StockDataBaseService {
         Map<String,Object> map = new HashMap<>();
         map.put("stockNumber",stockNumber);
         if(json.has("beginTime")){
-            map.put("beginTime",json.getString("beginTime"));
+            try {
+                map.put("beginTime",json.getString("beginTime"));
+            } catch (JSONException e) {
+                throw new RuntimeException(e);
+            }
         }
 
         return stockDataBaseMapper.findStockByParams(map);

@@ -375,7 +375,7 @@ const routes: Array<RouteRecordRaw> = [
         name:"financial-table",
         component:()=>import("@/views/news/newsTable.vue"),
         meta:{
-          pageTitle: "新闻·KURUMI",
+          pageTitle: "新闻",
           breadcrumbs: ["ANON","新闻子模块"],
         }
       },
@@ -384,7 +384,7 @@ const routes: Array<RouteRecordRaw> = [
         name:"financial-chat",
         component:()=>import("@/views/news/rssTable.vue"),
         meta:{
-          pageTitle: "RSS订阅管理·KURUMI",
+          pageTitle: "RSS订阅管理",
           breadcrumbs: ["ANON","新闻子模块"],
         }
       },
