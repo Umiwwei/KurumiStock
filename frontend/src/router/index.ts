@@ -353,18 +353,18 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
-        path:"/crafted/Financial/table",
+        path:"/exchange/table",
         name:"financial-table",
-        component:()=>import("@/views/crafted/Financial/Table.vue"),
+        component:()=>import("@/views/exchange/Table.vue"),
         meta:{
           pageTitle: "数据仓库界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
-        path:"/crafted/Financial/chat",
+        path:"/customer/chat",
         name:"financial-chat",
-        component:()=>import("@/views/crafted/Financial/Chat.vue"),
+        component:()=>import("@/views/customer/Chat.vue"),
         meta:{
           pageTitle: "客服聊天界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
