@@ -24,7 +24,7 @@
               class="form-control form-control-solid px-15"
               name="search"
               value=""
-              placeholder="Search by username or email..."
+              placeholder="搜索"
             />
             <!--end::Input-->
           </form>
@@ -300,9 +300,10 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { computed, defineComponent, ref } from "vue";
 import { useRoute } from "vue-router";
 import Dropdown4 from "@/components/dropdown/Dropdown4.vue";
-import contacts from "@/core/data/contacts";
 import MessageIn from "@/components/messenger-parts/MessageIn.vue";
 import MessageOut from "@/components/messenger-parts/MessageOut.vue";
+import apiService from "@/core/services/ApiService";
+import axios from "axios";
 
 interface KTMessage {
   type: string;
@@ -311,7 +312,13 @@ interface KTMessage {
   time: string;
   text: string;
 }
-
+interface ChatWindow{
+  image?: string;
+  name: string;
+  email: string;
+  time: string;
+  color: string;
+}
 export default defineComponent({
   name: "private-chat",
   components: {
@@ -325,7 +332,13 @@ export default defineComponent({
     const messagesOutRef = ref<null | HTMLElement>(null);
 
     const route = useRoute();
-
+    let contacts=ref<Array<ChatWindow>>([
+      {
+        name: "Melody Macy",
+        email: "melody@altbox.com",
+        time: "1 week",
+        color: "danger",
+      },])
     let messages = ref<Array<KTMessage>>([
       {
         type: "in",
@@ -376,7 +389,70 @@ export default defineComponent({
     ]);
 
     const newMessageText = ref("");
+    const changeToTime=function(send_date){
+      let send_time=new Date(send_date);
+      let now_time=new Date();
 
+      // 计算时间差（毫秒）
+      let time_diff = now_time - send_time;
+
+      // 转换为天数并向下取整
+      let days_diff = Math.floor(time_diff / (1000 * 60 * 60 * 24));
+
+      return days_diff;
+    }
+    const getStaffName = async function(url, object) {
+      try {
+        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        console.log(res);
+        object.email = res.data[0].evaluate;
+        object.name = res.data[0].name;
+        console.log(object);
+      } catch (err) {
+        console.log(err);
+      }
+    }
+    const handleChatWindowData = async function(records) { // 将函数声明为 async
+      let windows = [];
+
+      for (let i of records) { // 使用 for...of 循环更适合异步操作
+        let object = {};
+        console.log(i);
+
+        let begin_time = i.begin_date;
+        object.time = changeToTime(begin_time) + "天前";
+        object.color = "danger";
+        object.name = "hasaci"; // 初始值
+        object.email = "评价:10"; // 初始值
+
+        let employee_number = i.employee_number;
+        let url = "/chat/get_service_staff/" + employee_number;
+        console.log("url:" + url);
+
+        await getStaffName(url, object); // 使用 await 等待异步函数执行完毕
+        console.log(JSON.stringify(object));
+        windows.push(object); // 异步操作完成后再推入 windows 数组
+      }
+
+      contacts.value = windows; // 更新 contacts
+      console.log("contacts after:", JSON.stringify(contacts.value));
+    };
+    const getChatWindowByUserId=function(userid){
+      let url="/chat/get_chat_window/"+userid;
+      console.log(url);
+      apiService.post(url)
+        .then(res=>{
+          console.log(res);
+          let records=res.data;
+          handleChatWindowData(records);
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+    };
+    const getChatMessageByMessageId=function(){
+
+    }
     const addNewMessage = () => {
       if (!newMessageText.value) {
         return;
@@ -416,6 +492,11 @@ export default defineComponent({
       return route.path.indexOf("/group-chat") !== -1;
     });
 
+
+    //执行块
+    getChatWindowByUserId("1");
+
+    console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
       messages,
       messagesRef,

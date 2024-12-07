@@ -9,5 +9,7 @@ import java.util.List;
 @Mapper
 public interface ChatWindowMapper {
     @Select("select * from service")
-    public List<ChatWindow> findAllChatWindow();
+    List<ChatWindow> findAllChatWindow();
+    @Select("select * from service where user_id=#{id}")
+    List<ChatWindow> findChatWindowByUserId(String id);
 }
