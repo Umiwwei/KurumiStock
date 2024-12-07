@@ -326,7 +326,7 @@ export default defineComponent({
 
     const route = useRoute();
 
-    const messages = ref<Array<KTMessage>>([
+    let messages = ref<Array<KTMessage>>([
       {
         type: "in",
         name: "Brian Cox",

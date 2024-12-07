@@ -282,6 +282,7 @@ export default defineComponent({
       if(type=='1') {
         days=30;
       }
+      // days=2564;
       time=new Date().getTime()
       time-=days*24*60*60*1000;
       time =new Date(time);
