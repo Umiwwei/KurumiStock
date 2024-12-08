@@ -68,10 +68,11 @@
                     <a
                       href="#"
                       class="fs-5 fw-bold text-gray-900 text-hover-primary mb-2"
+                      @click="windowId=item;console.log(windowId)"
                       >{{ item.name }}</a
                     >
                     <div class="fw-semibold text-gray-500">
-                      {{ item.email }}
+                      评价:{{ item.email }}
                     </div>
                   </div>
                   <!--end::Details-->
@@ -165,7 +166,7 @@
                 <a
                   href="#"
                   class="fs-4 fw-bold text-gray-900 text-hover-primary me-1 mb-2 lh-1"
-                  >Brian Cox</a
+                  >{{windowId.name}}</a
                 >
 
                 <!--begin::Info-->
@@ -318,6 +319,7 @@ interface ChatWindow{
   email: string;
   time: string;
   color: string;
+  id: string;
 }
 export default defineComponent({
   name: "private-chat",
@@ -330,14 +332,21 @@ export default defineComponent({
     const messagesRef = ref<null | HTMLElement>(null);
     const messagesInRef = ref<null | HTMLElement>(null);
     const messagesOutRef = ref<null | HTMLElement>(null);
-
+    const windowId=ref(      {
+      name: "hasaci",
+      email: "10",
+      time: "1 week",
+      color: "danger",
+      id:"1"
+    });
     const route = useRoute();
     let contacts=ref<Array<ChatWindow>>([
       {
-        name: "Melody Macy",
-        email: "melody@altbox.com",
+        name: "hasaci",
+        email: "10",
         time: "1 week",
         color: "danger",
+        id:"1"
       },])
     let messages = ref<Array<KTMessage>>([
       {
@@ -347,48 +356,18 @@ export default defineComponent({
         time: "5 Hours",
         text: "How likely are you to recommend our company to your friends and family ?",
       },
-      {
-        type: "out",
-        image: getAssetPath("media/avatars/300-1.jpg"),
-        time: "2 Hours",
-        text: "Hey there, we’re just writing to let you know that you’ve been subscribed to a repository on GitHub.",
-      },
-      {
-        type: "in",
-        name: "Brian Cox",
-        image: getAssetPath("media/avatars/300-25.jpg"),
-        time: "2 Hour",
-        text: "Ok, Understood!",
-      },
-      {
-        type: "out",
-        image: getAssetPath("media/avatars/300-1.jpg"),
-        time: "2 Hours",
-        text: "You’ll receive notifications for all issues, pull requests!",
-      },
-      {
-        type: "in",
-        name: "Brian Cox",
-        image: getAssetPath("media/avatars/300-25.jpg"),
-        time: "1 Hour",
-        text: "You can unwatch this repository immediately by clicking here: Keenthemes.com",
-      },
-      {
-        type: "out",
-        image: getAssetPath("media/avatars/300-1.jpg"),
-        time: "4 mins",
-        text: "Most purchased Business courses during this sale!",
-      },
-      {
-        type: "in",
-        name: "Brian Cox",
-        image: getAssetPath("media/avatars/300-25.jpg"),
-        time: "2 mins",
-        text: "Company BBQ to celebrate the last quater achievements and goals. Food and drinks provided",
-      },
     ]);
 
     const newMessageText = ref("");
+    const StrTime=function(D,fmt)
+    {//Date转换为字串表达(D=Date或Date的字串,fmt=格式，目前只支持"yyyy,mm,dd,hh,nn,ss"几个符号)
+      if(String==D.constructor || Number==D.constructor)
+        D=new Date(D);
+      var d=(100000000+10000*D.getFullYear()+100*(D.getMonth()+1)+D.getDate()).toString();
+      var t=(1000000+10000*D.getHours()+100*D.getMinutes()+D.getSeconds()).toString();
+      return fmt.replace("yyyy",d.substr(1,4)).replace("mm",d.substr(5,2)).replace("dd",d.substr(7,2)).replace(
+        "hh",t.substr(1,2)).replace("nn",t.substr(3,2)).replace("ss",t.substr(5,2)).replace("yy",d.substr(3,2));
+    };
     const changeToTime=function(send_date){
       let send_time=new Date(send_date);
       let now_time=new Date();
@@ -424,7 +403,7 @@ export default defineComponent({
         object.color = "danger";
         object.name = "hasaci"; // 初始值
         object.email = "评价:10"; // 初始值
-
+        object.id=i.id;
         let employee_number = i.employee_number;
         let url = "/chat/get_service_staff/" + employee_number;
         console.log("url:" + url);
@@ -432,6 +411,7 @@ export default defineComponent({
         await getStaffName(url, object); // 使用 await 等待异步函数执行完毕
         console.log(JSON.stringify(object));
         windows.push(object); // 异步操作完成后再推入 windows 数组
+        windowId.value=object;
       }
 
       contacts.value = windows; // 更新 contacts
@@ -457,13 +437,28 @@ export default defineComponent({
       if (!newMessageText.value) {
         return;
       }
+
       messages.value.push({
         type: "out",
         image: getAssetPath("media/avatars/300-1.jpg"),
         time: "Just now",
         text: newMessageText.value,
       });
+      let datas={};
+      datas.sender="user";
+      datas.send_time=StrTime(new Date(),"yyyy-mm-dd hh:nn:ss");
 
+      datas.text=newMessageText.value;
+      datas.message_id=windowId.value.id;
+      console.log("add_message_data"+datas);
+      let url="/chat/add_message"
+      axios.post(url,datas)
+        .then(res=>{
+          console.log(res);
+        })
+        .catch(err=>{
+          console.log(err);
+        })
       setTimeout(() => {
         if (messagesRef.value) {
           messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
@@ -471,23 +466,25 @@ export default defineComponent({
       }, 1);
 
       newMessageText.value = "";
-      setTimeout(() => {
-        messages.value.push({
-          type: "in",
-          name: "Ja Morant",
-          image: getAssetPath("media/avatars/300-25.jpg"),
-          time: "Just now",
-          text: "Thank you for your awesome support!",
-        });
-
-        setTimeout(() => {
-          if (messagesRef.value) {
-            messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
-          }
-        }, 1);
-      }, 2000);
+      // setTimeout(() => {
+      //   messages.value.push({
+      //     type: "in",
+      //     name: "Ja Morant",
+      //     image: getAssetPath("media/avatars/300-25.jpg"),
+      //     time: "Just now",
+      //     text: "Thank you for your awesome support!",
+      //   });
+      //
+      //   setTimeout(() => {
+      //     if (messagesRef.value) {
+      //       messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
+      //     }
+      //   }, 1);
+      // }, 2000);
     };
-
+    const get_window_messages=function(){
+      
+    }
     const isGroupChat = computed(() => {
       return route.path.indexOf("/group-chat") !== -1;
     });
@@ -498,6 +495,7 @@ export default defineComponent({
 
     console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
+      windowId,
       messages,
       messagesRef,
       newMessageText,
