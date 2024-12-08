@@ -10,7 +10,7 @@ import java.time.LocalDateTime;
 
 @Data
 @TableName("rss_sources")
-public class RssSource {
+public class RssSources {
     @TableId(type = IdType.AUTO)
     private Integer sourceId;
 

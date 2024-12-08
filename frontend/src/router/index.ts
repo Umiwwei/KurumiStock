@@ -372,19 +372,29 @@ const routes: Array<RouteRecordRaw> = [
 
       {
         path:"/news/newsTable",
-        name:"financial-table",
+        name:"news-table",
         component:()=>import("@/views/news/newsTable.vue"),
         meta:{
           pageTitle: "新闻",
           breadcrumbs: ["ANON","新闻子模块"],
         }
       },
+
       {
-        path:"/news/rssTable",
-        name:"financial-chat",
-        component:()=>import("@/views/news/rssTable.vue"),
+        path:"/news/RssSourcesListing",
+        name:"rsssources-listing",
+        component:()=>import("@/views/news/RssSourcesListing.vue"),
         meta:{
-          pageTitle: "RSS订阅管理",
+          pageTitle: "RSS源列表",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
+      {
+        path:"/news/RssFetchLogsListing",
+        name:"rssfetchlogs-listing",
+        component:()=>import("@/views/news/RssFetchLogsListing.vue"),
+        meta:{
+          pageTitle: "RSS源获取记录",
           breadcrumbs: ["ANON","新闻子模块"],
         }
       },

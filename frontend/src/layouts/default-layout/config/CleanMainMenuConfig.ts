@@ -48,9 +48,13 @@ const MainMenuConfig: Array<MenuItem> = [
             route: "/news/newsTable"
           },
           {
-            heading: "RSS订阅管理",
-            route:"/news/rssTable"
-          }
+            heading: "RSS源列表",
+            route:"/news/RssSourcesListing"
+          },
+          {
+            heading: "RSS获取记录",
+            route:"/news/RssFetchLogsListing"
+          },
         ],
       },
     ]
