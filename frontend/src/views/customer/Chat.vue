@@ -68,7 +68,7 @@
                     <a
                       href="#"
                       class="fs-5 fw-bold text-gray-900 text-hover-primary mb-2"
-                      @click="windowId=item;console.log(windowId)"
+                      @click="windowId=item;console.log(windowId);get_window_messages();"
                       >{{ item.name }}</a
                     >
                     <div class="fw-semibold text-gray-500">
@@ -482,8 +482,37 @@ export default defineComponent({
       //   }, 1);
       // }, 2000);
     };
+    const handleMessage=function(records){
+      let message=[];
+      for(let record of records){
+        let object={};
+        console.log(record);
+        if("user"==record.sender){
+          object.type="out";
+          object.name="you"
+        }
+        else{
+          object.type="in";
+          object.name=windowId.value.name;
+        }
+        object.image=getAssetPath("media/avatars/300-25.jpg");
+        object.time=record.send_time;
+        object.text=record.message;
+        message.push(object);
+      }
+      messages.value=message;
+    }
     const get_window_messages=function(){
-      
+      let url="/chat/get_window_message/"+windowId.value.id;
+      axios.get(url)
+        .then(res=>{
+          console.log(res);
+          handleMessage(res.data);
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+
     }
     const isGroupChat = computed(() => {
       return route.path.indexOf("/group-chat") !== -1;
@@ -492,7 +521,7 @@ export default defineComponent({
 
     //执行块
     getChatWindowByUserId("1");
-
+    get_window_messages();
     console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
       windowId,
@@ -505,6 +534,7 @@ export default defineComponent({
       contacts,
       isGroupChat,
       getAssetPath,
+      get_window_messages,
     };
   },
 });

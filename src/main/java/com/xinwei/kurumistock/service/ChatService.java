@@ -45,5 +45,9 @@ public class ChatService {
             chatMessage.setMessage(json.getString("text"));
         }
         System.out.println(chatMessage.toString());
-        chatMessageMapper.insert(chatMessage);}
+        chatMessageMapper.insert(chatMessage);
+    }
+    public List<ChatMessage> getChatMessageById(String id) {
+        return chatMessageMapper.findByMessage(id);
+    }
 }

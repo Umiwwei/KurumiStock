@@ -28,4 +28,8 @@ public class ChatController {
         JSONObject json=new JSONObject(body);
         chatService.addMessage(json);
     }
+    @RequestMapping("/get_window_message/{message_id}")
+    public List<ChatMessage> getWindowMessage(@PathVariable String message_id) {
+        return chatService.getChatMessageById(message_id);
+    }
 }
