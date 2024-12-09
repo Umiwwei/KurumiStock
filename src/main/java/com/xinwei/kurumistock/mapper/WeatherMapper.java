@@ -13,12 +13,11 @@ public interface WeatherMapper {
     void insertWeather(Weather weather);
 
     @Select("SELECT * FROM weather_data WHERE id = #{id}")
-    @DateTimeFormat(pattern = "yyyy-MM-dd")
     Weather getWeatherById(Long id);
 
-    @Select("SELECT * FROM weather_data WHERE city_name = #{city} AND date = #{date}")
+    @Select("SELECT * FROM weather_data WHERE city_key = #{citykey} AND date = #{date}")
     @DateTimeFormat(pattern = "yyyy-MM-dd")
-    List<Weather> getWeatherByCityAndDate(@Param("city") String city, @Param("date") Date date);
+    List<Weather> getWeatherByCityKeyAndDate(String citykey, Date date);
 
     @Select("SELECT city_key FROM city_info WHERE city_name = #{city}")
     String getKeyByCity(String city);

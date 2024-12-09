@@ -27,7 +27,8 @@ public class WeatherService {
     }
 
     public List<Weather> getWeatherByCityAndDate(String city, Date date) {
-        return weatherMapper.getWeatherByCityAndDate(city, date);
+        String citykey=getKeyByCity(city);
+        return weatherMapper.getWeatherByCityKeyAndDate(citykey, date);
     }
 
     public List<Weather> getWeatherByDate(Date date) {//通过日期

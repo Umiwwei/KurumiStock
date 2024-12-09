@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.ConfigurableTransactionManager;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestTemplate;
 import org.json.JSONObject;
@@ -26,6 +27,8 @@ public class WeatherController {
     @Autowired
     private WeatherService weatherService;
     private final RestTemplate restTemplate; // 依赖注入 RestTemplate
+    @Autowired
+    private ConfigurableTransactionManager configurableTransactionManager;
 
     public WeatherController(WeatherService weatherService, RestTemplate restTemplate) {
         this.weatherService = weatherService;
@@ -44,23 +47,24 @@ public class WeatherController {
 
     @GetMapping("/query")
     public List<Weather> getWeatherByCityAndDate(@RequestParam(value = "city", required = false) String city, @RequestParam(value = "date", required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") Date date) throws ParseException {
-        System.out.println(city);
-        System.out.println(date);
+//        System.out.println(city);
+//        System.out.println(date);
 
         if(city!=null && date==null) {//根据citykey更新
             String key=weatherService.getKeyByCity(city);
             updateWeather(key);
-            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
+//            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
             return weatherService.getWeatherByCityKey(key);
         }
         else if(date!=null && city==null) {
-            System.out.println("city by date:"+weatherService.getWeatherByDate(date));
+//            System.out.println("city by date:"+weatherService.getWeatherByDate(date));
             return weatherService.getWeatherByDate(date);
         }else if(date!=null && city!=null) {
             String key=weatherService.getKeyByCity(city);
             updateWeather(key);
             return weatherService.getWeatherByCityAndDate(city, date);
         }
+        System.out.println("[WeatherController]用户更新记录:"+city+" "+date);
         return weatherService.getAllWeather();
     }
 
@@ -79,7 +83,7 @@ public class WeatherController {
                 String.class
         );
 
-        System.out.println("Json:"+response.getBody());
+//        System.out.println("Json:"+response.getBody());
 
         String externalWeatherData = response.getBody(); // 获取外部接口返回的天气数据
         JSONObject jsonObject = new JSONObject(externalWeatherData);
@@ -87,17 +91,17 @@ public class WeatherController {
         if (externalWeatherData != null) {
             JSONObject cityInfo = jsonObject.getJSONObject("cityInfo");
 
-            System.out.println("cityInfo:"+cityInfo);
+//            System.out.println("cityInfo:"+cityInfo);
 
             weather.setCity_name(cityInfo.getString("city"));
             weather.setCity_key(cityInfo.getString("citykey"));
             weather.setParent(cityInfo.getString("parent"));
 
             JSONObject data = jsonObject.getJSONObject("data");
-            System.out.println("data:"+data);
+//            System.out.println("data:"+data);
 
             JSONArray forecast=data.getJSONArray("forecast");
-            System.out.println("forecast:"+forecast);
+//            System.out.println("forecast:"+forecast);
 
             SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd");
             SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm");
@@ -138,12 +142,14 @@ public class WeatherController {
 
                 weather.setAqi(forecastItem.getInt("aqi"));
 
-                if((weatherService.getWeatherByCityAndDate(weather.getCity_name(),weather.getDate())).isEmpty()){
+                if(!(weatherService.getWeatherByCityAndDate(weather.getCity_name(),weather.getDate())).isEmpty()){
+
                     weatherService.insertWeather(weather);
-//                    System.out.println("插入成功新纪录！");
+
                 }else {
+
                     weatherService.updateWeather(weather);
-//                    System.out.println("更新成功！");
+
                 };
 
             }
@@ -154,7 +160,8 @@ public class WeatherController {
 
     @DeleteMapping("/delete/{id}")
     public boolean deleteWeather(@PathVariable Long id) {
-        System.out.println("delete:"+id);
+//        System.out.println("delete:"+id);
+        System.out.println("[WeatherController]用户删除记录"+id);
         return weatherService.deleteWeather(id);
     }
 }
