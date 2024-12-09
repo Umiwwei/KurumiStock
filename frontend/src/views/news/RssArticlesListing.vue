@@ -1,186 +1,617 @@
-<template>
-  <div class="card">
-    <div class="card-header border-0 pt-6">
-      <div class="card-title">
-        <div class="d-flex align-items-center position-relative my-1">
-          <KTIcon icon-name="magnifier" icon-class="fs-1 position-absolute ms-6" />
-          <input
-              type="text"
-              v-model="search"
-              @input="searchArticles"
-              class="form-control form-control-solid w-250px ps-15"
-              placeholder="搜索文章"
-          />
-        </div>
-      </div>
-      <div class="card-toolbar">
-        <div class="d-flex justify-content-end">
-          <select
-              v-model="selectedCategory"
-              @change="filterArticles"
-              class="form-select form-select-solid w-150px me-3"
-          >
-            <option value="">所有分类</option>
-            <option
-                v-for="category in categories"
-                :key="category"
-                :value="category"
-            >
-              {{ category }}
-            </option>
-          </select>
-          <button
-              type="button"
-              class="btn btn-primary"
-              @click="refreshArticles"
-          >
-            <KTIcon icon-name="refresh" icon-class="fs-2" />
-            刷新
-          </button>
-        </div>
-      </div>
-    </div>
-    <div class="card-body pt-0">
-      <Datatable
-          :data="tableData"
-          :header="tableHeader"
-          :pagination="pagination"
-          @page-change="loadArticles"
-      >
-        <template v-slot:title="{ row: article }">
-          <a @click="showArticleDetail(article)" class="text-hover-primary">
-            {{ article.title }}
-          </a>
-        </template>
-        <template v-slot:category="{ row: article }">
-          {{ article.category }}
-        </template>
-        <template v-slot:author="{ row: article }">
-          {{ article.author }}
-        </template>
-        <template v-slot:publishDate="{ row: article }">
-          {{ formatDate(article.publishDate) }}
-        </template>
-      </Datatable>
-    </div>
-  </div>
+<script setup lang="ts">
+import { ref, onMounted, reactive } from 'vue'
+import { ElMessage, ElMessageBox, ElDialog } from 'element-plus'
+import ApiService from "@/core/services/ApiService"
+import axios from 'axios'
+import { chat,chatStream } from "@/utils/openai"
 
-  <!-- 文章详情模态框 -->
-  <ArticleDetailModal
-      ref="articleDetailModal"
-  />
-</template>
-
-<script lang="ts">
-import { defineComponent, ref, onMounted, computed } from 'vue'
-import Datatable from "@/components/kt-datatable/KTDataTable.vue"
-import ApiService from '@/core/services/ApiService'
-import ArticleDetailModal from './ArticleDetailModal.vue'
-import { formatDate } from '@/core/helpers/date-helper'
-
+enum SentimentAnalysisMethod {
+  Local = 'local',
+  OpenAI = 'openai'
+}
+// RSS文章接口定义
 interface RssArticle {
   articleId: number
+  sourceId: number
   title: string
-  category: string
-  author: string
+  link: string
+  description: string
   publishDate: string
-  content?: string
+  author: string
+  category: string
+  language: string
+}
+//情感分析
+interface SentimentAnalysisResult {
+  sentiment: string
+  score: number
+  details: Array<{label: string, score: number}>
 }
 
-export default defineComponent({
-  name: 'RssArticlesListing',
-  components: {
-    Datatable,
-    ArticleDetailModal
-  },
-  setup() {
-    const tableData = ref<RssArticle[]>([])
-    const search = ref('')
-    const selectedCategory = ref('')
-    const articleDetailModal = ref<InstanceType<typeof ArticleDetailModal> | null>(null)
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
 
-    const pagination = ref({
-      page: 1,
-      pageSize: 10,
-      total: 0
-    })
+// 弹窗状态
+const dialogVisible = ref(false)
+const currentArticle = ref<RssArticle | null>(null)
 
-    const tableHeader = ref([
-      { columnName: "标题", columnLabel: "title", sortEnabled: true },
-      { columnName: "分类", columnLabel: "category", sortEnabled: true },
-      { columnName: "作者", columnLabel: "author", sortEnabled: true },
-      { columnName: "发布时间", columnLabel: "publishDate", sortEnabled: true }
-    ])
+// 摘要和情感分析的状态
+const summaryLoading = ref(false)
+const sentimentLoading = ref(false)
+const articleSummary = ref('')
+const sentimentResult = ref<SentimentAnalysisResult | null>(null)
 
-    const categories = ref<string[]>([])
+// 搜索和过滤状态
+const searchState = reactive({
+  keyword: '',
+  category: '',
+  sourceId: null as number | null
+})
 
-    const loadArticles = async (page = 1) => {
-      try {
-        const params = {
-          page,
-          size: pagination.value.pageSize,
-          category: selectedCategory.value || undefined
-        }
-        const response = await ApiService.query('/rss/articles', { params })
+// 响应式数据
+const articleList = ref<RssArticle[]>([])
+const loading = ref(false)
+const pagination = reactive({
+  currentPage: 1,
+  pageSize: 10,
+  total: 0
+})
 
-        tableData.value = response.records
-        pagination.value.total = response.total
-        pagination.value.page = page
-      } catch (error) {
-        console.error('加载文章失败', error)
+// 生成摘要的方法
+const generateSummary = async () => {
+  if (!currentArticle.value) return
+
+  summaryLoading.value = true
+  try {
+    const messages = [
+      {
+        role: 'system',
+        content: '你是一个专业的文章摘要助手。请简洁准确地总结以下文章的主要内容。'
+      },
+      {
+        role: 'user',
+        content: currentArticle.value.description || ''
       }
-    }
+    ]
 
-    const fetchCategories = async () => {
-      try {
-        const response = await ApiService.query('/rss/stats')
-        categories.value = response.categoryStats.map((item: any) => item.category)
-      } catch (error) {
-        console.error('获取分类失败', error)
-      }
-    }
+    const apiKey = import.meta.env.VITE_OPENAI_API_KEY // 从环境变量获取
+    const summary = await chat(messages, apiKey)
 
-    const showArticleDetail = async (article: RssArticle) => {
-      try {
-        const detail = await ApiService.get(`/rss/article/${article.articleId}`)
-        articleDetailModal.value?.show(detail)
-      } catch (error) {
-        console.error('获取文章详情失败', error)
-      }
-    }
-
-    const refreshArticles = () => {
-      loadArticles(pagination.value.page)
-    }
-
-    const filterArticles = () => {
-      loadArticles(1)
-    }
-
-    const searchArticles = () => {
-      // TODO: 实现搜索逻辑
-    }
-
-    onMounted(() => {
-      loadArticles()
-      fetchCategories()
-    })
-
-    return {
-      tableData,
-      tableHeader,
-      pagination,
-      search,
-      selectedCategory,
-      categories,
-      articleDetailModal,
-      loadArticles,
-      showArticleDetail,
-      refreshArticles,
-      filterArticles,
-      searchArticles,
-      formatDate
-    }
+    articleSummary.value = summary
+  } catch (error) {
+    ElMessage.error('生成摘要失败：' + error)
+  } finally {
+    summaryLoading.value = false
   }
+}
+
+
+// 情感分析方法
+// const analyzeSentiment = async () => {
+//   if (!currentArticle.value) return
+//
+//   sentimentLoading.value = true
+//   try {
+//     const response = await axios.post('http://localhost:5000/analyze', {
+//       text: currentArticle.value.description
+//     })
+//
+//     sentimentResult.value = response.data
+//   } catch (error) {
+//     ElMessage.error('情感分析失败：' + error)
+//   } finally {
+//     sentimentLoading.value = false
+//   }
+// }
+
+// 修改情感分析方法
+const analyzeSentiment = async (method: SentimentAnalysisMethod = SentimentAnalysisMethod.Local) => {
+  if (!currentArticle.value) return
+
+  sentimentLoading.value = true
+  try {
+    let result: SentimentAnalysisResult
+
+    // 根据分析方法选择不同的分析途径
+    switch (method) {
+      case SentimentAnalysisMethod.Local:
+        // 本地Python服务分析
+        const localResponse = await axios.post('http://localhost:5000/analyze', {
+          text: currentArticle.value.description
+        })
+        result = localResponse.data
+        break
+
+      case SentimentAnalysisMethod.OpenAI:
+        // OpenAI分析
+        const  messages : ChatMessage[]= [
+          {
+            role: 'system',
+            content: `你是一个专业的文本情感分析助手。请分析以下文本的情感倾向，并给出详细的分析结果。
+
+            分析要求：
+            1. 给出总体情感倾向（正面/负面/中性）
+            2. 给出情感置信度（0-100%）
+            3. 分析文本中的关键情感特征`
+          },
+          {
+            role: 'user',
+            content: currentArticle.value.description
+          }
+        ]
+
+        const apiKey = import.meta.env.VITE_OPENAI_API_KEY
+        const sentimentAnalysis = await chat(messages, apiKey)
+
+        // 解析OpenAI的情感分析结果
+        result = parseOpenAISentiment(sentimentAnalysis)
+        break
+
+      default:
+        throw new Error('未知的情感分析方法')
+    }
+
+    sentimentResult.value = result
+  } catch (error) {
+    ElMessage.error(`${method === SentimentAnalysisMethod.Local ? '本地' : 'OpenAI'}情感分析失败：` + error)
+  } finally {
+    sentimentLoading.value = false
+  }
+}
+
+// OpenAI情感分析结果解析函数
+const parseOpenAISentiment = (analysis: string): SentimentAnalysisResult => {
+  let sentiment: string = '中性'
+  let score: number = 0.5
+
+  // 简单的情感判断逻辑
+  if (analysis.includes('正面') || analysis.includes('积极')) {
+    sentiment = '正面'
+    score = 0.8
+  } else if (analysis.includes('负面') || analysis.includes('消极')) {
+    sentiment = '负面'
+    score = 0.2
+  }
+
+  return {
+    sentiment,
+    score,
+    details: [
+      { label: '正面', score: sentiment === '正面' ? score : (1 - score) },
+      { label: '负面', score: sentiment === '负面' ? score : (1 - score) },
+      { label: '中性', score: sentiment === '中性' ? 1 : 0.5 }
+    ]
+  }
+}
+
+// 摘要情感分析方法（类似原有的analyzeSentiment）
+const analyzeSummary = async (method: SentimentAnalysisMethod = SentimentAnalysisMethod.Local) => {
+  if (!articleSummary.value) {
+    ElMessage.warning('请先生成摘要')
+    return
+  }
+
+  sentimentLoading.value = true
+  try {
+    let result: SentimentAnalysisResult
+
+    // 根据分析方法选择不同的分析途径
+    switch (method) {
+      case SentimentAnalysisMethod.Local:
+        // 本地Python服务分析
+        const localResponse = await axios.post('http://localhost:5000/analyze', {
+          text: articleSummary.value
+        })
+        result = localResponse.data
+        break
+
+      case SentimentAnalysisMethod.OpenAI:
+        // OpenAI分析
+        const messages = [
+          {
+            role: 'system',
+            content: `你是一个专业的文本情感分析助手。请分析以下文本的情感倾向，并给出详细的分析结果。
+
+            分析要求：
+            1. 给出总体情感倾向（正面/负面/中性）
+            2. 给出情感置信度（0-100%）
+            3. 分析文本中的关键情感特征`
+          },
+          {
+            role: 'user',
+            content: articleSummary.value
+          }
+        ]
+
+        const apiKey = import.meta.env.VITE_OPENAI_API_KEY
+        const sentimentAnalysis = await chat(messages, apiKey)
+
+        // 解析OpenAI的情感分析结果
+        result = parseOpenAISentiment(sentimentAnalysis)
+        break
+
+      default:
+        throw new Error('未知的情感分析方法')
+    }
+
+    sentimentResult.value = result
+  } catch (error) {
+    ElMessage.error(`${method === SentimentAnalysisMethod.Local ? '本地' : 'OpenAI'}情感分析失败：` + error)
+  } finally {
+    sentimentLoading.value = false
+  }
+}
+// 查看原文
+const viewFullContent = async (article: RssArticle) => {
+    currentArticle.value = article
+    dialogVisible.value = true
+    return
+
+}
+
+// 通用错误处理函数
+const handleError = (error: unknown, defaultMessage: string = '操作失败') => {
+  if (error instanceof Error) {
+    ElMessage.error(`${defaultMessage}：${error.message}`)
+  } else if (typeof error === 'string') {
+    ElMessage.error(`${defaultMessage}：${error}`)
+  } else {
+    ElMessage.error(defaultMessage)
+  }
+}
+
+// 获取RSS文章
+const fetchRssArticles = async () => {
+  loading.value = true
+  try {
+    const response = await ApiService.query('/rss/articles', {
+      params: {
+        pageNum: pagination.currentPage,
+        pageSize: pagination.pageSize,
+        keyword: searchState.keyword,
+        category: searchState.category,
+        sourceId: searchState.sourceId
+      }
+    })
+
+    articleList.value = response.data.records
+    pagination.total = response.data.total
+  } catch (error: unknown) {
+    handleError(error, '获取文章失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+// 删除文章
+const deleteArticle = (articleId: number) => {
+  ElMessageBox.confirm('确定要删除这篇文章吗？', '删除确认', {
+    confirmButtonText: '确定',
+    cancelButtonText: '取消',
+    type: 'warning'
+  }).then(async () => {
+    try {
+      await ApiService.delete(`/rss/articles/${articleId}`)
+      ElMessage.success('删除成功')
+      // 重新加载列表
+      fetchRssArticles()
+    } catch (error: unknown) {
+      handleError(error, '删除失败')
+    }
+  }).catch(() => {
+    // 取消操作
+  })
+}
+
+// 打开外部链接
+const openExternalLink = (article: RssArticle) => {
+  window.open(article.link, '_blank')
+}
+
+// 重置搜索
+const resetSearch = () => {
+  searchState.keyword = ''
+  searchState.category = ''
+  searchState.sourceId = null
+  fetchRssArticles()
+}
+
+// 分页变化
+const handlePageChange = (page: number) => {
+  pagination.currentPage = page
+  fetchRssArticles()
+}
+
+// 初始化
+onMounted(() => {
+  fetchRssArticles()
 })
 </script>
+
+<template>
+  <div class="card">
+    <!-- 搜索区域 -->
+    <div class="card-header">
+      <div class="row g-3 align-items-center">
+        <div class="col-md-3">
+          <input
+              v-model="searchState.keyword"
+              placeholder="输入关键词"
+              class="form-control"
+          />
+        </div>
+        <div class="col-md-3">
+          <select
+              v-model="searchState.category"
+              class="form-select"
+          >
+            <option value="">全部分类</option>
+            <option value="tech">技术</option>
+            <option value="finance">财经</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <div class="btn-group">
+            <button
+                class="btn btn-primary"
+                @click="fetchRssArticles"
+            >
+              搜索
+            </button>
+            <button
+                class="btn btn-outline-secondary"
+                @click="resetSearch"
+            >
+              重置
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 文章列表 -->
+    <div class="card-body">
+      <div
+          v-if="loading"
+          class="text-center"
+      >
+        加载中...
+      </div>
+      <div
+          v-else-if="articleList.length === 0"
+          class="text-center text-muted"
+      >
+        暂无文章
+      </div>
+      <div
+          v-else
+          class="row g-4"
+      >
+        <div
+            v-for="article in articleList"
+            :key="article.articleId"
+            class="col-md-4"
+        >
+          <div class="card h-100 shadow-sm">
+            <div class="card-body">
+              <h5 class="card-title">{{ article.title }}</h5>
+              <p class="card-text text-muted small mb-2">
+                <span class="me-2">
+                  <i class="bi bi-person"></i> {{ article.author }}
+                </span>
+                <span>
+                  <i class="bi bi-clock"></i> {{ article.publishDate }}
+                </span>
+              </p>
+              <p class="card-text text-truncate">
+                {{ article.description }}
+              </p>
+            </div>
+            <div class="card-footer d-flex justify-content-between">
+              <div>
+                <button
+                    class="btn btn-sm btn-primary me-2"
+                    @click="viewFullContent(article)"
+                >
+                  查看原文
+                </button>
+                <button
+                    class="btn btn-sm btn-outline-secondary me-2"
+                    @click="openExternalLink(article)"
+                >
+                  原始链接
+                </button>
+                <button
+                    class="btn btn-sm btn-danger"
+                    @click="deleteArticle(article.articleId)"
+                >
+                  删除
+                </button>
+              </div>
+              <span class="text-muted small">
+                {{ article.category }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模态框 -->
+    <el-dialog
+        v-model="dialogVisible"
+        :before-close="() => dialogVisible = false"
+    >
+      <div v-if="currentArticle" class="article-detail">
+        <div class="article-header mb-4">
+          <h2>{{ currentArticle.title }}</h2>
+          <div class="article-meta text-muted">
+            <span class="me-3">
+              <i class="bi bi-person"></i> 作者：{{ currentArticle.author || '未知' }}
+            </span>
+            <span class="me-3">
+              <i class="bi bi-clock"></i> 发布时间：{{ currentArticle.publishDate }}
+            </span>
+            <span>
+              <i class="bi bi-link-45deg"></i>
+              <a
+                  :href="currentArticle.link"
+                  target="_blank"
+                  class="text-primary"
+              >
+                原始链接
+              </a>
+            </span>
+          </div>
+        </div>
+
+        <div class="article-content">
+          <!-- 显示原文内容，使用 v-html 来渲染 HTML 内容 -->
+          <div
+              v-if="currentArticle.description"
+              v-html="currentArticle.description"
+              class="rich-text-content"
+          ></div>
+          <div v-else class="text-muted text-center">
+            暂无详细内容
+          </div>
+        </div>
+        <!-- 新增的摘要和情感分析区域 -->
+        <div class="analysis-section mt-4">
+          <div class="d-flex justify-content-between align-items-center mb-3">
+            <h4>文章分析</h4>
+            <div>
+              <!-- 摘要生成 -->
+              <el-button
+                  type="primary"
+                  :loading="summaryLoading"
+                  @click="generateSummary"
+              >
+                生成摘要
+              </el-button>
+              <el-dropdown
+                  split-button
+                  type="success"
+                  :loading="sentimentLoading"
+                  @click="analyzeSentiment"
+              >
+                情感分析
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item @click="() => analyzeSentiment(SentimentAnalysisMethod.Local)">
+                      本地分析
+                    </el-dropdown-item>
+                    <el-dropdown-item @click="() => analyzeSentiment(SentimentAnalysisMethod.OpenAI)">
+                      OpenAI分析
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+          </div>
+
+          <!-- 摘要展示区 -->
+          <div v-if="articleSummary" class="summary-container">
+            <h5>文章摘要：</h5>
+            <p>{{ articleSummary }}</p>
+          </div>
+
+          <!-- 情感分析结果展示 -->
+          <div v-if="sentimentResult" class="sentiment-container">
+            <h5>情感分析结果：</h5>
+            <div class="sentiment-details">
+              <p>
+                主导情感：
+                <el-tag
+                    :type="sentimentResult.sentiment === '正面' ? 'success' :
+                        sentimentResult.sentiment === '负面' ? 'danger' : 'warning'"
+                >
+                  {{ sentimentResult.sentiment }}
+                </el-tag>
+                (置信度：{{ (sentimentResult.score * 100).toFixed(2) }}%)
+              </p>
+              <div class="sentiment-breakdown">
+                <div
+                    v-for="(detail, index) in sentimentResult.details"
+                    :key="index"
+                    class="sentiment-bar"
+                >
+                  <span>{{ detail.label }}</span>
+                  <el-progress
+                      :percentage="detail.score * 100"
+                      :status="
+                    detail.label === '正面' ? 'success' :
+                    detail.label === '负面' ? 'exception' : 'warning'
+                  "
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+
+      </div>
+
+      <template #footer>
+        <div class="dialog-footer">
+          <!-- 摘要情感分析 -->
+          <el-dropdown
+              split-button
+              type="warning"
+              @click="() => analyzeSummary()"
+          >
+            摘要情感分析
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="() => analyzeSummary(SentimentAnalysisMethod.Local)">
+                  本地分析
+                </el-dropdown-item>
+                <el-dropdown-item @click="() => analyzeSummary(SentimentAnalysisMethod.OpenAI)">
+                  OpenAI分析
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-button @click="dialogVisible = false">关闭</el-button>
+          <el-button
+              type="primary"
+              @click="openExternalLink(currentArticle!)"
+          >
+            浏览器打开
+          </el-button>
+        </div>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.rich-text-content {
+  line-height: 1.6;
+  max-height: 500px;
+  overflow-y: auto;
+  padding: 15px;
+  background-color: #f9f9f9;
+  border-radius: 4px;
+}
+
+.rich-text-content img {
+  max-width: 100%;
+  height: auto;
+}
+
+.article-meta {
+  display: flex;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.article-meta i {
+  margin-right: 5px;
+}
+</style>
+
+
