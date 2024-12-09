@@ -53,18 +53,18 @@ public class WeatherController {
         if(city!=null && date==null) {//根据citykey更新
             String key=weatherService.getKeyByCity(city);
             updateWeather(key);
-            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
+//            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
             return weatherService.getWeatherByCityKey(key);
         }
         else if(date!=null && city==null) {
-            System.out.println("city by date:"+weatherService.getWeatherByDate(date));
+//            System.out.println("city by date:"+weatherService.getWeatherByDate(date));
             return weatherService.getWeatherByDate(date);
         }else if(date!=null && city!=null) {
             String key=weatherService.getKeyByCity(city);
             updateWeather(key);
             return weatherService.getWeatherByCityAndDate(city, date);
         }
-        System.out.println("[WeatherController]用户更新记录:"+city+" "+date);
+//        System.out.println("[WeatherController]用户更新记录:"+city+" "+date);
         return weatherService.getAllWeather();
     }
 
@@ -163,9 +163,18 @@ public class WeatherController {
     }
 
     @DeleteMapping("/delete/{id}")
-    public boolean deleteWeather(@PathVariable Long id) {
-//        System.out.println("delete:"+id);
-        System.out.println("[WeatherController]用户删除记录"+id);
-        return weatherService.deleteWeather(id);
+    public List<Weather> deleteWeather(@PathVariable Long id,@RequestParam(value = "city", required = false) String city, @RequestParam(value = "date", required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") Date date) throws ParseException {
+        if(weatherService.deleteWeather(id)){
+            if(city!=null && date==null) {
+                String key=weatherService.getKeyByCity(city);
+                System.out.println("删除后的天气："+weatherService.getWeatherByCityKey(key));
+                return weatherService.getWeatherByCityKey(key);
+            }else if(date!=null && city==null) {
+                return weatherService.getWeatherByDate(date);
+            }else if(date!=null && city!=null) {
+                return weatherService.getWeatherByCityAndDate(city, date);
+            }
+        }
+        return null;
     }
 }

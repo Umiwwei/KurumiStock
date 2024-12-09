@@ -323,21 +323,35 @@ export default defineComponent({
         console.error('Weather data fetch failed:', error);
       }
     };
-    const deleteWeather=async (id: number) => {
+    const deleteWeather = async (id: number) => {
       try {
-        let url = `/weather/delete/`+id;
+        let url = `/weather/delete/` + id;
+
+        // 添加查询参数，确保格式正确
+        if (city.value) {
+          url += `?city=${encodeURIComponent(city.value)}`;
+        }
+        if (date.value) {
+          // 如果 url 已经有查询参数，使用 '&' 拼接
+          url += city.value ? `&date=${encodeURIComponent(date.value)}` : `?date=${encodeURIComponent(date.value)}`;
+        }
+
         console.log("url=" + url);
+
         const response = await axios.delete(url);
-        console.log(response);
-        if(response.data){
-          await fetchWeatherData()
-        }else {
-          alert("删除失败，id+"+id);
+
+        console.log(response.data);
+
+        if (!response.data.isEmpty) {
+          list.value = response.data;  // 使用 data 字段来更新列表
+        } else {
+          alert("删除失败，id=" + id);
         }
       } catch (error) {
-
+        console.error('Weather data fetch delete failed:', error);
       }
     };
+
 
     return {
       deleteWeather,
