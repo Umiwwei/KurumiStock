@@ -174,7 +174,7 @@
                   <span
                     class="badge badge-success badge-circle w-10px h-10px me-1"
                   ></span>
-                  <span class="fs-7 fw-semibold text-gray-500">Active</span>
+                  <span class="fs-7 fw-semibold text-gray-500">在线</span>
                 </div>
                 <!--end::Info-->
               </template>
@@ -517,7 +517,6 @@ export default defineComponent({
     const isGroupChat = computed(() => {
       return route.path.indexOf("/group-chat") !== -1;
     });
-
 
     //执行块
     getChatWindowByUserId("1");

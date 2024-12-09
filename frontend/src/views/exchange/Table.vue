@@ -86,16 +86,22 @@
 
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
-              :class="{ active:stockHis === false }"
+              :class="{ active:!stockHis  }"
               id="kt_charts_widget_3_month_btn"
               @click="stockHis = false;"
             >
               实时数据
             </a>
-
+            <a
+              class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1 active"
+              id="kt_charts_widget_3_month_btn"
+              @click="$router.push('/exchange/predict')"
+            >
+              试试AI预测吧
+            </a>
           </div>
-        </div>
 
+        </div>
         <!--      <div class="col-xl-2">-->
 
         <!--      </div>-->

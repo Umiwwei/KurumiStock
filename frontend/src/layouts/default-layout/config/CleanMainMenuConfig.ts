@@ -34,7 +34,8 @@ const MainMenuConfig: Array<MenuItem> = [
           {
             heading: "客服",
             route:"/customer/chat"
-          }
+          },
+
         ],
       },
     ]

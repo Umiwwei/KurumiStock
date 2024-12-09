@@ -361,6 +361,15 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path:"/exchange/predict",
+        name:"financial-predict",
+        component:()=>import("@/views/exchange/Predict.vue"),
+        meta:{
+          pageTitle: "股票预测界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
         path:"/customer/chat",
         name:"financial-chat",
         component:()=>import("@/views/customer/Chat.vue"),
