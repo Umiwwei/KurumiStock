@@ -423,6 +423,15 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["Crafted", "Widgets"],
         },
       },
+      {
+        path:"/exchange/Weather",
+        name:"weather",
+        component:()=>import("@/views/exchange/weather.vue"),
+        meta:{
+          pageTitle: "天气界面",
+          breadcrumbs: ["SCP","天气"],
+        }
+      }
     ],
   },
   {

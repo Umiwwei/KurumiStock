@@ -14,7 +14,7 @@ const MainMenuConfig: Array<MenuItem> = [
         route: "/builder",
         keenthemesIcon: "switch",
         bootstrapIcon: "bi-layers",
-      },
+      }
     ],
   },
   {
@@ -35,6 +35,24 @@ const MainMenuConfig: Array<MenuItem> = [
             heading: "客服",
             route:"/customer/chat"
           }
+        ],
+      },
+    ]
+  },
+  {
+    heading: "SCP",
+    route: "/crafted",
+    pages:[
+      {
+        sectionTitle: "天气",
+        route: "/Financial",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "天气界面",
+            route: "/exchange/Weather"
+          },
         ],
       },
     ]

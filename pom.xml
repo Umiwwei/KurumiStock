@@ -77,6 +77,14 @@
 			<version>20210307</version> <!-- 请使用最新版本 -->
 		</dependency>
 
+		<!-- Spring WebFlux Starter (包含 WebClient) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-web</artifactId>
+		</dependency>
+
+		<!-- 其他依赖 -->
+
 	</dependencies>
 
 	<build>
