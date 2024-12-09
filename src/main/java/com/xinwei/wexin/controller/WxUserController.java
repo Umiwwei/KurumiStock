@@ -1,0 +1,37 @@
+package com.xinwei.wexin.controller;
+
+import com.xinwei.wexin.model.WxUser;
+import com.xinwei.wexin.service.WxUserService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/wx/users")
+public class WxUserController {
+
+    @Autowired
+    private WxUserService userService;
+
+    @PostMapping("/login")
+    public boolean login(@RequestBody WxUser loginUser) {
+        WxUser user = userService.validateLogin(loginUser.getUsername(), loginUser.getPassword());
+        if (user != null) {
+            userService.updateLastLoginTime(loginUser.getUsername());
+            return true;  // 登录成功
+        } else {
+            return false;  // 登录失败
+        }
+    }
+    @PostMapping("/register")
+    public boolean register(@RequestBody WxUser registerUser) {
+        WxUser user = userService.getUserByUsername(registerUser.getUsername());
+        if (user != null) {
+            return false;//用户已存在
+        }else{
+            return userService.registerUser(registerUser.getUsername(),registerUser.getPassword(),registerUser.getEmail());
+        }
+    }
+}
