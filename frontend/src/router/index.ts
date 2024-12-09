@@ -398,6 +398,15 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["ANON","新闻子模块"],
         }
       },
+      {
+        path:"/news/RssArticlesListing",
+        name:"rssarticles-listing",
+        component:()=>import("@/views/news/RssArticlesListing.vue"),
+        meta:{
+          pageTitle: "RSS文章列表",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
 
       {
         path: "/crafted/widgets/lists",

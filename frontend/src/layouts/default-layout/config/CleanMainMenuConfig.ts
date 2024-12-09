@@ -55,6 +55,10 @@ const MainMenuConfig: Array<MenuItem> = [
             heading: "RSS获取记录",
             route:"/news/RssFetchLogsListing"
           },
+          {
+            heading: "RSS新闻列表",
+            route:"/news/RssArticlesListing"
+          },
         ],
       },
     ]
