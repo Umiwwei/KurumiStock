@@ -47,17 +47,17 @@ public class WeatherController {
 
     @GetMapping("/query")
     public List<Weather> getWeatherByCityAndDate(@RequestParam(value = "city", required = false) String city, @RequestParam(value = "date", required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") Date date) throws ParseException {
-//        System.out.println(city);
-//        System.out.println(date);
+        System.out.println(city);
+        System.out.println(date);
 
         if(city!=null && date==null) {//根据citykey更新
             String key=weatherService.getKeyByCity(city);
             updateWeather(key);
-//            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
+            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
             return weatherService.getWeatherByCityKey(key);
         }
         else if(date!=null && city==null) {
-//            System.out.println("city by date:"+weatherService.getWeatherByDate(date));
+            System.out.println("city by date:"+weatherService.getWeatherByDate(date));
             return weatherService.getWeatherByDate(date);
         }else if(date!=null && city!=null) {
             String key=weatherService.getKeyByCity(city);
@@ -142,13 +142,17 @@ public class WeatherController {
 
                 weather.setAqi(forecastItem.getInt("aqi"));
 
-                if(!(weatherService.getWeatherByCityAndDate(weather.getCity_name(),weather.getDate())).isEmpty()){
-
-                    weatherService.insertWeather(weather);
+                if(!(weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate())).isEmpty()) {
+//                    System.out.println(weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate()));
+//                    System.out.println((weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate())).isEmpty());
+//                    System.out.println("更新");
+                    weatherService.updateWeather(weather);
 
                 }else {
-
-                    weatherService.updateWeather(weather);
+//                    System.out.println(weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate()));
+//                    System.out.println((weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate())).isEmpty());
+//                    System.out.println("插入");
+                    weatherService.insertWeather(weather);
 
                 };
 
