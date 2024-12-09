@@ -407,7 +407,15 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["ANON","新闻子模块"],
         }
       },
-
+      {
+        path:"/weather/weatherListing",
+        name:"weather-listing",
+        component:()=>import("@/views/weather/weatherListing.vue"),
+        meta:{
+          pageTitle: "天气界面",
+          breadcrumbs: ["SCP","天气"],
+        }
+      },
       {
         path: "/crafted/widgets/lists",
         name: "widgets-list",

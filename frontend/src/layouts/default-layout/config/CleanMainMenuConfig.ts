@@ -61,6 +61,18 @@ const MainMenuConfig: Array<MenuItem> = [
           },
         ],
       },
+      {
+        sectionTitle: "申常鹏",
+        route: "/weather",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "天气",
+            route: "/weather/weatherListing"
+          },
+        ],
+      },
     ]
   }
 ];
