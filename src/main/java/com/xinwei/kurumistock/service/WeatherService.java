@@ -27,7 +27,9 @@ public class WeatherService {
     }
 
     public List<Weather> getWeatherByCityAndDate(String city, Date date) {
-        city=city.substring(0,city.length()-1);//去掉市
+        if (city.endsWith("市")) {
+            city = city.substring(0, city.length() - 1);
+        }
 //        System.out.println("city:"+city);
         String citykey=getKeyByCity(city);
         return weatherMapper.getWeatherByCityKeyAndDate(citykey, date);
