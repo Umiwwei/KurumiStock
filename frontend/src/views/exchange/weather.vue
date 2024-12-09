@@ -325,10 +325,15 @@ export default defineComponent({
     };
     const deleteWeather=async (id: number) => {
       try {
-        let url = `/weather/delete`+id;
+        let url = `/weather/delete/`+id;
         console.log("url=" + url);
-        const response = await axios.get(url);
+        const response = await axios.delete(url);
         console.log(response);
+        if(response.data){
+          await fetchWeatherData()
+        }else {
+          alert("删除失败，id+"+id);
+        }
       } catch (error) {
 
       }
