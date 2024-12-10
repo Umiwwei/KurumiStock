@@ -33,6 +33,10 @@ interface StockRecommendation {
   stock_name: string
   reason: string
 }
+interface StockRecommendationResponse {
+  recommended_stocks: StockRecommendation[]
+}
+
 
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -97,91 +101,108 @@ const generateSummary = async () => {
 }
 
 // JSON 验证函数
-const isValidStockRecommendations = (data: any): data is { recommended_stocks: StockRecommendation[] } => {
-  // 检查是否为对象
-  if (typeof data !== 'object' || data === null) return false
+const extractValidJSON = (text: string): StockRecommendationResponse | null => {
+  try {
+    // 使用正则表达式提取 JSON 部分
+    const jsonMatch = text.match(/```json\n([\s\S]*?)```|{[\s\S]*?}/);
 
-  // 检查是否有 recommended_stocks 属性
-  if (!Array.isArray(data.recommended_stocks)) return false
+    if (!jsonMatch) return null;
 
-  // 验证每个股票推荐的结构
-  return data.recommended_stocks.every(stock =>
-      typeof stock === 'object' &&
-      typeof stock.stock_code === 'string' &&
-      typeof stock.stock_name === 'string' &&
-      typeof stock.reason === 'string'
-  )
+    const jsonString = jsonMatch[1] || jsonMatch[0];
+    const parsedData = JSON.parse(jsonString);
+
+    // 严格验证 JSON 结构
+    if (
+        parsedData &&
+        Array.isArray(parsedData.recommended_stocks) &&
+        parsedData.recommended_stocks.every(stock =>
+            stock.stock_code &&
+            stock.stock_name &&
+            stock.reason
+        )
+    ) {
+      return parsedData;
+    }
+
+    return null;
+  } catch (error) {
+    console.error('JSON解析错误:', error);
+    return null;
+  }
 }
-
-
 const generateStockRecommendations = async () => {
-  if (!currentArticle.value) return
+  if (!currentArticle.value) return;
 
-  stockRecommendationLoading.value = true
+  stockRecommendationLoading.value = true;
   try {
     const messages = [
       {
         role: 'system',
-        content: `你是一个专业的金融分析助手。请根据以下文章内容，推荐相关的中国股票。
+        content: `你是一个专业的金融分析助手。严格按照以下要求生成股票推荐：
 
-        推荐要求：
-        1. 根据文章主题和内容，选择最相关的中国A股股票
-        2. 给出股票代码、股票名称和推荐理由
-        3. 推荐3-5只股票
-        4. 严格使用以下 JSON 格式返回结果：
-        {
-          "recommended_stocks": [
-            {
-              "stock_code": "股票代码",
-              "stock_name": "股票名称",
-              "reason": "推荐理由"
-            }
-          ]
-        }
-        5. 确保 JSON 格式完全正确，可以被直接解析`
+1. 仅推荐中国A股上市公司
+2. 根据文章内容选择最相关的股票
+3. 返回格式必须是严格的 JSON 格式
+4. 使用以下精确的 JSON 模板：
+{
+  "recommended_stocks": [
+    {
+      "stock_code": "股票代码（6位数字+.SH/.SZ）",
+      "stock_name": "股票全称",
+      "reason": "简洁明了的推荐理由"
+    }
+  ]
+}
+5. 确保 JSON 可以被直接解析
+6. 推荐3-5只股票
+7. 输出时必须包裹在 \`\`\`json 和 \`\`\` 中`
       },
       {
         role: 'user',
-        content: currentArticle.value.description || ''
+        content: `请根据以下文章内容推荐相关股票：
+${currentArticle.value.description || ''}`
       }
-    ]
+    ];
 
-    const apiKey = import.meta.env.VITE_OPENAI_API_KEY
+    const apiKey = import.meta.env.VITE_OPENAI_API_KEY;
 
     // 多次重试机制
-    const maxRetries = 3
-    let recommendationJson = ''
+    const maxRetries = 3;
+    let recommendationResponse = '';
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
-        recommendationJson = await chat(messages, apiKey)
+        recommendationResponse = await chat(messages, apiKey);
 
-        // 尝试解析 JSON
-        const parsedRecommendation = JSON.parse(recommendationJson)
+        // 尝试提取并验证 JSON
+        const validRecommendation = extractValidJSON(recommendationResponse);
 
-        // 验证 JSON 结构
-        if (isValidStockRecommendations(parsedRecommendation)) {
-          stockRecommendations.value = parsedRecommendation.recommended_stocks
-          return
+        if (validRecommendation) {
+          stockRecommendations.value = validRecommendation.recommended_stocks;
+          return;
         }
-      } catch (parseError) {
-        // JSON 解析失败
-        console.warn(`第 ${attempt} 次尝试解析失败`, parseError)
+      } catch (error) {
+        console.warn(`第 ${attempt} 次推荐生成失败`, error);
       }
     }
 
-    // 如果所有尝试都失败，使用默认推荐
+    // 兜底推荐
     stockRecommendations.value = [
       {
         stock_code: '000001.SZ',
         stock_name: '平安银行',
         reason: '通用金融股推荐'
+      },
+      {
+        stock_code: '600519.SH',
+        stock_name: '贵州茅台',
+        reason: '蓝筹股推荐'
       }
-    ]
+    ];
 
-    ElMessage.warning('无法生成精准的股票推荐，已使用默认推荐')
+    ElMessage.warning('无法生成精准的股票推荐，已使用默认推荐');
   } catch (error) {
-    ElMessage.error('生成股票推荐失败：' + error)
+    ElMessage.error('生成股票推荐失败：' + error);
 
     // 使用默认推荐
     stockRecommendations.value = [
@@ -190,9 +211,9 @@ const generateStockRecommendations = async () => {
         stock_name: '平安银行',
         reason: '通用金融股推荐'
       }
-    ]
+    ];
   } finally {
-    stockRecommendationLoading.value = false
+    stockRecommendationLoading.value = false;
   }
 }
 
