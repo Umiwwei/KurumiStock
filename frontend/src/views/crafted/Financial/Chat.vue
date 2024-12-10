@@ -5,6 +5,7 @@ import { getAssetPath } from "@/core/helpers/assets"
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
 import { chat } from "@/utils/openai"
+import apiService from "@/core/services/ApiService";
 
 // 股票信息接口
 interface StockInfo {
@@ -48,7 +49,7 @@ const newMessageText = ref('')
   const fetchStockInfo = async (stockCode: string): Promise<StockInfo | null> => {
     try {
       // 调用后端股票信息接口
-      const response = await axios.get(`/stock_data/info/${stockCode}`)
+      const response = await apiService.query(`/stock_data/`,{stockCode})
 
       // 检查返回数据
       if (response.data && response.data.length > 0) {
@@ -159,7 +160,7 @@ const aiStockAnalysis = async (stockCode: string): Promise<string> => {
   messages.value.push({
   type: 'in',
   name: 'AI股票助手',
-  image: getAssetPath('media/avatars/ai-assistant.jpg'),
+  image: getAssetPath('media/avatars/sakiko.png'),
   time: '刚刚',
   text: '抱歉，我暂时无法处理您的请求。请稍后再试。'
   })
