@@ -8,7 +8,7 @@
     <!--begin::Timeline icon-->
     <div class="timeline-icon symbol symbol-circle symbol-40px">
       <div class="symbol-label bg-light">
-        <KTIcon icon-name="abstract-26" icon-class="fs-2 text-gray-500" />
+        <KTIcon icon-name="merge" icon-class="fs-2 text-gray-500" />
       </div>
     </div>
     <!--end::Timeline icon-->
@@ -19,27 +19,26 @@
       <div class="pe-3 mb-5">
         <!--begin::Title-->
         <div class="fs-5 fw-semibold mb-2">
-          Task <a href="#" class="text-primary fw-bold me-1">#45890</a> merged
-          with <a href="#" class="text-primary fw-bold me-1">#45890</a> in “Ads
-          Pro Admin Dashboard project:
+          Trade Order <a href="#" class="text-primary fw-bold me-1">#12567</a> executed
+          for <a href="#" class="text-primary fw-bold me-1">100 shares</a> of “XYZ Corp”:
         </div>
         <!--end::Title-->
 
         <!--begin::Description-->
         <div class="d-flex align-items-center mt-1 fs-6">
           <!--begin::Info-->
-          <div class="text-muted me-2 fs-7">Initiated at 4:23 PM by</div>
+          <div class="text-muted me-2 fs-7">Executed at 4:23 PM by</div>
           <!--end::Info-->
 
           <!--begin::User-->
           <div
-            class="symbol symbol-circle symbol-25px"
-            data-bs-toggle="tooltip"
-            data-bs-boundary="window"
-            data-bs-placement="top"
-            title="Nina Nilson"
+              class="symbol symbol-circle symbol-25px"
+              data-bs-toggle="tooltip"
+              data-bs-boundary="window"
+              data-bs-placement="top"
+              title="John Doe"
           >
-            <img :src="getAssetPath('media/avatars/300-14.jpg')" alt="img" />
+            <img :src="getAssetPath('media/avatars/300-5.jpg')" alt="img" />
           </div>
           <!--end::User-->
         </div>
@@ -57,7 +56,7 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
-  name: "item-4",
+  name: "trade-order-execution",
   components: {},
   setup() {
     return {
@@ -66,3 +65,4 @@ export default defineComponent({
   },
 });
 </script>
+

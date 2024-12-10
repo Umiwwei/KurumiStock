@@ -8,7 +8,7 @@
     <!--begin::Timeline icon-->
     <div class="timeline-icon symbol symbol-circle symbol-40px">
       <div class="symbol-label bg-light">
-        <KTIcon icon-name="pencil" icon-class="fs-2 text-gray-500" />
+        <KTIcon icon-name="idea" icon-class="fs-2 text-gray-500" />
       </div>
     </div>
     <!--end::Timeline icon-->
@@ -19,7 +19,7 @@
       <div class="pe-3 mb-5">
         <!--begin::Title-->
         <div class="fs-5 fw-semibold mb-2">
-          3 new application design concepts added:
+          3 new trading strategy concepts added:
         </div>
         <!--end::Title-->
 
@@ -31,13 +31,13 @@
 
           <!--begin::User-->
           <div
-            class="symbol symbol-circle symbol-25px"
-            data-bs-toggle="tooltip"
-            data-bs-boundary="window"
-            data-bs-placement="top"
-            title="Marcus Dotson"
+              class="symbol symbol-circle symbol-25px"
+              data-bs-toggle="tooltip"
+              data-bs-boundary="window"
+              data-bs-placement="top"
+              title="Sophia Turner"
           >
-            <img :src="getAssetPath('media/avatars/300-2.jpg')" alt="img" />
+            <img :src="getAssetPath('media/avatars/300-3.jpg')" alt="img" />
           </div>
           <!--end::User-->
         </div>
@@ -48,16 +48,16 @@
       <!--begin::Timeline details-->
       <div class="overflow-auto pb-5">
         <div
-          class="d-flex align-items-center border border-dashed border-gray-300 rounded min-w-700px p-7"
+            class="d-flex align-items-center border border-dashed border-gray-300 rounded min-w-700px p-7"
         >
           <!--begin::Item-->
           <div class="overlay me-10">
             <!--begin::Image-->
             <div class="overlay-wrapper">
               <img
-                alt="img"
-                class="rounded w-150px"
-                :src="getAssetPath('media/stock/600x400/img-29.jpg')"
+                  alt="img"
+                  class="rounded w-150px"
+                  :src="getAssetPath('media/stock/600x400/img-29.jpg')"
               />
             </div>
             <!--end::Image-->
@@ -73,9 +73,9 @@
             <!--begin::Image-->
             <div class="overlay-wrapper">
               <img
-                alt="img"
-                class="rounded w-150px"
-                :src="getAssetPath('media/stock/600x400/img-31.jpg')"
+                  alt="img"
+                  class="rounded w-150px"
+                  :src="getAssetPath('media/stock/600x400/img-31.jpg')"
               />
             </div>
             <!--end::Image-->
@@ -91,9 +91,9 @@
             <!--begin::Image-->
             <div class="overlay-wrapper">
               <img
-                alt="img"
-                class="rounded w-150px"
-                :src="getAssetPath('media/stock/600x400/img-40.jpg')"
+                  alt="img"
+                  class="rounded w-150px"
+                  :src="getAssetPath('media/stock/600x400/img-40.jpg')"
               />
             </div>
             <!--end::Image-->
@@ -118,7 +118,7 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
-  name: "item-5",
+  name: "trading-strategy-concepts",
   components: {},
   setup() {
     return {

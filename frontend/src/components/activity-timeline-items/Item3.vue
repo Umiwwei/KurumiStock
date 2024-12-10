@@ -8,7 +8,7 @@
     <!--begin::Timeline icon-->
     <div class="timeline-icon symbol symbol-circle symbol-40px">
       <div class="symbol-label bg-light">
-        <KTIcon icon-name="disconnect" icon-class="fs-2 text-gray-500" />
+        <KTIcon icon-name="upload" icon-class="fs-2 text-gray-500" />
       </div>
     </div>
     <!--end::Timeline icon-->
@@ -19,27 +19,27 @@
       <div class="mb-5 pe-3">
         <!--begin::Title-->
         <a
-          href="#"
-          class="fs-5 fw-semibold text-gray-800 text-hover-primary mb-2"
-          >3 New Incoming Project Files:</a
+            href="#"
+            class="fs-5 fw-semibold text-gray-800 text-hover-primary mb-2"
+        >3 New Incoming Trading Files:</a
         >
         <!--end::Title-->
 
         <!--begin::Description-->
         <div class="d-flex align-items-center mt-1 fs-6">
           <!--begin::Info-->
-          <div class="text-muted me-2 fs-7">Sent at 10:30 PM by</div>
+          <div class="text-muted me-2 fs-7">Uploaded at 10:30 PM by</div>
           <!--end::Info-->
 
           <!--begin::User-->
           <div
-            class="symbol symbol-circle symbol-25px"
-            data-bs-toggle="tooltip"
-            data-bs-boundary="window"
-            data-bs-placement="top"
-            title="Jan Hummer"
+              class="symbol symbol-circle symbol-25px"
+              data-bs-toggle="tooltip"
+              data-bs-boundary="window"
+              data-bs-placement="top"
+              title="Emma Watson"
           >
-            <img :src="getAssetPath('media/avatars/300-23.jpg')" alt="img" />
+            <img :src="getAssetPath('media/avatars/300-19.jpg')" alt="img" />
           </div>
           <!--end::User-->
         </div>
@@ -50,15 +50,15 @@
       <!--begin::Timeline details-->
       <div class="overflow-auto pb-5">
         <div
-          class="d-flex align-items-center border border-dashed border-gray-300 rounded min-w-700px p-5"
+            class="d-flex align-items-center border border-dashed border-gray-300 rounded min-w-700px p-5"
         >
           <!--begin::Item-->
           <div class="d-flex flex-aligns-center pe-10 pe-lg-20">
             <!--begin::Icon-->
             <img
-              alt=""
-              class="w-30px me-3"
-              :src="getAssetPath('media/svg/files/pdf.svg')"
+                alt=""
+                class="w-30px me-3"
+                :src="getAssetPath('media/svg/files/pdf.svg')"
             />
             <!--end::Icon-->
 
@@ -66,15 +66,15 @@
             <div class="ms-1 fw-semibold">
               <!--begin::Desc-->
               <a href="#" class="fs-6 text-hover-primary fw-bold"
-                >Finance KPI App Guidelines</a
+              >Trading Strategy Document</a
               >
               <!--end::Desc-->
 
               <!--begin::Number-->
-              <div class="text-gray-500">1.9mb</div>
+              <div class="text-gray-500">1.5mb</div>
               <!--end::Number-->
             </div>
-            <!--begin::Info-->
+            <!--end::Info-->
           </div>
           <!--end::Item-->
 
@@ -82,9 +82,9 @@
           <div class="d-flex flex-aligns-center pe-10 pe-lg-20">
             <!--begin::Icon-->
             <img
-              alt=""
-              class="w-30px me-3"
-              :src="getAssetPath('media/svg/files/doc.svg')"
+                alt=""
+                class="w-30px me-3"
+                :src="getAssetPath('media/svg/files/doc.svg')"
             />
             <!--end::Icon-->
 
@@ -92,12 +92,12 @@
             <div class="ms-1 fw-semibold">
               <!--begin::Desc-->
               <a href="#" class="fs-6 text-hover-primary fw-bold"
-                >Client UAT Testing Results</a
+              >Market Analysis 2023</a
               >
               <!--end::Desc-->
 
               <!--begin::Number-->
-              <div class="text-gray-500">18kb</div>
+              <div class="text-gray-500">45kb</div>
               <!--end::Number-->
             </div>
             <!--end::Info-->
@@ -108,9 +108,9 @@
           <div class="d-flex flex-aligns-center">
             <!--begin::Icon-->
             <img
-              alt=""
-              class="w-30px me-3"
-              :src="getAssetPath('media/svg/files/css.svg')"
+                alt=""
+                class="w-30px me-3"
+                :src="getAssetPath('media/svg/files/excel.svg')"
             />
             <!--end::Icon-->
 
@@ -118,12 +118,12 @@
             <div class="ms-1 fw-semibold">
               <!--begin::Desc-->
               <a href="#" class="fs-6 text-hover-primary fw-bold"
-                >Finance Reports</a
+              >Trade Log 2023</a
               >
               <!--end::Desc-->
 
               <!--begin::Number-->
-              <div class="text-gray-500">20mb</div>
+              <div class="text-gray-500">5mb</div>
               <!--end::Number-->
             </div>
             <!--end::Icon-->
@@ -143,7 +143,7 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
-  name: "item-3",
+  name: "trading-files",
   components: {},
   setup() {
     return {
@@ -152,3 +152,4 @@ export default defineComponent({
   },
 });
 </script>
+

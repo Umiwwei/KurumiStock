@@ -8,7 +8,7 @@
     <!--begin::Timeline icon-->
     <div class="timeline-icon symbol symbol-circle symbol-40px">
       <div class="symbol-label bg-light">
-        <KTIcon icon-name="pointers" icon-class="fs-2 text-gray-500" />
+        <KTIcon icon-name="exchange" icon-class="fs-2 text-gray-500" />
       </div>
     </div>
     <!--end::Timeline icon-->
@@ -19,7 +19,7 @@
       <div class="overflow-auto pe-3">
         <!--begin::Title-->
         <div class="fs-5 fw-semibold mb-2">
-          Invitation for crafting engaging designs that speak human workshop
+          New trading invitation for purchasing shares of XYZ Corp
         </div>
         <!--end::Title-->
 
@@ -31,13 +31,13 @@
 
           <!--begin::User-->
           <div
-            class="symbol symbol-circle symbol-25px"
-            data-bs-toggle="tooltip"
-            data-bs-boundary="window"
-            data-bs-placement="top"
-            title="Alan Nilson"
+              class="symbol symbol-circle symbol-25px"
+              data-bs-toggle="tooltip"
+              data-bs-boundary="window"
+              data-bs-placement="top"
+              title="John Doe"
           >
-            <img :src="getAssetPath('media/avatars/300-1.jpg')" alt="img" />
+            <img :src="getAssetPath('media/avatars/300-5.jpg')" alt="img" />
           </div>
           <!--end::User-->
         </div>
@@ -55,7 +55,7 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
-  name: "item-2",
+  name: "trading-invitation",
   components: {},
   setup() {
     return {
@@ -64,3 +64,4 @@ export default defineComponent({
   },
 });
 </script>
+

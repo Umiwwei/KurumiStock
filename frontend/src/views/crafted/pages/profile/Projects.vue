@@ -3,7 +3,7 @@
   <div class="d-flex flex-wrap flex-stack my-5">
     <!--begin::Heading-->
     <h2 class="fs-2 fw-semibold my-2">
-      Projects
+      Posts
       <span class="fs-6 text-gray-500 ms-1">by Status</span>
     </h2>
     <!--end::Heading-->
@@ -19,10 +19,8 @@
           data-hide-search="true"
           class="form-select form-select-white form-select-sm fw-bold w-125px"
         >
-          <option value="Active" selected>Active</option>
-          <option value="Approved">In Progress</option>
-          <option value="Declined">To Do</option>
-          <option value="In Progress">Completed</option>
+          <option value="Active" selected>By time</option>
+          <option value="Approved">Most read</option>
         </select>
         <!--end::Select-->
       </div>
@@ -81,7 +79,6 @@
         status="Pending"
         :progress="60"
         status-data-badge-color="badge-light"
-        :icon="getAssetPath('media/svg/brand-logos/sentry-3.svg')"
         title="Finance Dispatch"
         budget="$36,400.00"
         :users="users4"

@@ -10,7 +10,7 @@
           icon-class="fs-1 text-primary me-3 lh-0"
         />
 
-        <h3 class="fw-bold m-0 text-gray-800">Jan 23, 2021</h3>
+        <h3 class="fw-bold m-0 text-gray-800">Dec 10, 2024</h3>
       </div>
       <!--end::Title-->
 
@@ -62,7 +62,7 @@
               role="tab"
               href="#kt_activity_year"
             >
-              2021
+              2024
             </a>
           </li>
         </ul>

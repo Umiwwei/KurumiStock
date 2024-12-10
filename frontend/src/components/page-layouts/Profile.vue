@@ -146,8 +146,8 @@
           <!--end::Nav item-->
           <!--begin::Nav item-->
           <li class="nav-item">
-            <router-link class="nav-link text-active-primary me-6" to="/crafted/pages/profile/projects" active-class="active">
-              Projects
+            <router-link class="nav-link text-active-primary me-6" to="/crafted/pages/profile/Projects" active-class="active"> <!-- 将Projects改为Posts -->
+              Posts
             </router-link>
           </li>
           <!--end::Nav item-->
@@ -185,4 +185,3 @@ export default defineComponent({
   },
 });
 </script>
-.

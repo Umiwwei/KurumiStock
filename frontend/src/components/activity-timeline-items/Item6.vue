@@ -8,7 +8,7 @@
     <!--begin::Timeline icon-->
     <div class="timeline-icon symbol symbol-circle symbol-40px">
       <div class="symbol-label bg-light">
-        <KTIcon icon-name="sms" icon-class="fs-2 text-gray-500" />
+        <KTIcon icon-name="notification" icon-class="fs-2 text-gray-500" />
       </div>
     </div>
     <!--end::Timeline icon-->
@@ -19,8 +19,8 @@
       <div class="pe-3 mb-5">
         <!--begin::Title-->
         <div class="fs-5 fw-semibold mb-2">
-          New case <a href="#" class="text-primary fw-bold me-1">#67890</a>
-          is assigned to you in Multi-platform Database Design project
+          New trade request <a href="#" class="text-primary fw-bold me-1">#12345</a>
+          is assigned to you in Equity Trading project
         </div>
         <!--end::Title-->
 
@@ -29,11 +29,11 @@
           <!--begin::Wrapper-->
           <div class="d-flex align-items-center mt-1 fs-6">
             <!--begin::Info-->
-            <div class="text-muted me-2 fs-7">Added at 4:23 PM by</div>
+            <div class="text-muted me-2 fs-7">Assigned at 4:23 PM by</div>
             <!--end::Info-->
 
             <!--begin::User-->
-            <a href="#" class="text-primary fw-bold me-1">Alice Tan</a>
+            <a href="#" class="text-primary fw-bold me-1">David Lee</a>
             <!--end::User-->
           </div>
           <!--end::Wrapper-->
@@ -52,7 +52,7 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent } from "vue";
 
 export default defineComponent({
-  name: "item-6",
+  name: "trade-request-assignment",
   components: {},
   setup() {
     return {
