@@ -44,10 +44,6 @@ const MainMenuConfig: Array<MenuItem> = [
         bootstrapIcon: "bi-layers",
         sub:[
           {
-            heading: "新闻列表",
-            route: "/news/newsTable"
-          },
-          {
             heading: "RSS源列表",
             route:"/news/RssSourcesListing"
           },

@@ -28,6 +28,12 @@ interface SentimentAnalysisResult {
   details: Array<{label: string, score: number}>
 }
 
+interface StockRecommendation {
+  stock_code: string
+  stock_name: string
+  reason: string
+}
+
 interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
@@ -42,6 +48,9 @@ const summaryLoading = ref(false)
 const sentimentLoading = ref(false)
 const articleSummary = ref('')
 const sentimentResult = ref<SentimentAnalysisResult | null>(null)
+const stockRecommendations = ref<StockRecommendation[]>([])
+const stockRecommendationLoading = ref(false)
+
 
 // 搜索和过滤状态
 const searchState = reactive({
@@ -87,26 +96,109 @@ const generateSummary = async () => {
   }
 }
 
+// JSON 验证函数
+const isValidStockRecommendations = (data: any): data is { recommended_stocks: StockRecommendation[] } => {
+  // 检查是否为对象
+  if (typeof data !== 'object' || data === null) return false
+
+  // 检查是否有 recommended_stocks 属性
+  if (!Array.isArray(data.recommended_stocks)) return false
+
+  // 验证每个股票推荐的结构
+  return data.recommended_stocks.every(stock =>
+      typeof stock === 'object' &&
+      typeof stock.stock_code === 'string' &&
+      typeof stock.stock_name === 'string' &&
+      typeof stock.reason === 'string'
+  )
+}
+
+
+const generateStockRecommendations = async () => {
+  if (!currentArticle.value) return
+
+  stockRecommendationLoading.value = true
+  try {
+    const messages = [
+      {
+        role: 'system',
+        content: `你是一个专业的金融分析助手。请根据以下文章内容，推荐相关的中国股票。
+
+        推荐要求：
+        1. 根据文章主题和内容，选择最相关的中国A股股票
+        2. 给出股票代码、股票名称和推荐理由
+        3. 推荐3-5只股票
+        4. 严格使用以下 JSON 格式返回结果：
+        {
+          "recommended_stocks": [
+            {
+              "stock_code": "股票代码",
+              "stock_name": "股票名称",
+              "reason": "推荐理由"
+            }
+          ]
+        }
+        5. 确保 JSON 格式完全正确，可以被直接解析`
+      },
+      {
+        role: 'user',
+        content: currentArticle.value.description || ''
+      }
+    ]
+
+    const apiKey = import.meta.env.VITE_OPENAI_API_KEY
+
+    // 多次重试机制
+    const maxRetries = 3
+    let recommendationJson = ''
+
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        recommendationJson = await chat(messages, apiKey)
+
+        // 尝试解析 JSON
+        const parsedRecommendation = JSON.parse(recommendationJson)
+
+        // 验证 JSON 结构
+        if (isValidStockRecommendations(parsedRecommendation)) {
+          stockRecommendations.value = parsedRecommendation.recommended_stocks
+          return
+        }
+      } catch (parseError) {
+        // JSON 解析失败
+        console.warn(`第 ${attempt} 次尝试解析失败`, parseError)
+      }
+    }
+
+    // 如果所有尝试都失败，使用默认推荐
+    stockRecommendations.value = [
+      {
+        stock_code: '000001.SZ',
+        stock_name: '平安银行',
+        reason: '通用金融股推荐'
+      }
+    ]
+
+    ElMessage.warning('无法生成精准的股票推荐，已使用默认推荐')
+  } catch (error) {
+    ElMessage.error('生成股票推荐失败：' + error)
+
+    // 使用默认推荐
+    stockRecommendations.value = [
+      {
+        stock_code: '000001.SZ',
+        stock_name: '平安银行',
+        reason: '通用金融股推荐'
+      }
+    ]
+  } finally {
+    stockRecommendationLoading.value = false
+  }
+}
+
+
 
 // 情感分析方法
-// const analyzeSentiment = async () => {
-//   if (!currentArticle.value) return
-//
-//   sentimentLoading.value = true
-//   try {
-//     const response = await axios.post('http://localhost:5000/analyze', {
-//       text: currentArticle.value.description
-//     })
-//
-//     sentimentResult.value = response.data
-//   } catch (error) {
-//     ElMessage.error('情感分析失败：' + error)
-//   } finally {
-//     sentimentLoading.value = false
-//   }
-// }
-
-// 修改情感分析方法
 const analyzeSentiment = async (method: SentimentAnalysisMethod = SentimentAnalysisMethod.Local) => {
   if (!currentArticle.value) return
 
@@ -186,7 +278,7 @@ const parseOpenAISentiment = (analysis: string): SentimentAnalysisResult => {
   }
 }
 
-// 摘要情感分析方法（类似原有的analyzeSentiment）
+// 摘要情感分析方法
 const analyzeSummary = async (method: SentimentAnalysisMethod = SentimentAnalysisMethod.Local) => {
   if (!articleSummary.value) {
     ElMessage.warning('请先生成摘要')
@@ -491,6 +583,13 @@ onMounted(() => {
               >
                 生成摘要
               </el-button>
+              <el-button
+                  type="info"
+                  :loading="stockRecommendationLoading"
+                  @click="generateStockRecommendations"
+              >
+                股票推荐
+              </el-button>
               <el-dropdown
                   split-button
                   type="success"
@@ -549,6 +648,15 @@ onMounted(() => {
                 </div>
               </div>
             </div>
+          </div>
+
+          <div v-if="stockRecommendations.length" class="stock-recommendation-container mt-3">
+            <h5>相关股票推荐：</h5>
+            <el-table :data="stockRecommendations" stripe>
+              <el-table-column prop="stock_code" label="股票代码" />
+              <el-table-column prop="stock_name" label="股票名称" />
+              <el-table-column prop="reason" label="推荐理由" />
+            </el-table>
           </div>
         </div>
 

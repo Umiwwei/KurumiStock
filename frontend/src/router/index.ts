@@ -370,15 +370,6 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
 
-      {
-        path:"/news/newsTable",
-        name:"news-table",
-        component:()=>import("@/views/news/newsTable.vue"),
-        meta:{
-          pageTitle: "新闻",
-          breadcrumbs: ["ANON","新闻子模块"],
-        }
-      },
 
       {
         path:"/news/RssSourcesListing",
