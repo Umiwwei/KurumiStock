@@ -1092,10 +1092,10 @@
                         <h5
                           class="custom-list-title fw-semibold text-gray-800 mb-1"
                         >
-                          Briviba SaaS
+                          登录模块
                         </h5>
 
-                        <span class="text-gray-500 fw-semibold">By James</span>
+                        <span class="text-gray-500 fw-semibold">By 夏宇涵</span>
                       </div>
                     </a>
 
@@ -1119,10 +1119,10 @@
                         <h5
                           class="custom-list-title fw-semibold text-gray-800 mb-1"
                         >
-                          Vine Quick Reports
+                          新闻模块与客服
                         </h5>
 
-                        <span class="text-gray-500 fw-semibold">By Andres</span>
+                        <span class="text-gray-500 fw-semibold">By 杨瀚惟</span>
                       </div>
                     </a>
 
@@ -1148,11 +1148,11 @@
                         <h5
                           class="custom-list-title fw-semibold text-gray-800 mb-1"
                         >
-                          KC Account CRM
+                          自选管理
                         </h5>
 
                         <span class="text-gray-500 fw-semibold"
-                          >By Keenthemes</span
+                          >By 郑东藩</span
                         >
                       </div>
                     </a>
@@ -1177,11 +1177,11 @@
                         <h5
                           class="custom-list-title fw-semibold text-gray-800 mb-1"
                         >
-                          Baloon SaaS
+                          其他一些部分
                         </h5>
 
                         <span class="text-gray-500 fw-semibold"
-                          >By SIA Team</span
+                          >李晨轩</span
                         >
                       </div>
                     </a>
@@ -1190,87 +1190,6 @@
                       href="#"
                       class="custom-list d-flex align-items-center px-5 py-4"
                     >
-                      <div class="symbol symbol-40px me-5">
-                        <span class="symbol-label">
-                          <img
-                            :src="
-                              getAssetPath(
-                                '/media/svg/brand-logos/infography.svg'
-                              )
-                            "
-                            class="h-50 align-self-center"
-                            alt=""
-                          />
-                        </span>
-                      </div>
-
-                      <div class="d-flex flex-column flex-grow-1">
-                        <h5
-                          class="custom-list-title fw-semibold text-gray-800 mb-1"
-                        >
-                          Most Cloudy UMC
-                        </h5>
-
-                        <span class="text-gray-500 fw-semibold">By Andrei</span>
-                      </div>
-                    </a>
-
-                    <a
-                      href="#"
-                      class="custom-list d-flex align-items-center px-5 py-4"
-                    >
-                      <div class="symbol symbol-40px me-5">
-                        <span class="symbol-label">
-                          <img
-                            :src="
-                              getAssetPath('media/svg/brand-logos/disqus.svg')
-                            "
-                            class="h-50 align-self-center"
-                            alt=""
-                          />
-                        </span>
-                      </div>
-
-                      <div class="d-flex flex-column flex-grow-1">
-                        <h5
-                          class="custom-list-title fw-semibold text-gray-800 mb-1"
-                        >
-                          Disqus Forum
-                        </h5>
-
-                        <span class="text-gray-500 fw-semibold"
-                          >By Disqus Inc.</span
-                        >
-                      </div>
-                    </a>
-
-                    <a
-                      href="#"
-                      class="custom-list d-flex align-items-center px-5 py-4"
-                    >
-                      <div class="symbol symbol-40px me-5">
-                        <span class="symbol-label">
-                          <img
-                            :src="
-                              getAssetPath('media/svg/brand-logos/plurk.svg')
-                            "
-                            class="h-50 align-self-center"
-                            alt=""
-                          />
-                        </span>
-                      </div>
-
-                      <div class="d-flex flex-column flex-grow-1">
-                        <h5
-                          class="custom-list-title fw-semibold text-gray-800 mb-1"
-                        >
-                          Proove Quick CRM
-                        </h5>
-
-                        <span class="text-gray-500 fw-semibold"
-                          >By Proove Limited</span
-                        >
-                      </div>
                     </a>
                   </div>
                 </div>

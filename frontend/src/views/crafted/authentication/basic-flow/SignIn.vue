@@ -7,7 +7,7 @@
       id="kt_login_signin_form"
       @submit="onSubmitLogin"
       :validation-schema="login"
-      :initial-values="{ email: 'admin@demo.com', password: 'demo' }"
+      :initial-values="{ email: '', password: '' }"
     >
       <!--begin::Heading-->
       <div class="text-center mb-10">
@@ -27,12 +27,12 @@
       </div>
       <!--begin::Heading-->
 
-      <div class="mb-10 bg-light-info p-8 rounded">
-        <div class="text-info">
-          Use account <strong>admin@demo.com</strong> and password
-          <strong>demo</strong> to continue.
-        </div>
-      </div>
+<!--      <div class="mb-10 bg-light-info p-8 rounded">-->
+<!--        <div class="text-info">-->
+<!--          Use account <strong>admin@demo.com</strong> and password-->
+<!--          <strong>demo</strong> to continue.-->
+<!--        </div>-->
+<!--      </div>-->
 
       <!--begin::Input group-->
       <div class="fv-row mb-10">
@@ -221,7 +221,7 @@ export default defineComponent({
           },
         }).then(() => {
           // Go to page after successfully login
-          router.push({ name: "dashboard" });
+          router.push({ name: "financial-table" });
         });
       } else {
         Swal.fire({

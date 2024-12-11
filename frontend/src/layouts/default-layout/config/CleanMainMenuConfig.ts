@@ -32,7 +32,7 @@ const MainMenuConfig: Array<MenuItem> = [
             route: "/crafted/Financial/table"
           },
           {
-            heading: "客服",
+            heading: "助手",
             route:"/crafted/Financial/chat"
           }
         ],

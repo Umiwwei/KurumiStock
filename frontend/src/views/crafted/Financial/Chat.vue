@@ -10,7 +10,7 @@
         <template v-if="!message.stockInfo">
           <img :src="message.image" class="avatar" />
           <div class="message-content">
-            <div class="message-text">{{ message.text }}</div>
+            <div class="message-text" v-html="(message.text)"></div>
           </div>
         </template>
 
@@ -165,7 +165,10 @@ export default defineComponent({
             最高价: ${stockData.high}
             最低价: ${stockData.low}
             换手率: ${stockData.turnoverRate}%
-            成交量: ${stockData.volume}`
+            成交量: ${stockData.volume}
+            并提供购买建议
+            请以纯文本回复
+            `
         }
       ]
 

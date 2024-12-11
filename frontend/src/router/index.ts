@@ -365,7 +365,7 @@ const routes: Array<RouteRecordRaw> = [
         name:"financial-chat",
         component:()=>import("@/views/crafted/Financial/Chat.vue"),
         meta:{
-          pageTitle: "客服聊天界面",
+          pageTitle: "助手",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
