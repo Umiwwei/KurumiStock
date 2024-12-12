@@ -57,7 +57,7 @@
             <label for="floatingSelect">选择时间段</label>
           </div>
           <!--end::Input group-->
-          <span class="card-label fw-bolder fs-3 mb-1" v-if="!stockHis">最新数据时间:xxx</span>
+          <span class="card-label fw-bolder fs-3 mb-1" v-if="!stockHis">最新数据时间:{{getRealTime}}</span>
         </div>
         <div class="col-xl-6 row g-xl-8 g-5">
           <div class="col-xl-6">
@@ -79,7 +79,7 @@
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
               :class="{ active: stockHis === true }"
               id="kt_charts_widget_3_year_btn"
-              @click="stockHis = true;"
+              @click="stockHis = true;stopInterval();"
             >
               历史数据
             </a>
@@ -88,7 +88,7 @@
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
               :class="{ active:!stockHis  }"
               id="kt_charts_widget_3_month_btn"
-              @click="stockHis = false;"
+              @click="stockHis = false;startInterval()"
             >
               实时数据
             </a>
@@ -257,6 +257,7 @@ export default defineComponent({
         data:[]
       },
     ]);
+    let getRealTime=ref(null);
     let IsOpen=ref(null);
     let alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
@@ -264,7 +265,17 @@ export default defineComponent({
     let stockName=ref("");
     let stockHis=ref(true);
     let selectedTime=ref(2);
+    let intervalID=null;
     //绑定数据结束
+    let formattedDate=function(date){
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0'); // 补0
+      const day = String(date.getDate()).padStart(2, '0');
+      const hours = String(date.getHours()).padStart(2, '0');
+      const minutes = String(date.getMinutes()).padStart(2, '0');
+      const seconds = String(date.getSeconds()).padStart(2, '0');
+      return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+    }
     // 将数据转化为折线图形式
     let changeToLine=function(records){
       let datas=[];
@@ -346,6 +357,7 @@ export default defineComponent({
       axios.get(url)
         .then(res=>{
           console.log("realtime data:"+JSON.stringify(res.data));
+          getRealTime.value=formattedDate(new Date());
           changeRealTimeDataLine(res.data);
         })
         .catch(err=>{
@@ -380,13 +392,28 @@ export default defineComponent({
         }, 4000); // 延迟4秒
       }
     };
+    /*设定每隔一段时间进行查询*/
+    let startInterval=function() {
+      // 如果已经有定时器在运行，则避免重复创建
+      if (intervalID) return;
+      intervalID = setInterval(() => {
+        getRealStockDat(stockNumber.value); // 调用函数
+      }, 60000); // 每隔1分钟执行
+    };
+    /*暂停重复的查询*/
+    let stopInterval=function() {
+      if (intervalID) {
+        clearInterval(intervalID); // 清除定时器
+        intervalID = null; // 重置定时器 ID
+      }
+    };
     //设定初始的数据
     if(chartLineData.value[0].data.length==0){
       getStockHistory("000001");
       getStockInfo("000001");
-
     }
     return {
+      getRealTime,
       IsOpen,
       chartLineRealTimeData,
       selectedTime,
@@ -397,6 +424,8 @@ export default defineComponent({
       chartCandleData,
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
       query, // 将 query 方法暴露给模板
+      startInterval,
+      stopInterval,
     };
   },
   watch: {
