@@ -145,6 +145,12 @@
                           :stock-name="stockName"
                           v-if="stockHis"
               ></chart-line>
+              <chart-line widget-classes="card-xl-stretch mb-xl-8"
+                          :input-series="chartLineRealTimeData"
+                          :stock-number="stockNumber"
+                          :stock-name="stockName"
+                          v-if="!stockHis"
+              ></chart-line>
             </div>
             <div class="tab-pane fade" id="kt_tab_pane_2" role="tabpanel">
               <chart-candle-stick
@@ -233,7 +239,14 @@ export default defineComponent({
     ChartCandleStick,
   },
   setup() {
+    /***********************************定义绑定的变量**************************/
     let chartLineData=ref([
+      {
+        name: "close price",
+        data: [],
+      },
+    ]);
+    let chartLineRealTimeData=ref([
       {
         name: "close price",
         data: [],
@@ -244,6 +257,7 @@ export default defineComponent({
         data:[]
       },
     ]);
+    let IsOpen=ref(null);
     let alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
     let stockNumber = ref("");
@@ -314,6 +328,30 @@ export default defineComponent({
           console.log((err));
         })
     }
+    /*将实时的数据转化为折线图的数据*/
+    let changeRealTimeDataLine=function(records){
+      let datas=[];
+      for(let i in records){
+        let point=[]
+        point.push(new Date(records[i].get_time).getTime());
+        point.push(+records[i].new_price);
+        datas.push(point);
+      }
+      chartLineRealTimeData.value[0].data=datas;
+      console.log("转化的实时的数据：line data :"+JSON.stringify(chartLineRealTimeData.value));
+    }
+    let getRealStockDat=function(stock_number){
+      console.log("query stock_realtime");
+      let url="/stock_data/real/"+stock_number;
+      axios.get(url)
+        .then(res=>{
+          console.log("realtime data:"+JSON.stringify(res.data));
+          changeRealTimeDataLine(res.data);
+        })
+        .catch(err=>{
+          console.log(err);
+        });
+    }
     let getStockInfo=function(stock_number){
       console.log("query stock_info")
       let url="/stock_data/info/"+stock_number;
@@ -332,6 +370,7 @@ export default defineComponent({
     const query = () => {
       if (stockNumber.value) {
         alert_appear.value=false;
+        getRealStockDat(stockNumber.value);
         getStockHistory(stockNumber.value);
         getStockInfo(stockNumber.value);
       } else {
@@ -341,11 +380,15 @@ export default defineComponent({
         }, 4000); // 延迟4秒
       }
     };
+    //设定初始的数据
     if(chartLineData.value[0].data.length==0){
       getStockHistory("000001");
       getStockInfo("000001");
+
     }
     return {
+      IsOpen,
+      chartLineRealTimeData,
       selectedTime,
       stockHis,
       stockName,
