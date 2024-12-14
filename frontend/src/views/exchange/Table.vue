@@ -1,6 +1,6 @@
 <template>
 
-  <!--begin::Alert 股票代码-->
+  <!--begin::Alert 股票代码不能为空-->
   <div id="alert_stock_number"  class="alert alert-primary d-flex align-items-center p-5" v-if="alert_appear">
     <!--begin::Icon-->
     <i class="ki-duotone ki-shield-tick fs-2hx text-success me-4"><span class="path1"></span><span class="path2"></span></i>
@@ -17,31 +17,34 @@
     <!--end::Wrapper-->
   </div>
   <!--end::Alert-->
+
   <!--  begin::股票与基金的选择-->
   <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
     <li class="nav-item dropdown">
       <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#" role="button" aria-expanded="false">菜单</a>
       <ul class="dropdown-menu">
-        <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#kt_tab_pane_10">xxx</a></li>
-        <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#kt_tab_pane_10">xx</a></li>
-        <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#kt_tab_pane_10">xxxx</a></li>
+<!--        行情的大致图的跳转-->
+        <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#stockPanel">行情预览</a></li>
+<!--        购买的跳转-->
+        <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#kt_tab_pane_10">交易</a></li>
       </ul>
     </li>
     <li class="nav-item">
-      <a class="nav-link active" data-bs-toggle="tab" href="#kt_tab_pane_7">股票</a>
+      <a class="nav-link active" data-bs-toggle="tab" href="#stockPanel">股票</a>
     </li>
     <li class="nav-item">
-      <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_8">基金</a>
+      <a class="nav-link" data-bs-toggle="tab" href="#fundPanel">基金</a>
     </li>
     <li class="nav-item">
-      <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_9">期货</a>
+      <a class="nav-link" data-bs-toggle="tab" href="#futuresPanel">期货</a>
     </li>
 
   </ul>
 
-  <div class="tab-content" id="myTabContent">
+  <div class="tab-content tab-pane fade show active" id="dataChart" role="tabpanel">
+
     <!--      股票栏目-->
-    <div class="tab-pane fade show active" id="kt_tab_pane_7" role="tabpanel">
+    <div class="tab-pane fade show active" id="stockPanel" role="tabpanel">
 
       <div class="row g-5 g-xl-8">
 
@@ -57,7 +60,7 @@
             <label for="floatingSelect">选择时间段</label>
           </div>
           <!--end::Input group-->
-          <span class="card-label fw-bolder fs-3 mb-1" v-if="!stockHis">最新数据时间:{{getRealTime}}</span>
+          <span class="card-label fw-bolder fs-3 mb-1" v-if="!stockHis">最新获取数据时间:{{getRealTime}}</span>
         </div>
         <div class="col-xl-6 row g-xl-8 g-5">
           <div class="col-xl-6">
@@ -73,46 +76,45 @@
             </div>
             <!--end::Input group-->
           </div>
+
           <div class="col-xl-6">
             <!--    切换历史与实时-->
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
               :class="{ active: stockHis === true }"
-              id="kt_charts_widget_3_year_btn"
+              id="historyButton"
               @click="stockHis = true;stopInterval();"
             >
               历史数据
             </a>
-
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
               :class="{ active:!stockHis  }"
-              id="kt_charts_widget_3_month_btn"
+              id="realTimeButton"
               @click="stockHis = false;startInterval()"
             >
               实时数据
             </a>
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1 active"
-              id="kt_charts_widget_3_month_btn"
+              id="predictButton"
               @click="$router.push('/exchange/predict')"
             >
               试试AI预测吧
             </a>
           </div>
-
         </div>
-        <!--      <div class="col-xl-2">-->
 
-        <!--      </div>-->
         <!-- 查询相应的股票代码信息 -->
         <div class="col-xl-2">
+
           <!--begin::Input group-->
           <div class="form-floating mb-7">
             <input type="text" class="form-control" id="stock_number" placeholder="name@example.com" v-model="stockNumber"/>
             <label for="floatingInput">股票代码</label>
           </div>
           <!--end::Input group-->
+
         </div>
         <div class="col-xl-2">
           <a href="#" class="btn btn-light-primary hover-scale" @click="query">查询</a>
@@ -127,10 +129,10 @@
           <!-- linkTable begin     -->
           <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
             <li class="nav-item">
-              <a class="nav-link active" data-bs-toggle="tab" href="#kt_tab_pane_1">折线图</a>
+              <a class="nav-link active" data-bs-toggle="tab" href="#lineChartPanel">折线图</a>
             </li>
             <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_2">K线图</a>
+              <a class="nav-link" data-bs-toggle="tab" href="#candleChartPanel">K线图</a>
             </li>
             <li class="nav-item">
               <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_3">Link 3</a>
@@ -138,7 +140,7 @@
           </ul>
 
           <div class="tab-content" id="myTabContent">
-            <div class="tab-pane fade show active" id="kt_tab_pane_1" role="tabpanel">
+            <div class="tab-pane fade show active" id="lineChartPanel" role="tabpanel">
               <chart-line widget-classes="card-xl-stretch mb-xl-8"
                           :input-series="chartLineData"
                           :stock-number="stockNumber"
@@ -152,7 +154,7 @@
                           v-if="!stockHis"
               ></chart-line>
             </div>
-            <div class="tab-pane fade" id="kt_tab_pane_2" role="tabpanel">
+            <div class="tab-pane fade" id="candleChartPanel" role="tabpanel">
               <chart-candle-stick
                 widget-classes="card-xl-tretch mb-xl-8"
                 :input-series="chartCandleData"
@@ -172,10 +174,10 @@
           <!-- linkTable begin     -->
           <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
             <li class="nav-item">
-              <a class="nav-link active" data-bs-toggle="tab" href="#kt_tab_pane_overview_1">股票概览</a>
+              <a class="nav-link active" data-bs-toggle="tab" href="#stockPreview">股票概览</a>
             </li>
             <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_2">资产</a>
+              <a class="nav-link" data-bs-toggle="tab" href="#userPreview">资产</a>
             </li>
             <li class="nav-item">
               <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_3">Link 3</a>
@@ -183,13 +185,13 @@
           </ul>
 
           <div class="tab-content" id="myTabContent">
-            <div class="tab-pane fade show active" id="kt_tab_pane_overview_1" role="tabpanel">
+            <div class="tab-pane fade show active" id="stockPreview" role="tabpanel">
               <stock-data-overview
                 widget-classes="card-xl-stretch mb-xl-8"
                 widget-color="primary"
               ></stock-data-overview>
             </div>
-            <div class="tab-pane fade" id="kt_tab_pane_overview_2" role="tabpanel">
+            <div class="tab-pane fade" id="userPreview" role="tabpanel">
 
               <user-data-table
                 widget-classes="card-xl-stretch mb-xl-8"
@@ -205,10 +207,10 @@
       </div>
       <!--end::Row-->
     </div>
-    <div class="tab-pane fade" id="kt_tab_pane_8" role="tabpanel">
+    <div class="tab-pane fade" id="fundPanel" role="tabpanel">
 
     </div>
-    <div class="tab-pane fade" id="kt_tab_pane_9" role="tabpanel">
+    <div class="tab-pane fade" id="futuresPanel" role="tabpanel">
 
     </div>
     <div class="tab-pane fade show active" id="kt_tab_pane_10" role="tabpanel">

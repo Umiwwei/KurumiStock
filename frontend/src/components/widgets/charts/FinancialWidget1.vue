@@ -26,7 +26,9 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import { getCSSVariableValue } from "@/assets/ts/_utils";
+interface chartData{
 
+}
 
 export default defineComponent({
   name: "widget-1",

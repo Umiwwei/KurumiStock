@@ -49,11 +49,12 @@ public class StockDataBaseService {
         //初始化当前的日期
         Date now=new Date();
         // 定义 MySQL 能识别的日期格式
-        SimpleDateFormat mysqlDateFormat = new SimpleDateFormat("yyyy-MM-dd 00:00:00");
+        var mysqlDateFormat = new SimpleDateFormat("yyyy-MM-dd 00:00:00");
 
         // 格式化日期
         String formattedDate = mysqlDateFormat.format(now);
         System.out.println(formattedDate);
         return realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate);
     }
+
 }
