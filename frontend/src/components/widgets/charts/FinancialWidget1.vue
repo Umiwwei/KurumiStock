@@ -4,9 +4,9 @@
     <!--begin::Header-->
     <div class="card-header border-0 pt-5">
       <h3 class="card-title align-items-start flex-column">
-        <span class="card-label fw-bolder fs-3 mb-1">股票名称:{{stockName}}</span>
+        <span class="card-label fw-bolder fs-3 mb-1">股票名称:{{inputData.stockName}}</span>
 
-        <span class="text-muted fw-bold fs-7">股票代码:{{stockNumber}}</span>
+        <span class="text-muted fw-bold fs-7">股票代码:{{inputData.stockNumber}}</span>
       </h3>
 
     </div>
@@ -15,7 +15,7 @@
     <!--begin::Body-->
     <div class="card-body">
       <!--begin::Chart-->
-      <apexchart type="area" :options="options" :series="inputSeries"></apexchart>
+      <apexchart type="area" :options="options" :series="inputData.inputSeries"></apexchart>
       <!--end::Chart-->
     </div>
     <!--end::Body-->
@@ -26,20 +26,29 @@
 <script lang="ts">
 import { defineComponent, type PropType } from "vue";
 import { getCSSVariableValue } from "@/assets/ts/_utils";
-interface chartData{
-
+interface InputSeries{
+  name:string,
+  data:[number,number],
+}
+interface LineChartData{
+  inputSeries:{
+    type:InputSeries[],
+    default:null,
+    required:false,
+  },
+  stockNumber:string,
+  stockName:string,
 }
 
 export default defineComponent({
   name: "widget-1",
   props: {
     widgetClasses: String,
-    inputSeries:{
-      type:Array as PropType<{name:string,data:[number,number]}>,
+    inputData:{
+      type:Object as LineChartData,
+      default:null,
+      required:false,
     },
-    stockName:String,
-    stockNumber:String,
-
   },
   components: {},
   setup() {
@@ -47,7 +56,6 @@ export default defineComponent({
     const borderColor = getCSSVariableValue("--bs-gray-200");
     const baseColor = getCSSVariableValue("--bs-info");
     const lightColor = getCSSVariableValue("--bs-light-info");
-
     const options = {
       chart: {
         fontFamily: "inherit",
@@ -156,6 +164,7 @@ export default defineComponent({
       },
     };
     return {
+
       options,
     };
   },

@@ -67,8 +67,9 @@
             <!--begin::Input group-->
             <div class="form-floating" >
               <select class="form-select" id="StockSelect" aria-label="Floating label select example"
-                      v-model="stockNumber">
-                <option value="000001" selected>000001</option>
+                      v-model="pickedStockNumber">
+                <option value="0" selected>未选择</option>
+                <option value="000001" >000001</option>
                 <option value="000002">000002</option>
 
               </select>
@@ -142,15 +143,11 @@
           <div class="tab-content" id="myTabContent">
             <div class="tab-pane fade show active" id="lineChartPanel" role="tabpanel">
               <chart-line widget-classes="card-xl-stretch mb-xl-8"
-                          :input-series="chartLineData"
-                          :stock-number="stockNumber"
-                          :stock-name="stockName"
+                          :input-data="LineChartDataHis"
                           v-if="stockHis"
               ></chart-line>
               <chart-line widget-classes="card-xl-stretch mb-xl-8"
-                          :input-series="chartLineRealTimeData"
-                          :stock-number="stockNumber"
-                          :stock-name="stockName"
+                          :input-data="LineChartDataReal"
                           v-if="!stockHis"
               ></chart-line>
             </div>
@@ -252,35 +249,41 @@ export default defineComponent({
         turnover: 1000000,
         amplitude: 2.1,
         getTime: '2024-12-14 12:00:00'
-      })
-    //历史数据折线图的数据面板的数据绑定
-    let chartLineData=ref([
-      {
-        name: "close price",
-        data: [],
-      },
-    ]);
-    let chartLineRealTimeData=ref([
-      {
-        name: "close price",
-        data: [],
-      },
-    ]);
+      });
+    //历史数据的数据面板的数据绑定
+    const LineChartDataHis=ref({
+    inputSeries: [
+      { name: 'Series 1', data: [100, 200] },
+    ],
+      stockNumber: '000001',
+      stockName: 'Example Stock Name'
+    })
+    //实时数据的数据面板的额数据绑定
+    const LineChartDataReal=ref({
+      inputSeries: [
+        { name: 'Series 1', data: [100, 200] },
+      ],
+      stockNumber: '000001',
+      stockName: 'Example Stock Name'
+    })
     let chartCandleData=ref([
       {
         data:[]
       },
     ]);
-    let getRealTime=ref(null);
-    let IsOpen=ref(null);
-    let alert_appear=ref(false);
+    const getRealTime=ref(null);
+    const IsOpen=ref(null);
+    const alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
-    let stockNumber = ref("");
-    let stockName=ref("");
-    let stockHis=ref(true);
-    let selectedTime=ref(2);
-    let intervalID=null;
+    const stockNumber = ref("");
+    const stockName=ref("");
+    const stockHis=ref(true);
+    const selectedTime=ref(2);
+    const pickedStockNumber=ref("0");
     //绑定数据结束
+    //初始化数据
+    let intervalID=null;
+    //初始化数据结束
     let formattedDate=function(date){
       const year = date.getFullYear();
       const month = String(date.getMonth() + 1).padStart(2, '0'); // 补0
@@ -299,8 +302,11 @@ export default defineComponent({
         point.push(+records[i].close_price);
         datas.push(point);
       }
-      chartLineData.value[0].data=datas;
-      console.log("line data :"+JSON.stringify(chartLineData.value));
+      //更新数据
+      LineChartDataHis.value.stockName=stockName;
+      LineChartDataHis.value.stockNumber=stockNumber
+      LineChartDataHis.value.inputSeries[0].data=datas;
+
     }
     let changeToCandle=function(records){
       let datas=[];
@@ -352,6 +358,10 @@ export default defineComponent({
       console.log(data);
       axios.post(url,data)
         .then(res=>{
+          if(res.data.length==0){
+            alert("无效股票代码");
+            return;
+          }
           console.log("history data response:"+JSON.stringify(res.data));
           reloadStockPreviewPanel(res.data[0]);//传入最新的数据,排过序所以是第一个
           //对数据进行转化，转化为折线图的数据格式
@@ -373,8 +383,9 @@ export default defineComponent({
         point.push(+records[i].new_price);
         datas.push(point);
       }
-      chartLineRealTimeData.value[0].data=datas;
-      console.log("转化的实时的数据：line data :"+JSON.stringify(chartLineRealTimeData.value));
+      LineChartDataReal.value.stockNumber=stockNumber;
+      LineChartDataReal.value.stockName=stockName;
+      LineChartDataReal.value.inputSeries[0].data=datas;
     }
     let getRealStockDat=function(stock_number){
       console.log("query stock_realtime");
@@ -406,6 +417,9 @@ export default defineComponent({
     // query 函数
     const query = () => {
       if (stockNumber.value) {
+        if(stockNumber.value!=pickedStockNumber.value){
+          pickedStockNumber.value="0";
+        }
         alert_appear.value=false;
         getRealStockDat(stockNumber.value);
         getStockHistory(stockNumber.value);
@@ -433,21 +447,22 @@ export default defineComponent({
       }
     };
     //设定初始的数据
-    if(chartLineData.value[0].data.length==0){
+    if(stockNumber.value==""){
       getStockHistory("000001");
       getStockInfo("000001");
     }
     return {
       getRealTime,
       IsOpen,
-      chartLineRealTimeData,
       selectedTime,
       stockHis,
       stockName,
       alert_appear,
-      chartLineData,
       chartCandleData,
+      pickedStockNumber,//选择的股票代码
       stockPreviewPanel,//股票的概览的面板输入数据
+      LineChartDataHis,//历史数据面板上的折线图的数据
+      LineChartDataReal,//实时数据面板上的折线图的数据
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
       query, // 将 query 方法暴露给模板
       startInterval,
@@ -457,10 +472,19 @@ export default defineComponent({
   watch: {
     // 监听 selectedTime 的变化
     selectedTime() {
+
       this.query();  // 执行查询操作
     },
-    stockNumber(){
-      this.query();
+    pickedStockNumber(){
+      if (this.pickedStockNumber === "0") {
+        return; // 如果选择的是 "0"，直接退出
+      }
+
+      // 只有在 pickedStockNumber 和 stockNumber 不同时才更新并查询
+      if (this.stockNumber !== this.pickedStockNumber) {
+        this.stockNumber = this.pickedStockNumber;
+        this.query(); // 触发查询逻辑
+      }
     }
   },
 });
