@@ -16,7 +16,7 @@ import java.util.List;
 public class StockDataBaseController {
     @Autowired
     StockDataBaseService stockDataBaseService;
-    /*获取股票历史数据的所有，不常用*/
+    /*获取股票历史数据的所有，不常用,测试用*/
     @GetMapping
     public List<Stock> getStockData() {
     return stockDataBaseService.getRecord();
@@ -40,8 +40,10 @@ public class StockDataBaseController {
     public List<StockInfo> getStockInfo(@PathVariable String stock_number) {
         return stockDataBaseService.getInfoByStockNumber(stock_number);
     }
+    /*根据传入的股票代码获取实时的股票的信息*/
     @RequestMapping("/real/{stock_number}")
     public List<RealStock> getRealStock(@PathVariable String stock_number) {
         return stockDataBaseService.getRealInfoByStockNumber(stock_number);
     }
+
 }

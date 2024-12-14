@@ -20,7 +20,9 @@ public class ChatService {
     ServiceStaffMapper serviceStaffMapper;
     @Autowired
     ChatMessageMapper chatMessageMapper;
+    /*获取聊天窗口*/
     public List<ChatWindow> getChatWindow() {return chatWindowMapper.findAllChatWindow();}
+    /*根据userid获取聊天窗口*/
     public List<ChatWindow> getChatWindowByUserId(String userId) {
         return chatWindowMapper.findChatWindowByUserId(userId);}
     public List<ServiceStaff> getServiceStaffInfoById(String id) {return serviceStaffMapper.findServiceStaffById(id);}
