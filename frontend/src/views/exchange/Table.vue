@@ -245,14 +245,15 @@ export default defineComponent({
     /***********************************定义绑定的变量**************************/
     //股票概览的数据面板的数据绑定
     const stockPreviewPanel=ref({
-        stockNumber: '000001',
-        stockName: 'Example Stock',
+        stockNumber: "222",
+        stockName: "1111",
         closePrice: '12.34',
         turnoverRate: 5.6,
         turnover: 1000000,
         amplitude: 2.1,
         getTime: '2024-12-14 12:00:00'
       })
+    //历史数据折线图的数据面板的数据绑定
     let chartLineData=ref([
       {
         name: "close price",
@@ -317,6 +318,16 @@ export default defineComponent({
       chartCandleData.value[0].data=datas;
       console.log("candlestick data:"+JSON.stringify(chartCandleData.value));
     }
+    //更新股票概览的数据
+    const reloadStockPreviewPanel=function(record){
+      stockPreviewPanel.value.stockName=stockName;
+      stockPreviewPanel.value.stockNumber=record.stock_number;
+      stockPreviewPanel.value.closePrice=record.close_price;
+      stockPreviewPanel.value.turnover=record.turnover;
+      stockPreviewPanel.value.turnoverRate=record.turnover_rate;
+      stockPreviewPanel.value.amplitude=record.amplitude;
+      stockPreviewPanel.value.getTime=record.get_time;
+    }
     let addTime=function(data,type){
       let time;
       let days=60;
@@ -341,7 +352,8 @@ export default defineComponent({
       console.log(data);
       axios.post(url,data)
         .then(res=>{
-          console.log("response:"+res);
+          console.log("history data response:"+JSON.stringify(res.data));
+          reloadStockPreviewPanel(res.data[0]);//传入最新的数据,排过序所以是第一个
           //对数据进行转化，转化为折线图的数据格式
           let records=res.data;
           stockNumber.value=num;

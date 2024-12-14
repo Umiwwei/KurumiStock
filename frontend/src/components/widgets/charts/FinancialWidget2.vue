@@ -4,7 +4,7 @@
     <!--begin::Beader-->
     <div class="card-header border-0 py-5">
       <h3 class="card-title align-items-start flex-column">
-        <span class="card-label fw-bold fs-3 mb-1">{{inputData.stockName}}概况</span>
+        <span class="card-label fw-bold fs-3 mb-1">{{inputData.stockName}}行情概览</span>
 
         <span class="text-muted fw-semibold fs-7">{{inputData.getTime}}</span>
       </h3>
