@@ -189,6 +189,7 @@
               <stock-data-overview
                 widget-classes="card-xl-stretch mb-xl-8"
                 widget-color="primary"
+                :input-data=stockPreviewPanel
               ></stock-data-overview>
             </div>
             <div class="tab-pane fade" id="userPreview" role="tabpanel">
@@ -242,6 +243,16 @@ export default defineComponent({
   },
   setup() {
     /***********************************定义绑定的变量**************************/
+    //股票概览的数据面板的数据绑定
+    const stockPreviewPanel=ref({
+        stockNumber: '000001',
+        stockName: 'Example Stock',
+        closePrice: '12.34',
+        turnoverRate: 5.6,
+        turnover: 1000000,
+        amplitude: 2.1,
+        getTime: '2024-12-14 12:00:00'
+      })
     let chartLineData=ref([
       {
         name: "close price",
@@ -424,6 +435,7 @@ export default defineComponent({
       alert_appear,
       chartLineData,
       chartCandleData,
+      stockPreviewPanel,//股票的概览的面板输入数据
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
       query, // 将 query 方法暴露给模板
       startInterval,
