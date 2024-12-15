@@ -10,15 +10,30 @@ import java.util.List;
 @Service
 public class WxNewsService {
 
-    @Autowired
-    private WxNewsMapper wxNewsMapper;
+    private final WxNewsMapper wxNewsMapper;
 
-    public List<WxNews> getAll(){
-        System.out.println("[wxNewsService] getAll]");
-        return wxNewsMapper.getAllnews();
+    @Autowired
+    public WxNewsService(WxNewsMapper wxNewsMapper) {
+        this.wxNewsMapper = wxNewsMapper;
     }
 
-    public WxNews getWxNewsById(int id) {
-        return wxNewsMapper.findById(id);
+    public WxNews getWxNewsById(int articleId) {
+        return wxNewsMapper.findById(articleId);
+    }
+
+    public List<WxNews> getWxNews50() {
+        return wxNewsMapper.findRecent50();
+    }
+
+    public void addWxNews(WxNews wxNews) {
+        wxNewsMapper.insert(wxNews);
+    }
+
+    public void updateWxNews(WxNews wxNews) {
+        wxNewsMapper.update(wxNews);
+    }
+
+    public void deleteWxNews(int articleId) {
+        wxNewsMapper.delete(articleId);
     }
 }
