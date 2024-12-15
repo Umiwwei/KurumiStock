@@ -47,8 +47,8 @@ public class WeatherController {
 
     @GetMapping("/query")
     public List<Weather> getWeatherByCityAndDate(@RequestParam(value = "city", required = false) String city, @RequestParam(value = "date", required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") Date date) throws ParseException {
-        System.out.println(city);
-        System.out.println(date);
+        System.out.println("city:"+city);
+        System.out.println("date:"+date);
 
         if(city!=null && date==null) {//根据citykey更新
             String key=weatherService.getKeyByCity(city);

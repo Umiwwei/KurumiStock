@@ -51,10 +51,22 @@ const MainMenuConfig: Array<MenuItem> = [
         sub:[
           {
             heading: "天气界面",
-            route: "/exchange/Weather"
+            route: "/Weather/WeatherList"
           },
         ],
       },
+      {
+        sectionTitle: "待办事项",
+        route: "/Financial",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "事项列表",
+            route: "/project/TodoList"
+          },
+        ],
+      }
     ]
   }
 ];

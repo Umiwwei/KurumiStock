@@ -424,12 +424,21 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
-        path:"/exchange/Weather",
+        path:"/Weather/WeatherList",
         name:"weather",
-        component:()=>import("@/views/exchange/weather.vue"),
+        component:()=>import("@/views/Weather/weather.vue"),
         meta:{
           pageTitle: "天气界面",
           breadcrumbs: ["SCP","天气"],
+        }
+      },
+      {
+        path:"/project/TodoList",
+        name:"project_todo",
+        component:()=>import("@/views/project_todo/TodoList.vue"),
+        meta:{
+          pageTitle: "待办事项",
+          breadcrumbs: ["SCP","事项列表"],
         }
       }
     ],

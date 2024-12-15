@@ -5,12 +5,108 @@
       <!--begin::Card title-->
       <div class="card-title">
         <h2 class="fw-bold">天气搜索</h2>
+        <label style="margin-left: 10rem;font-size: 1.5vmin">
+        当前天气：<br>
+          {{todayWeather.weather_type}}
+      </label>
+        <label style="margin-left: 10rem;font-size: 1.5vmin">
+          aqi：<br>
+          {{todayWeather.aqi}}
+        </label>
+        <label style="margin-left: 10rem;font-size: 1.5vmin">
+          日出：<br>
+          {{todayWeather.sunrise}}
+        </label>
+        <label style="margin-left: 10rem;font-size: 1.5vmin">
+          日落：<br>
+          {{todayWeather.sunset}}
+        </label>
+        <label style="margin-left: 10rem;font-size: 1.5vmin">
+          小贴士：<br>
+          {{todayWeather.notice}}
+        </label>
       </div>
+
       <!--begin::Card title-->
     </div>
     <!--end::Card header-->
+    <div class="card-body pt-0" style="margin-top:3.5em">
+      <!--begin::Custom fields-->
+      <div class="d-flex flex-column mb-15 fv-row">
+        <!--begin::Table wrapper-->
+        <div class="table-responsive">
+          <!--begin::Table-->
+          <table
+            id="kt_create_new_custom_fields"
+            class="table align-middle table-row-dashed fw-semibold fs-6 gy-5"
+          >
+            <!--begin::Table head-->
+            <thead>
+            <tr
+              class="text-start text-muted fw-bold fs-7 text-uppercase gs-0"
+            >
+              <th class="pt-0">定时城市</th>
+              <th class="pt-0">时间间隔</th>
+              <th class="pt-0">操作</th>
+              <th class="pt-0">状态</th>
+            </tr>
+            </thead>
+            <!--end::Table head-->
 
-    <!--begin::Card body-->
+            <!--begin::Table body-->
+            <tbody>
+            <tr>
+              <td>
+                <input
+                  type="text"
+                  class="form-control form-control-solid"
+                  name="city-name"
+                  value=""
+                  v-model="cityFortime"
+                  style="width: 50%"
+                  placeholder="请输入城市名称"
+                />
+              </td>
+              <td>
+                <input
+                  type="text"
+                  class="form-control form-control-solid"
+                  name="city-name"
+                  value=""
+                  v-model="time"
+                  style="width: 50%"
+                  placeholder="请输入间隔时间（秒）"
+                />
+              </td>
+              <td>
+                <button
+                  type="button"
+                  class="btn btn-light-primary me-auto"
+                  id="kt_create_new_custom_fields_add"
+                  @click="getTimer"
+                >
+                  定时
+                </button>
+              </td>
+              <td>
+                <label>
+                  状态:{{Status}}
+                </label>
+              </td>
+            </tr>
+            </tbody>
+            <!--end::Table body-->
+          </table>
+          <!--end:Table-->
+        </div>
+        <!--end::Table wrapper-->
+
+        <!--begin::Add custom field-->
+        <!--end::Add custom field-->
+      </div>
+      <!--end::Custom fields-->
+
+    </div>    <!--begin::Card body-->
     <div class="card-body pt-0">
       <!--begin::Custom fields-->
       <div class="d-flex flex-column mb-15 fv-row">
@@ -42,7 +138,7 @@
                   class="form-control form-control-solid"
                   name="city-name"
                   value=""
-                  v-model="city"
+                  v-model="city" :readonly="Status === '正在定时'"
                   placeholder="请输入城市名称"
                 />
               </td>
@@ -52,7 +148,7 @@
                   class="form-control form-control-solid"
                   name="date"
                   value=""
-                  v-model="date"
+                  v-model="date" :readonly="Status === '正在定时'"
                   placeholder="请输入日期"
                 />
               </td>
@@ -96,8 +192,11 @@
     <div class="card-header border-0 pt-5">
       <h3 class="card-title align-items-start flex-column">
         <span class="card-label fw-bold fs-3 mb-1">天气</span>
-
       </h3>
+      <div v-if="isLoading" class="loader-wrapper">
+        <span class="loader"></span>
+        <span class="loading-text">Loading...</span>
+      </div>
       <div class="card-toolbar">
         <!--begin::Menu-->
         <button
@@ -147,6 +246,7 @@
             <th class="min-w-120px">最低温</th>
             <th class="min-w-120px">天气</th>
             <th class="min-w-120px">风向</th>
+            <th class="min-w-120px">风力</th>
             <th class="min-w-100px text-end">操作</th>
           </tr>
           </thead>
@@ -219,6 +319,10 @@
                   {{ item.wind_direction }}
               </td>
 
+              <td class="text-gray-900 fw-bold text-hover-primary fs-6">
+                {{ item.wind_level}}
+              </td>
+
               <td class="text-end">
                 <a
                   href="#"
@@ -258,8 +362,8 @@
 
 <script lang="ts">
 import { getAssetPath } from "@/core/helpers/assets";
-import { defineComponent, ref, reactive } from 'vue';
-import axios from 'axios'; // 导入 axios
+import { defineComponent, ref, onMounted, onUnmounted, nextTick } from "vue";
+import axios from "axios"; // 导入 axios
 import Dropdown2 from "@/components/dropdown/Dropdown2.vue";
 import PartialMain from "@/layouts/default-layout/components/search/partials/Main.vue";
 import Results from "@/layouts/default-layout/components/search/partials/Results.vue";
@@ -282,20 +386,119 @@ export default defineComponent({
     widgetClasses: String,
   },
   setup() {
+    const todayWeather=ref('');
+    const isLoading = ref(false);
+    const list =ref([]);
+    const cityFortime = ref('');
     const city = ref('');
     const date = ref ('');
     // 响应式的 `weather` 对象
-
+    const Status = ref(
+      "未定时"
+    );
+    const time = ref('');
     const checkedRows = ref<Array<number>>([]);
-
+    let timer;
+    let count=0;
     // 格式化日期为 'yyyy-MM-dd'
     const formatDate = (dateStr) => {
       const date = new Date(dateStr);
       return date.toLocaleDateString('en-CA');  // 使用 'en-CA' 格式输出 yyyy-MM-dd
     };
 
+    const today = new Date();
+    const formattedDate = today.toISOString().split('T')[0]; // 'YYYY-MM-DD'
+    console.log("today weather:"+formattedDate);
 
-    const list =ref([]);
+    const getTodayWeather = (list) =>{
+      for(const item of list) {
+        if(formattedDate=== formatDate(item.date) && city.value+'市'===item.city_name){
+          todayWeather.value=item;
+          console.log("today weather:"+todayWeather.value);
+          return
+        }
+      }
+    }
+
+    const startTimer = () => {
+
+      const interval = parseInt(time.value); // 将用户输入的时间间隔转为数字
+      if (isNaN(interval) || interval <= 0) {
+        alert("请输入有效的时间间隔（正整数）！");
+        return;
+      }
+
+      Status.value = "正在定时";
+
+      timer = setInterval(fetchWeather, interval * 1000); // 按用户输入时间间隔执行
+      console.log("定时器已启动，每隔", interval, "秒执行一次");
+    };
+
+    const stopTimer = () => {
+
+      Status.value="停止定时";
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+
+        console.log('定时器已停止');
+      }
+    };
+
+    const getTimer=()=>{
+      if (!cityFortime.value) {
+        alert("请输入需要定时的城市名称！");
+        return;
+      }
+      if (!time.value || isNaN(parseInt(time.value)) || parseInt(time.value) <= 0) {
+        alert("请输入有效的时间间隔（正整数）！");
+        return;
+      }
+
+      if (count === 0) {
+
+        // 先清空输入框
+        city.value = '';
+        date.value = '';
+        // 等待 Vue 响应式更新完成后，再设置为 cityFortime 的值
+        nextTick(() => {
+          city.value = cityFortime.value; // 将定时城市同步到查询城市
+        });
+
+        isLoading.value = true; // 开始加载
+        startTimer();
+        city.value = cityFortime.value; // 将定时城市同步到查询城市
+        count = 1;
+      } else {
+        stopTimer();
+        count = 0;
+      }
+    }
+
+    onUnmounted(() => {
+      stopTimer(); // 清理定时器
+    });
+
+    const fetchWeather = async ()=>{
+
+      try {
+        // 构建请求参数
+        let url = '/weather/query?';
+        if (cityFortime.value) {
+          url += `city=${cityFortime.value}`;
+        }
+
+        // 发起请求
+        const response = await axios.get(url);
+        list.value=response.data;
+        getTodayWeather(list.value);
+      } catch (error) {
+        console.error('Weather data fetch failed:', error);
+      }finally {
+        isLoading.value = false; // 加载结束
+      }
+    }
+
     const fetchWeatherData = async () => {
       if (!city.value && !date.value) {
         alert('请输入城市名称或日期');
@@ -303,6 +506,7 @@ export default defineComponent({
       }
 
       try {
+        isLoading.value = true; // 开始加载
         // 构建请求参数
         let url = '/weather/query?';
         if (city.value) {
@@ -319,12 +523,16 @@ export default defineComponent({
         list.value=data;
         console.log("list:"+list.value);
         console.log("date:"+date.value);
+        getTodayWeather(list.value);
       } catch (error) {
         console.error('Weather data fetch failed:', error);
+      }finally {
+        isLoading.value = false; // 加载结束
       }
     };
     const deleteWeather = async (id: number) => {
       try {
+        isLoading.value = true; // 开始加载
         let url = `/weather/delete/` + id;
 
         // 添加查询参数，确保格式正确
@@ -350,10 +558,14 @@ export default defineComponent({
       } catch (error) {
         console.error('Weather data fetch delete failed:', error);
       }
+      finally {
+        isLoading.value = false; // 加载结束
+      }
     };
 
 
     return {
+      cityFortime,
       deleteWeather,
       date,
       city,
@@ -361,7 +573,12 @@ export default defineComponent({
       checkedRows,
       getAssetPath,
       fetchWeatherData,
-      formatDate
+      formatDate,
+      Status,
+      time,
+      getTimer,
+      isLoading,
+      todayWeather
     };
   },
 });
