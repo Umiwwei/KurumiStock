@@ -60,7 +60,11 @@
             <label for="floatingSelect">选择时间段</label>
           </div>
           <!--end::Input group-->
-          <span class="card-label fw-bolder fs-3 mb-1" v-if="!stockHis">最新获取数据时间:{{getRealTime}}</span>
+          <span class="card-label fw-bolder fs-7 mb-1" v-if="!stockHis">最新获取数据时间:{{getRealTime}}</span>
+          <span class="card-label fw-bolder fs-3 mb-1 d-block"
+                :class="openToSell ? 'text-success' : 'text-danger'"
+                v-if="!stockHis"> {{ openToSell ? "开盘中" : "闭盘中" }}</span>
+          <span class="card-label fw-bolder fs-3 mb-1 text-muted" v-if="!stockHis">显示{{recentData? '最近工作日':'今天'}}的数据</span>
         </div>
         <div class="col-xl-6 row g-xl-8 g-5">
           <div class="col-xl-6">
@@ -284,6 +288,8 @@ export default defineComponent({
     const stockHis=ref(true);
     const selectedTime=ref(2);
     const pickedStockNumber=ref("0");
+    const openToSell=ref(null);
+    const recentData=ref(null);
     //绑定数据结束
     //初始化数据
     let intervalID=null;
@@ -338,6 +344,21 @@ export default defineComponent({
       stockPreviewPanel.value.amplitude=record.amplitude;
       stockPreviewPanel.value.getTime=record.get_time;
     }
+    //判断是否在开盘时间内
+    let isWithinTradingHours=function() {
+      const now = new Date();
+      const currentHours = now.getHours();
+      const currentMinutes = now.getMinutes();
+
+      // 判断是否在上午时间段（9:30 - 11:30）
+      const isMorning = currentHours === 9 && currentMinutes >= 30 || (currentHours > 9 && currentHours < 11) || (currentHours === 11 && currentMinutes <= 30);
+
+      // 判断是否在下午时间段（13:00 - 15:00）
+      const isAfternoon = (currentHours === 13 || currentHours === 14) || (currentHours === 15 && currentMinutes === 0);
+
+      // 如果在时间段内，返回 true
+      return isMorning || isAfternoon;
+    }
     let addTime=function(data,type){
       let time;
       let days=60;
@@ -383,6 +404,7 @@ export default defineComponent({
       let datas=[];
       for(let i in records){
         let point=[]
+        console.log(new Date(records[i].get_time));
         point.push(new Date(records[i].get_time).getTime());
         point.push(+records[i].new_price);
         datas.push(point);
@@ -391,14 +413,39 @@ export default defineComponent({
       LineChartDataReal.value.stockName=stockName;
       LineChartDataReal.value.inputSeries[0].data=datas;
     }
+    //获取最近工作日的数据
+    let getRecentRealStockData=function(stock_number){
+      let url="/stock_data/real/recent/"+stock_number;
+      console.log("query recent stock_realtime");
+      axios.get(url)
+        .then(res=>{
+          console.log("realtime recent data:"+JSON.stringify(res.data));
+          changeRealTimeDataLine(res.data);
+
+
+        })
+        .catch(err=>{
+          console.log(err);
+        });
+    }
     let getRealStockData=function(stock_number){
       console.log("query stock_realtime");
       let url="/stock_data/real/"+stock_number;
       axios.get(url)
         .then(res=>{
           console.log("realtime data:"+JSON.stringify(res.data));
+
+          openToSell.value=isWithinTradingHours();//判断是否在工作时间内
+          openToSell.value = res.data.length != 0;//为空则代表当天没数据
           getRealTime.value=formattedDate(new Date());
-          changeRealTimeDataLine(res.data);
+          if(res.data.length==0){
+            recentData.value=true;
+            getRecentRealStockData(stock_number);
+          }
+          else{
+            recentData.value=false;
+            changeRealTimeDataLine(res.data);
+          }
         })
         .catch(err=>{
           console.log(err);
@@ -464,6 +511,8 @@ export default defineComponent({
       stockName,
       alert_appear,
       chartCandleData,
+      openToSell,
+      recentData,//是否是最近的实时数据
       pickedStockNumber,//选择的股票代码
       stockPreviewPanel,//股票的概览的面板输入数据
       LineChartDataHis,//历史数据面板上的折线图的数据

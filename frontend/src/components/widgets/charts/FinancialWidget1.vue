@@ -92,6 +92,7 @@ export default defineComponent({
           show: false,
         },
         labels: {
+          timezone: 'UTC',
           style: {
             colors: labelColor,
             fontSize: "12px",

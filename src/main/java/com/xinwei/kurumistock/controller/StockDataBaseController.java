@@ -40,10 +40,15 @@ public class StockDataBaseController {
     public List<StockInfo> getStockInfo(@PathVariable String stock_number) {
         return stockDataBaseService.getInfoByStockNumber(stock_number);
     }
+    @RequestMapping("/real/recent/{stock_number}")
+    public List<RealStock> getRecentRealStock(@PathVariable String stock_number) {
+        return stockDataBaseService.getRecentRealStockByStockNumber(stock_number);
+    }
     /*根据传入的股票代码获取实时的股票的信息*/
     @RequestMapping("/real/{stock_number}")
     public List<RealStock> getRealStock(@PathVariable String stock_number) {
         return stockDataBaseService.getRealInfoByStockNumber(stock_number);
     }
+
 
 }

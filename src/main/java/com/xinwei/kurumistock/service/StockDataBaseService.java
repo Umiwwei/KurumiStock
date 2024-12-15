@@ -44,6 +44,10 @@ public class StockDataBaseService {
     public List<StockInfo> getInfoByStockNumber(String StockNumber){
         return stockDataBaseMapper.findStockInfo(StockNumber);
     }
+    /*获取最近的实时股票数据*/
+    public List<RealStock> getRecentRealStockByStockNumber(String stockNumber){
+        return realStockDataMapper.findRecentRealStockDataByStockNumber(stockNumber);
+    }
     /*获取对应的股票编号的股票的实时的数据*/
     public List<RealStock> getRealInfoByStockNumber(String StockNumber){
         //初始化当前的日期
@@ -57,5 +61,6 @@ public class StockDataBaseService {
         System.out.println(realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate));
         return realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate);
     }
+
 
 }
