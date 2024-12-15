@@ -6,12 +6,11 @@ import lombok.Setter;
 @Getter
 @Setter
 public class WxNews {
-    private int new_id;
+    private int article_id;
     private String title;
-    private String content;
-    private String source;
+    private String link;
+    private String description;
     private String author;
-    private String update_time;
-    private String create_time;
-    private String read_count;
+    private String publish_date;
+    private String fetch_date;
 }
