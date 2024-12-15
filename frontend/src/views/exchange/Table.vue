@@ -11,7 +11,7 @@
       <!--end::Title-->
 
       <!--begin::Content-->
-      <span>请输入股票代码!!!</span>
+      <span>请输入有效的股票代码!!!</span>
       <!--end::Content-->
     </div>
     <!--end::Wrapper-->
@@ -384,7 +384,10 @@ export default defineComponent({
       axios.post(url,data)
         .then(res=>{
           if(res.data.length==0){
-            alert("无效股票代码");
+            alert_appear.value=true;//显示alert
+            setTimeout(() => {
+              alert_appear.value = false; // 5秒后将 alert 置为 false
+            }, 4000); // 延迟4秒
             return;
           }
           console.log("history data response:"+JSON.stringify(res.data));
