@@ -3,50 +3,87 @@
     <div class="modal-dialog">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title">{{ isEdit ? '编辑' : '添加' }} RSS 源</h5>
+          <h5 class="modal-title">{{ isEdit ? '编辑' : '添加' }} 事项细节</h5>
           <button type="button" class="btn-close" @click="hide" aria-label="Close"></button>
         </div>
         <div class="modal-body">
           <form @submit.prevent="submit">
             <div class="mb-3">
-              <label for="name" class="form-label">名称</label>
+              <label for="title" class="form-label">标题</label>
               <input
-                v-model="sourceData.name"
+                v-model="projectData.title"
                 type="text"
                 class="form-control"
-                id="name"
+                id="title"
                 required
               />
             </div>
             <div class="mb-3">
-              <label for="url" class="form-label">URL</label>
+              <label for="content" class="form-label">内容</label>
               <input
-                v-model="sourceData.url"
-                type="url"
+                v-model="projectData.content"
+                type="text"
                 class="form-control"
-                id="url"
+                id="content"
                 required
               />
             </div>
             <div class="mb-3">
-              <label for="category" class="form-label">分类</label>
+              <label for="type" class="form-label">类型</label>
               <input
-                v-model="sourceData.category"
+                v-model="projectData.type"
                 type="text"
                 class="form-control"
-                id="category"
+                id="type"
+              />
+            </div>
+            <div class="mb-3">
+              <label for="LimitTime" class="form-label">截止时间</label>
+              <input
+                v-model="formattedLimitTime"
+                type="text"
+                class="form-control"
+                id="LimitTime"
+              />
+            </div>
+            <div class="mb-3">
+              <label for="BeginTime" class="form-label">开始时间</label>
+              <input
+                v-model="formattedBeginTime"
+                type="text"
+                class="form-control"
+                id="BeginTime"
+              />
+            </div>
+            <div class="mb-3">
+              <label for="EndTime" class="form-label">结束时间</label>
+              <input
+                v-model="formattedEndTime"
+                type="text"
+                class="form-control"
+                id="EndTime"
+              />
+            </div>
+            <div class="mb-3">
+              <label for="creator" class="form-label">创建者</label>
+              <input
+                v-model="projectData.creator"
+                type="text"
+                class="form-control"
+                id="creator"
+                required
               />
             </div>
             <div class="mb-3">
               <label for="isActive" class="form-label">状态</label>
               <select
-                v-model="sourceData.isActive"
+                v-model="projectData.status"
                 class="form-select"
                 id="isActive"
                 required
               >
-                <option :value="true">启用</option>
-                <option :value="false">禁用</option>
+                <option :value="true">等待</option>
+                <option :value="false">完成</option>
               </select>
             </div>
             <div class="modal-footer">
@@ -65,25 +102,34 @@ import {
   defineComponent,
   ref,
   reactive,
-  onMounted, type PropType,
-} from 'vue'
+  onMounted, type PropType, computed
+} from "vue";
 import { Modal } from 'bootstrap'
 
-// RSS源接口定义
-interface RssSource {
-  sourceId?: number
-  name: string
-  url: string
-  category?: string
-  isActive: boolean
+// 接口定义
+interface ProjectTodoList {
+  id: number;
+  parent_Id: string;
+  object_Id: string;
+  title: string;
+  content: string | null;
+  type: string | null;
+  limit_Time: Date | null;
+  end_Tag: number;
+  begin_Time: Date | null;
+  end_Time: Date | null;
+  status: string;
+  creator: string;
+  creator_Id: string | null;
+  create_Time: Date | null;
 }
 
 export default defineComponent({
-  name: 'RssSourceModal',
+  name: 'TodoModel',
   props: {
     // 可选的初始源数据
     initialSource: {
-      type: Object as PropType<RssSource | null>,
+      type: Object as PropType<ProjectTodoList | null>,
       default: null
     }
   },
@@ -94,13 +140,30 @@ export default defineComponent({
     const modalInstance = ref<Modal | null>(null)
     const isEdit = ref(false)
 
-    // 源数据
-    const sourceData = reactive<RssSource>({
-      name: '',
-      url: '',
-      category: '',
-      isActive: true
+    // 数据
+    const projectData = reactive<ProjectTodoList>({
+      id: 0, // 初始化为 0，或根据需求设置默认值
+      parent_Id: "",
+      object_Id: "",
+      title: "",
+      content: null,
+      type: null,
+      limit_Time: null,
+      end_Tag: 0,
+      begin_Time: null,
+      end_Time: null,
+      status: "waiting", // 设置默认状态为 'waiting'
+      creator: "",
+      creator_Id: null,
+      create_Time: null,
     })
+
+    const formatDate = (dateStr: Date | null): string => {
+      if (!dateStr) return ""; // 如果日期为空，返回空字符串
+      const date = new Date(dateStr);
+      return date.toLocaleDateString('en-CA'); // 返回格式化后的日期，格式为 yyyy-MM-dd
+    };
+
 
     // 初始化模态框
     const initModal = () => {
@@ -108,14 +171,36 @@ export default defineComponent({
         modalInstance.value = new Modal(modalRef.value)
       }
     }
+    //格式化时间
+    const formattedLimitTime = computed({
+      get: () => formatDate(projectData.limit_Time), // 显示格式化的日期
+      set: (val: string) => {
+        projectData.limit_Time = val ? new Date(val): null; // 保存时解析为标准格式
+      },
+    });
+
+    const formattedBeginTime = computed({
+      get: () => formatDate(projectData.begin_Time),
+      set: (val: string) => {
+        projectData.begin_Time = val ? new Date(val) : null;
+      },
+    });
+
+    const formattedEndTime = computed({
+      get: () => formatDate(projectData.end_Time),
+      set: (val: string) => {
+        projectData.end_Time = val ? new Date(val) : null;
+      },
+    });
+
 
     // 显示模态框
-    const show = (source?: RssSource) => {
+    const show = (todoList?: ProjectTodoList) => {
       // 重置或填充数据
-      if (source) {
+      if (todoList) {
         // 编辑模式
         isEdit.value = true
-        Object.assign(sourceData, source)
+        Object.assign(projectData, todoList)
       } else {
         // 新增模式
         isEdit.value = false
@@ -133,11 +218,21 @@ export default defineComponent({
 
     // 重置表单
     const resetForm = () => {
-      Object.assign(sourceData, {
-        name: '',
-        url: '',
-        category: '',
-        isActive: true
+      Object.assign(projectData, {
+        id: 0, // 初始化为 0，或根据需求设置默认值
+        parent_Id: "",
+        object_Id: "",
+        title: "",
+        content: null,
+        type: null,
+        limit_Time: null,
+        end_Tag: 0,
+        begin_Time: null,
+        end_Time: null,
+        status: "waiting", // 设置默认状态为 'waiting'
+        creator: "",
+        creator_Id: null,
+        create_Time: null,
       })
     }
 
@@ -145,8 +240,8 @@ export default defineComponent({
     const submit = () => {
       // 发出保存事件
       emit('save', {
-        ...sourceData,
-        sourceId: isEdit.value ? sourceData.sourceId : undefined
+        ...projectData,
+        id: isEdit.value ? projectData.id : undefined
       })
 
       // 关闭模态框
@@ -160,11 +255,15 @@ export default defineComponent({
 
     return {
       modalRef,
-      sourceData,
+      projectData,
       isEdit,
       show,
       hide,
-      submit
+      submit,
+      formatDate,
+      formattedBeginTime,
+      formattedEndTime,
+      formattedLimitTime
     }
   }
 })

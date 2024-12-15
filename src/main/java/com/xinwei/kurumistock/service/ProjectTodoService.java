@@ -28,8 +28,11 @@ public class ProjectTodoService {
 
     // 更新 ProjectTodo
     public void updateProjectTodo(ProjectTodo projectTodo) {
-        // 可以添加更新前的一些验证或逻辑
-        projectTodoMapper.updateProjectTodo(projectTodo);
+        if(projectTodo.getId()==null){
+            projectTodoMapper.insertProjectTodo(projectTodo);
+        }else {
+            projectTodoMapper.updateProjectTodo(projectTodo);
+        }
     }
 
     // 删除 ProjectTodo
