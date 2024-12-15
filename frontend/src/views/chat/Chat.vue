@@ -7,8 +7,13 @@
     >
       <!--begin::Contacts-->
       <div class="card card-flush">
+
         <!--begin::Card header-->
         <div class="card-header pt-7" id="kt_chat_contacts_header">
+          <div class="fw-bold fs-5 d-flex justify-content-center align-items-center w-100">
+            <span>好友列表</span>
+          </div>
+
           <!--begin::Form-->
           <form class="w-100 position-relative" autocomplete="off">
             <!--begin::Icon-->
@@ -34,6 +39,7 @@
 
         <!--begin::Card body-->
         <div class="card-body pt-5" id="kt_chat_contacts_body">
+
           <!--begin::List-->
           <div
             class="scroll-y me-n5 pe-5 h-200px h-lg-auto"
@@ -44,9 +50,11 @@
             data-kt-scroll-wrappers="#kt_content, #kt_chat_contacts_body"
             data-kt-scroll-offset="0px"
           >
+
             <template v-for="(item, index) in contacts" :key="index">
               <div class="d-flex flex-stack py-4">
                 <!--begin::Details-->
+
                 <div class="d-flex align-items-center">
                   <!--begin::Avatar-->
                   <div class="symbol symbol-45px symbol-circle">
@@ -72,7 +80,7 @@
                       >{{ item.name }}</a
                     >
                     <div class="fw-semibold text-gray-500">
-                      评价:{{ item.email }}
+                      email:{{ item.email }}
                     </div>
                   </div>
                   <!--end::Details-->
@@ -384,7 +392,9 @@ export default defineComponent({
       try {
         const res = await apiService.post(url); // 使用 await 来等待异步操作
         console.log(res);
-        object.email = res.data[0].evaluate;
+        // object.email = res.data[0].evaluate;
+        object.email ="暂无";
+
         object.name = res.data[0].name;
         console.log(object);
       } catch (err) {

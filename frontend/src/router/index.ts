@@ -370,14 +370,24 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
-        path:"/customer/chat",
-        name:"financial-chat",
-        component:()=>import("@/views/customer/Chat.vue"),
+        path:"/exchange/detailQuery",
+        name:"financial-chat-detail-query",
+        component:()=>import("@/views/exchange/DetailQuery.vue"),
         meta:{
-          pageTitle: "客服聊天界面",
+          pageTitle: "历史记录查询",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
+      {
+        path:"/chat/chat",
+        name:"financial-chat",
+        component:()=>import("@/views/chat/Chat.vue"),
+        meta:{
+          pageTitle: "聊天界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+
       {
         path: "/crafted/widgets/lists",
         name: "widgets-list",

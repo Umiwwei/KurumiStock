@@ -54,6 +54,7 @@ public class StockDataBaseService {
         // 格式化日期
         String formattedDate = mysqlDateFormat.format(now);
         System.out.println(formattedDate);
+        System.out.println(realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate));
         return realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate);
     }
 

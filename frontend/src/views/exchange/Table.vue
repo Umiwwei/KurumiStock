@@ -118,7 +118,8 @@
 
         </div>
         <div class="col-xl-2">
-          <a href="#" class="btn btn-light-primary hover-scale" @click="query">查询</a>
+          <a href="#" class="btn btn-light-primary hover-scale" style="margin-right: 5px;" @click="query">查询</a>
+          <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/exchange/detailQuery')" v-if="stockHis">高级查询</a>
         </div>
       </div>
       <!--begin::Input group-->
@@ -266,6 +267,9 @@ export default defineComponent({
       stockNumber: '000001',
       stockName: 'Example Stock Name'
     })
+    //对自选股票的列表的保存
+    const pickedList=ref(null);
+
     let chartCandleData=ref([
       {
         data:[]
@@ -387,7 +391,7 @@ export default defineComponent({
       LineChartDataReal.value.stockName=stockName;
       LineChartDataReal.value.inputSeries[0].data=datas;
     }
-    let getRealStockDat=function(stock_number){
+    let getRealStockData=function(stock_number){
       console.log("query stock_realtime");
       let url="/stock_data/real/"+stock_number;
       axios.get(url)
@@ -421,7 +425,7 @@ export default defineComponent({
           pickedStockNumber.value="0";
         }
         alert_appear.value=false;
-        getRealStockDat(stockNumber.value);
+        getRealStockData(stockNumber.value);
         getStockHistory(stockNumber.value);
         getStockInfo(stockNumber.value);
       } else {
@@ -436,7 +440,7 @@ export default defineComponent({
       // 如果已经有定时器在运行，则避免重复创建
       if (intervalID) return;
       intervalID = setInterval(() => {
-        getRealStockDat(stockNumber.value); // 调用函数
+        getRealStockData(stockNumber.value); // 调用函数
       }, 60000); // 每隔1分钟执行
     };
     /*暂停重复的查询*/
@@ -448,8 +452,9 @@ export default defineComponent({
     };
     //设定初始的数据
     if(stockNumber.value==""){
-      getStockHistory("000001");
+      getStockHistory("000001")
       getStockInfo("000001");
+      getRealStockData("000001")
     }
     return {
       getRealTime,

@@ -32,8 +32,8 @@ const MainMenuConfig: Array<MenuItem> = [
             route: "/exchange/table"
           },
           {
-            heading: "客服",
-            route:"/customer/chat"
+            heading: "聊天",
+            route:"/chat/chat"
           },
 
         ],
