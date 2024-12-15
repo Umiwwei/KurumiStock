@@ -9,19 +9,25 @@
             v-model="search"
             @input="searchItems"
             class="form-control form-control-solid w-250px ps-15"
-            placeholder="搜索RSS源"
+            placeholder="搜索待办事项"
           />
         </div>
       </div>
+
+      <div v-if="isLoading" class="loader-wrapper">
+        <span class="loader"></span>
+        <span class="loading-text">Loading...</span>
+      </div>
+
       <div class="card-toolbar">
         <div class="d-flex justify-content-end">
           <button
             type="button"
             class="btn btn-primary"
-            @click="showAddSourceModal"
+            @click="showAddProjectModal"
           >
             <KTIcon icon-name="plus" icon-class="fs-2" />
-            添加RSS源
+            添加待办事项
           </button>
         </div>
       </div>
@@ -32,19 +38,37 @@
         :data="tableData"
         :header="tableHeader"
       >
-        <template v-slot:name="{ row: source }">
-          {{ source.name }}
+        <template v-slot:id="{ row: project }">
+          {{ project.id ||"--"}}
         </template>
-        <template v-slot:url="{ row: source }">
-          <a :href="source.url" target="_blank">{{ source.url }}</a>
+        <template v-slot:title="{ row: project }">
+          {{ project.title ||"--" }}
         </template>
-        <template v-slot:category="{ row: source }">
-          {{ source.category }}
+        <template v-slot:content="{ row: project }">
+          {{ project.content ||"--"}}
         </template>
-        <template v-slot:isActive="{ row: source }">
-          <span :class="source.isActive ? 'badge-success' : 'badge-danger'" class="badge">
-            {{ source.isActive ? '启用' : '禁用' }}
-          </span>
+        <template v-slot:type="{ row: project }">
+          {{ project.type ||"--"}}
+        </template>
+        <template v-slot:limit_Time="{row:project}">
+          {{ formatDate(project.limit_Time) }}
+        </template>
+        <template v-slot:begin_Time="{row:project}">
+          {{ formatDate(project.begin_Time) }}
+        </template>
+        <template v-slot:end_Time="{row:project}">
+          {{ formatDate(project.end_Time) }}
+        </template>
+        <template v-slot:creator="{row:project}">
+          {{ project.creator||"--"}}
+        </template>
+        <template v-slot:create_Time="{row:project}">
+          {{ formatDate(project.create_Time) }}
+        </template>
+        <template v-slot:status="{ row: source }">
+    <span :class="source.status === 'waiting' ? 'badge-warning' : 'badge-success'" class="badge">
+      {{ source.status === 'waiting' ? '等待' : '完成' }}
+    </span>
         </template>
         <template v-slot:actions="{ row: source }">
           <div class="d-flex">
@@ -58,7 +82,7 @@
               class="btn btn-sm btn-light btn-active-danger me-2"
               @click="toggleSourceStatus(source)"
             >
-              {{ source.isActive ? '禁用' : '启用' }}
+              {{ source.status === 'waiting' ? '完成' : '恢复' }}
             </button>
             <button
               class="btn btn-sm btn-light btn-active-danger"
@@ -69,13 +93,14 @@
           </div>
         </template>
       </Datatable>
+
     </div>
   </div>
 
   <!-- 添加/编辑RSS源模态框 -->
-  <RssSourceModal
+  <addTodoModal
     ref="sourceModal"
-    @save="saveSource"
+    @save="saveProject"
   />
   <!-- 确认删除的模态框 -->
   <div
@@ -96,7 +121,7 @@
           ></button>
         </div>
         <div class="modal-body">
-          确定要删除RSS源 "{{ sourceToDelete?.name }}" 吗？
+          确定要删除事项 "{{ projectToDelete?.title }}" 吗？
         </div>
         <div class="modal-footer">
           <button
@@ -122,18 +147,28 @@
 <script lang="ts">
 import { defineComponent, ref, onMounted } from 'vue'
 import Datatable from "@/components/kt-datatable/KTDataTable.vue"
-import RssSourceModal from './TodoModel.vue'
+import addTodoModal from './TodoModel.vue'
 import ApiService from '@/core/services/ApiService'
 import {Modal} from "bootstrap";
+import axios from "axios";
 
-// 定义 RssSource 接口
-interface RssSource {
-  sourceId?: number
-  name: string
-  url: string
-  category?: string
-  isActive: boolean
+interface ProjectTodoList {
+  id: number;
+  parent_Id: string;
+  object_Id: string;
+  title: string;
+  content: string | null;
+  type: string | null;
+  limit_Time: Date | null;
+  end_Tag: number;
+  begin_Time: Date | null;
+  end_Time: Date | null;
+  status: string;
+  creator: string;
+  creator_Id: string | null;
+  create_Time: Date | null;
 }
+
 
 // 定义表头接口
 interface TableHeader {
@@ -146,107 +181,153 @@ export default defineComponent({
   name: 'RssSourcesListing',
   components: {
     Datatable,
-    RssSourceModal
+    addTodoModal
   },
   setup() {
 
+    // 格式化日期为 'yyyy-MM-dd'
+    const formatDate = (dateStr,emptySymbol: string = "--") => {
+      if (!dateStr) return emptySymbol;
+      const date = new Date(dateStr);
+      return date.toLocaleDateString('en-CA');  // 使用 'en-CA' 格式输出 yyyy-MM-dd
+    };
     // 响应式数据
-    const tableData = ref<RssSource[]>([])
+    const isLoading = ref(false);
+    const tableData = ref<ProjectTodoList[]>([])
     const search = ref<string>('')
-    const sourceModal = ref<InstanceType<typeof RssSourceModal> | null>(null)
+    const projectModal = ref<InstanceType<typeof addTodoModal> | null>(null)
 
     // 表头配置
     const tableHeader = ref<TableHeader[]>([
       {
-        columnName: "名称",
-        columnLabel: "name",
+        columnName: "ID",
+        columnLabel: "id",
         sortEnabled: true,
       },
       {
-        columnName: "URL",
-        columnLabel: "url",
+        columnName: "标题",
+        columnLabel: "title",
         sortEnabled: true,
       },
       {
-        columnName: "分类",
-        columnLabel: "category",
+        columnName: "内容",
+        columnLabel: "content",
+        sortEnabled: true,
+      },
+      {
+        columnName: "类型",
+        columnLabel: "type",
+        sortEnabled: true,
+      },
+      {
+        columnName: "截止时间",
+        columnLabel: "limit_Time",
+        sortEnabled: true,
+      },
+      {
+        columnName: "开始时间",
+        columnLabel: "begin_Time",
+        sortEnabled: true,
+      },
+      {
+        columnName: "结束时间",
+        columnLabel: "end_Time",
         sortEnabled: true,
       },
       {
         columnName: "状态",
-        columnLabel: "isActive",
+        columnLabel: "status",
+        sortEnabled: true,
+      },
+      {
+        columnName: "创建者",
+        columnLabel: "creator",
+        sortEnabled: true,
+      },
+      {
+        columnName: "创建时间",
+        columnLabel: "create_Time",
         sortEnabled: true,
       },
       {
         columnName: "操作",
         columnLabel: "actions",
-        sortEnabled: false,
-      }
+        sortEnabled: true,
+      },
     ])
+
 
     // 加载事项列表
     const loadProjectList = async () => {
       try {
-        const response = await ApiService.query('/projectTodo/sources',{})
+        isLoading.value = true; // 开始加载
+        const response = await axios.get('/projectTodo/query')
         tableData.value = response.data
+        console.log(tableData.value)
       } catch (error) {
         console.error('加载列表失败', error)
+      }finally {
+        isLoading.value = false; // 加载结束
       }
     }
 
-    // 显示添加RSS源模态框
-    const showAddSourceModal = () => {
-      sourceModal.value?.show()
+    // 显示添加代办事项模态框
+    const showAddProjectModal = () => {
+      projectModal.value?.show()
     }
 
-    // 编辑RSS源
-    const editSource = (source: RssSource) => {
-      sourceModal.value?.show(source)
+    // 编辑代办事项
+    const editSource = (source: ProjectTodoList) => {
+      projectModal.value?.show(source)
     }
 
-    // 保存RSS源
-    const saveSource = async (source: RssSource) => {
+    // 保存事项
+    const saveProject = async (project: ProjectTodoList) => {
       try {
-        if (source.sourceId) {
+        isLoading.value = true; // 开始加载
+        if (project.id) {
           // 更新
-          await ApiService.put(`/rss/source/${source.sourceId}`, source)
-          console.info('RSS源更新成功')
+          await axios.put(`/projectTodo/update`, project)
+          console.info('事项更新成功')
         } else {
           // 创建
-          await ApiService.post('/rss/source', source)
-          console.info('RSS源添加成功')
+          await axios.put('/projectTodo/update', project)
+          console.info('事项添加成功')
         }
         // 重新加载列表
         await loadProjectList()
       } catch (error) {
-        console.error('保存RSS源失败', error)
+        console.error('保存事项失败', error)
+      }finally {
+        isLoading.value = false; // 加载结束
       }
     }
 
-    // 切换RSS源状态
-    const toggleSourceStatus = async (source: RssSource) => {
+    // 切换事项状态
+    const toggleSourceStatus = async (project: ProjectTodoList) => {
       try {
+        isLoading.value = true; // 开始加载
         // 切换状态
-        const updatedSource = { ...source, isActive: !source.isActive }
-        await ApiService.put(`/rss/source/${source.sourceId}`, updatedSource)
-        console.info(`RSS源已${updatedSource.isActive ? '启用' : '禁用'}`)
-
+        const updatedSource = { ...project, status: project.status === 'finished' ? 'waiting' : 'finished' }
+        await axios.put(`/projectTodo/update`, updatedSource)
         // 更新本地数据
-        const index = tableData.value.findIndex(s => s.sourceId === source.sourceId)
+        const index = tableData.value.findIndex(s => s.id === project.id)
         if (index !== -1) {
-          tableData.value[index].isActive = updatedSource.isActive
+          tableData.value[index].status = updatedSource.status
         }
       } catch (error) {
-        console.error('切换RSS源状态失败', error)
+        console.error('切换状态失败', error)
+      }finally {
+        isLoading.value = false; // 加载结束
       }
     }
 
-    // 要删除的RSS源
-    const sourceToDelete = ref<RssSource | null>(null)
+    // 要删除的事项
+    const projectToDelete = ref<ProjectTodoList | null>(null)
 
-    // 删除RSS源
-    const deleteSource = (source: RssSource) => {
-      sourceToDelete.value = source
+    // 删除事项
+    const deleteSource = (project: ProjectTodoList) => {
+      projectToDelete.value = project
       // 使用Bootstrap Modal
       const deleteModal = new Modal(document.getElementById('deleteConfirmModal')!)
       deleteModal.show()
@@ -254,27 +335,30 @@ export default defineComponent({
 
     // 确认删除
     const confirmDelete = async () => {
-      if (!sourceToDelete.value) return
+      if (!projectToDelete.value) return
 
       try {
+        isLoading.value = true; // 开始加载
         // 调用删除接口
-        await ApiService.delete(`/rss/source/${sourceToDelete.value.sourceId}`)
+        await axios.delete(`/projectTodo/delete/${projectToDelete.value.id}`)
 
         // 从本地数据中移除
         tableData.value = tableData.value.filter(
-          source => source.sourceId !== sourceToDelete.value?.sourceId
+          project => project.id !== projectToDelete.value?.id
         )
 
-        console.info('RSS源删除成功')
+        console.info('事项删除成功')
 
         // 关闭模态框
         const deleteModal = Modal.getInstance(document.getElementById('deleteConfirmModal')!)
         deleteModal?.hide()
 
         // 重置要删除的源
-        sourceToDelete.value = null
+        projectToDelete.value = null
       } catch (error) {
-        console.error('删除RSS源失败', error)
+        console.error('删除事项失败', error)
+      }finally {
+        isLoading.value = false; // 加载结束
       }
     }
 
@@ -297,16 +381,18 @@ export default defineComponent({
       tableData,
       tableHeader,
       search,
-      sourceModal,
-      showAddSourceModal,
+      sourceModal: projectModal,
+      showAddProjectModal,
       editSource,
-      saveSource,
+      saveProject,
       toggleSourceStatus,
-      sourceToDelete,
+      projectToDelete,
       deleteSource,
       confirmDelete,
       searchItems,
-      sort
+      sort,
+      formatDate,
+      isLoading
     }
   }
 })

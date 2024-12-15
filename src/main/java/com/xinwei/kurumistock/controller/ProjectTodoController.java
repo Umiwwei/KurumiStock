@@ -47,6 +47,7 @@ public class ProjectTodoController {
     // 获取所有 ProjectTodo
     @GetMapping("/query")
     public List<ProjectTodo> getAllProjectTodos() {
+        System.out.println("查询内容："+projectTodoService.getAllProjectTodos());
         return projectTodoService.getAllProjectTodos();
     }
 

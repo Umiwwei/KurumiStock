@@ -482,6 +482,7 @@ export default defineComponent({
     const fetchWeather = async ()=>{
 
       try {
+        isLoading.value = true; // 开始加载
         // 构建请求参数
         let url = '/weather/query?';
         if (cityFortime.value) {
@@ -563,6 +564,10 @@ export default defineComponent({
       }
     };
 
+    // 组件挂载时加载数据
+    onMounted(() => {
+      fetchWeather()
+    })
 
     return {
       cityFortime,
