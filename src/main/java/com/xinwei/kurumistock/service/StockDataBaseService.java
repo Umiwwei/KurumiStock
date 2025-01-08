@@ -3,7 +3,7 @@ package com.xinwei.kurumistock.service;
 import com.xinwei.kurumistock.mapper.RealStockDataMapper;
 import com.xinwei.kurumistock.mapper.StockDataBaseMapper;
 import com.xinwei.kurumistock.model.RealStock;
-import com.xinwei.kurumistock.model.Stock;
+import com.xinwei.kurumistock.model.StockDataHistory;
 import com.xinwei.kurumistock.model.StockInfo;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,15 +22,15 @@ public class StockDataBaseService {
     @Autowired
     private RealStockDataMapper realStockDataMapper;
     /*获取所有的历史数据*/
-    public List<Stock> getRecord(){
+    public List<StockDataHistory> getRecord(){
         return stockDataBaseMapper.findAll();
     }
     /*获取对应股票骗号的历史记录*/
-    public List<Stock> getRecordByStockNumber(String StockNumber){
+    public List<StockDataHistory> getRecordByStockNumber(String StockNumber){
         return stockDataBaseMapper.findStockNumber(StockNumber);
     }
     /*对历史数据的查询处理*/
-    public List<Stock> getRecordByStockNumberQuery(String stockNumber,JSONObject json){
+    public List<StockDataHistory> getRecordByStockNumberQuery(String stockNumber, JSONObject json){
         Map<String,Object> map = new HashMap<>();
         map.put("stockNumber",stockNumber);
         //若有beginTime的属性就在构造的时候加上查询条件

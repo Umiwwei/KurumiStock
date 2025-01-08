@@ -308,8 +308,8 @@ export default defineComponent({
       let datas=[];
       for(let i in records){
         let point=[]
-        point.push(new Date(records[i].get_time).getTime());
-        point.push(+records[i].close_price);
+        point.push(new Date(records[i].getTime).getTime());
+        point.push(+records[i].closePrice);
         datas.push(point);
       }
       //更新数据
@@ -324,10 +324,10 @@ export default defineComponent({
         let point={};
         point.x=new Date(records[i].get_time).getTime();
         let yArray=[];
-        yArray.push(records[i].open_price);
-        yArray.push(records[i].highest_price);
-        yArray.push(records[i].lowest_price);
-        yArray.push(records[i].close_price);
+        yArray.push(records[i].openPrice);
+        yArray.push(records[i].highestPrice);
+        yArray.push(records[i].lowestPrice);
+        yArray.push(records[i].closePrice);
         point.y=yArray;
         datas.push(point);
       }
@@ -337,12 +337,12 @@ export default defineComponent({
     //更新股票概览的数据
     const reloadStockPreviewPanel=function(record){
       stockPreviewPanel.value.stockName=stockName;
-      stockPreviewPanel.value.stockNumber=record.stock_number;
-      stockPreviewPanel.value.closePrice=record.close_price;
+      stockPreviewPanel.value.stockNumber=record.stockNumber;
+      stockPreviewPanel.value.closePrice=record.closePrice;
       stockPreviewPanel.value.turnover=record.turnover;
-      stockPreviewPanel.value.turnoverRate=record.turnover_rate;
+      stockPreviewPanel.value.turnoverRate=record.turnoverRate;
       stockPreviewPanel.value.amplitude=record.amplitude;
-      stockPreviewPanel.value.getTime=record.get_time;
+      stockPreviewPanel.value.getTime=record.getTime;
     }
     //判断是否在开盘时间内
     let isWithinTradingHours=function() {
@@ -407,9 +407,9 @@ export default defineComponent({
       let datas=[];
       for(let i in records){
         let point=[]
-        console.log(new Date(records[i].get_time));
-        point.push(new Date(records[i].get_time).getTime());
-        point.push(+records[i].new_price);
+        console.log(new Date(records[i].getTime));
+        point.push(new Date(records[i].getTime).getTime());
+        point.push(+records[i].newPrice);
         datas.push(point);
       }
       LineChartDataReal.value.stockNumber=stockNumber;
@@ -417,8 +417,8 @@ export default defineComponent({
       LineChartDataReal.value.inputSeries[0].data=datas;
     }
     //获取最近工作日的数据
-    let getRecentRealStockData=function(stock_number){
-      let url="/stock_data/real/recent/"+stock_number;
+    let getRecentRealStockData=function(stockNumber){
+      let url="/stock_data/real/recent/"+stockNumber;
       console.log("query recent stock_realtime");
       axios.get(url)
         .then(res=>{
@@ -431,9 +431,9 @@ export default defineComponent({
           console.log(err);
         });
     }
-    let getRealStockData=function(stock_number){
+    let getRealStockData=function(stockNumber){
       console.log("query stock_realtime");
-      let url="/stock_data/real/"+stock_number;
+      let url="/stock_data/real/"+stockNumber;
       axios.get(url)
         .then(res=>{
           console.log("realtime data:"+JSON.stringify(res.data));
@@ -443,7 +443,7 @@ export default defineComponent({
           getRealTime.value=formattedDate(new Date());
           if(res.data.length==0){
             recentData.value=true;
-            getRecentRealStockData(stock_number);
+            getRecentRealStockData(stockNumber);
           }
           else{
             recentData.value=false;
@@ -454,15 +454,15 @@ export default defineComponent({
           console.log(err);
         });
     }
-    let getStockInfo=function(stock_number){
+    let getStockInfo=function(stockNumber){
       console.log("query stock_info")
-      let url="/stock_data/info/"+stock_number;
+      let url="/stock_data/info/"+stockNumber;
       axios.get(url)
         .then(res=>{
           console.log(res);
           let record=res.data[0];
           console.log(record);
-          stockName.value=record.stock_name;
+          stockName.value=record.stockName;
         })
         .catch(err=>{
           console.log(err);
