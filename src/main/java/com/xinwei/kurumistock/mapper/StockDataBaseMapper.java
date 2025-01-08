@@ -17,8 +17,7 @@ public interface StockDataBaseMapper extends BaseMapper<StockDataHistory> {
     List<StockDataHistory> findAll();
     @Select("select * from stock_data_history where stock_number=#{stockNumber}")
     List<StockDataHistory> findStockNumber(String stockNumber);
-    @Select("select * from stock_info where  stock_number=#{stockNumber}")
-    List<StockInfo> findStockInfo(String stockNumber);
+
     @SelectProvider(type = StockProvider.class, method = "findStockByParams")
     List<StockDataHistory> findStockByParams(Map<String, Object> params);
 }

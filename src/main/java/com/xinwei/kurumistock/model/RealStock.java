@@ -1,13 +1,18 @@
 package com.xinwei.kurumistock.model;
 
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 @Data
+@TableName("stock_data_realtime")
 public class RealStock {
-    String stock_number;
-    String get_time;
-    double new_price;
-    int buy_vol;
-    int sell_vol;
-    double turnover_rate;
+    @TableId(type = IdType.AUTO)
+    private String stockNumber;
+    private String getTime;
+    private double newPrice;
+    private int buyVol;
+    private int sellVol;
+    private double turnoverRate;
 }

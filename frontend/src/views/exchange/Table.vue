@@ -322,7 +322,7 @@ export default defineComponent({
       let datas=[];
       for(let i in records){
         let point={};
-        point.x=new Date(records[i].get_time).getTime();
+        point.x=new Date(records[i].getTime).getTime();
         let yArray=[];
         yArray.push(records[i].openPrice);
         yArray.push(records[i].highestPrice);
@@ -417,8 +417,8 @@ export default defineComponent({
       LineChartDataReal.value.inputSeries[0].data=datas;
     }
     //获取最近工作日的数据
-    let getRecentRealStockData=function(stockNumber){
-      let url="/stock_data/real/recent/"+stockNumber;
+    let getRecentRealStockData=function(stock_Number){
+      let url="/stock_data/real/recent/"+stock_Number;
       console.log("query recent stock_realtime");
       axios.get(url)
         .then(res=>{
@@ -431,9 +431,9 @@ export default defineComponent({
           console.log(err);
         });
     }
-    let getRealStockData=function(stockNumber){
+    let getRealStockData=function(stock_Number){
       console.log("query stock_realtime");
-      let url="/stock_data/real/"+stockNumber;
+      let url="/stock_data/real/"+stock_Number;
       axios.get(url)
         .then(res=>{
           console.log("realtime data:"+JSON.stringify(res.data));
@@ -443,7 +443,7 @@ export default defineComponent({
           getRealTime.value=formattedDate(new Date());
           if(res.data.length==0){
             recentData.value=true;
-            getRecentRealStockData(stockNumber);
+            getRecentRealStockData(stock_Number);
           }
           else{
             recentData.value=false;
@@ -454,9 +454,9 @@ export default defineComponent({
           console.log(err);
         });
     }
-    let getStockInfo=function(stockNumber){
+    let getStockInfo=function(stock_Number){
       console.log("query stock_info")
-      let url="/stock_data/info/"+stockNumber;
+      let url="/stock_data/info/"+stock_Number;
       axios.get(url)
         .then(res=>{
           console.log(res);

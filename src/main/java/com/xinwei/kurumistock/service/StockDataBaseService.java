@@ -2,6 +2,7 @@ package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.mapper.RealStockDataMapper;
 import com.xinwei.kurumistock.mapper.StockDataBaseMapper;
+import com.xinwei.kurumistock.mapper.StockInfoMapper;
 import com.xinwei.kurumistock.model.RealStock;
 import com.xinwei.kurumistock.model.StockDataHistory;
 import com.xinwei.kurumistock.model.StockInfo;
@@ -21,6 +22,9 @@ public class StockDataBaseService {
     private StockDataBaseMapper stockDataBaseMapper;
     @Autowired
     private RealStockDataMapper realStockDataMapper;
+    @Autowired
+    private StockInfoMapper stockInfoMapper;
+
     /*获取所有的历史数据*/
     public List<StockDataHistory> getRecord(){
         return stockDataBaseMapper.findAll();
@@ -42,7 +46,7 @@ public class StockDataBaseService {
     }
     /*获取对应的股票的信息*/
     public List<StockInfo> getInfoByStockNumber(String StockNumber){
-        return stockDataBaseMapper.findStockInfo(StockNumber);
+        return stockInfoMapper.findStockInfo(StockNumber);
     }
     /*获取最近的实时股票数据*/
     public List<RealStock> getRecentRealStockByStockNumber(String stockNumber){
