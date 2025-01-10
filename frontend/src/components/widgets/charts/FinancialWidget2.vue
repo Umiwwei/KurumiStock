@@ -4,9 +4,9 @@
     <!--begin::Beader-->
     <div class="card-header border-0 py-5">
       <h3 class="card-title align-items-start flex-column">
-        <span class="card-label fw-bold fs-3 mb-1">股票概况</span>
+        <span class="card-label fw-bold fs-3 mb-1">{{inputData.stockName}}行情概览</span>
 
-        <span class="text-muted fw-semibold fs-7">最近两个月</span>
+        <span class="text-muted fw-semibold fs-7">{{inputData.getTime}}</span>
       </h3>
 
       <div class="card-toolbar">
@@ -40,7 +40,7 @@
 
             <!--begin::Stat-->
             <div class="d-flex align-items-center">
-              <div class="fs-4 fw-bold">xxx</div>
+              <div class="fs-4 fw-bold">{{inputData.turnoverRate}}</div>
               <KTIcon
                 icon-name="arrow-up"
                 icon-class="fs-5 text-success d-block ms-1"
@@ -57,7 +57,7 @@
             <!--end::Label-->
 
             <!--begin::Stat-->
-            <div class="fs-4 fw-bold">xxx</div>
+            <div class="fs-4 fw-bold">{{inputData.closePrice}}</div>
             <!--end::Stat-->
           </div>
           <!--end::Col-->
@@ -73,7 +73,7 @@
             <!--end::Label-->
 
             <!--begin::Stat-->
-            <div class="fs-4 fw-bold">xxx</div>
+            <div class="fs-4 fw-bold">{{inputData.turnover}}</div>
             <!--end::Stat-->
           </div>
           <!--end::Col-->
@@ -86,7 +86,7 @@
 
             <!--begin::Stat-->
             <div class="d-flex align-items-center">
-              <div class="fs-4 fw-bold">xxx</div>
+              <div class="fs-4 fw-bold">{{inputData.amplitude}}</div>
               <KTIcon
                 icon-name="arrow-down"
                 icon-class="fs-5 text-danger ms-1"
@@ -124,7 +124,15 @@ import { getCSSVariableValue } from "@/assets/ts/_utils";
 import { useThemeStore } from "@/stores/theme";
 import type { ApexOptions } from "apexcharts";
 import type VueApexCharts from "vue3-apexcharts";
-
+interface TableInfo{
+  stockNumber:string,
+  stockName:string,
+  closePrice:string,
+  turnoverRate:number,
+  turnover:number,
+  amplitude:number,
+  getTime:string,
+}
 export default defineComponent({
   name: "widget-1",
   components: {
@@ -134,19 +142,24 @@ export default defineComponent({
     widgetClasses: String,
     chartColor: String,
     chartHeight: String,
+    inputData:{
+      type:Object as TableInfo,
+      default: null,
+      required:false,
+    }
   },
   setup(props) {
     const chartRef = ref<typeof VueApexCharts | null>(null);
     const chart = ref<ApexOptions>({});
     const store = useThemeStore();
-
+    const inputData=ref<TableInfo|null>(props.inputData);
     const series = [
       {
         name: "Net Profit",
         data: [30, 25, 45, 30, 55, 55],
       },
     ];
-
+    console.log("input:"+JSON.stringify(inputData.value));
     const themeMode = computed(() => {
       return store.mode;
     });
@@ -176,6 +189,7 @@ export default defineComponent({
       chart,
       series,
       chartRef,
+      inputData,
       getAssetPath,
     };
   },

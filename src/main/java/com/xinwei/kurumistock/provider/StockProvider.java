@@ -15,7 +15,7 @@ public class StockProvider {
             if (params.get("beginTime") != null&&params.get("beginTime") != "") {
                 WHERE("get_time >= #{beginTime}");
             }
-
+            ORDER_BY("get_time DESC"); // 降序排序
         }}.toString();
     }
 }

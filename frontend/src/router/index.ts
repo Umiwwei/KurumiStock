@@ -352,23 +352,42 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
-        path:"/crafted/Financial/table",
+        path:"/exchange/table",
         name:"financial-table",
-        component:()=>import("@/views/crafted/Financial/Table.vue"),
+        component:()=>import("@/views/exchange/Table.vue"),
         meta:{
           pageTitle: "数据仓库界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
-        path:"/crafted/Financial/chat",
-        name:"financial-chat",
-        component:()=>import("@/views/crafted/Financial/Chat.vue"),
+        path:"/exchange/predict",
+        name:"financial-predict",
+        component:()=>import("@/views/exchange/Predict.vue"),
         meta:{
-          pageTitle: "客服聊天界面",
+          pageTitle: "股票预测界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
+      {
+        path:"/exchange/detailQuery",
+        name:"financial-chat-detail-query",
+        component:()=>import("@/views/exchange/DetailQuery.vue"),
+        meta:{
+          pageTitle: "历史记录查询",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/chat/chat",
+        name:"financial-chat",
+        component:()=>import("@/views/chat/Chat.vue"),
+        meta:{
+          pageTitle: "聊天界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+
       {
         path: "/crafted/widgets/lists",
         name: "widgets-list",

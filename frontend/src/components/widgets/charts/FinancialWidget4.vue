@@ -57,7 +57,14 @@ export default defineComponent({
           show: false,
         },
       },
-      plotOptions: {},
+      plotOptions: {
+        candlestick: {
+          colors: {
+            upward: '#FF0000', // 涨 -> 红色
+            downward: '#00FF00' // 跌 -> 绿色
+          }
+        }
+      },
       legend: {
         show: false,
       },
