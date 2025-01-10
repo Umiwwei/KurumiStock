@@ -16,13 +16,14 @@ public class WxUserController {
     private WxUserService userService;
 
     @PostMapping("/login")
-    public boolean login(@RequestBody WxUser loginUser) {
+    public Long login(@RequestBody WxUser loginUser) {
         WxUser user = userService.validateLogin(loginUser.getUsername(), loginUser.getPassword());
         if (user != null) {
             userService.updateLastLoginTime(loginUser.getUsername());
-            return true;  // 登录成功
+            WxUser current=userService.getUserByUsername(loginUser.getUsername());
+            return current.getUser_id();  // 登录成功
         } else {
-            return false;  // 登录失败
+            return (long) -1;  // 登录失败
         }
     }
     @PostMapping("/register")
