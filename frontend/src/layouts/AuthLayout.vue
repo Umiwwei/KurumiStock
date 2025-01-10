@@ -43,19 +43,19 @@
         class="d-flex flex-column flex-center py-7 py-lg-15 px-5 px-md-15 w-100"
       >
         <!--begin::Logo-->
-        <router-link to="/" class="mb-0 mb-lg-12">
-          <img
-            alt="Logo"
-            :src="getAssetPath('media/logos/custom-1.png')"
-            class="h-60px h-lg-75px"
-          />
-        </router-link>
+<!--        <router-link to="/" class="mb-0 mb-lg-12">-->
+<!--          <img-->
+<!--            alt="Logo"-->
+<!--            :src="getAssetPath('media/logos/custom-1.png')"-->
+<!--            class="h-60px h-lg-75px"-->
+<!--          />-->
+<!--        </router-link>-->
         <!--end::Logo-->
 
         <!--begin::Image-->
         <img
-          class="d-none d-lg-block mx-auto w-275px w-md-50 w-xl-500px mb-10 mb-lg-20"
-          :src="getAssetPath('media/misc/auth-screens.png')"
+          class="d-none d-lg-block mx-auto w-225px w-md-50 w-xl-400px mb-10 mb-lg-20"
+          :src="getAssetPath('media/list32_i1.jpg')"
           alt=""
         />
         <!--end::Image-->

@@ -18,7 +18,7 @@ const MainMenuConfig: Array<MenuItem> = [
     ],
   },
   {
-    heading: "Hasaci",
+    heading: "模块列表",
     route: "/crafted",
     pages:[
       {
@@ -29,13 +29,32 @@ const MainMenuConfig: Array<MenuItem> = [
         sub:[
           {
             heading: "数据仓库",
-            route: "/exchange/table"
+            route: "/crafted/finance/table"
           },
           {
             heading: "聊天",
             route:"/chat/chat"
+          }
+        ],
+      },
+      {
+        sectionTitle: "新闻子模块",
+        route: "/news",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "RSS源列表",
+            route:"/news/RssSourcesListing"
           },
-
+          {
+            heading: "RSS获取记录",
+            route:"/news/RssFetchLogsListing"
+          },
+          {
+            heading: "RSS新闻列表",
+            route:"/news/RssArticlesListing"
+          },
         ],
       },
     ]

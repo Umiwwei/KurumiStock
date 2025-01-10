@@ -40,7 +40,7 @@ export async function chat(
     } = {}
 ): Promise<string> {
     const defaultOptions = {
-        model: 'gpt-4o-2024-08-06',
+        model: 'gpt-4o',
         temperature: 0.7,
         max_tokens: 1000
     }
@@ -91,7 +91,7 @@ export async function chatStream(
     } = {}
 ): Promise<void> {
     const defaultOptions = {
-        model: 'gpt-4o-2024-08-06',
+        model: 'gpt-4o',
         temperature: 0.7,
         max_tokens: 1000
     }

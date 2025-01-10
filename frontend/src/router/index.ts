@@ -352,9 +352,9 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
-        path:"/exchange/table",
+        path:"/crafted/finance/table",
         name:"financial-table",
-        component:()=>import("@/views/exchange/Table.vue"),
+        component:()=>import("@/views/crafted/finance/Table.vue"),
         meta:{
           pageTitle: "数据仓库界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
@@ -363,23 +363,23 @@ const routes: Array<RouteRecordRaw> = [
       {
         path:"/exchange/predict",
         name:"financial-predict",
-        component:()=>import("@/views/exchange/Predict.vue"),
+        component:()=>import("@/views/crafted/finance/Predict.vue"),
         meta:{
           pageTitle: "股票预测界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
-        path:"/exchange/detailQuery",
+        path:"/finance/detailQuery",
         name:"financial-chat-detail-query",
-        component:()=>import("@/views/exchange/DetailQuery.vue"),
+        component:()=>import("@/views/crafted/finance/DetailQuery.vue"),
         meta:{
           pageTitle: "历史记录查询",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
-        path:"/chat/chat",
+        path:"/chat/Chat",
         name:"financial-chat",
         component:()=>import("@/views/chat/Chat.vue"),
         meta:{
@@ -387,7 +387,33 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
-
+      {
+        path:"/news/RssSourcesListing",
+        name:"rsssources-listing",
+        component:()=>import("@/views/news/RssSourcesListing.vue"),
+        meta:{
+          pageTitle: "RSS源列表",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
+      {
+        path:"/news/RssFetchLogsListing",
+        name:"rssfetchlogs-listing",
+        component:()=>import("@/views/news/RssFetchLogsListing.vue"),
+        meta:{
+          pageTitle: "RSS源获取记录",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
+      {
+        path:"/news/RssArticlesListing",
+        name:"rssarticles-listing",
+        component:()=>import("@/views/news/RssArticlesListing.vue"),
+        meta:{
+          pageTitle: "RSS文章列表",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
       {
         path: "/crafted/widgets/lists",
         name: "widgets-list",
