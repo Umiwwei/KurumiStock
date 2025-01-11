@@ -140,6 +140,7 @@ interface StockData {
 import { defineComponent, onMounted, ref } from "vue";
 import Datatable from "@/components/kt-datatable/KTDataTable.vue";
 import { types } from "sass";
+import { ElLoading, ElMessage } from "element-plus";
 
 export default defineComponent({
   name: "widgets-chart",
@@ -177,6 +178,11 @@ export default defineComponent({
         page=1;
       }
       console.log(page)
+      const loading = ElLoading.service({
+        lock: true,
+        text: '正在获取数据...',
+        background: 'rgba(0, 0, 0, 0.7)'
+      })
       try {
         const params = {
           page:page,
@@ -194,8 +200,20 @@ export default defineComponent({
         tableData.value = response.data.records  // 使用 records 获取数据列表
         pagination.value.total = response.data.total  // 总记录数
         pagination.value.page = page;
+        // 关闭加载提示
+        loading.close()
+
+        // 显示成功消息
+        ElMessage.success({
+          message: "获取成功",
+          type: '成功'
+        })
       } catch (error) {
         console.error('获取记录失败', error)
+        ElMessage.error({
+          message: '抓取失败：',
+          type: 'error'
+        })
       }
     }
 
