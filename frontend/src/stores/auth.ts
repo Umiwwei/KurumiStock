@@ -17,6 +17,7 @@ export const useAuthStore = defineStore("auth", () => {
   const isAuthenticated = ref(!!JwtService.getToken());
 
   function setAuth(authUser: User) {
+    console.log(authUser);
     isAuthenticated.value = true;
     user.value = authUser;
     errors.value = {};
@@ -35,7 +36,8 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   function login(credentials: User) {
-    return ApiService.post("login", credentials)
+    console.log("credentials"+JSON.stringify(credentials));
+    return ApiService.post("/login", credentials)
       .then(({ data }) => {
         setAuth(data);
       })
