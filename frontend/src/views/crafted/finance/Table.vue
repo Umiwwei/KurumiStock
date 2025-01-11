@@ -256,6 +256,7 @@ import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue"
 import ChartCandleStick from "@/components/widgets/charts/FinancialWidget4.vue";
 import JwtService from "@/core/services/JwtService";
 import KTIcon from "@/core/helpers/kt-icon/KTIcon.vue";
+import { useRoute } from "vue-router";
 export default defineComponent({
   name: "widgets-chart",
   components: {
@@ -524,11 +525,16 @@ export default defineComponent({
       }
     };
     //设定初始的数据
-    if(stockNumber.value==""){
-      getStockHistory("000001")
-      getStockInfo("000001");
-      getRealStockData("000001")
+    const route = useRoute();
+    const urlStockNumber = route.query.stock_number;
+    if (urlStockNumber) {
+      stockNumber.value = urlStockNumber;
+    } else {
+      stockNumber.value = "000001"; // 默认值
     }
+      getStockHistory(stockNumber.value);
+      getStockInfo(stockNumber.value);
+      getRealStockData(stockNumber.value);
     return {
       getRealTime,
       IsOpen,

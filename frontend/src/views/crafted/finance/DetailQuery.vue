@@ -113,7 +113,7 @@
             <template v-slot:actions="{ row: record }">
               <button
                 class="btn btn-sm btn-light btn-primary"
-                @click="showErrorDetails(record)"
+                @click="$router.push({ path: '/crafted/finance/table?', query: { stock_number: record.stockNumber } });"
               >
                 查看详情
               </button>
@@ -148,6 +148,7 @@ import { defineComponent, onMounted, ref } from "vue";
 import Datatable from "@/components/kt-datatable/KTDataTable.vue";
 import { types } from "sass";
 import { ElLoading, ElMessage } from "element-plus";
+import { useRouter } from "vue-router";
 
 export default defineComponent({
   name: "widgets-chart",
@@ -268,7 +269,10 @@ export default defineComponent({
         printWindow.print(); // 打印
       }
     };
-
+    const goToDetail =(stockNumber)=> {
+      const router=useRouter();
+      router.push({ path: '/crafted/finance/table', query: { stock_number: stockNumber } });
+    }
     return {
       tableHeader,//表头
       tableData,//表数据
@@ -280,6 +284,7 @@ export default defineComponent({
       queryExchangePlace,//搜索
       loadStockData,//加载搜索数据
       printTradeTable,//打印
+      goToDetail,//详情
     };
   },
 
