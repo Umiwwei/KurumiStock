@@ -157,7 +157,7 @@
       <div class="menu-item">
         <a
           class="menu-link"
-          href="https://preview.keenthemes.com/metronic8/vue/docs/getting-started/changelog"
+          href="https://github.com/Umiwwei/KurumiStock"
         >
           <span class="menu-icon">
             <i
@@ -171,8 +171,7 @@
             />
           </span>
           <span class="menu-title"
-            >{{ translate("changelog") }} v{{ version }}</span
-          >
+            >项目仓库  </span>
         </a>
       </div>
     </div>

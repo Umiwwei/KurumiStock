@@ -17,7 +17,7 @@ import java.util.List;
 
 @RestController
 @CrossOrigin(origins = "http://localhost:5173")
-@RequestMapping("/wx/user_positions")
+@RequestMapping("/api/user_positions")
 public class UserPositionController {
 
     private static final Logger log = LoggerFactory.getLogger(UserPositionController.class);

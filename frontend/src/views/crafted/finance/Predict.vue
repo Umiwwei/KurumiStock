@@ -45,19 +45,8 @@
 
       <div class="row g-5 g-xl-8">
 
-        <div class="col-xl-2">
-          <!--begin::Input group-->
-          <div class="form-floating" v-if="stockHis">
-            <select class="form-select" id="TimeSelect" aria-label="Floating label select example"
-                    v-model="selectedTime">
-              <option value="0">最近一周</option>
-              <option value="1">最近一个月</option>
-              <option value="2" >最近两个月</option>
-            </select>
-            <label for="floatingSelect">选择时间段</label>
-          </div>
-          <!--end::Input group-->
-          <span class="card-label fw-bolder fs-3 mb-1" v-if="!stockHis">最新数据时间:xxx</span>
+        <div class="col-xl-2 ">
+          <span class="card-label fw-bolder fs-3 mb-1" >预测的2024/11/26的收盘的价格为{{predict_value}}</span>
         </div>
         <div class="col-xl-6 row g-xl-8 g-5">
           <div class="col-xl-6">
@@ -74,25 +63,14 @@
             <!--end::Input group-->
           </div>
           <div class="col-xl-6">
-            <!--    切换历史与实时-->
-            <a
-              class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
-              :class="{ active: stockHis === true }"
-              id="kt_charts_widget_3_year_btn"
-              @click="stockHis = true;"
-            >
-              历史数据
-            </a>
 
             <a
-              class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1"
-              :class="{ active:stockHis === false }"
+              class="btn btn-light-primary hover-scale"
               id="kt_charts_widget_3_month_btn"
-              @click="stockHis = false;"
+              @click="$router.back()"
             >
-              实时数据
+              返回
             </a>
-
           </div>
         </div>
 
@@ -117,7 +95,7 @@
       <!--end::Input group-->
       <!--begin::Row-->
       <div class="row g-5 g-xl-8">
-        <div class="col-xl-8">
+        <div class="col-xl-12">
           <!-- linkTable begin     -->
           <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
             <li class="nav-item">
@@ -156,40 +134,6 @@
           <!--      LinkTable end-->
 
         </div>
-        <div class="col-xl-4">
-          <!-- linkTable begin     -->
-          <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
-            <li class="nav-item">
-              <a class="nav-link active" data-bs-toggle="tab" href="#kt_tab_pane_overview_1">股票概览</a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_2">资产</a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_3">Link 3</a>
-            </li>
-          </ul>
-
-          <div class="tab-content" id="myTabContent">
-            <div class="tab-pane fade show active" id="kt_tab_pane_overview_1" role="tabpanel">
-              <stock-data-overview
-                widget-classes="card-xl-stretch mb-xl-8"
-                widget-color="primary"
-              ></stock-data-overview>
-            </div>
-            <div class="tab-pane fade" id="kt_tab_pane_overview_2" role="tabpanel">
-
-              <user-data-table
-                widget-classes="card-xl-stretch mb-xl-8"
-                widget-color="primary"
-              ></user-data-table>
-            </div>
-            <div class="tab-pane fade" id="kt_tab_pane_overview_3" role="tabpanel">
-              ...
-            </div>
-          </div>
-          <!--      LinkTable end-->
-        </div>
       </div>
       <!--end::Row-->
     </div>
@@ -213,7 +157,7 @@
 
 <script lang="ts">
 import { defineComponent, ref } from "vue";
-import ChartLine from "@/components/widgets/charts/FinancialWidget1.vue";
+import ChartLine from "@/components/widgets/charts/FinancialWidgetPredict.vue";
 import axios from "axios";
 import UserDataTable from "@/components/widgets/charts/FinancialWidget3.vue";
 import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue";
@@ -238,6 +182,7 @@ export default defineComponent({
         data:[]
       },
     ]);
+    let predict_value=ref(11.38);
     let alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
     let stockNumber = ref("");
@@ -255,6 +200,8 @@ export default defineComponent({
         datas.push(point);
       }
       chartLineData.value[0].data=datas;
+      // 添加红色点的坐标
+
       console.log("line data :"+JSON.stringify(chartLineData.value));
     }
     let changeToCandle=function(records){
@@ -282,6 +229,7 @@ export default defineComponent({
       if(type=='1') {
         days=30;
       }
+      // days=2564;
       time=new Date().getTime()
       time-=days*24*60*60*1000;
       time =new Date(time);
@@ -339,6 +287,7 @@ export default defineComponent({
       getStockInfo("000001");
     }
     return {
+      predict_value,
       selectedTime,
       stockHis,
       stockName,

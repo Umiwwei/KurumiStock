@@ -12,8 +12,7 @@ const routes: Array<RouteRecordRaw> = [
     redirect: "/dashboard",
     component: () => import("@/layouts/default-layout/DefaultLayout.vue"),
     meta: {
-      // TODO:
-      // middleware: "auth",
+      middleware: "auth",
     },
     children: [
       {
@@ -353,39 +352,66 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
-        path:"/exchange/table",
+        path:"/crafted/finance/table",
         name:"financial-table",
-        component:()=>import("@/views/exchange/Table.vue"),
+        component:()=>import("@/views/crafted/finance/Table.vue"),
         meta:{
           pageTitle: "数据仓库界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
-        path:"/customer/chat",
+        path:"/exchange/predict",
+        name:"financial-predict",
+        component:()=>import("@/views/crafted/finance/Predict.vue"),
+        meta:{
+          pageTitle: "股票预测界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/finance/detailQuery",
+        name:"financial-chat-detail-query",
+        component:()=>import("@/views/crafted/finance/DetailQuery.vue"),
+        meta:{
+          pageTitle: "历史记录查询",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/chat/Chat",
         name:"financial-chat",
-        component:()=>import("@/views/customer/Chat.vue"),
+        component:()=>import("@/views/chat/Chat.vue"),
         meta:{
-          pageTitle: "客服聊天界面",
+          pageTitle: "聊天界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
       {
-        path:"/crafted/Financial/PickStockManagement",
-        name:"financial-PickStockManagement",
-        component:()=>import("@/views/crafted/Financial/PickStockManagement.vue"),
+        path:"/news/RssSourcesListing",
+        name:"rsssources-listing",
+        component:()=>import("@/views/news/RssSourcesListing.vue"),
         meta:{
-          pageTitle: "自选管理",
-          breadcrumbs: ["HASACI","金融交易子模块"],
+          pageTitle: "RSS源列表",
+          breadcrumbs: ["ANON","新闻子模块"],
         }
       },
       {
-        path:"/crafted/Financial/Feedback",
-        name:"financial-Feedback",
-        component:()=>import("@/views/crafted/Financial/Feedback.vue"),
+        path:"/news/RssFetchLogsListing",
+        name:"rssfetchlogs-listing",
+        component:()=>import("@/views/news/RssFetchLogsListing.vue"),
         meta:{
-          pageTitle: "投诉与反馈",
-          breadcrumbs: ["HASACI","金融交易子模块"],
+          pageTitle: "RSS源获取记录",
+          breadcrumbs: ["ANON","新闻子模块"],
+        }
+      },
+      {
+        path:"/news/RssArticlesListing",
+        name:"rssarticles-listing",
+        component:()=>import("@/views/news/RssArticlesListing.vue"),
+        meta:{
+          pageTitle: "RSS文章列表",
+          breadcrumbs: ["ANON","新闻子模块"],
         }
       },
       {
@@ -442,24 +468,6 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["Crafted", "Widgets"],
         },
       },
-      {
-        path:"/Weather/WeatherList",
-        name:"weather",
-        component:()=>import("@/views/Weather/weather.vue"),
-        meta:{
-          pageTitle: "天气界面",
-          breadcrumbs: ["SCP","天气"],
-        }
-      },
-      {
-        path:"/project/TodoList",
-        name:"project_todo",
-        component:()=>import("@/views/project_todo/TodoList.vue"),
-        meta:{
-          pageTitle: "待办事项",
-          breadcrumbs: ["SCP","事项列表"],
-        }
-      }
     ],
   },
   {

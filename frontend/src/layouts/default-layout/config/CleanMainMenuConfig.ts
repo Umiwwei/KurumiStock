@@ -14,11 +14,11 @@ const MainMenuConfig: Array<MenuItem> = [
         route: "/builder",
         keenthemesIcon: "switch",
         bootstrapIcon: "bi-layers",
-      }
+      },
     ],
   },
   {
-    heading: "Hasaci",
+    heading: "模块列表",
     route: "/crafted",
     pages:[
       {
@@ -29,52 +29,34 @@ const MainMenuConfig: Array<MenuItem> = [
         sub:[
           {
             heading: "数据仓库",
-            route: "/crafted/Financial/table"
+            route: "/crafted/finance/table"
           },
           {
-            heading: "客服",
-            route:"/crafted/Financial/chat"
-          },
-          {
-            heading: "自选管理",
-            route: "/crafted/Financial/PickStockManagement"
-          },
-          {
-            heading: "投诉与反馈",
-            route: "/crafted/Financial/Feedback"
+            heading: "聊天",
+            route:"/chat/chat"
           }
         ],
       },
-    ]
-  },
-  {
-    heading: "SCP",
-    route: "/crafted",
-    pages:[
       {
-        sectionTitle: "天气",
-        route: "/Financial",
+        sectionTitle: "新闻子模块",
+        route: "/news",
         keenthemesIcon: "element-7",
         bootstrapIcon: "bi-layers",
         sub:[
           {
-            heading: "天气界面",
-            route: "/Weather/WeatherList"
+            heading: "RSS源列表",
+            route:"/news/RssSourcesListing"
+          },
+          {
+            heading: "RSS获取记录",
+            route:"/news/RssFetchLogsListing"
+          },
+          {
+            heading: "RSS新闻列表",
+            route:"/news/RssArticlesListing"
           },
         ],
       },
-      {
-        sectionTitle: "待办事项",
-        route: "/Financial",
-        keenthemesIcon: "element-7",
-        bootstrapIcon: "bi-layers",
-        sub:[
-          {
-            heading: "事项列表",
-            route: "/project/TodoList"
-          },
-        ],
-      }
     ]
   }
 ];
