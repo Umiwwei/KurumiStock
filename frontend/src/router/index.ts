@@ -361,6 +361,15 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path:"/crafted/Financial/chat",
+        name:"ai-chat",
+        component:()=>import("@/views/crafted/Financial/Chat.vue"),
+        meta:{
+          pageTitle: "AI客服",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
         path:"/exchange/predict",
         name:"financial-predict",
         component:()=>import("@/views/crafted/finance/Predict.vue"),
@@ -420,6 +429,15 @@ const routes: Array<RouteRecordRaw> = [
         component:()=>import("@/views/crafted/Financial/TradeRecordManagement.vue"),
         meta:{
           pageTitle: "交易记录管理",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/crafted/Financial/Feedback",
+        name:"financial-Feedback",
+        component:()=>import("@/views/crafted/Financial/Feedback.vue"),
+        meta:{
+          pageTitle: "投诉与反馈",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
@@ -504,6 +522,24 @@ const routes: Array<RouteRecordRaw> = [
           breadcrumbs: ["Crafted", "Widgets"],
         },
       },
+      {
+        path:"/Weather/WeatherList",
+        name:"weather",
+        component:()=>import("@/views/Weather/weather.vue"),
+        meta:{
+          pageTitle: "天气界面",
+          breadcrumbs: ["SCP","天气"],
+        }
+      },
+      {
+        path:"/project/TodoList",
+        name:"project_todo",
+        component:()=>import("@/views/project_todo/TodoList.vue"),
+        meta:{
+          pageTitle: "待办事项",
+          breadcrumbs: ["SCP","事项列表"],
+        }
+      }
     ],
   },
   {
