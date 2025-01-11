@@ -9,7 +9,7 @@ import java.util.List;
 public interface WeatherMapper {
 
     @Insert("INSERT INTO weather_data (city_name, city_key, date, parent, temperature_high, temperature_low, humidity, pm25, pm10, air_quality, wind_direction, wind_level, weather_type, aqi, sunrise, sunset, notice, created_at, updated_at) " +
-            "VALUES (#{city_name}, #{city_key}, #{date},#{parent} ,#{temperature_high}, #{temperature_low}, #{humidity}, #{pm25}, #{pm10}, #{air_quality}, #{wind_direction}, #{wind_level}, #{weather_type}, #{aqi}, #{sunrise}, #{sunset}, #{notice}, NOW(), NOW())")
+            "VALUES (#{cityName}, #{cityKey}, #{date},#{parent} ,#{temperatureHigh}, #{temperatureLow}, #{humidity}, #{pm25}, #{pm10}, #{airQuality}, #{windDirection}, #{windLevel}, #{weatherType}, #{aqi}, #{sunrise}, #{sunset}, #{notice}, NOW(), NOW())")
     void insertWeather(Weather weather);
 
     @Select("SELECT * FROM weather_data WHERE id = #{id}")
@@ -22,7 +22,7 @@ public interface WeatherMapper {
     @Select("SELECT city_key FROM city_info WHERE city_name = #{city}")
     String getKeyByCity(String city);
 
-    @Update("UPDATE weather_data SET city_name = #{city_name},parent=#{parent} ,temperature_high = #{temperature_high}, temperature_low = #{temperature_low}, humidity = #{humidity}, pm25 = #{pm25}, pm10 = #{pm10}, air_quality = #{air_quality}, wind_direction = #{wind_direction}, wind_level = #{wind_level}, weather_type = #{weather_type}, aqi = #{aqi}, sunrise = #{sunrise}, sunset = #{sunset}, notice = #{notice}, updated_at = NOW() WHERE city_key= #{city_key} and date =#{date}")
+    @Update("UPDATE weather_data SET city_name = #{cityName},parent=#{parent} ,temperature_high = #{temperatureHigh}, temperature_low = #{temperatureLow}, humidity = #{humidity}, pm25 = #{pm25}, pm10 = #{pm10}, air_quality = #{airQuality}, wind_direction = #{windDirection}, wind_level = #{windLevel}, weather_type = #{weatherType}, aqi = #{aqi}, sunrise = #{sunrise}, sunset = #{sunset}, notice = #{notice}, updated_at = NOW() WHERE city_key= #{cityKey} and date =#{date}")
     void updateWeather(Weather weather);
 
     @Delete("DELETE FROM weather_data WHERE id = #{id}")

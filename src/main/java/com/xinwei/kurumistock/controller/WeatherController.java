@@ -17,7 +17,6 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
-import java.util.TimeZone;
 
 @RestController
 @CrossOrigin(origins = "http://localhost:5173")
@@ -53,7 +52,7 @@ public class WeatherController {
         if(city!=null && date==null) {//根据citykey更新
             String key=weatherService.getKeyByCity(city);
             updateWeather(key);
-//            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
+            System.out.println("根据城市："+weatherService.getWeatherByCityKey(key));
             return weatherService.getWeatherByCityKey(key);
         }
         else if(date!=null && city==null) {
@@ -93,8 +92,8 @@ public class WeatherController {
 
 //            System.out.println("cityInfo:"+cityInfo);
 
-            weather.setCity_name(cityInfo.getString("city"));
-            weather.setCity_key(cityInfo.getString("citykey"));
+            weather.setCityName(cityInfo.getString("city"));
+            weather.setCityKey(cityInfo.getString("citykey"));
             weather.setParent(cityInfo.getString("parent"));
 
             JSONObject data = jsonObject.getJSONObject("data");
@@ -112,20 +111,20 @@ public class WeatherController {
                     weather.setPm10(data.getInt("pm10"));
                     weather.setPm25(data.getInt("pm25"));
                     weather.setHumidity(data.getString("shidu"));
-                    weather.setAir_quality(data.getString("quality"));
+                    weather.setAirQuality(data.getString("quality"));
                 }else {
                     weather.setPm10(null);
                     weather.setPm25(null);
                     weather.setHumidity(null);
-                    weather.setAir_quality(null);
+                    weather.setAirQuality(null);
                 }
                 JSONObject forecastItem=forecast.getJSONObject(i);
                 weather.setDate(dateFormat.parse(forecastItem.getString("ymd")));
-                weather.setTemperature_high(forecastItem.getString("high"));
-                weather.setTemperature_low(forecastItem.getString("low"));
-                weather.setWind_direction(forecastItem.getString("fx"));
-                weather.setWind_level(forecastItem.getString("fl"));
-                weather.setWeather_type(forecastItem.getString("type"));
+                weather.setTemperatureHigh(forecastItem.getString("high"));
+                weather.setTemperatureLow(forecastItem.getString("low"));
+                weather.setWindDirection(forecastItem.getString("fx"));
+                weather.setWindLevel(forecastItem.getString("fl"));
+                weather.setWeatherType(forecastItem.getString("type"));
                 weather.setNotice(forecastItem.getString("notice"));
 
                 String sunriseString = forecastItem.getString("sunrise");
@@ -142,7 +141,7 @@ public class WeatherController {
 
                 weather.setAqi(forecastItem.getInt("aqi"));
 
-                if(!(weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate())).isEmpty()) {
+                if(!(weatherService.getWeatherByCityAndDate(weather.getCityName(), weather.getDate())).isEmpty()) {
 //                    System.out.println(weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate()));
 //                    System.out.println((weatherService.getWeatherByCityAndDate(weather.getCity_name(), weather.getDate())).isEmpty());
 //                    System.out.println("更新");

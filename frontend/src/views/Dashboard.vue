@@ -2,12 +2,11 @@
   <!--begin::Dashboard-->
   <div class="row gy-5 g-xl-8">
     <div class="col-xxl-4">
-      <MixedWidget2
-        widget-classes="card-xl-stretch mb-xl-8"
-        widget-color="danger"
-        chart-height="200"
-        stroke-color="#cb1e46"
-      ></MixedWidget2>
+      <!--begin::List Widget 1-->
+      <ListWidget1
+        widget-classes="card-xxl-stretch mb-5 mb-xl-10"
+      ></ListWidget1>
+      <!--end::List Widget 1-->
     </div>
     <div class="col-xxl-4">
       <ListWidget5
@@ -82,17 +81,12 @@ import MixedWidget5 from "@/components/widgets/mixed/Widget5.vue";
 import MixedWidget7 from "@/components/widgets/mixed/Widget7.vue";
 import MixedWidget10 from "@/components/widgets/mixed/Widget10.vue";
 import axios from "axios";
-axios.get('/stock_data/000001')
-  .then(res=>{
-    console.log(res);
-  })
-  .catch(err=>{
-    console.log(err);
-  })
+import Dropdown3 from "@/components/dropdown/Dropdown3.vue";
+import { getAssetPath } from "@/core/helpers/assets";
 export default defineComponent({
-
   name: "dashboard-main",
   components: {
+    Dropdown3,
     TableWidget9,
     TableWidget5,
     ListWidget1,
@@ -105,5 +99,62 @@ export default defineComponent({
     MixedWidget7,
     MixedWidget10,
   },
+  props:{
+    widgetClasses: String,
+    widgetColor: String,
+    chartHeight: Number,
+  },
+  data() {
+    return {
+      widgetColor: 'primary', // 初始值设置为 'primary'
+    };
+  },
+  setup() {
+    const items = [
+      {
+        icon: "compass",
+        title: "Sales",
+        description: "100 Regions",
+        stats: "$2,5b",
+        arrow: "up",
+      },
+      {
+        icon: "category",
+        title: "Revenue",
+        description: "Quarter 2/3",
+        stats: "$1,7b",
+        arrow: "down",
+      },
+      {
+        icon: "wifi",
+        title: "Growth",
+        description: "80% Rate",
+        stats: "$8,8m",
+        arrow: "up",
+      },
+      {
+        icon: "rocket",
+        title: "Dispute",
+        description: "3090 Refunds",
+        stats: "$270m",
+        arrow: "down",
+      },
+    ];
+
+    return {
+      items,
+      getAssetPath,
+    };
+  },
+  methods: {
+    query() {
+      let url = "/weather/update";
+      axios.post(url).then((res) => {
+        console.log("Weather data:", res.data);
+      }).catch((err) => {
+        console.log("Error:", err);
+      });
+    }
+  }
 });
 </script>
