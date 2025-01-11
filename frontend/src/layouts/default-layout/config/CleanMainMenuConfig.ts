@@ -62,7 +62,15 @@ const MainMenuConfig: Array<MenuItem> = [
           {
             heading: "投诉与反馈",
             route: "/crafted/Financial/Feedback"
-          }
+          },
+          {
+            heading: "投诉与反馈管理",
+            route: "/crafted/Financial/FeedbackManagement"
+          },
+          {
+            heading: "交易记录管理",
+            route: "/crafted/Financial/TradeRecordManagement"
+          },
         ],
       },
     ]

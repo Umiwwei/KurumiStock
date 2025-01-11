@@ -406,6 +406,24 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path:"/crafted/Financial/FeedbackManagement",
+        name:"financial-FeedbackManagement",
+        component:()=>import("@/views/crafted/Financial/FeedbackManagement.vue"),
+        meta:{
+          pageTitle: "投诉与反馈管理",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/crafted/Financial/TradeRecordManagement",
+        name:"financial-TradeRecordManagement",
+        component:()=>import("@/views/crafted/Financial/TradeRecordManagement.vue"),
+        meta:{
+          pageTitle: "交易记录管理",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
         path:"/news/RssSourcesListing",
         name:"rsssources-listing",
         component:()=>import("@/views/news/RssSourcesListing.vue"),
