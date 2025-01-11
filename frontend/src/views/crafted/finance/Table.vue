@@ -33,11 +33,9 @@
       <a class="nav-link active" data-bs-toggle="tab" href="#stockPanel">股票</a>
     </li>
     <li class="nav-item">
-      <a class="nav-link" data-bs-toggle="tab" href="#fundPanel">基金</a>
+      <a class="nav-link" data-bs-toggle="tab" href="#fundPanel">通用货币</a>
     </li>
-    <li class="nav-item">
-      <a class="nav-link" data-bs-toggle="tab" href="#futuresPanel">期货</a>
-    </li>
+
 
   </ul>
 
@@ -211,6 +209,27 @@
       <!--end::Row-->
     </div>
     <div class="tab-pane fade" id="fundPanel" role="tabpanel">
+      <div class="col-xl-4">
+        <div class="card">
+          <div class="card-header border-0 pt-6">
+          <div class="d-flex justify-content-end">
+            <button
+              type="button"
+              class="btn btn-primary me-3"
+            >刷新
+              <KTIcon icon-name="plus" icon-class="fs-2" />
+            </button>
+            <span class="fw-bold fs-6">
+              刷新时间:
+            </span>
+          </div>
+          </div>
+          <div class="card-body">
+            原油价格:
+          </div>
+
+        </div>
+      </div>
 
     </div>
     <div class="tab-pane fade" id="futuresPanel" role="tabpanel">
@@ -236,9 +255,11 @@ import UserDataTable from "@/components/widgets/charts/FinancialWidget3.vue";
 import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue";
 import ChartCandleStick from "@/components/widgets/charts/FinancialWidget4.vue";
 import JwtService from "@/core/services/JwtService";
+import KTIcon from "@/core/helpers/kt-icon/KTIcon.vue";
 export default defineComponent({
   name: "widgets-chart",
   components: {
+    KTIcon,
     UserDataTable,
     ChartLine,
     StockDataOverview,

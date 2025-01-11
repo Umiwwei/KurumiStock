@@ -51,7 +51,7 @@ public class StockProvider {
                 }
             }
             ORDER_BY("s.get_time DESC");
-            LIMIT("#{offset}, #{size}");
+//            LIMIT("#{offset}, #{size}");
         }}.toString();
     }
 }

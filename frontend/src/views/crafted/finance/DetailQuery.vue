@@ -135,7 +135,7 @@ interface StockData {
 import { defineComponent, onMounted, ref } from "vue";
 import Datatable from "@/components/kt-datatable/KTDataTable.vue";
 import { types } from "sass";
-import Null = types.Null;
+
 export default defineComponent({
   name: "widgets-chart",
   components: {
@@ -159,15 +159,21 @@ export default defineComponent({
     const tableData = ref<StockData[]>([]);
     const queryStockNumber=ref("000001");
     const queryExchangePlace=ref("sz");
-    const queryBeginTime=ref("2025-01-01");
+    const queryBeginTime=ref("2024-01-01");
     const queryEndTime=ref("2025-01-10");
     /*************************/
     const loadStockData = async (page = 1) => {
       console.log("load");
       tableData.value=[];
+      console.log(page);
+      console.log(typeof page);
+      if(typeof page==='object'){
+        page=1;
+      }
+      console.log(page)
       try {
         const params = {
-          page:1,
+          page:page,
           size: pagination.value.pageSize,
           stockNumber: queryStockNumber.value,
           exchangePlace:queryExchangePlace.value,
@@ -175,6 +181,7 @@ export default defineComponent({
           endTime:queryEndTime.value
 
         }
+        console.log(params);
         const response = await ApiService.query('/stock_data/history/detail_query', { params })
         // 注意这里的数据获取
         tableData.value = response.data.records  // 使用 records 获取数据列表
