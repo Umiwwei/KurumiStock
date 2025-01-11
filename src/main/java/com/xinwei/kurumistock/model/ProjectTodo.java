@@ -10,6 +10,8 @@ public class ProjectTodo {
 
     private Long id;
 
+    private Long user_id;
+
     private String parent_Id;
 
     private String object_Id;

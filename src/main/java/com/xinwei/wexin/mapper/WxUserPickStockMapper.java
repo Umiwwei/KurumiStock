@@ -22,7 +22,7 @@ public interface WxUserPickStockMapper {
 
     // 插入新的自选股票记录
     @Insert("INSERT INTO user_pick_stock (stock_number, user_id, pick_time, importance_rate) " +
-            "VALUES (#{stockNumber}, #{userId}, #{pickTime}, #{importanceRate})")
+            "VALUES (#{stockNumber}, #{userId}, NOW(), #{importanceRate})")
     int insertPickStock(WxUserPickStock userPickStock);
 
     // 更新自选股票记录
