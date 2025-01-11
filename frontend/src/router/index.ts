@@ -388,6 +388,24 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
+        path:"/crafted/Financial/PickStockManagement",
+        name:"financial-PickStockManagement",
+        component:()=>import("@/views/crafted/Financial/PickStockManagement.vue"),
+        meta:{
+          pageTitle: "自选管理",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/crafted/Financial/Feedback",
+        name:"financial-Feedback",
+        component:()=>import("@/views/crafted/Financial/Feedback.vue"),
+        meta:{
+          pageTitle: "投诉与反馈",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
         path:"/news/RssSourcesListing",
         name:"rsssources-listing",
         component:()=>import("@/views/news/RssSourcesListing.vue"),

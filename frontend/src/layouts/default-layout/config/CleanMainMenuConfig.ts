@@ -55,6 +55,14 @@ const MainMenuConfig: Array<MenuItem> = [
             heading: "RSS新闻列表",
             route:"/news/RssArticlesListing"
           },
+          {
+            heading: "自选管理",
+            route: "/crafted/Financial/PickStockManagement"
+          },
+          {
+            heading: "投诉与反馈",
+            route: "/crafted/Financial/Feedback"
+          }
         ],
       },
     ]
