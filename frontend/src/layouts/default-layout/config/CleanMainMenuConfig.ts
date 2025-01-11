@@ -57,6 +57,30 @@ const MainMenuConfig: Array<MenuItem> = [
           },
         ],
       },
+      {
+        sectionTitle: "天气模块",
+        route: "/weather",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "天气",
+            route:"/weather/weatherList"
+          }
+        ],
+      },
+      {
+        sectionTitle: "待办事项模块",
+        route: "/projectTodo",
+        keenthemesIcon: "element-7",
+        bootstrapIcon: "bi-layers",
+        sub:[
+          {
+            heading: "事项列表",
+            route:"/projectTodo/projectTodoList"
+          }
+        ],
+      },
     ]
   }
 ];

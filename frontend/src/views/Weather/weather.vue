@@ -7,7 +7,7 @@
         <h2 class="fw-bold">天气搜索</h2>
         <label style="margin-left: 10rem;font-size: 1.5vmin">
         当前天气：<br>
-          {{todayWeather.weather_type}}
+          {{todayWeather.weatherType}}
       </label>
         <label style="margin-left: 10rem;font-size: 1.5vmin">
           aqi：<br>
@@ -273,7 +273,7 @@
                 <a
                   href="#"
                   class="text-gray-900 fw-bold text-hover-primary fs-6"
-                >{{ item.city_name }}</a
+                >{{ item.cityName }}</a
                 >
               </td>
 
@@ -292,7 +292,7 @@
                 <a
                   href="#"
                   class="text-gray-900 fw-bold text-hover-primary d-block mb-1 fs-6"
-                >{{ item.temperature_high }}</a
+                >{{ item.temperatureHigh }}</a
                 >
                 <span class="text-muted fw-semibold text-muted d-block fs-7"
                 ></span
@@ -303,7 +303,7 @@
                 <a
                   href="#"
                   class="text-gray-900 fw-bold text-hover-primary d-block mb-1 fs-6"
-                >{{ item.temperature_low}}</a
+                >{{ item.temperatureLow}}</a
                 >
                 <span
                   class="text-muted fw-semibold text-muted d-block fs-7"
@@ -312,15 +312,15 @@
               </td>
 
               <td class="text-gray-900 fw-bold text-hover-primary fs-6">
-                {{ item.weather_type }}
+                {{ item.weatherType }}
               </td>
 
               <td class="text-gray-900 fw-bold text-hover-primary fs-6">
-                  {{ item.wind_direction }}
+                  {{ item.windDirection }}
               </td>
 
               <td class="text-gray-900 fw-bold text-hover-primary fs-6">
-                {{ item.wind_level}}
+                {{ item.windLevel}}
               </td>
 
               <td class="text-end">

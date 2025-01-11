@@ -352,6 +352,24 @@ const routes: Array<RouteRecordRaw> = [
         },
       },
       {
+        path:"/projectTodo/projectTodoList",
+        name:"projectTodoList",
+        component:()=>import("@/views/project_todo/TodoList.vue"),
+        meta:{
+          pageTitle: "代办事项页面",
+            breadcrumbs: ["SCP","待办事项模块"],
+        }
+      },
+      {
+        path:"/weather/weatherList",
+        name:"weatherList",
+        component:()=>import("@/views/Weather/weather.vue"),
+        meta:{
+          pageTitle: "天气页面",
+          breadcrumbs: ["SCP","天气模块"],
+        }
+      },
+      {
         path:"/crafted/finance/table",
         name:"financial-table",
         component:()=>import("@/views/crafted/finance/Table.vue"),
