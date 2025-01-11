@@ -16,6 +16,11 @@
             <label for="exampleFormControlInput1" class="required form-label">股票代码</label>
             <input type="email" class="form-control form-control-solid" placeholder="股票代码" v-model="queryStockNumber"/>
           </div>
+          <!--    股票名字-->
+          <div class="mb-10">
+            <label for="exampleFormControlInput1" class="required form-label">股票名字</label>
+            <input type="email" class="form-control form-control-solid" placeholder="股票名字" v-model="queryStockName"/>
+          </div>
           <!--    交易所-->
           <div class="mb-10">
             <label for="exampleFormControlInput1" class="required form-label">交易所</label>
@@ -158,6 +163,7 @@ export default defineComponent({
     })
     const tableData = ref<StockData[]>([]);
     const queryStockNumber=ref("000001");
+    const queryStockName=ref("平安");
     const queryExchangePlace=ref("sz");
     const queryBeginTime=ref("2024-01-01");
     const queryEndTime=ref("2025-01-10");
@@ -178,7 +184,8 @@ export default defineComponent({
           stockNumber: queryStockNumber.value,
           exchangePlace:queryExchangePlace.value,
           beginTime:queryBeginTime.value,
-          endTime:queryEndTime.value
+          endTime:queryEndTime.value,
+          stockName:queryStockName.value,
 
         }
         console.log(params);
@@ -200,6 +207,7 @@ export default defineComponent({
       queryStockNumber,//搜索
       queryBeginTime,//搜索
       queryEndTime,//搜索
+      queryStockName,//搜索
       queryExchangePlace,//搜索
       loadStockData,//加载搜索数据
     };

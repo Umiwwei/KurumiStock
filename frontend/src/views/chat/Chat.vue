@@ -84,7 +84,7 @@
                       >{{ item.name }}</a
                     >
                     <div class="fw-semibold text-gray-500">
-                      email:{{ item.email }}
+                      备注:{{ item.email }}
                     </div>
                   </div>
                   <!--end::Details-->

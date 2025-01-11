@@ -72,11 +72,12 @@ public class StockDataBaseService {
     public Page<StockDetailQuery> getDetailQueryHistory(  int page,
                                                           int size,
                                                           String stockNumber,
+                                                          String stockName,
                                                           String exchangePlace,
                                                           String beginTime,
                                                           String endTime){
         int offset=(page-1)*size;
-        List<StockDetailQuery> stockDetailQueries=stockDataBaseMapper.detailedFind(stockNumber,exchangePlace,beginTime,endTime,offset,size);
+        List<StockDetailQuery> stockDetailQueries=stockDataBaseMapper.detailedFind(stockNumber,stockName,exchangePlace,beginTime,endTime,offset,size);
         Page<StockDetailQuery> pageResult = new Page<>(page, size);
         pageResult.setRecords(stockDetailQueries);
         return pageResult;

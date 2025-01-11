@@ -68,6 +68,7 @@ public class StockDataBaseController {
                                                                              @RequestParam(defaultValue = "1") int page,
                                                                              @RequestParam(defaultValue = "10") int size,
                                                                              @RequestParam(defaultValue = "") String stockNumber,
+                                                                             @RequestParam(defaultValue = "") String stockName,
                                                                              @RequestParam(defaultValue="") String exchangePlace,
                                                                              @RequestParam(defaultValue = "")String beginTime,
                                                                              @RequestParam(defaultValue = "")String endTime
@@ -79,7 +80,7 @@ public class StockDataBaseController {
         System.out.println(endTime);
         System.out.println(page);
         System.out.println(size);
-        return ResponseEntity.ok(stockDataBaseService.getDetailQueryHistory(page,size,stockNumber,exchangePlace,beginTime,endTime));
+        return ResponseEntity.ok(stockDataBaseService.getDetailQueryHistory(page,size,stockNumber,stockName,exchangePlace,beginTime,endTime));
 
     }
 

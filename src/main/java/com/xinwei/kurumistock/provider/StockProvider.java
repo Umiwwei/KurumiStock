@@ -20,6 +20,7 @@ public class StockProvider {
         }}.toString();
     }
     public String DetailedQueryStock(String stockNumber,
+                                     String stockName,
                                      String exchangePlace,
                                      String beginTime,
                                      String endTime,
@@ -31,6 +32,9 @@ public class StockProvider {
             LEFT_OUTER_JOIN("stock_info i ON s.stock_number = i.stock_number");
             if (StringUtils.hasText(stockNumber)) {
                 WHERE("s.stock_number LIKE CONCAT('%', #{stockNumber}, '%')");
+            }
+            if (StringUtils.hasText(stockName)) {
+                WHERE("i.stock_name LIKE CONCAT('%', #{stockName}, '%')");
             }
             if (StringUtils.hasText(exchangePlace)) {
                 if (exchangePlace.equals("sz")) {

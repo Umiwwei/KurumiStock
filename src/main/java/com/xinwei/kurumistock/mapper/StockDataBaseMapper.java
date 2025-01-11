@@ -23,6 +23,7 @@ public interface StockDataBaseMapper extends BaseMapper<StockDataHistory> {
     List<StockDataHistory> findStockByParams(Map<String, Object> params);
     @SelectProvider(type = StockProvider.class, method = "DetailedQueryStock")
     List<StockDetailQuery> detailedFind(String stockNumber,
+                                        String stockName,
                                         String exchangePlace,
                                         String beginTime,
                                         String endTime,
