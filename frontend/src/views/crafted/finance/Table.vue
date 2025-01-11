@@ -123,7 +123,7 @@
         </div>
         <div class="col-xl-2">
           <a href="#" class="btn btn-light-primary hover-scale" style="margin-right: 5px;" @click="query">查询</a>
-          <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/exchange/detailQuery')" v-if="stockHis">高级查询</a>
+          <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/finance/detailQuery')" v-if="stockHis">高级查询</a>
         </div>
       </div>
       <!--begin::Input group-->
@@ -235,6 +235,7 @@ import axios from "axios";
 import UserDataTable from "@/components/widgets/charts/FinancialWidget3.vue";
 import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue";
 import ChartCandleStick from "@/components/widgets/charts/FinancialWidget4.vue";
+import JwtService from "@/core/services/JwtService";
 export default defineComponent({
   name: "widgets-chart",
   components: {
@@ -470,6 +471,7 @@ export default defineComponent({
     }
     // query 函数
     const query = () => {
+      console.log("get token:"+JwtService.getToken());
       if (stockNumber.value) {
         if(stockNumber.value!=pickedStockNumber.value){
           pickedStockNumber.value="0";

@@ -1,14 +1,17 @@
 package com.xinwei.kurumistock.service;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xinwei.kurumistock.mapper.RealStockDataMapper;
 import com.xinwei.kurumistock.mapper.StockDataBaseMapper;
 import com.xinwei.kurumistock.mapper.StockInfoMapper;
 import com.xinwei.kurumistock.model.RealStock;
 import com.xinwei.kurumistock.model.StockDataHistory;
+import com.xinwei.kurumistock.model.StockDetailQuery;
 import com.xinwei.kurumistock.model.StockInfo;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -65,6 +68,19 @@ public class StockDataBaseService {
         System.out.println(realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate));
         return realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate);
     }
+    /**获取高级搜索的历史数据信息**/
+    public Page<StockDetailQuery> getDetailQueryHistory(  int page,
+                                                          int size,
+                                                          String stockNumber,
+                                                          String exchangePlace,
+                                                          String beginTime,
+                                                          String endTime){
+        int offset=(page-1)*size;
+        List<StockDetailQuery> stockDetailQueries=stockDataBaseMapper.detailedFind(stockNumber,exchangePlace,beginTime,endTime,offset,size);
+        Page<StockDetailQuery> pageResult = new Page<>(page, size);
+        pageResult.setRecords(stockDetailQueries);
+        return pageResult;
 
+    }
 
 }
