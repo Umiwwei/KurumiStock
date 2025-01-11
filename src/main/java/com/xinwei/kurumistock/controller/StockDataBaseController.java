@@ -80,62 +80,7 @@ public class StockDataBaseController {
         System.out.println(page);
         System.out.println(size);
         return ResponseEntity.ok(stockDataBaseService.getDetailQueryHistory(page,size,stockNumber,exchangePlace,beginTime,endTime));
-//        // 构建查询条件
-//        QueryWrapper<StockDataHistory> queryWrapper = new QueryWrapper<>();
-//
-//        // 如果传入状态，则按状态过滤
-//        if (StringUtils.hasText(stockNumber)) {
-//            queryWrapper.like("stock_number", stockNumber);
-//        }
-//        // 按获取时间倒序排序
-//        queryWrapper.orderByDesc("get_time");
-//
-//        // 分页查询
-//        Page<StockDataHistory> pageResult = new Page<>(page, size);
-//        Page<StockDataHistory> result = stockDataBaseMapper.selectPage(pageResult, queryWrapper);
-//        // 获取 stock_number 列表
-//        List<String> stockNumbers = result.getRecords().stream()
-//                .map(StockDataHistory::getStockNumber)
-//                .collect(Collectors.toList());
-//        QueryWrapper<StockInfo> queryWrapperInfo = new QueryWrapper<>();
-//        queryWrapperInfo.in("stock_number", stockNumbers);
-//        if (StringUtils.hasText(exchangePlace)) {
-//            if(exchangePlace.equals("sz")){
-//                queryWrapperInfo.like("exchange_place", "深圳");
-//            }
-//            if(exchangePlace.equals("bj")){
-//                queryWrapperInfo.like("exchange_place","北京");
-//            }
-//            if(exchangePlace.equals("sh")){
-//                queryWrapperInfo.like("exchange_place","上海");
-//            }
-//        }
-//        // 查询 stock_info 表获取 stock_name
-//        List<StockInfo> stockInfoList = stockInfoMapper.selectList(
-//                queryWrapperInfo
-//        );
-//        // 将 stock_info 转换为 Map，包含 stock_name 和 exchange_place
-//        Map<String, StockInfo> stockInfoMap = stockInfoList.stream()
-//                .collect(Collectors.toMap(StockInfo::getStockNumber, stockInfo -> stockInfo));
-//
-//        // 转换 StockDataHistory 为 StockHistoryDetailDTO
-//        List<StockDetailQuery> dtoList = result.getRecords().stream().map(record -> {
-//            StockDetailQuery dto = new StockDetailQuery();
-//            dto.setStockNumber(record.getStockNumber());
-//            StockInfo stockInfo = stockInfoMap.get(record.getStockNumber());
-//            if (stockInfo != null) {
-//                dto.setStockName(stockInfo.getStockName());
-//                dto.setExchangePlace(stockInfo.getExchangePlace());
-//            }
-//            dto.setOpenPrice(record.getOpenPrice());
-//            dto.setGetTime(record.getGetTime());
-//            dto.setClosePrice(record.getClosePrice());
-//            return dto;
-//        }).collect(Collectors.toList());
-//        Page<StockDetailQuery> dtoPage = new Page<>(page, size);
-//        dtoPage.setRecords(dtoList);
 
-//        return ResponseEntity.ok(dtoPage);
     }
 
 

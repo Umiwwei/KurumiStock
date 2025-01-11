@@ -14,26 +14,30 @@
             <span>好友列表</span>
           </div>
 
-          <!--begin::Form-->
-          <form class="w-100 position-relative" autocomplete="off">
-            <!--begin::Icon-->
-            <KTIcon
-              icon-name="magnifier"
-              icon-class="fs-2 fs-lg-1 text-gray-500 position-absolute top-50 ms-5 translate-middle-y"
-            />
-            <!--end::Icon-->
 
-            <!--begin::Input-->
-            <input
-              type="text"
-              class="form-control form-control-solid px-15"
-              name="search"
-              value=""
-              placeholder="搜索"
-            />
-            <!--end::Input-->
-          </form>
           <!--end::Form-->
+          <div class="d-flex justify-content-between w-100">
+            <!--begin::Form-->
+            <form class="w-50 position-relative" autocomplete="off">
+              <!--begin::Icon-->
+              <KTIcon
+                icon-name="magnifier"
+                icon-class="fs-2 fs-lg-1 text-gray-500 position-absolute top-50 ms-5 translate-middle-y"
+              />
+              <!--end::Icon-->
+
+              <!--begin::Input-->
+              <input
+                type="text"
+                class="form-control form-control-solid px-15"
+                name="search"
+                value=""
+                placeholder="搜索"
+              />
+              <!--end::Input-->
+            </form>
+            <button class="btn btn-primary">添加好友</button>
+          </div>
         </div>
         <!--end::Card header-->
 
