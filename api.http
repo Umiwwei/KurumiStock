@@ -1,0 +1,3 @@
+### GET request to example server
+GET localhost:8080/api/user_positions/user/1
+###

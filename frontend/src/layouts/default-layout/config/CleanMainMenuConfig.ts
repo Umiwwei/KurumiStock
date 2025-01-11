@@ -32,14 +32,22 @@ const MainMenuConfig: Array<MenuItem> = [
             route: "/crafted/finance/table"
           },
           {
+            heading: "助手",
+            route:"/crafted/Financial/chat"
+          },
+          {
             heading: "聊天",
             route:"/chat/chat"
+          },
+          {
+            heading: "投诉与反馈",
+            route: "/crafted/Financial/Feedback"
           }
         ],
       },
       {
-        sectionTitle: "新闻子模块",
-        route: "/news",
+        sectionTitle: "SCP",
+        route: "/crafted",
         keenthemesIcon: "element-7",
         bootstrapIcon: "bi-layers",
         sub:[
@@ -62,11 +70,43 @@ const MainMenuConfig: Array<MenuItem> = [
           {
             heading: "投诉与反馈",
             route: "/crafted/Financial/Feedback"
-          }
+          },
+          {
+            heading: "投诉与反馈管理",
+            route: "/crafted/Financial/FeedbackManagement"
+          },
+          {
+            heading: "交易记录管理",
+            route: "/crafted/Financial/TradeRecordManagement"
+          },
         ],
       },
-    ]
-  }
+      {
+            sectionTitle: "天气",
+            route: "/Financial",
+            keenthemesIcon: "element-7",
+            bootstrapIcon: "bi-layers",
+            sub:[
+              {
+                heading: "天气界面",
+                route: "/Weather/WeatherList"
+              },
+            ],
+          },
+          {
+            sectionTitle: "待办事项",
+            route: "/project_todo",
+            keenthemesIcon: "element-7",
+            bootstrapIcon: "bi-layers",
+            sub:[
+              {
+                heading: "事项列表",
+                route: "/project/TodoList"
+              },
+            ],
+          }
+        ]
+      }
 ];
 
 export default MainMenuConfig;
