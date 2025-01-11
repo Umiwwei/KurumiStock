@@ -21,7 +21,7 @@ public class WxUserController {
         if (user != null) {
             userService.updateLastLoginTime(loginUser.getUsername());
             WxUser current=userService.getUserByUsername(loginUser.getUsername());
-            return current.getUser_id();  // 登录成功
+            return current.getUserId();  // 登录成功
         } else {
             return (long) -1;  // 登录失败
         }
