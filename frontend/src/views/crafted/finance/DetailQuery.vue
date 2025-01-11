@@ -54,6 +54,13 @@
 
     <div class="col-xl-12">
       <div class="card ">
+        <div class="card-header ">
+          <h3 class="card-title fw-bold">搜索结果</h3>
+          <div class="card-toolbar ">
+            <button
+              class="btn btn-primary" @click="printTradeTable">打印</button>
+          </div>
+        </div>
         <div class="card-body pt-0">
           <Datatable
             :data="tableData"
@@ -216,7 +223,51 @@ export default defineComponent({
         })
       }
     }
+// 打印交易记录
+    const printTradeTable = () => {
+      const printWindow = window.open('', '', 'height=600,width=800');
 
+      // 构建交易记录数据的表格内容
+      let tableContent = `
+        <h2>股票搜索列表</h2>
+        <table border="1" style="width: 100%; border-collapse: collapse; text-align: left;">
+          <thead>
+            <tr>
+              <th>股票代号</th>
+              <th>股票名字</th>
+              <th>交易所</th>
+              <th>获取时间</th>
+              <th>开盘价</th>
+              <th>闭盘价</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+
+        tableData.value.forEach((trade) => {
+        tableContent += `
+          <tr>
+            <td>${trade.stockNumber}</td>
+            <td>${trade.stockName}</td>
+            <td>${trade.exchangePlace}</td>
+            <td>${trade.getTime}</td>
+            <td>${trade.openPrice}</td>
+            <td>${trade.closePrice}</td>
+          </tr>
+        `;
+      });
+
+      tableContent += `</tbody></table>`;
+
+      // 打开打印窗口并写入 HTML 内容
+      if (printWindow) {
+        printWindow.document.write('<html><head><title>交易记录</title></head><body>');
+        printWindow.document.write(tableContent);  // 表格内容
+        printWindow.document.write('</body></html>');
+        printWindow.document.close();
+        printWindow.print(); // 打印
+      }
+    };
 
     return {
       tableHeader,//表头
@@ -228,6 +279,7 @@ export default defineComponent({
       queryStockName,//搜索
       queryExchangePlace,//搜索
       loadStockData,//加载搜索数据
+      printTradeTable,//打印
     };
   },
 
