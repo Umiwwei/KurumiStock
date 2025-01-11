@@ -7,10 +7,10 @@ import lombok.Setter;
 @Getter
 @Setter
 public class WxStock {
-    String stock_number ;
-    String get_time;
-    double new_price;
-    double buy_vol ;
-    double sell_vol ;
-    double turnover_rate;
+    String stockNumber;
+    String getTime;
+    double newPrice;
+    double buyVol;
+    double sellVol;
+    double turnoverRate;
 }

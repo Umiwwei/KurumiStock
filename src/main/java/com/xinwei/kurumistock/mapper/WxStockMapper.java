@@ -19,10 +19,6 @@ public interface WxStockMapper {
     @Select("SELECT * FROM stock_data_realtime ORDER BY get_time DESC LIMIT 1")
     List<WxStock> selectAllWxStocks();
 
-    @Update("UPDATE stock_data_realtime SET get_time = #{getTime}, open_price = #{openPrice}, close_price = #{closePrice}, highest_price = #{highestPrice}, lowest_price = #{lowestPrice}, turnover = #{turnover}, turnover_price = #{turnoverPrice}, amplitude = #{amplitude}, price_amplitude = #{priceAmplitude}, price_change = #{priceChange}, turnover_rate = #{turnoverRate} " +
-            "WHERE stock_number = #{stockNumber}")
-    int updateWxStock(WxStock wxStock);
-
     @Delete("DELETE FROM stock_data_realtime WHERE stock_number = #{stockNumber}")
     int deleteWxStockByNumber(String stockNumber);
 

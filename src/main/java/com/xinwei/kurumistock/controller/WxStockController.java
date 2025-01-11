@@ -34,21 +34,14 @@ public class WxStockController {
         return  ResponseEntity.ok(wxStockService.getAllWxStocks());
     }
 
-    @PutMapping
-    public String updateWxStock(@RequestBody WxStock wxStock) {
-        int result = wxStockService.updateWxStock(wxStock);
-        return result > 0 ? "Success" : "Failed";
-    }
-
     @DeleteMapping("/{stockNumber}")
     public String deleteWxStockByNumber(@PathVariable String stockNumber) {
         int result = wxStockService.deleteWxStockByNumber(stockNumber);
         return result > 0 ? "Success" : "Failed";
     }
 
-
-    @RequestMapping("/info/{stock_name}")
-    public ResponseEntity<List<WxStockInfo>> getStockInfo(@PathVariable String stock_name) {
-        return ResponseEntity.ok(wxStockService.getInfoByStockName(stock_name));
+    @RequestMapping("/info/{stockName}")
+    public ResponseEntity<List<WxStockInfo>> getStockInfo(@PathVariable String stockName) {
+        return ResponseEntity.ok(wxStockService.getInfoByStockName(stockName));
     }
 }

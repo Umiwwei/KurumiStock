@@ -6,8 +6,8 @@ import lombok.Setter;
 @Getter
 @Setter
 public class WxStockInfo {
-    String stock_number;
-    String stock_name;
-    String exchange_place;
+    String stockNumber;
+    String stockName;
+    String exchangePlace;
 
 }

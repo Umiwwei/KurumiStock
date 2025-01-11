@@ -28,10 +28,6 @@ public class WxStockService {
         return wxStockMapper.selectAllWxStocks();
     }
 
-    public int updateWxStock(WxStock wxStock) {
-        return wxStockMapper.updateWxStock(wxStock);
-    }
-
     public int deleteWxStockByNumber(String stockNumber) {
         return wxStockMapper.deleteWxStockByNumber(stockNumber);
     }
