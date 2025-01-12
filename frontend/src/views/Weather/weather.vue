@@ -271,7 +271,7 @@
 
           <!--begin::Table body-->
           <tbody>
-          <template v-for="(item, index) in list" :key="index">
+          <template v-for="(item, index) in paginatedList" :key="index">
             <tr>
               <td>
                 <div
@@ -373,13 +373,34 @@
       <!--end::Table container-->
     </div>
     <!--begin::Body-->
+
+    <!-- 分页控制栏 -->
+
+    <!-- 每页显示条目数选择 -->
+    <div class="mt-3" style="margin-left: 5rem">
+    <label for="itemsPerPage">每页显示</label>
+    <select v-model="itemsPerPage" @change="itemsPerPageChanged(itemsPerPage)">
+      <option v-for="option in itemsPerPageOptions" :key="option" :value="option">
+        {{ option }} 条
+      </option>
+    </select>
+  </div>
+    <div class="pagination" style="margin-bottom: 1rem;  display: flex;justify-content: center;align-items: center;">
+      <button :disabled="currentPage === 1" @click="currentPage--" style="background:#17C653;color: white ;  border: none;cursor: pointer;border-radius: 0.5rem">上一页</button>
+      <span>第 {{ currentPage }} 页 / 共 {{ totalPages }} 页</span>
+      <button :disabled="currentPage === totalPages" @click="currentPage++" style="background:#17C653;color: white ;  border:none;cursor: pointer;border-radius: 0.5rem">下一页</button>
+    </div>
+
+
+
+
   </div>
   <!--end::Tables Widget 13-->
 </template>
 
 <script lang="ts">
 import { getAssetPath } from "@/core/helpers/assets";
-import { defineComponent, ref, onMounted, onUnmounted, nextTick } from "vue";
+import { defineComponent, ref, onMounted, onUnmounted, nextTick, computed } from "vue";
 import axios from "axios"; // 导入 axios
 import { saveAs } from "file-saver";
 import Dropdown2 from "@/components/dropdown/Dropdown2.vue";
@@ -411,13 +432,40 @@ export default defineComponent({
     const city = ref('');
     const date = ref ('');
     // 响应式的 `weather` 对象
-    const Status = ref(
-      "未定时"
-    );
+    const Status = ref("未定时");
     const time = ref('');
     const checkedRows = ref<Array<number>>([]);
     let timer;
     let count=0;
+
+    const currentPage = ref(1); // 当前页码
+    const itemsPerPage = ref(10); // 每页显示的条目数
+    const itemsPerPageOptions = ref([5, 10, 15, 20]); // 可选择的每页条目数
+
+    //分页
+    // 计算分页数据
+    const paginatedList = computed(() => {
+      const start = (currentPage.value - 1) * itemsPerPage.value;
+      const end = currentPage.value * itemsPerPage.value;
+      return list.value.slice(start, end); // 获取当前页的数据
+    });
+
+    // 计算总页数
+    const totalPages = computed(() => {
+      return Math.ceil(list.value.length / itemsPerPage.value);
+    });
+
+    // 页码变化时的处理方法
+    const pageChanged = (newPage) => {
+      currentPage.value = newPage; // 更新当前页码
+    };
+
+    // 每页条目数变化时的处理方法
+    const itemsPerPageChanged = (newItemsPerPage) => {
+      itemsPerPage.value = newItemsPerPage; // 更新每页条目数
+      currentPage.value = 1; // 重置为第一页
+    };
+
     // 格式化日期为 'yyyy-MM-dd'
     const formatDate = (dateStr) => {
       const date = new Date(dateStr);
@@ -628,7 +676,14 @@ export default defineComponent({
       isLoading,
       todayWeather,
       downloadData,
-      clearData
+      clearData,
+      currentPage, // 当前页码
+      itemsPerPage, // 每页显示的条目数
+      paginatedList,
+      totalPages,
+      pageChanged,
+      itemsPerPageOptions,
+      itemsPerPageChanged
     };
   },
 });
