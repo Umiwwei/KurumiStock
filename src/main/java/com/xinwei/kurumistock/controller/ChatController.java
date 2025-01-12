@@ -1,8 +1,10 @@
 package com.xinwei.kurumistock.controller;
 
+import com.xinwei.kurumistock.mapper.ChatFriendCheckMapper;
 import com.xinwei.kurumistock.model.ChatMessage;
 import com.xinwei.kurumistock.model.ChatFriendInfo;
 import com.xinwei.kurumistock.model.ServiceStaff;
+import com.xinwei.kurumistock.model.friendCheck;
 import com.xinwei.kurumistock.service.ChatService;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +18,9 @@ import java.util.List;
 public class ChatController {
     @Autowired
     private ChatService chatService;
+    @Autowired
+    private ChatFriendCheckMapper chatFriendCheckMapper;
+
     @RequestMapping("/get_friend_list/{userId}")
     public ResponseEntity<List<ChatFriendInfo>> getFriendList(@PathVariable String userId){
         return ResponseEntity.ok(chatService.getFriendList(userId));
@@ -40,5 +45,10 @@ public class ChatController {
         System.out.println(body.getFriendId());
         chatService.deleteFriend(body);
         return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/add_friend")
+    public ResponseEntity<String> addFriend(@RequestBody friendCheck body){
+        chatFriendCheckMapper.addCheck(body.getFriendId(),body.getUserId());
+    return ResponseEntity.ok("ok");
     }
 }

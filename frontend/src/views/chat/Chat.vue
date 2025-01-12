@@ -36,7 +36,7 @@
               />
               <!--end::Input-->
             </form>
-            <button class="btn btn-primary">添加好友</button>
+            <button class="btn btn-primary" @click="showAddFriendModal">添加好友</button>
           </div>
         </div>
         <!--end::Card header-->
@@ -314,6 +314,10 @@
       @save="saveModifyNickName"
       @delete="deleteFriend"
     />
+    <FriendAddModal
+      ref="addModal"
+     @add="addFriend"
+      ></FriendAddModal>
     <!--end::Content-->
   </div>
   <!--end::Layout-->
@@ -331,7 +335,8 @@ import axios from "axios";
 import JwtService from "@/core/services/JwtService";
 
 import FriendModal from "@/views/chat/ChatOperateModal.vue";
-import { ElMessage } from "element-plus";
+import { ElMessage, ElMessageBox } from "element-plus";
+import FriendAddModal from "@/views/chat/ChatAddModal.vue";
 
 interface KTMessage {
   type: string;
@@ -356,6 +361,7 @@ interface  currentUser{
 export default defineComponent({
   name: "private-chat",
   components: {
+    FriendAddModal,
     FriendModal,
     MessageIn,
     MessageOut,
@@ -366,6 +372,7 @@ export default defineComponent({
     const messagesInRef = ref<null | HTMLElement>(null);
     const messagesOutRef = ref<null | HTMLElement>(null);
     const sourceModal = ref<InstanceType<typeof FriendModal> | null>(null)
+    const addModal=ref<InstanceType<typeof FriendAddModal>|null>(null);
     const modifyInitData=ref({friendId:1,
       currentUserId:1,name:"hasaci"})
     const windowId=ref<Friend|null>(      {
@@ -590,18 +597,58 @@ export default defineComponent({
         })
 
     }
-    const  deleteFriend=(sourceData)=>{
-      let url="chat/delete_friend"
+    const deleteFriend = (sourceData) => {
+      // 弹出确认对话框
+      ElMessageBox.confirm(
+        '确认删除好友？', // 提示消息
+        '删除好友？', // 标题
+        {
+          confirmButtonText: '删除', // 确认按钮文字
+          cancelButtonText: '取消', // 取消按钮文字
+          type: 'warning', // 设置对话框类型，警告类型
+        }
+      )
+        .then(() => {
+          // 用户点击确认，执行删除操作
+          let url = "chat/delete_friend";
+          let data = {
+            userId: currentUser.value?.userId,
+            friendId: sourceData.friendId,
+          };
+
+          console.log("delete", data);
+
+          apiService
+            .post(url, data)
+            .then((res) => {
+              console.log(res.data);
+              getFriendListByUserId(JwtService.getToken());
+              ElMessage.success("Friend deleted successfully!");
+            })
+            .catch((err) => {
+              console.log(err);
+              ElMessage.error("Failed to delete friend.");
+            });
+        })
+        .catch(() => {
+          // 用户点击取消
+          console.log("Delete action was canceled.");
+          ElMessage.info("Delete action was canceled.");
+        });
+    };
+    const showAddFriendModal=()=>{
+      addModal.value?.show();
+    }
+    const  addFriend=(sourceData)=>{
+      console.log(sourceData);
+      let url="/chat/add_friend";
       let data={};
       data.userId=currentUser.value?.userId;
-      data.friendId=sourceData.friendId;
-      console.log("delete");
-      console.log(data);
+      data.friendId=sourceData.addUserId;
       apiService.post(url,data)
         .then(res=>{
-          console.log(res.data);
-          getFriendListByUserId(JwtService.getToken());
-
+          console.log(res);
+          ElMessage.success("添加成功!");
         })
         .catch(err=>{
           console.log(err);
@@ -614,6 +661,7 @@ export default defineComponent({
     // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
       sourceModal,
+      addModal,
       windowId,
       messages,
       messagesRef,
@@ -629,6 +677,8 @@ export default defineComponent({
       showAddSourceModal,
       saveModifyNickName,
       deleteFriend,
+      showAddFriendModal,
+      addFriend,
     };
   },
 });
