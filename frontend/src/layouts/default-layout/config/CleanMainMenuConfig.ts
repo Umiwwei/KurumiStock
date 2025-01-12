@@ -40,6 +40,10 @@ const MainMenuConfig: Array<MenuItem> = [
             route:"/chat/chat"
           },
           {
+            heading: "好友申请处理",
+            route:"/chat/friendCheck"
+          },
+          {
             heading: "投诉与反馈",
             route: "/crafted/Financial/Feedback"
           }

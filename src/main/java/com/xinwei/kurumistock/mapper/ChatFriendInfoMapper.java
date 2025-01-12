@@ -3,10 +3,7 @@ package com.xinwei.kurumistock.mapper;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.xinwei.kurumistock.model.ChatFriendInfo;
-import org.apache.ibatis.annotations.Delete;
-import org.apache.ibatis.annotations.Mapper;
-import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
+import org.apache.ibatis.annotations.*;
 
 import java.util.List;
 
@@ -19,4 +16,9 @@ public interface ChatFriendInfoMapper extends BaseMapper<ChatFriendInfo> {
     public int updateFriendNickName(String nickName, int userId,int friendId);
     @Delete("delete from friend_window_info where friendId=#{friendId} and userId=#{userId}")
     public int deleteFriendInfo(int friendId, int userId);
+    @Insert("insert into friend_window_info(friendId, userId, messageWindow) values (#{friendId}, #{userId}, #{messageWindow})")
+    public int makeFriend(int userId, int friendId,int messageWindow);
+    @Select("select max(messageWindow) from friend_window_info")
+    public Integer getMaxWindow();
+
 }

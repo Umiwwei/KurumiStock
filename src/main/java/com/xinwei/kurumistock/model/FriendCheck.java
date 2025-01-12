@@ -5,9 +5,9 @@ import lombok.Data;
 
 @Data
 @TableName("friend_check")
-public class friendCheck {
+public class FriendCheck {
     private int userId;
     private int friendId;
-    private String check;
+    private String checkStatue;
     private int id;
 }

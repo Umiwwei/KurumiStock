@@ -388,11 +388,20 @@ const routes: Array<RouteRecordRaw> = [
         }
       },
       {
-        path:"/chat/Chat",
+        path:"/chat/chat",
         name:"financial-chat",
         component:()=>import("@/views/chat/Chat.vue"),
         meta:{
           pageTitle: "聊天界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
+      },
+      {
+        path:"/chat/friendCheck",
+        name:"financial-chat-check",
+        component:()=>import("@/views/chat/ChatFriendCheck.vue"),
+        meta:{
+          pageTitle: "好友申请界面",
           breadcrumbs: ["HASACI","金融交易子模块"],
         }
       },
