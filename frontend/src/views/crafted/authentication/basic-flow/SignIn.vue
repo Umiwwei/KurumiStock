@@ -195,7 +195,6 @@ export default defineComponent({
       values = values as User;
       // Clear existing errors
       store.logout();
-
       if (submitButton.value) {
         // eslint-disable-next-line
         submitButton.value!.disabled = true;
@@ -203,8 +202,8 @@ export default defineComponent({
         submitButton.value.setAttribute("data-kt-indicator", "on");
       }
       console.log("send");
-      axios.get("/users").then(res=>{console.log(res)})
-        .catch(err=>{console.log(err)});
+      // axios.get("/users").then(res=>{console.log(res)})
+      //   .catch(err=>{console.log(err)});
       // Send login request
       await store.login(values);
       const error = Object.values(store.errors);

@@ -124,6 +124,7 @@
 <script lang="ts">
 import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
+import { useAuthStore } from "@/stores/auth";
 
 export default defineComponent({
   name: "TradeHistoryManagement",
@@ -142,7 +143,7 @@ export default defineComponent({
     const sortOrder = ref<string>("asc");
 
     // 模拟用户ID
-    const userId = 1;
+    const userId = useAuthStore().user.user_id;
 
     // 在组件挂载后获取交易记录数据
     onMounted(() => {
