@@ -9,7 +9,6 @@ import lombok.Data;
 @Data
 public class Weather {
 
-
     private Long id; // 唯一标识符，主键，用于唯一标识每一条天气记录
     private String cityName; // 城市名称（例如：郑州）
     private String cityKey; // 城市标识符（例如：郑州对应的城市代码）

@@ -22,6 +22,15 @@
       <div class="card-toolbar">
         <div class="d-flex justify-content-end">
           <button
+            STYLE="margin-right: 20vmin"
+            type="button"
+            class="btn btn-light-primary me-auto"
+            id="kt_create_new_custom_fields_add"
+            @click="downloadData"
+          >
+            下载
+          </button>
+          <button
             type="button"
             class="btn btn-primary"
             @click="showAddProjectModal"
@@ -71,15 +80,15 @@
         </template>
 
         <template v-slot:limit_Time="{ row: project }">
-          {{ formatDate(project.limit_Time) }}
+          {{ formatDate(project.limitTime) }}
         </template>
 
         <template v-slot:begin_Time="{ row: project }">
-          {{ formatDate(project.begin_Time) }}
+          {{ formatDate(project.beginTime) }}
         </template>
 
         <template v-slot:end_Time="{ row: project }">
-          {{ formatDate(project.end_Time) }}
+          {{ formatDate(project.endTime) }}
         </template>
 
         <template v-slot:creator="{ row: project }">
@@ -87,7 +96,7 @@
         </template>
 
         <template v-slot:create_Time="{ row: project }">
-          {{ formatDate(project.create_Time) }}
+          {{ formatDate(project.createTime) }}
         </template>
 
         <template v-slot:status="{ row: source }">
@@ -166,25 +175,25 @@
 import { defineComponent, ref, onMounted } from 'vue'
 import Datatable from "@/components/kt-datatable/KTDataTable.vue"
 import addTodoModal from './TodoModel.vue'
-import ApiService from '@/core/services/ApiService'
+import { saveAs } from "file-saver";
 import {Modal} from "bootstrap";
 import axios from "axios";
 
 interface ProjectTodoList {
   id: number;
-  parent_Id: string;
-  object_Id: string;
+  parentId: string;
+  objectId: string;
   title: string;
   content: string | null;
   type: string | null;
-  limit_Time: Date | null;
-  end_Tag: number;
-  begin_Time: Date | null;
-  end_Time: Date | null;
+  limitTime: Date | null;
+  endTag: number;
+  beginTime: Date | null;
+  endTime: Date | null;
   status: string;
   creator: string;
-  creator_Id: string | null;
-  create_Time: Date | null;
+  creatorId: string | null;
+  createTime: Date | null;
 }
 
 
@@ -443,6 +452,25 @@ export default defineComponent({
       column.order = isAsc ? "desc" : "asc";
     };
 
+    //下载
+    const downloadData = async () => {
+      try {
+        // 向后端请求文件数据
+        const response = await axios.get('/projectTodo/download', {
+          responseType: 'blob', // 以 blob 格式接收文件
+        });
+
+        // 使用 FileSaver.js 保存文件
+        const contentDisposition = response.headers['content-disposition'];
+        const filename = contentDisposition
+          ? contentDisposition.split('filename=')[1]
+          : 'todo_list.zip'; // 默认文件名
+
+        saveAs(response.data, filename); // 使用 FileSaver.js 下载文件
+      } catch (error) {
+        console.error("下载失败", error);
+      }
+    };
 
     // 组件挂载时加载数据
     onMounted(() => {
@@ -464,7 +492,8 @@ export default defineComponent({
       searchItems,
       sort,
       formatDate,
-      isLoading
+      isLoading,
+      downloadData
     }
   }
 })

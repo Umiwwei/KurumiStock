@@ -1,6 +1,5 @@
 package com.xinwei.kurumistock.model;
 
-import java.sql.Time;
 import java.util.Date;
 
 import lombok.Data;
@@ -10,11 +9,11 @@ public class ProjectTodo {
 
     private Long id;
 
-    private Long user_id;
+    private Long userId;
 
-    private String parent_Id;
+    private String parentId;
 
-    private String object_Id;
+    private String objectId;
 
     private String title;
 
@@ -22,19 +21,19 @@ public class ProjectTodo {
 
     private String type;
 
-    private Date limit_Time;
+    private Date limitTime;
 
-    private Integer end_Tag;
+    private Integer endTag;
 
-    private Date begin_Time;
+    private Date beginTime;
 
-    private Date end_Time;
+    private Date endTime;
 
     private String status;
 
     private String creator;
 
-    private String creator_Id;
+    private String creatorId;
 
-    private Date create_Time;
+    private Date createTime;
 }

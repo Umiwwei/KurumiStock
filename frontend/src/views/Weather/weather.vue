@@ -124,6 +124,8 @@
             >
               <th class="pt-0">城市</th>
               <th class="pt-0">日期</th>
+              <th class="pt-0">搜索</th>
+              <th class="pt-0">下载</th>
               <th class="pt-0 text-end">删除</th>
             </tr>
             </thead>
@@ -152,14 +154,36 @@
                   placeholder="请输入日期"
                 />
               </td>
-              <td class="text-end">
+              <td>
                 <button
                   type="button"
-                  class="btn btn-icon btn-flex btn-active-light-primary w-30px h-30px me-3"
-                  data-kt-action="field_remove"
+                  class="btn btn-light-primary me-auto"
+                  id="kt_create_new_custom_fields_add"
+                  @click="fetchWeatherData"
                 >
-                  <KTIcon icon-name="trash" icon-class="fs-3" />
+                  搜索
                 </button>
+              </td>
+              <td>
+                <button
+                  STYLE="margin-right: 20vmin"
+                  type="button"
+                  class="btn btn-light-primary me-auto"
+                  id="kt_create_new_custom_fields_add"
+                  @click="downloadData"
+                >
+                  下载
+                </button>
+              </td>
+              <td class="text-end">
+                <button
+                type="button"
+                class="btn btn-icon btn-flex btn-active-light-primary w-30px h-30px me-3"
+                data-kt-action="field_remove"
+                @click="clearData"
+              >
+                <KTIcon icon-name="trash" icon-class="fs-3" />
+              </button>
               </td>
             </tr>
             </tbody>
@@ -170,14 +194,7 @@
         <!--end::Table wrapper-->
 
         <!--begin::Add custom field-->
-        <button
-          type="button"
-          class="btn btn-light-primary me-auto"
-          id="kt_create_new_custom_fields_add"
-          @click="fetchWeatherData"
-        >
-          搜索
-        </button>
+
         <!--end::Add custom field-->
       </div>
       <!--end::Custom fields-->
@@ -364,6 +381,7 @@
 import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent, ref, onMounted, onUnmounted, nextTick } from "vue";
 import axios from "axios"; // 导入 axios
+import { saveAs } from "file-saver";
 import Dropdown2 from "@/components/dropdown/Dropdown2.vue";
 import PartialMain from "@/layouts/default-layout/components/search/partials/Main.vue";
 import Results from "@/layouts/default-layout/components/search/partials/Results.vue";
@@ -412,7 +430,7 @@ export default defineComponent({
 
     const getTodayWeather = (list) =>{
       for(const item of list) {
-        if(formattedDate=== formatDate(item.date) && city.value+'市'===item.city_name){
+        if(formattedDate=== formatDate(item.date) && city.value+'市'===item.cityName){
           todayWeather.value=item;
           console.log("today weather:"+todayWeather.value);
           return
@@ -564,6 +582,31 @@ export default defineComponent({
       }
     };
 
+    //清空
+    const clearData=()=>{
+      list.value=[];
+    }
+
+    //下载
+    const downloadData = async () => {
+      try {
+        // 向后端请求文件数据
+        const response = await axios.get('/weather/download', {
+          responseType: 'blob', // 以 blob 格式接收文件
+        });
+
+        // 使用 FileSaver.js 保存文件
+        const contentDisposition = response.headers['content-disposition'];
+        const filename = contentDisposition
+          ? contentDisposition.split('filename=')[1]
+          : 'weather.zip'; // 默认文件名
+
+        saveAs(response.data, filename); // 使用 FileSaver.js 下载文件
+      } catch (error) {
+        console.error("下载失败", error);
+      }
+    };
+
     // 组件挂载时加载数据
     onMounted(() => {
       fetchWeather()
@@ -583,7 +626,9 @@ export default defineComponent({
       time,
       getTimer,
       isLoading,
-      todayWeather
+      todayWeather,
+      downloadData,
+      clearData
     };
   },
 });
