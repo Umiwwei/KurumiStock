@@ -12,4 +12,6 @@ public interface UserMapper {
     User findById(Integer userId);
     @Insert("INSERT INTO users (username, email, password) VALUES (#{username}, #{email}, #{password})")
     void insert(User user);
+    @Select("SELECT * FROM users where email=#{email}")
+    User findByEmail(String email);
 }

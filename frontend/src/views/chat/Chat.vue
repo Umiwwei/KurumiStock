@@ -317,6 +317,7 @@ import MessageIn from "@/components/messenger-parts/MessageIn.vue";
 import MessageOut from "@/components/messenger-parts/MessageOut.vue";
 import apiService from "@/core/services/ApiService";
 import axios from "axios";
+import JwtService from "@/core/services/JwtService";
 
 interface KTMessage {
   type: string;
@@ -333,6 +334,10 @@ interface Friend {
   color: string;
   id: string;
   messageWindow:string;
+}
+interface  currentUser{
+  name:string;
+  userId?:string;
 }
 export default defineComponent({
   name: "private-chat",
@@ -353,6 +358,7 @@ export default defineComponent({
       id:"1",
       messageWindow:"1"
     });
+    const currentUser=ref<currentUser>();
     const route = useRoute();
     let contacts=ref<Array<Friend>>([
       {
@@ -417,6 +423,7 @@ export default defineComponent({
         object.name = "hasaci"; // 初始值
         object.nickName = i.friendNickName? i.friendNickName:"无";
         object.id=i.friendId;
+        object.messageWindow=i.messageWindow;
         let queryUserId = i.friendId;
         let url = "/users/" + queryUserId;
         console.log("url:" + url);
@@ -459,11 +466,11 @@ export default defineComponent({
         text: newMessageText.value,
       });
       let datas={};
-      datas.sender="hasaci";//这里要改
+      datas.sender=currentUser.value?.name;//这里要改
       datas.sendTime=StrTime(new Date(),"yyyy-mm-dd hh:nn:ss");
 
       datas.message=newMessageText.value;
-      datas.windowId=windowId.value.id;
+      datas.windowId=windowId.value.messageWindow;
       console.log("add_message_data"+datas);
       let url="/chat/add_message"
       axios.post(url,datas)
@@ -505,7 +512,7 @@ export default defineComponent({
       messages.value=message;
     }
     const get_window_messages=function(){
-      let url="/chat/get_window_message/"+windowId.value.id;
+      let url="/chat/get_window_message/"+windowId.value.messageWindow;
       axios.get(url)
         .then(res=>{
           console.log(res);
@@ -521,7 +528,26 @@ export default defineComponent({
     });
 
     //执行块
-    getFriendListByUserId("16");//这里需要根据窗口来改
+    const getuserInfo = async function(userId) {
+      try {
+        let url="/users/"+userId;
+        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        console.log(res);
+        let obj={};
+        obj.name=res.data.username;
+
+        currentUser.value=obj;
+        console.log(currentUser.value);
+        // currentUser.value=res.data.name;
+
+
+      } catch (err) {
+        console.log(err);
+      }
+    }
+    getuserInfo(JwtService.getToken());
+    //
+    getFriendListByUserId(JwtService.getToken());//这里需要根据窗口来改
 
     // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
