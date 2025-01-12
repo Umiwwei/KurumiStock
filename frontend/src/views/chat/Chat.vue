@@ -331,6 +331,7 @@ import axios from "axios";
 import JwtService from "@/core/services/JwtService";
 
 import FriendModal from "@/views/chat/ChatOperateModal.vue";
+import { ElMessage } from "element-plus";
 
 interface KTMessage {
   type: string;
@@ -367,7 +368,7 @@ export default defineComponent({
     const sourceModal = ref<InstanceType<typeof FriendModal> | null>(null)
     const modifyInitData=ref({friendId:1,
       currentUserId:1,name:"hasaci"})
-    const windowId=ref<Friend>(      {
+    const windowId=ref<Friend|null>(      {
       name: "hasaci",
       nickName: "friend1",
       time: "1 week",
@@ -405,18 +406,7 @@ export default defineComponent({
       return fmt.replace("yyyy",d.substr(1,4)).replace("mm",d.substr(5,2)).replace("dd",d.substr(7,2)).replace(
         "hh",t.substr(1,2)).replace("nn",t.substr(3,2)).replace("ss",t.substr(5,2)).replace("yy",d.substr(3,2));
     };
-    const changeToTime=function(send_date){
-      let send_time=new Date(send_date);
-      let now_time=new Date();
 
-      // 计算时间差（毫秒）
-      let time_diff = now_time - send_time;
-
-      // 转换为天数并向下取整
-      let days_diff = Math.floor(time_diff / (1000 * 60 * 60 * 24));
-
-      return days_diff;
-    }
     const getFriendInfo = async function(url, object) {
       try {
         const res = await apiService.post(url); // 使用 await 来等待异步操作
@@ -448,8 +438,19 @@ export default defineComponent({
         await getFriendInfo(url, object); // 使用 await 等待异步函数执行完毕
         console.log(JSON.stringify(object));
         list.push(object); // 异步操作完成后再推入 windows 数组
-         windowId.value=object;
-         get_window_messages();
+        windowId.value=object;
+        // if(windowId.value==null){
+        //   windowId.value=object;
+        // }
+        // else{
+        //   if(windowId.value.id=object.id){
+        //     windowId.value=object;
+        //     get_window_messages();
+        //
+        //   }
+
+        // }
+
       }
 
       contacts.value = list; // 更新 contacts
@@ -582,6 +583,7 @@ export default defineComponent({
         .then(res=>{
           console.log(res.data);
           getFriendListByUserId(JwtService.getToken());
+          ElMessage.success("更新成功!");
         })
         .catch(err=>{
           console.log(err);
@@ -599,6 +601,7 @@ export default defineComponent({
         .then(res=>{
           console.log(res.data);
           getFriendListByUserId(JwtService.getToken());
+
         })
         .catch(err=>{
           console.log(err);
