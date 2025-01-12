@@ -25,4 +25,11 @@ public class ChatService {
     public void addMessage(ChatMessage chatMessage) {
     chatMessageMapper.insert(chatMessage);
     }
+    public void modifyNickName(ChatFriendInfo chatFriendInfo) {
+        chatFriendInfoMapper.updateFriendNickName(chatFriendInfo.getFriendNickName(),chatFriendInfo.getUserId(),chatFriendInfo.getFriendId());
+    }
+    public void deleteFriend(ChatFriendInfo chatFriendInfo) {
+        chatFriendInfoMapper.deleteFriendInfo(chatFriendInfo.getFriendId(),chatFriendInfo.getUserId());
+        chatFriendInfoMapper.deleteFriendInfo(chatFriendInfo.getUserId(),chatFriendInfo.getFriendId());
+    }
 }

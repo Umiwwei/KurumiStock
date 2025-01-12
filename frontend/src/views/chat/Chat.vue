@@ -95,6 +95,7 @@
                 <div class="d-flex flex-column align-items-end ms-2">
                   <button
                   class="btn btn-primary"
+                  @click="showAddSourceModal(item)"
                   >编辑</button>
 
                 </div>
@@ -304,8 +305,15 @@
         </div>
         <!--end::Card footer-->
       </div>
+
       <!--end::Messenger-->
     </div>
+    <!-- 添加/编辑RSS源模态框 -->
+    <FriendModal
+      ref="sourceModal"
+      @save="saveModifyNickName"
+      @delete="deleteFriend"
+    />
     <!--end::Content-->
   </div>
   <!--end::Layout-->
@@ -321,6 +329,8 @@ import MessageOut from "@/components/messenger-parts/MessageOut.vue";
 import apiService from "@/core/services/ApiService";
 import axios from "axios";
 import JwtService from "@/core/services/JwtService";
+
+import FriendModal from "@/views/chat/ChatOperateModal.vue";
 
 interface KTMessage {
   type: string;
@@ -345,6 +355,7 @@ interface  currentUser{
 export default defineComponent({
   name: "private-chat",
   components: {
+    FriendModal,
     MessageIn,
     MessageOut,
     Dropdown4,
@@ -353,6 +364,9 @@ export default defineComponent({
     const messagesRef = ref<null | HTMLElement>(null);
     const messagesInRef = ref<null | HTMLElement>(null);
     const messagesOutRef = ref<null | HTMLElement>(null);
+    const sourceModal = ref<InstanceType<typeof FriendModal> | null>(null)
+    const modifyInitData=ref({friendId:1,
+      currentUserId:1,name:"hasaci"})
     const windowId=ref<Friend>(      {
       name: "hasaci",
       nickName: "friend1",
@@ -529,7 +543,15 @@ export default defineComponent({
     const isGroupChat = computed(() => {
       return route.path.indexOf("/group-chat") !== -1;
     });
+    const showAddSourceModal = (item) => {
+      let obj={};
 
+      obj.friendId=item.id;
+      obj.name=item.nickName;
+      obj.currentUserId=currentUser.value.userId;
+      console.log("obj"+JSON.stringify(obj));
+      sourceModal.value?.show(obj)
+    }
     //执行块
     const getuserInfo = async function(userId) {
       try {
@@ -538,7 +560,7 @@ export default defineComponent({
         console.log(res);
         let obj={};
         obj.name=res.data.username;
-
+        obj.userId=userId;
         currentUser.value=obj;
         console.log(currentUser.value);
         // currentUser.value=res.data.name;
@@ -548,12 +570,47 @@ export default defineComponent({
         console.log(err);
       }
     }
+    const saveModifyNickName=(sourceData)=>{
+      console.log("nick"+JSON.stringify(sourceData));
+      let url="/chat/modify_nickName"
+      let data={};
+      data.userId=currentUser.value?.userId;
+      data.friendId=sourceData.friendId;
+      data.friendNickName=sourceData.name;
+      console.log(data);
+      apiService.post(url,data)
+        .then(res=>{
+          console.log(res.data);
+          getFriendListByUserId(JwtService.getToken());
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+
+    }
+    const  deleteFriend=(sourceData)=>{
+      let url="chat/delete_friend"
+      let data={};
+      data.userId=currentUser.value?.userId;
+      data.friendId=sourceData.friendId;
+      console.log("delete");
+      console.log(data);
+      apiService.post(url,data)
+        .then(res=>{
+          console.log(res.data);
+          getFriendListByUserId(JwtService.getToken());
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+    }
     getuserInfo(JwtService.getToken());
     //
     getFriendListByUserId(JwtService.getToken());//这里需要根据窗口来改
 
     // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
+      sourceModal,
       windowId,
       messages,
       messagesRef,
@@ -563,8 +620,12 @@ export default defineComponent({
       messagesOutRef,
       contacts,
       isGroupChat,
+      modifyInitData,
       getAssetPath,
       get_window_messages,
+      showAddSourceModal,
+      saveModifyNickName,
+      deleteFriend,
     };
   },
 });

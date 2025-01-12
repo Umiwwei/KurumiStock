@@ -29,4 +29,16 @@ public class ChatController {
         chatService.addMessage(chatMessage);
         return ResponseEntity.ok("ok");
     }
+    @RequestMapping("/modify_nickName")
+    public ResponseEntity<String> modifyNickName(@RequestBody ChatFriendInfo body){
+
+        chatService.modifyNickName(body);
+        return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/delete_friend")
+    public ResponseEntity<String> deleteFriend(@RequestBody ChatFriendInfo body){
+        System.out.println(body.getFriendId());
+        chatService.deleteFriend(body);
+        return ResponseEntity.ok("ok");
+    }
 }
