@@ -1,33 +1,61 @@
 package com.xinwei.kurumistock.controller;
 
-import com.xinwei.kurumistock.model.UserVerfiy;
-import org.json.JSONObject;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.xinwei.kurumistock.model.User;
+import com.xinwei.kurumistock.service.UserService;
+import lombok.Data;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RequestMapping
 @RestController
 public class testLogin {
+    private static final Logger log = LoggerFactory.getLogger(testLogin.class);
+
     @CrossOrigin(origins = "http://localhost:5173")
     @RequestMapping("/login")
-    public ResponseEntity<String> login() {
-        System.out.println("login");
-        JSONObject json = new JSONObject();
-        json.put("name", "hasaci");
-        json.put("surname", "surhasaci");
-        json.put("email", "2106822150@qq.com");
-        json.put("password","123123");
-        json.put("api_token","4565454");
-//        UserVerfiy user=UserVerfiy.builder()
-//                .name("hasaci")
-//                .surname("surhasaci")
-//                .email("2106822150@qq.com")
-//                .password("123123")
-//                .api_token("4565454")
-//                .build();
-        return ResponseEntity.ok(json.toString());
+    @Data
+    public static class LoginResponse {
+        @JsonProperty("user_id")
+        Integer userId;
+        String name;
+        String surname;
+        String email;
+        @JsonProperty("api_token")
+        String token;
+    }
+
+    @Data
+    public static class LoginRequest {
+        String email;
+        String password;
+    }
+
+    @Autowired
+    UserService userService;
+
+    @CrossOrigin(origins = "http://localhost:5173")
+    @RequestMapping("/login")
+    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest loginRequest) {
+        log.info("loginRequest: {} {}", loginRequest.email, loginRequest.password);
+        List<User> users = userService.getUsersByEmail(loginRequest.email);
+        for (User user : users) {
+            if (user.getPassword().equals(loginRequest.password)) {
+                LoginResponse loginResponse = new LoginResponse();
+                loginResponse.email = user.getEmail();
+                loginResponse.userId = user.getUserId();
+                loginResponse.name = user.getUsername();
+                loginResponse.token = "4565454";
+                loginResponse.surname = user.getUsername();
+                return ResponseEntity.ok(loginResponse);
+            }
+        }
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
     }
 }
