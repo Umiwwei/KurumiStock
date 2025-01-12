@@ -100,9 +100,9 @@
         </template>
 
         <template v-slot:status="{ row: source }">
-  <span :class="source.status === 'waiting' ? 'badge-warning' : 'badge-success'" class="badge">
-    {{ source.status === 'waiting' ? '等待' : '完成' }}
-  </span>
+          <span :class="source.status === 'waiting' ? 'badge-warning' : 'badge-success'" class="badge">
+           {{ source.status === 'waiting' ? '等待' : '完成' }}
+          </span>
         </template>
 
         <template v-slot:actions="{ row: source }">

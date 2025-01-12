@@ -109,19 +109,19 @@ import { Modal } from 'bootstrap'
 // 接口定义
 interface ProjectTodoList {
   id: number;
-  parent_Id: string;
-  object_Id: string;
+  parentId: string;
+  objectId: string;
   title: string;
   content: string | null;
   type: string | null;
-  limit_Time: Date | null;
-  end_Tag: number;
-  begin_Time: Date | null;
-  end_Time: Date | null;
+  limitTime: Date | null;
+  endTag: number;
+  beginTime: Date | null;
+  endTime: Date | null;
   status: string;
   creator: string;
-  creator_Id: string | null;
-  create_Time: Date | null;
+  creatorId: string | null;
+  createTime: Date | null;
 }
 
 export default defineComponent({
@@ -143,19 +143,19 @@ export default defineComponent({
     // 数据
     const projectData = reactive<ProjectTodoList>({
       id: 0, // 初始化为 0，或根据需求设置默认值
-      parent_Id: "",
-      object_Id: "",
+      parentId: "",
+      objectId: "",
       title: "",
       content: null,
       type: null,
-      limit_Time: null,
-      end_Tag: 0,
-      begin_Time: null,
-      end_Time: null,
+      limitTime: null,
+      endTag: 0,
+      beginTime: null,
+      endTime: null,
       status: "waiting", // 设置默认状态为 'waiting'
       creator: "",
-      creator_Id: null,
-      create_Time: null,
+      creatorId: null,
+      createTime: null,
     })
 
     const formatDate = (dateStr: Date | null): string => {
@@ -173,23 +173,23 @@ export default defineComponent({
     }
     //格式化时间
     const formattedLimitTime = computed({
-      get: () => formatDate(projectData.limit_Time), // 显示格式化的日期
+      get: () => formatDate(projectData.limitTime), // 显示格式化的日期
       set: (val: string) => {
-        projectData.limit_Time = val ? new Date(val): null; // 保存时解析为标准格式
+        projectData.limitTime = val ? new Date(val): null; // 保存时解析为标准格式
       },
     });
 
     const formattedBeginTime = computed({
-      get: () => formatDate(projectData.begin_Time),
+      get: () => formatDate(projectData.beginTime),
       set: (val: string) => {
-        projectData.begin_Time = val ? new Date(val) : null;
+        projectData.beginTime = val ? new Date(val) : null;
       },
     });
 
     const formattedEndTime = computed({
-      get: () => formatDate(projectData.end_Time),
+      get: () => formatDate(projectData.endTime),
       set: (val: string) => {
-        projectData.end_Time = val ? new Date(val) : null;
+        projectData.endTime = val ? new Date(val) : null;
       },
     });
 
@@ -220,19 +220,19 @@ export default defineComponent({
     const resetForm = () => {
       Object.assign(projectData, {
         id: 0, // 初始化为 0，或根据需求设置默认值
-        parent_Id: "",
-        object_Id: "",
+        parentId: "",
+        objectId: "",
         title: "",
         content: null,
         type: null,
-        limit_Time: null,
-        end_Tag: 0,
-        begin_Time: null,
-        end_Time: null,
+        limitTime: null,
+        endTag: 0,
+        beginTime: null,
+        endTime: null,
         status: "waiting", // 设置默认状态为 'waiting'
         creator: "",
-        creator_Id: null,
-        create_Time: null,
+        creatorId: null,
+        createTime: null,
       })
     }
 

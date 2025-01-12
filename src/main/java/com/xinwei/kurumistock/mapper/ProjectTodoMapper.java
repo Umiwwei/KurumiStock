@@ -11,8 +11,8 @@ public interface ProjectTodoMapper {
     // 插入新记录
     @Insert("INSERT INTO project_todo (parent_id, object_id, title, content, type, limit_time, " +
             "end_tag, begin_time, end_time, status, creator, creator_id, create_time) " +
-            "VALUES (#{parent_Id}, #{object_Id}, #{title}, #{content}, #{type}, #{limit_Time}, " +
-            "#{end_Tag}, #{begin_Time}, #{end_Time}, #{status}, #{creator}, #{creator_Id}, NOW())")
+            "VALUES (#{parentId}, #{objectId}, #{title}, #{content}, #{type}, #{limitTime}, " +
+            "#{endTag}, #{beginTime}, #{endTime}, #{status}, #{creator}, #{creatorId}, NOW())")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insertProjectTodo(ProjectTodo projectTodo);
 
@@ -21,10 +21,10 @@ public interface ProjectTodoMapper {
     ProjectTodo getProjectTodoById(Long id);
 
     // 更新记录
-    @Update("UPDATE project_todo SET parent_id = #{parent_Id}, object_id = #{object_Id}, title = #{title}, " +
-            "content = #{content}, type = #{type}, limit_time = #{limit_Time}, end_tag = #{end_Tag}, " +
-            "begin_time = #{begin_Time}, end_time = #{end_Time}, status = #{status}, creator = #{creator}, " +
-            "creator_id = #{creator_Id}, create_time = NOW() WHERE id = #{id}")
+    @Update("UPDATE project_todo SET parent_id = #{parentId}, object_id = #{objectId}, title = #{title}, " +
+            "content = #{content}, type = #{type}, limit_time = #{limitTime}, end_tag = #{endTag}, " +
+            "begin_time = #{beginTime}, end_time = #{endTime}, status = #{status}, creator = #{creator}, " +
+            "creator_id = #{creatorId}, create_time = NOW() WHERE id = #{id}")
     void updateProjectTodo(ProjectTodo projectTodo);
 
     // 删除记录
