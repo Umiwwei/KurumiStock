@@ -93,7 +93,10 @@
 
                 <!--begin::Lat seen-->
                 <div class="d-flex flex-column align-items-end ms-2">
-                  <span class="text-muted fs-7 mb-1">{{ item.time }}</span>
+                  <button
+                  class="btn btn-primary"
+                  >编辑</button>
+
                 </div>
                 <!--end::Lat seen-->
               </div>

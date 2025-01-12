@@ -26,15 +26,15 @@
 <!--        行情的大致图的跳转-->
         <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#stockPanel">行情预览</a></li>
 <!--        购买的跳转-->
-        <li><a class="nav-link dropdown-item" data-bs-toggle="tab" href="#kt_tab_pane_10">交易</a></li>
+        <li><a class="nav-link dropdown-item"  href="/crafted/Financial/TradeRecordManagement">交易</a></li>
       </ul>
     </li>
     <li class="nav-item">
       <a class="nav-link active" data-bs-toggle="tab" href="#stockPanel">股票</a>
     </li>
-    <li class="nav-item">
-      <a class="nav-link" data-bs-toggle="tab" href="#fundPanel">通用货币</a>
-    </li>
+<!--    <li class="nav-item">-->
+<!--      <a class="nav-link" data-bs-toggle="tab" href="#fundPanel">通用货币</a>-->
+<!--    </li>-->
 
 
   </ul>
@@ -135,11 +135,8 @@
             <li class="nav-item">
               <a class="nav-link active" data-bs-toggle="tab" href="#lineChartPanel">折线图</a>
             </li>
-            <li class="nav-item">
+            <li class="nav-item" v-if="stockHis">
               <a class="nav-link" data-bs-toggle="tab" href="#candleChartPanel">K线图</a>
-            </li>
-            <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_3">Link 3</a>
             </li>
           </ul>
 
@@ -179,9 +176,7 @@
             <li class="nav-item">
               <a class="nav-link" data-bs-toggle="tab" href="#userPreview">资产</a>
             </li>
-            <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_overview_3">Link 3</a>
-            </li>
+
           </ul>
 
           <div class="tab-content" id="myTabContent">
@@ -211,24 +206,28 @@
     <div class="tab-pane fade" id="fundPanel" role="tabpanel">
       <div class="col-xl-4">
         <div class="card">
-          <div class="card-header border-0 pt-6">
-          <div class="d-flex justify-content-end">
-            <button
-              type="button"
-              class="btn btn-primary me-3"
-            >刷新
-              <KTIcon icon-name="plus" icon-class="fs-2" />
-            </button>
-            <span class="fw-bold fs-6">
+
+          <div class="card-header border-0 pt-6 w-100">
+            <h3 class="card-title fw-bold">原油价格</h3>
+            <div class="d-flex justify-content-lg-start w-100">
+              <button type="button"
+                      class="btn btn-primary me-3"
+                      @click="">
+                刷新
+              </button>
+              <span class="fw-bold fs-6">
               刷新时间:
             </span>
+            </div>
           </div>
+          <div class="card-body ">
+            实时价格:
           </div>
-          <div class="card-body">
-            原油价格:
-          </div>
-
         </div>
+
+
+
+      </div>
       </div>
 
     </div>
@@ -240,7 +239,7 @@
     </div>
 
 
-  </div>
+
   <!--  end::股票与基金的选择-->
 
 
