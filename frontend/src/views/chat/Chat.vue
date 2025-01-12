@@ -80,11 +80,11 @@
                     <a
                       href="#"
                       class="fs-5 fw-bold text-gray-900 text-hover-primary mb-2"
-                      @click="windowId=item;console.log(windowId);get_window_messages();"
+                      @click="windowId=item;console.log('change'+JSON.stringify(windowId));get_window_messages();"
                       >{{ item.name }}</a
                     >
                     <div class="fw-semibold text-gray-500">
-                      备注:{{ item.email }}
+                      备注:{{ item.nickName }}
                     </div>
                   </div>
                   <!--end::Details-->
@@ -178,7 +178,7 @@
                 <a
                   href="#"
                   class="fs-4 fw-bold text-gray-900 text-hover-primary me-1 mb-2 lh-1"
-                  >{{windowId.name}}</a
+                  >{{windowId.nickName!='无'?windowId.nickName:windowId.name}}</a
                 >
 
                 <!--begin::Info-->
@@ -325,13 +325,14 @@ interface KTMessage {
   time: string;
   text: string;
 }
-interface ChatWindow{
+interface Friend {
   image?: string;
   name: string;
-  email: string;
+  nickName: string;
   time: string;
   color: string;
   id: string;
+  messageWindow:string;
 }
 export default defineComponent({
   name: "private-chat",
@@ -344,18 +345,19 @@ export default defineComponent({
     const messagesRef = ref<null | HTMLElement>(null);
     const messagesInRef = ref<null | HTMLElement>(null);
     const messagesOutRef = ref<null | HTMLElement>(null);
-    const windowId=ref(      {
+    const windowId=ref<Friend>(      {
       name: "hasaci",
-      email: "10",
+      nickName: "friend1",
       time: "1 week",
       color: "danger",
-      id:"1"
+      id:"1",
+      messageWindow:"1"
     });
     const route = useRoute();
-    let contacts=ref<Array<ChatWindow>>([
+    let contacts=ref<Array<Friend>>([
       {
         name: "hasaci",
-        email: "10",
+        nickName: "10",
         time: "1 week",
         color: "danger",
         id:"1"
@@ -392,53 +394,51 @@ export default defineComponent({
 
       return days_diff;
     }
-    const getStaffName = async function(url, object) {
+    const getFriendInfo = async function(url, object) {
       try {
         const res = await apiService.post(url); // 使用 await 来等待异步操作
         console.log(res);
-        // object.email = res.data[0].evaluate;
-        object.email ="暂无";
-
-        object.name = res.data[0].name;
+        object.name = res.data.username;
         console.log(object);
       } catch (err) {
         console.log(err);
       }
     }
-    const handleChatWindowData = async function(records) { // 将函数声明为 async
-      let windows = [];
+    const handleFriendList = async function(records) { // 将函数声明为 async
+      let list = [];
 
       for (let i of records) { // 使用 for...of 循环更适合异步操作
         let object = {};
         console.log(i);
 
-        let begin_time = i.begin_date;
-        object.time = changeToTime(begin_time) + "天前";
+        // let begin_time = i.begin_date;
+        object.time =  "1天前";
         object.color = "danger";
         object.name = "hasaci"; // 初始值
-        object.email = "评价:10"; // 初始值
-        object.id=i.id;
-        let employee_number = i.employee_number;
-        let url = "/chat/get_service_staff/" + employee_number;
+        object.nickName = i.friendNickName? i.friendNickName:"无";
+        object.id=i.friendId;
+        let queryUserId = i.friendId;
+        let url = "/users/" + queryUserId;
         console.log("url:" + url);
 
-        await getStaffName(url, object); // 使用 await 等待异步函数执行完毕
+        await getFriendInfo(url, object); // 使用 await 等待异步函数执行完毕
         console.log(JSON.stringify(object));
-        windows.push(object); // 异步操作完成后再推入 windows 数组
-        windowId.value=object;
+        list.push(object); // 异步操作完成后再推入 windows 数组
+         windowId.value=object;
+         get_window_messages();
       }
 
-      contacts.value = windows; // 更新 contacts
+      contacts.value = list; // 更新 contacts
       console.log("contacts after:", JSON.stringify(contacts.value));
     };
-    const getChatWindowByUserId=function(userid){
-      let url="/chat/get_chat_window/"+userid;
+    const getFriendListByUserId=function(userid){
+      let url="/chat/get_friend_list/"+userid;
       console.log(url);
       apiService.post(url)
         .then(res=>{
           console.log(res);
           let records=res.data;
-          handleChatWindowData(records);
+          handleFriendList(records);
         })
         .catch(err=>{
           console.log(err);
@@ -459,11 +459,11 @@ export default defineComponent({
         text: newMessageText.value,
       });
       let datas={};
-      datas.sender="user";
-      datas.send_time=StrTime(new Date(),"yyyy-mm-dd hh:nn:ss");
+      datas.sender="hasaci";//这里要改
+      datas.sendTime=StrTime(new Date(),"yyyy-mm-dd hh:nn:ss");
 
-      datas.text=newMessageText.value;
-      datas.message_id=windowId.value.id;
+      datas.message=newMessageText.value;
+      datas.windowId=windowId.value.id;
       console.log("add_message_data"+datas);
       let url="/chat/add_message"
       axios.post(url,datas)
@@ -480,37 +480,25 @@ export default defineComponent({
       }, 1);
 
       newMessageText.value = "";
-      // setTimeout(() => {
-      //   messages.value.push({
-      //     type: "in",
-      //     name: "Ja Morant",
-      //     image: getAssetPath("media/avatars/300-25.jpg"),
-      //     time: "Just now",
-      //     text: "Thank you for your awesome support!",
-      //   });
-      //
-      //   setTimeout(() => {
-      //     if (messagesRef.value) {
-      //       messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
-      //     }
-      //   }, 1);
-      // }, 2000);
+
     };
     const handleMessage=function(records){
       let message=[];
       for(let record of records){
         let object={};
         console.log(record);
-        if("user"==record.sender){
+        if(windowId.value.name!=record.sender){
           object.type="out";
           object.name="you"
+          object.image=getAssetPath("media/avatars/300-1.jpg");
         }
         else{
           object.type="in";
+          object.image=getAssetPath("media/avatars/300-25.jpg");
           object.name=windowId.value.name;
         }
-        object.image=getAssetPath("media/avatars/300-25.jpg");
-        object.time=record.send_time;
+
+        object.time=record.sendTime;
         object.text=record.message;
         message.push(object);
       }
@@ -533,9 +521,9 @@ export default defineComponent({
     });
 
     //执行块
-    getChatWindowByUserId("1");
-    get_window_messages();
-    console.log("contacts"+JSON.stringify(contacts.value[0]));
+    getFriendListByUserId("16");//这里需要根据窗口来改
+
+    // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
       windowId,
       messages,

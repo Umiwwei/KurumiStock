@@ -6,6 +6,7 @@ import com.xinwei.kurumistock.model.ServiceStaff;
 import com.xinwei.kurumistock.service.ChatService;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,5 +16,17 @@ import java.util.List;
 public class ChatController {
     @Autowired
     private ChatService chatService;
-
+    @RequestMapping("/get_friend_list/{userId}")
+    public ResponseEntity<List<ChatFriendInfo>> getFriendList(@PathVariable String userId){
+        return ResponseEntity.ok(chatService.getFriendList(userId));
+    }
+    @RequestMapping("/get_window_message/{windowId}")
+    public ResponseEntity<List<ChatMessage>> getWindowMessage(@PathVariable String windowId){
+        return ResponseEntity.ok(chatService.getWindowMessageByWindowId(windowId));
+    }
+    @RequestMapping("/add_message")
+    public ResponseEntity<String> addMessage(@RequestBody ChatMessage chatMessage){
+        chatService.addMessage(chatMessage);
+        return ResponseEntity.ok("ok");
+    }
 }

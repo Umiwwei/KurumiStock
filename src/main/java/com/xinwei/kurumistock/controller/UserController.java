@@ -15,7 +15,7 @@ public class UserController {
     public List<User> getAllUsers() {
         return userService.getAllUsers();
     }
-    @GetMapping("/{id}")
+    @RequestMapping("/{id}")
     public User getUser (@PathVariable Integer id) {
         return userService.getUserById(id);
     }
