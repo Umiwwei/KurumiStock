@@ -2,45 +2,45 @@ package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.User;
 import com.xinwei.kurumistock.service.UserManagementService;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @CrossOrigin(origins = "http://localhost:5173")
 @RestController
-@RequestMapping("/user_management")
+@RequestMapping("/api/v1/user-management")
 public class UserManagementController {
 
-    @Autowired
-    UserManagementService userManagementService;
+    private final UserManagementService userManagementService;
+
+    public UserManagementController(UserManagementService userManagementService) {
+        this.userManagementService = userManagementService;
+    }
 
     @GetMapping
-    public List<User> getAllUsers() {
-        return userManagementService.getAllUsers();
+    public ResponseEntity<List<User>> getAllUsers() {
+        return ResponseEntity.ok(userManagementService.getAllUsers());
     }
 
     @PostMapping
-    public String addUser(@RequestBody User user) {
-        userManagementService.addUser(user);
-        return "User added successfully!";
+    public ResponseEntity<User> addUser(@RequestBody User user) {
+        return ResponseEntity.ok(userManagementService.addUser(user));
     }
 
     @DeleteMapping("/{userId}")
-    public String deleteUser(@PathVariable Integer userId) {
+    public ResponseEntity<Void> deleteUser(@PathVariable Integer userId) {
         userManagementService.deleteUser(userId);
-        return "User deleted successfully!";
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/{userId}")
-    public String updateUser(@PathVariable Integer userId, @RequestBody User user) {
-        userManagementService.updateUser(userId, user);
-        return "User updated successfully!";
+    public ResponseEntity<User> updateUser(@PathVariable Integer userId, @RequestBody User user) {
+        return ResponseEntity.ok(userManagementService.updateUser(userId, user));
     }
 
     @GetMapping("/export")
-    public String exportUsers() {
-        return userManagementService.exportUsersToTxt();
+    public ResponseEntity<String> exportUsers() {
+        return ResponseEntity.ok(userManagementService.exportUsersToTxt());
     }
 }
-

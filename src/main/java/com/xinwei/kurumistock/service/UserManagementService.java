@@ -2,7 +2,6 @@ package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.mapper.UserManagementMapper;
 import com.xinwei.kurumistock.model.User;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedWriter;
@@ -13,43 +12,73 @@ import java.util.List;
 @Service
 public class UserManagementService {
 
-    @Autowired
-    private UserManagementMapper userManagementMapper;
+    private final UserManagementMapper userManagementMapper;
+
+    public UserManagementService(UserManagementMapper userManagementMapper) {
+        this.userManagementMapper = userManagementMapper;
+    }
 
     public List<User> getAllUsers() {
         return userManagementMapper.findAllUsers();
     }
 
-    public void addUser(User user) {
-        userManagementMapper.insertUser(user);
+    public User addUser(User user) {
+        // 这里可以添加一些基础的参数验证
+        if (user.getUsername() == null || user.getUsername().trim().isEmpty()) {
+            throw new RuntimeException("Username cannot be empty");
+        }
+
+        int result = userManagementMapper.insertUser(user);
+        if (result <= 0) {
+            throw new RuntimeException("Failed to add user");
+        }
+        return user;
     }
 
     public void deleteUser(Integer userId) {
-        userManagementMapper.deleteUser(userId);
+        if (userId == null) {
+            throw new RuntimeException("UserId cannot be null");
+        }
+
+        int result = userManagementMapper.deleteUser(userId);
+        if (result <= 0) {
+            throw new RuntimeException("User not found with id: " + userId);
+        }
     }
 
-    public void updateUser(Integer userId, User user) {
-        userManagementMapper.updateUser(userId, user);
+    public User updateUser(Integer userId, User user) {
+        if (userId == null || user == null) {
+            throw new RuntimeException("UserId and user data cannot be null");
+        }
+
+        int result = userManagementMapper.updateUser(userId, user);
+        if (result <= 0) {
+            throw new RuntimeException("User not found with id: " + userId);
+        }
+        return user;
     }
 
     public String exportUsersToTxt() {
         List<User> users = getAllUsers();
         StringBuilder sb = new StringBuilder();
+        sb.append("ID,Username,Email,Nickname,ResetToken,AvatarUrl\n");
+
         for (User user : users) {
-            sb.append(user.getUserId()).append(", ")
-                    .append(user.getUsername()).append(", ")
-                    .append(user.getEmail()).append(", ")
-                    .append(user.getNickname()).append(", ")
-                    .append(user.getResetToken()).append(", ")
-                    .append(user.getAvatarUrl()).append("\n");
+            sb.append(String.format("%d,%s,%s,%s,%s,%s\n",
+                    user.getUserId(),
+                    user.getUsername(),
+                    user.getEmail(),
+                    user.getNickname(),
+                    user.getResetToken(),
+                    user.getAvatarUrl()));
         }
 
         try (BufferedWriter writer = new BufferedWriter(new FileWriter("users.txt"))) {
             writer.write(sb.toString());
+            return "User data exported successfully to users.txt";
         } catch (IOException e) {
             e.printStackTrace();
-            return "Error exporting user data.";
+            return "Failed to export user data: " + e.getMessage();
         }
-        return "User data exported to users.txt";
     }
 }
