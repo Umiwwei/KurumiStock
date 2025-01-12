@@ -19,4 +19,8 @@ public class UserService {
     public void createUser (User user) {
         userMapper.insert(user);
     }
+
+    public List<User> getUsersByEmail(String email) {
+        return userMapper.findByEmail(email);
+    }
 }

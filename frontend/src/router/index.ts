@@ -393,7 +393,16 @@ const routes: Array<RouteRecordRaw> = [
         component:()=>import("@/views/crafted/Financial/PickStockManagement.vue"),
         meta:{
           pageTitle: "自选管理",
-          breadcrumbs: ["HASACI","金融交易子模块"],
+          breadcrumbs: ["zdf","自选管理子模块"],
+        }
+      },
+      {
+        path:"/users/UserManagement",
+        name:"users-UserManagement",
+        component:()=>import("@/views/users/UserManagement.vue"),
+        meta:{
+          pageTitle: "用户管理",
+          breadcrumbs: ["XIA","用户管理子模块"],
         }
       },
       {
