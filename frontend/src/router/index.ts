@@ -399,7 +399,7 @@ const routes: Array<RouteRecordRaw> = [
       {
         path:"/users/UserManagement",
         name:"users-UserManagement",
-        component:()=>import("@/views/users/UserRole.vue"),
+        component:()=>import("@/views/users/UserHomepage.vue"),
         meta:{
           pageTitle: "用户管理",
           breadcrumbs: ["XIA","用户管理子模块"],
