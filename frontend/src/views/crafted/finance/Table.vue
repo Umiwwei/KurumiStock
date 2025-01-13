@@ -122,6 +122,7 @@
         <div class="col-xl-2">
           <a href="#" class="btn btn-light-primary hover-scale" style="margin-right: 5px;" @click="query">查询</a>
           <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/finance/detailQuery')" v-if="stockHis">高级查询</a>
+          <a href="#" class="btn btn-light-primary hover-scale" @click="showPredictModal" v-if="!stockHis">猜涨跌</a>
         </div>
       </div>
       <!--begin::Input group-->
@@ -241,7 +242,12 @@
 
 
   <!--  end::股票与基金的选择-->
+<predict-modal
+  ref="predictModal"
+  @predict="submitPredict"
+>
 
+</predict-modal>
 
 
 </template>
@@ -256,9 +262,14 @@ import ChartCandleStick from "@/components/widgets/charts/FinancialWidget4.vue";
 import JwtService from "@/core/services/JwtService";
 import KTIcon from "@/core/helpers/kt-icon/KTIcon.vue";
 import { useRoute } from "vue-router";
+import PredictModal from "@/views/crafted/finance/predict.vue";
+import apiService from "@/core/services/ApiService";
+import { ElMessage } from "element-plus";
+
 export default defineComponent({
   name: "widgets-chart",
   components: {
+    PredictModal,
     KTIcon,
     UserDataTable,
     ChartLine,
@@ -312,6 +323,7 @@ export default defineComponent({
     const pickedStockNumber=ref("0");
     const openToSell=ref(null);
     const recentData=ref(null);
+    const predictModal=ref<InstanceType<typeof PredictModal>|null>(null);
     //绑定数据结束
     //初始化数据
     let intervalID=null;
@@ -523,6 +535,59 @@ export default defineComponent({
         intervalID = null; // 重置定时器 ID
       }
     };
+    const showPredictModal = async (item) => {
+      const obj = await getPredict(); // 等待异步操作完成
+      console.log("obj", JSON.stringify(obj)); // obj 包含结果
+      predictModal.value?.show(obj);
+    };
+
+    const getPredict = async () => {
+      let obj = {};
+      let url = "/users/get_predict";
+      try {
+        let params = {
+          time: new Date().toISOString(),
+          stockNumber: stockNumber.value,
+          userId: JwtService.getToken(),
+        };
+        const response = await apiService.query(url, { params });
+
+        console.log(response);
+        const yesData = await apiService.query("stock_data/" + stockNumber.value);
+        let oldPrice = yesData.data[yesData.data.length - 1].closePrice;
+        console.log("predict", oldPrice);
+
+        const nowData = await apiService.query(
+          "stock_data/real/" + stockNumber.value
+        );
+        let nowPrice = nowData.data[nowData.data.length - 1].newPrice;
+        console.log(nowPrice);
+
+        let trueDirection = nowPrice >= oldPrice ? "up" : "down";
+        obj.yestDirection = response.data.direction === "up" ? "涨" : (response.data.direction === "down" ? "跌" : "");
+        obj.yestOk = trueDirection === response.data.direction ? "对" : "错";
+      } catch (e) {
+        console.log("error", e);
+      }
+      return obj; // 返回结果对象
+    };
+    const submitPredict=(sourceData)=>{
+      console.log(sourceData);
+      let url="/users/set_predict";
+      let data={}
+      data.userId=JwtService.getToken();
+      data.stockNumber=stockNumber.value;
+      data.time=new Date().toISOString();
+      data.direction=sourceData.direction;
+      apiService.post(url,data)
+        .then(res=>{
+          console.log(res);
+          ElMessage.success("提交成功");
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+    }
     //设定初始的数据
     const route = useRoute();
     const urlStockNumber = route.query.stock_number;
@@ -543,6 +608,7 @@ export default defineComponent({
       alert_appear,
       chartCandleData,
       openToSell,
+      predictModal,//modal
       recentData,//是否是最近的实时数据
       pickedStockNumber,//选择的股票代码
       stockPreviewPanel,//股票的概览的面板输入数据
@@ -552,6 +618,8 @@ export default defineComponent({
       query, // 将 query 方法暴露给模板
       startInterval,
       stopInterval,
+      showPredictModal,
+      submitPredict,
     };
   },
   watch: {
