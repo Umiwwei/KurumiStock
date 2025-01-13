@@ -9,14 +9,4 @@ import java.util.List;
 
 @Service
 public class ForumCommentService {
-    @Autowired
-    private ForumCommentMapper forumCommentMapper;
-
-    public List<ForumComment> getCommentsByPostId(Integer postId) {
-        return forumCommentMapper.selectCommentsWithUser(postId);
-    }
-
-    public boolean createComment(ForumComment comment) {
-        return forumCommentMapper.insert(comment) > 0;
-    }
 }

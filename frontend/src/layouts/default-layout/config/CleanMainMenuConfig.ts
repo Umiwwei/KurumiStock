@@ -4,109 +4,219 @@ const MainMenuConfig: Array<MenuItem> = [
   {
     pages: [
       {
-        heading: "Dashboard",
+        heading: "仪表盘",
         route: "/dashboard",
         keenthemesIcon: "element-11",
         bootstrapIcon: "bi-app-indicator",
       },
+    ],
+  },
+  {
+    heading: "金融交易",
+    route: "/financial",
+    pages: [
       {
-        heading: "layoutBuilder",
-        route: "/builder",
-        keenthemesIcon: "switch",
-        bootstrapIcon: "bi-layers",
+        sectionTitle: "金融服务",
+        route: "/financial",
+        keenthemesIcon: "chart-line",
+        bootstrapIcon: "bi-graph-up",
+        sub: [
+          {
+            heading: "数据仓库",
+            route: "/financial/table",
+            keenthemesIcon: "document",
+            bootstrapIcon: "bi-database",
+          },
+          {
+            heading: "AI客服",
+            route: "/financial/ai-chat",
+            keenthemesIcon: "robot",
+            bootstrapIcon: "bi-chat-dots",
+          },
+          {
+            heading: "股票预测",
+            route: "/financial/predict",
+            keenthemesIcon: "trend-up",
+            bootstrapIcon: "bi-arrow-up",
+          },
+          {
+            heading: "历史记录",
+            route: "/financial/detail-query",
+            keenthemesIcon: "document-text",
+            bootstrapIcon: "bi-clock-history",
+          },
+        ],
+      },
+      {
+        sectionTitle: "交易管理",
+        route: "/financial",
+        keenthemesIcon: "wallet",
+        bootstrapIcon: "bi-wallet2",
+        sub: [
+          {
+            heading: "自选管理",
+            route: "/financial/pick-stock",
+            keenthemesIcon: "star",
+            bootstrapIcon: "bi-star",
+          },
+          {
+            heading: "交易记录",
+            route: "/financial/trade-record",
+            keenthemesIcon: "list",
+            bootstrapIcon: "bi-list-ul",
+          },
+          {
+            heading: "投诉反馈",
+            route: "/financial/feedback",
+            keenthemesIcon: "message",
+            bootstrapIcon: "bi-chat-square-text",
+          },
+          {
+            heading: "投诉反馈管理",
+            route: "/financial/feedback-manage",
+            keenthemesIcon: "message",
+            bootstrapIcon: "bi-chat-square-text",
+          },
+        ],
       },
     ],
   },
   {
-    heading: "模块列表",
-    route: "/crafted",
-    pages:[
+    heading: "新闻资讯",
+    route: "/news",
+    pages: [
       {
-        sectionTitle: "金融交易系统子模块",
-        route: "/Financial",
-        keenthemesIcon: "element-7",
-        bootstrapIcon: "bi-layers",
-        sub:[
-          {
-            heading: "数据仓库",
-            route: "/crafted/finance/table"
-          },
-          {
-            heading: "助手",
-            route:"/crafted/Financial/chat"
-          },
-          {
-            heading: "聊天",
-            route:"/chat/chat"
-          },
-          {
-            heading: "投诉与反馈",
-            route: "/crafted/Financial/Feedback"
-          }
-        ],
-      },
-      {
-        sectionTitle: "SCP",
-        route: "/crafted",
-        keenthemesIcon: "element-7",
-        bootstrapIcon: "bi-layers",
-        sub:[
+        sectionTitle: "RSS服务",
+        route: "/news",
+        keenthemesIcon: "rss",
+        bootstrapIcon: "bi-rss",
+        sub: [
           {
             heading: "RSS源列表",
-            route:"/news/RssSourcesListing"
+            route: "/news/sources",
+            keenthemesIcon: "list",
+            bootstrapIcon: "bi-list",
           },
           {
-            heading: "RSS获取记录",
-            route:"/news/RssFetchLogsListing"
+            heading: "获取记录",
+            route: "/news/fetch-logs",
+            keenthemesIcon: "document-text",
+            bootstrapIcon: "bi-list-check",
           },
           {
-            heading: "RSS新闻列表",
-            route:"/news/RssArticlesListing"
-          },
-          {
-            heading: "自选管理",
-            route: "/crafted/Financial/PickStockManagement"
-          },
-          {
-            heading: "投诉与反馈",
-            route: "/crafted/Financial/Feedback"
-          },
-          {
-            heading: "投诉与反馈管理",
-            route: "/crafted/Financial/FeedbackManagement"
-          },
-          {
-            heading: "交易记录管理",
-            route: "/crafted/Financial/TradeRecordManagement"
+            heading: "文章列表",
+            route: "/news/articles",
+            keenthemesIcon: "document",
+            bootstrapIcon: "bi-file-earmark-text",
           },
         ],
       },
+    ],
+  },
+  {
+    heading: "工具中心",
+    route: "/tools",
+    pages: [
       {
-            sectionTitle: "天气",
-            route: "/Financial",
-            keenthemesIcon: "element-7",
-            bootstrapIcon: "bi-layers",
-            sub:[
-              {
-                heading: "天气界面",
-                route: "/Weather/WeatherList"
-              },
-            ],
+        sectionTitle: "实用工具",
+        route: "/tools",
+        keenthemesIcon: "setting",
+        bootstrapIcon: "bi-tools",
+        sub: [
+          {
+            heading: "天气查询",
+            route: "/tools/weather",
+            keenthemesIcon: "cloud",
+            bootstrapIcon: "bi-cloud-sun",
           },
           {
-            sectionTitle: "待办事项",
-            route: "/project_todo",
-            keenthemesIcon: "element-7",
-            bootstrapIcon: "bi-layers",
-            sub:[
-              {
-                heading: "事项列表",
-                route: "/project/TodoList"
-              },
-            ],
-          }
-        ]
-      }
+            heading: "待办事项",
+            route: "/tools/todo",
+            keenthemesIcon: "check-square",
+            bootstrapIcon: "bi-list-task",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    heading: "聊天服务",
+    route: "/chat",
+    pages: [
+      {
+        sectionTitle: "通讯",
+        route: "/chat",
+        keenthemesIcon: "message-text",
+        bootstrapIcon: "bi-chat-dots",
+        sub: [
+          {
+            heading: "聊天主界面",
+            route: "/chat/main",
+            keenthemesIcon: "chat",
+            bootstrapIcon: "bi-chat",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    heading: "社区论坛",
+    route: "/forum",
+    pages: [
+      {
+        sectionTitle: "论坛服务",
+        route: "/forum",
+        keenthemesIcon: "message-text-2",
+        bootstrapIcon: "bi-chat-square-text",
+        sub: [
+          {
+            heading: "论坛列表",
+            route: "/forum/list",
+            keenthemesIcon: "list",
+            bootstrapIcon: "bi-list-ul",
+          },
+          {
+            heading: "创建帖子",
+            route: "/forum/create",
+            keenthemesIcon: "add-circle",
+            bootstrapIcon: "bi-plus-circle",
+          },
+          {
+            heading: "我的帖子",
+            route: "/forum/user-posts",
+            keenthemesIcon: "user",
+            bootstrapIcon: "bi-person-lines-fill",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    heading: "账户中心",
+    route: "/account",
+    pages: [
+      {
+        sectionTitle: "个人管理",
+        route: "/account",
+        keenthemesIcon: "user",
+        bootstrapIcon: "bi-person",
+        sub: [
+          {
+            heading: "个人资料",
+            route: "/account/profile/overview",
+            keenthemesIcon: "profile-circle",
+            bootstrapIcon: "bi-person-badge",
+          },
+          {
+            heading: "账户设置",
+            route: "/account/settings",
+            keenthemesIcon: "setting-2",
+            bootstrapIcon: "bi-gear",
+          },
+        ],
+      },
+    ],
+  },
 ];
 
 export default MainMenuConfig;

@@ -1,40 +1,47 @@
 package com.xinwei.kurumistock.controller;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+
+import com.xinwei.kurumistock.mapper.ForumPostMapper;
 import com.xinwei.kurumistock.model.ForumPost;
-import com.xinwei.kurumistock.service.ForumPostService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/posts")
+@RequestMapping("/posts")
+@CrossOrigin(origins = "http://localhost:5173")
 public class ForumPostController {
+
     @Autowired
-    private ForumPostService forumPostService;
+    private ForumPostMapper postMapper;
 
-    @GetMapping("/list")
-    public ResponseEntity<List<ForumPost>> listPosts(
-            @RequestParam(required = false) String category
-    ) {
-        List<ForumPost> posts = forumPostService.getPosts(category);
-        return ResponseEntity.ok(posts);
+    // 获取帖子列表（按分类）
+    @GetMapping
+    public List<ForumPost> getPostsByCategory(@RequestParam String category) {
+        QueryWrapper<ForumPost> query = new QueryWrapper<>();
+        query.eq("category", category).orderByDesc("create_time");
+        return postMapper.selectList(query);
     }
 
+    // 获取所有帖子列表
+    @GetMapping("/all")
+    public List<ForumPost> getAllPosts() {
+        return postMapper.selectList(null); // selectList(null) 表示不加任何过滤条件
+    }
+
+    // 获取特定 ID 的帖子
     @GetMapping("/{postId}")
-    public ResponseEntity<ForumPost> getPost(@PathVariable Integer postId) {
-        ForumPost post = forumPostService.getPostById(postId);
-        return ResponseEntity.ok(post);
+    public ForumPost getPostById(@PathVariable Integer postId) {
+        return postMapper.selectById(postId);
     }
 
+    // 创建新帖子
     @PostMapping
-    public ResponseEntity<Boolean> createPost(
-            @RequestBody ForumPost post,
-            @RequestHeader("token") Integer userId
-    ) {
+    public String createPost(@RequestBody ForumPost post, @RequestHeader("token") Integer userId) {
         post.setUserId(userId);
-        boolean result = forumPostService.createPost(post);
-        return ResponseEntity.ok(result);
+        postMapper.insert(post);
+        return "Post created successfully!";
     }
 }

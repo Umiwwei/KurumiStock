@@ -1,7 +1,5 @@
 package com.xinwei.kurumistock.model;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
@@ -10,7 +8,6 @@ import java.time.LocalDateTime;
 @Data
 @TableName("forum_posts")
 public class ForumPost {
-    @TableId(type = IdType.AUTO)
     private Integer postId;
     private Integer userId;
     private String title;
@@ -23,5 +20,4 @@ public class ForumPost {
     private LocalDateTime createTime;
     private LocalDateTime lastReplyTime;
     private String status;
-
 }

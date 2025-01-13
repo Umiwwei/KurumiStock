@@ -11,537 +11,226 @@ const routes: Array<RouteRecordRaw> = [
     path: "/",
     redirect: "/dashboard",
     component: () => import("@/layouts/default-layout/DefaultLayout.vue"),
-    meta: {
-      middleware: "auth",
-    },
+    meta: { middleware: "auth" },
     children: [
+      // 仪表盘
       {
         path: "/dashboard",
         name: "dashboard",
         component: () => import("@/views/Dashboard.vue"),
-        meta: {
-          pageTitle: "Dashboard",
-          breadcrumbs: ["Dashboards"],
-        },
+        meta: { pageTitle: "仪表盘", breadcrumbs: ["主页"] },
       },
+
+      // 金融模块
       {
-        path: "/builder",
-        name: "builder",
-        component: () => import("@/views/LayoutBuilder.vue"),
-        meta: {
-          pageTitle: "Layout Builder",
-          breadcrumbs: ["Layout"],
-        },
-      },
-      {
-        path: "/crafted/pages/profile",
-        name: "profile",
-        component: () => import("@/components/page-layouts/Profile.vue"),
-        meta: {
-          breadcrumbs: ["Pages", "Profile"],
-        },
+        path: "/financial",
+        name: "financial",
+        redirect: "/financial/table",
+        meta: { pageTitle: "金融交易", breadcrumbs: ["金融"] },
         children: [
           {
-            path: "overview",
-            name: "profile-overview",
-            component: () =>
-              import("@/views/crafted/pages/profile/Overview.vue"),
-            meta: {
-              pageTitle: "Overview",
-            },
+            path: "table",
+            name: "financial-table",
+            component: () => import("@/views/crafted/finance/Table.vue"),
+            meta: { pageTitle: "数据仓库", breadcrumbs: ["金融", "数据仓库"] },
           },
           {
-            path: "projects",
-            name: "profile-projects",
-            component: () =>
-              import("@/views/crafted/pages/profile/Projects.vue"),
-            meta: {
-              pageTitle: "Projects",
-            },
+            path: "ai-chat",
+            name: "financial-ai-chat",
+            component: () => import("@/views/crafted/Financial/Chat.vue"),
+            meta: { pageTitle: "AI客服", breadcrumbs: ["金融", "AI客服"] },
           },
           {
-            path: "campaigns",
-            name: "profile-campaigns",
-            component: () =>
-              import("@/views/crafted/pages/profile/Campaigns.vue"),
-            meta: {
-              pageTitle: "Campaigns",
-            },
+            path: "predict",
+            name: "financial-predict",
+            component: () => import("@/views/crafted/finance/Predict.vue"),
+            meta: { pageTitle: "股票预测", breadcrumbs: ["金融", "股票预测"] },
           },
           {
-            path: "documents",
-            name: "profile-documents",
-            component: () =>
-              import("@/views/crafted/pages/profile/Documents.vue"),
-            meta: {
-              pageTitle: "Documents",
-            },
+            path: "detail-query",
+            name: "financial-detail-query",
+            component: () => import("@/views/crafted/finance/DetailQuery.vue"),
+            meta: { pageTitle: "历史记录", breadcrumbs: ["金融", "历史记录"] },
           },
           {
-            path: "connections",
-            name: "profile-connections",
-            component: () =>
-              import("@/views/crafted/pages/profile/Connections.vue"),
-            meta: {
-              pageTitle: "Connections",
-            },
+            path: "pick-stock",
+            name: "financial-pick-stock",
+            component: () => import("@/views/crafted/Financial/PickStockManagement.vue"),
+            meta: { pageTitle: "自选管理", breadcrumbs: ["金融", "自选"] },
           },
           {
-            path: "activity",
-            name: "profile-activity",
-            component: () =>
-              import("@/views/crafted/pages/profile/Activity.vue"),
-            meta: {
-              pageTitle: "Activity",
-            },
+            path: "feedback",
+            name: "financial-feedback",
+            component: () => import("@/views/crafted/Financial/Feedback.vue"),
+            meta: { pageTitle: "投诉反馈", breadcrumbs: ["金融", "反馈"] },
+          },
+          {
+            path: "feedback-manage",
+            name: "financial-feedback-manage",
+            component: () => import("@/views/crafted/Financial/FeedbackManagement.vue"),
+            meta: { pageTitle: "投诉反馈管理", breadcrumbs: ["金融", "反馈"] },
+          },
+          {
+            path: "trade-record",
+            name: "financial-trade-record",
+            component: () => import("@/views/crafted/Financial/TradeRecordManagement.vue"),
+            meta: { pageTitle: "交易记录", breadcrumbs: ["金融", "交易记录"] },
           },
         ],
       },
+
+      // 新闻模块
       {
-        path: "/crafted/pages/wizards/horizontal",
-        name: "horizontal-wizard",
-        component: () =>
-          import("@/views/crafted/pages/wizards/HorizontalWizardPage.vue"),
-        meta: {
-          pageTitle: "Horizontal",
-          breadcrumbs: ["Pages", "Wizard"],
-        },
-      },
-      {
-        path: "/crafted/pages/wizards/vertical",
-        name: "vertical-wizard",
-        component: () =>
-          import("@/views/crafted/pages/wizards/VerticalWizardPage.vue"),
-        meta: {
-          pageTitle: "Vertical",
-          breadcrumbs: ["Pages", "Wizard"],
-        },
-      },
-      {
-        path: "/crafted/account",
-        name: "account",
-        component: () => import("@/views/crafted/account/Account.vue"),
-        meta: {
-          breadcrumbs: ["Crafted", "Account"],
-        },
+        path: "/news",
+        name: "news",
+        redirect: "/news/sources",
+        meta: { pageTitle: "新闻", breadcrumbs: ["新闻"] },
         children: [
           {
-            path: "overview",
-            name: "account-overview",
-            component: () => import("@/views/crafted/account/Overview.vue"),
+            path: "sources",
+            name: "news-sources",
+            component: () => import("@/views/news/RssSourcesListing.vue"),
+            meta: { pageTitle: "RSS源列表", breadcrumbs: ["新闻", "RSS源"] },
+          },
+          {
+            path: "fetch-logs",
+            name: "news-fetch-logs",
+            component: () => import("@/views/news/RssFetchLogsListing.vue"),
+            meta: { pageTitle: "获取记录", breadcrumbs: ["新闻", "获取记录"] },
+          },
+          {
+            path: "articles",
+            name: "news-articles",
+            component: () => import("@/views/news/RssArticlesListing.vue"),
+            meta: { pageTitle: "文章列表", breadcrumbs: ["新闻", "文章"] },
+          },
+        ],
+      },
+
+      // 工具模块
+      {
+        path: "/tools",
+        name: "tools",
+        redirect: "/tools/weather",
+        meta: { pageTitle: "工具", breadcrumbs: ["工具"] },
+        children: [
+          {
+            path: "weather",
+            name: "tools-weather",
+            component: () => import("@/views/Weather/weather.vue"),
+            meta: { pageTitle: "天气", breadcrumbs: ["工具", "天气"] },
+          },
+          {
+            path: "todo",
+            name: "tools-todo",
+            component: () => import("@/views/project_todo/TodoList.vue"),
+            meta: { pageTitle: "待办事项", breadcrumbs: ["工具", "待办"] },
+          },
+
+        ],
+      },
+
+      // 聊天模块
+      {
+        path: "/chat",
+        name: "chat",
+        redirect: "/chat/main",
+        meta: { pageTitle: "聊天", breadcrumbs: ["聊天"] },
+        children: [
+          {
+            path: "main",
+            name: "chat-main",
+            component: () => import("@/views/chat/Chat.vue"),
+            meta: { pageTitle: "聊天界面", breadcrumbs: ["聊天", "主界面"] },
+          },
+        ],
+      },
+
+      // 论坛模块
+      {
+        path: "/forum",
+        name: "forum",
+        redirect: "/forum/list",
+        meta: { pageTitle: "社区论坛", breadcrumbs: ["论坛"] },
+        children: [
+          {
+            path: 'list',
+            name: 'forum-list',
+            component: () => import('@/views/forum/ForumList.vue'),
             meta: {
-              pageTitle: "Overview",
-            },
+              pageTitle: '论坛列表',
+              breadcrumbs: ['论坛', '列表']
+            }
+          },
+          {
+            path: 'create',
+            name: 'forum-create',
+            component: () => import('@/views/forum/ForumCreate.vue'),
+            meta: {
+              pageTitle: '创建帖子',
+              breadcrumbs: ['论坛', '创建']
+            }
+          },
+          {
+            path: 'user-posts',
+            name: 'forum-user-posts',
+            component: () => import('@/views/forum/UserPosts.vue'),
+            meta: {
+              pageTitle: '我的帖子',
+              breadcrumbs: ['论坛', '我的帖子']
+            }
+          },
+          {
+            path: 'post/:id',
+            name: 'forum-post-detail',
+            component: () => import('@/views/forum/PostDetail.vue'),
+            meta: {
+              pageTitle: '帖子详情',
+              breadcrumbs: ['论坛', '详情']
+            }
+          }
+        ]
+      },
+
+      // 认证与账户相关
+      {
+        path: "/account",
+        name: "account",
+        redirect: "/account/profile",
+        meta: { pageTitle: "账户", breadcrumbs: ["账户"] },
+        children: [
+          {
+            path: "profile",
+            name: "account-profile",
+            component: () => import("@/components/page-layouts/Profile.vue"),
+            meta: { pageTitle: "个人资料", breadcrumbs: ["账户", "资料"] },
+            children: [
+              {
+                path: "overview",
+                name: "profile-overview",
+                component: () => import("@/views/crafted/pages/profile/Overview.vue"),
+                meta: { pageTitle: "概览", breadcrumbs: ["账户", "资料", "概览"] },
+              },
+              {
+                path: "projects",
+                name: "profile-projects",
+                component: () => import("@/views/crafted/pages/profile/Projects.vue"),
+                meta: { pageTitle: "项目", breadcrumbs: ["账户", "资料", "项目"] },
+              },
+            ],
           },
           {
             path: "settings",
             name: "account-settings",
             component: () => import("@/views/crafted/account/Settings.vue"),
-            meta: {
-              pageTitle: "Settings",
-            },
+            meta: { pageTitle: "设置", breadcrumbs: ["账户", "设置"] },
           },
         ],
       },
-      {
-        path: "/apps/customers/getting-started",
-        name: "apps-customers-getting-started",
-        component: () => import("@/views/apps/customers/GettingStarted.vue"),
-        meta: {
-          pageTitle: "Getting Started",
-          breadcrumbs: ["Apps", "Customers"],
-        },
-      },
-      {
-        path: "/apps/customers/customers-listing",
-        name: "apps-customers-listing",
-        component: () => import("@/views/apps/customers/CustomersListing.vue"),
-        meta: {
-          pageTitle: "Customers Listing",
-          breadcrumbs: ["Apps", "Customers"],
-        },
-      },
-      {
-        path: "/apps/customers/customer-details",
-        name: "apps-customers-details",
-        component: () => import("@/views/apps/customers/CustomerDetails.vue"),
-        meta: {
-          pageTitle: "Customers Details",
-          breadcrumbs: ["Apps", "Customers"],
-        },
-      },
-      {
-        path: "/apps/subscriptions/getting-started",
-        name: "apps-subscriptions-getting-started",
-        component: () =>
-          import("@/views/apps/subscriptions/GettingStarted.vue"),
-        meta: {
-          pageTitle: "Getting Started",
-          breadcrumbs: ["Apps", "Subscriptions"],
-        },
-      },
-      {
-        path: "/apps/subscriptions/subscription-list",
-        name: "apps-subscriptions-subscription-list",
-        component: () =>
-          import("@/views/apps/subscriptions/SubscriptionList.vue"),
-        meta: {
-          pageTitle: "Getting Started",
-          breadcrumbs: ["Apps", "Subscriptions"],
-        },
-      },
-      {
-        path: "/apps/subscriptions/add-subscription",
-        name: "apps-subscriptions-add-subscription",
-        component: () =>
-          import("@/views/apps/subscriptions/AddSubscription.vue"),
-        meta: {
-          pageTitle: "Add Subscription",
-          breadcrumbs: ["Apps", "Subscriptions"],
-        },
-      },
-      {
-        path: "/apps/subscriptions/view-subscription",
-        name: "apps-subscriptions-view-subscription",
-        component: () =>
-          import("@/views/apps/subscriptions/ViewSubscription.vue"),
-        meta: {
-          pageTitle: "View Subscription",
-          breadcrumbs: ["Apps", "Subscriptions"],
-        },
-      },
-      {
-        path: "/apps/calendar",
-        name: "apps-calendar",
-        component: () => import("@/views/apps/Calendar.vue"),
-        meta: {
-          pageTitle: "Calendar",
-          breadcrumbs: ["Apps"],
-        },
-      },
-      {
-        path: "/apps/chat/private-chat",
-        name: "apps-private-chat",
-        component: () => import("@/views/apps/chat/Chat.vue"),
-        meta: {
-          pageTitle: "Private Chat",
-          breadcrumbs: ["Apps", "Chat"],
-        },
-      },
-      {
-        path: "/apps/chat/group-chat",
-        name: "apps-group-chat",
-        component: () => import("@/views/apps/chat/Chat.vue"),
-        meta: {
-          pageTitle: "Group Chat",
-          breadcrumbs: ["Apps", "Chat"],
-        },
-      },
-      {
-        path: "/apps/chat/drawer-chat",
-        name: "apps-drawer-chat",
-        component: () => import("@/views/apps/chat/DrawerChat.vue"),
-        meta: {
-          pageTitle: "Drawer Chat",
-          breadcrumbs: ["Apps", "Chat"],
-        },
-      },
-      {
-        path: "/crafted/modals/general/invite-friends",
-        name: "modals-general-invite-friends",
-        component: () =>
-          import("@/views/crafted/modals/general/InviteFriends.vue"),
-        meta: {
-          pageTitle: "Invite Friends",
-          breadcrumbs: ["Crafted", "Modals", "General"],
-        },
-      },
-      {
-        path: "/crafted/modals/general/view-user",
-        name: "modals-general-view-user",
-        component: () => import("@/views/crafted/modals/general/ViewUsers.vue"),
-        meta: {
-          pageTitle: "View User",
-          breadcrumbs: ["Crafted", "Modals", "General"],
-        },
-      },
-      {
-        path: "/crafted/modals/general/upgrade-plan",
-        name: "modals-general-upgrade-plan",
-        component: () =>
-          import("@/views/crafted/modals/general/UpgradePlan.vue"),
-        meta: {
-          pageTitle: "Upgrade Plan",
-          breadcrumbs: ["Crafted", "Modals", "General"],
-        },
-      },
-      {
-        path: "/crafted/modals/general/share-and-earn",
-        name: "modals-general-share-and-earn",
-        component: () =>
-          import("@/views/crafted/modals/general/ShareAndEarn.vue"),
-        meta: {
-          pageTitle: "Share And Earn",
-          breadcrumbs: ["Crafted", "Modals", "General"],
-        },
-      },
-      {
-        path: "/crafted/modals/forms/new-target",
-        name: "modals-forms-new-target",
-        component: () => import("@/views/crafted/modals/forms/NewTarget.vue"),
-        meta: {
-          pageTitle: "New Target",
-          breadcrumbs: ["Crafted", "Modals", "Forms"],
-        },
-      },
-      {
-        path: "/crafted/modals/forms/new-card",
-        name: "modals-forms-new-card",
-        component: () => import("@/views/crafted/modals/forms/NewCard.vue"),
-        meta: {
-          pageTitle: "New Card",
-          breadcrumbs: ["Crafted", "Modals", "Forms"],
-        },
-      },
-      {
-        path: "/crafted/modals/forms/new-address",
-        name: "modals-forms-new-address",
-        component: () => import("@/views/crafted/modals/forms/NewAddress.vue"),
-        meta: {
-          pageTitle: "New Address",
-          breadcrumbs: ["Crafted", "Modals", "Forms"],
-        },
-      },
-      {
-        path: "/crafted/modals/forms/create-api-key",
-        name: "modals-forms-create-api-key",
-        component: () =>
-          import("@/views/crafted/modals/forms/CreateApiKey.vue"),
-        meta: {
-          pageTitle: "Create Api Key",
-          breadcrumbs: ["Crafted", "Modals", "Forms"],
-        },
-      },
-      {
-        path: "/crafted/modals/wizards/two-factor-auth",
-        name: "modals-wizards-two-factor-auth",
-        component: () =>
-          import("@/views/crafted/modals/wizards/TwoFactorAuth.vue"),
-        meta: {
-          pageTitle: "Two Factory Auth",
-          breadcrumbs: ["Crafted", "Modals", "Wizards"],
-        },
-      },
-      {
-        path: "/crafted/modals/wizards/create-app",
-        name: "modals-wizards-create-app",
-        component: () => import("@/views/crafted/modals/wizards/CreateApp.vue"),
-        meta: {
-          pageTitle: "Create App",
-          breadcrumbs: ["Crafted", "Modals", "Wizards"],
-        },
-      },
-      {
-        path: "/crafted/modals/wizards/create-account",
-        name: "modals-wizards-create-account",
-        component: () =>
-          import("@/views/crafted/modals/wizards/CreateAccount.vue"),
-        meta: {
-          pageTitle: "Create Account",
-          breadcrumbs: ["Crafted", "Modals", "Wizards"],
-        },
-      },
-      {
-        path:"/crafted/finance/table",
-        name:"financial-table",
-        component:()=>import("@/views/crafted/finance/Table.vue"),
-        meta:{
-          pageTitle: "数据仓库界面",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/crafted/Financial/chat",
-        name:"ai-chat",
-        component:()=>import("@/views/crafted/Financial/Chat.vue"),
-        meta:{
-          pageTitle: "AI客服",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/exchange/predict",
-        name:"financial-predict",
-        component:()=>import("@/views/crafted/finance/Predict.vue"),
-        meta:{
-          pageTitle: "股票预测界面",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/finance/detailQuery",
-        name:"financial-chat-detail-query",
-        component:()=>import("@/views/crafted/finance/DetailQuery.vue"),
-        meta:{
-          pageTitle: "历史记录查询",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/chat/Chat",
-        name:"financial-chat",
-        component:()=>import("@/views/chat/Chat.vue"),
-        meta:{
-          pageTitle: "聊天界面",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/crafted/Financial/PickStockManagement",
-        name:"financial-PickStockManagement",
-        component:()=>import("@/views/crafted/Financial/PickStockManagement.vue"),
-        meta:{
-          pageTitle: "自选管理",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/crafted/Financial/Feedback",
-        name:"financial-Feedback",
-        component:()=>import("@/views/crafted/Financial/Feedback.vue"),
-        meta:{
-          pageTitle: "投诉与反馈",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/crafted/Financial/FeedbackManagement",
-        name:"financial-FeedbackManagement",
-        component:()=>import("@/views/crafted/Financial/FeedbackManagement.vue"),
-        meta:{
-          pageTitle: "投诉与反馈管理",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/crafted/Financial/TradeRecordManagement",
-        name:"financial-TradeRecordManagement",
-        component:()=>import("@/views/crafted/Financial/TradeRecordManagement.vue"),
-        meta:{
-          pageTitle: "交易记录管理",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/crafted/Financial/Feedback",
-        name:"financial-Feedback",
-        component:()=>import("@/views/crafted/Financial/Feedback.vue"),
-        meta:{
-          pageTitle: "投诉与反馈",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
-      },
-      {
-        path:"/news/RssSourcesListing",
-        name:"rsssources-listing",
-        component:()=>import("@/views/news/RssSourcesListing.vue"),
-        meta:{
-          pageTitle: "RSS源列表",
-          breadcrumbs: ["ANON","新闻子模块"],
-        }
-      },
-      {
-        path:"/news/RssFetchLogsListing",
-        name:"rssfetchlogs-listing",
-        component:()=>import("@/views/news/RssFetchLogsListing.vue"),
-        meta:{
-          pageTitle: "RSS源获取记录",
-          breadcrumbs: ["ANON","新闻子模块"],
-        }
-      },
-      {
-        path:"/news/RssArticlesListing",
-        name:"rssarticles-listing",
-        component:()=>import("@/views/news/RssArticlesListing.vue"),
-        meta:{
-          pageTitle: "RSS文章列表",
-          breadcrumbs: ["ANON","新闻子模块"],
-        }
-      },
-      {
-        path: "/crafted/widgets/lists",
-        name: "widgets-list",
-        component: () => import("@/views/crafted/widgets/Lists.vue"),
-        meta: {
-          pageTitle: "Lists",
-          breadcrumbs: ["Crafted", "Widgets"],
-        },
-      },
-      {
-        path: "/crafted/widgets/statistics",
-        name: "widgets-statistics",
-        component: () => import("@/views/crafted/widgets/Statistics.vue"),
-        meta: {
-          pageTitle: "Statistics",
-          breadcrumbs: ["Crafted", "Widgets"],
-        },
-      },
-      {
-        path: "/crafted/widgets/charts",
-        name: "widgets-charts",
-        component: () => import("@/views/crafted/widgets/Charts.vue"),
-        meta: {
-          pageTitle: "Charts",
-          breadcrumbs: ["Crafted", "Widgets"],
-        },
-      },
-      {
-        path: "/crafted/widgets/mixed",
-        name: "widgets-mixed",
-        component: () => import("@/views/crafted/widgets/Mixed.vue"),
-        meta: {
-          pageTitle: "Mixed",
-          breadcrumbs: ["Crafted", "Widgets"],
-        },
-      },
-      {
-        path: "/crafted/widgets/tables",
-        name: "widgets-tables",
-        component: () => import("@/views/crafted/widgets/Tables.vue"),
-        meta: {
-          pageTitle: "Tables",
-          breadcrumbs: ["Crafted", "Widgets"],
-        },
-      },
-      {
-        path: "/crafted/widgets/feeds",
-        name: "widgets-feeds",
-        component: () => import("@/views/crafted/widgets/Feeds.vue"),
-        meta: {
-          pageTitle: "Feeds",
-          breadcrumbs: ["Crafted", "Widgets"],
-        },
-      },
-      {
-        path:"/Weather/WeatherList",
-        name:"weather",
-        component:()=>import("@/views/Weather/weather.vue"),
-        meta:{
-          pageTitle: "天气界面",
-          breadcrumbs: ["SCP","天气"],
-        }
-      },
-      {
-        path:"/project/TodoList",
-        name:"project_todo",
-        component:()=>import("@/views/project_todo/TodoList.vue"),
-        meta:{
-          pageTitle: "待办事项",
-          breadcrumbs: ["SCP","事项列表"],
-        }
-      }
     ],
   },
+
+  // 认证路由
   {
     path: "/",
     component: () => import("@/layouts/AuthLayout.vue"),
@@ -549,55 +238,45 @@ const routes: Array<RouteRecordRaw> = [
       {
         path: "/sign-in",
         name: "sign-in",
-        component: () =>
-          import("@/views/crafted/authentication/basic-flow/SignIn.vue"),
-        meta: {
-          pageTitle: "Sign In",
-        },
+        component: () => import("@/views/crafted/authentication/basic-flow/SignIn.vue"),
+        meta: { pageTitle: "登录" },
       },
       {
         path: "/sign-up",
         name: "sign-up",
-        component: () =>
-          import("@/views/crafted/authentication/basic-flow/SignUp.vue"),
-        meta: {
-          pageTitle: "Sign Up",
-        },
+        component: () => import("@/views/crafted/authentication/basic-flow/SignUp.vue"),
+        meta: { pageTitle: "注册" },
       },
       {
         path: "/password-reset",
         name: "password-reset",
-        component: () =>
-          import("@/views/crafted/authentication/basic-flow/PasswordReset.vue"),
-        meta: {
-          pageTitle: "Password reset",
-        },
+        component: () => import("@/views/crafted/authentication/basic-flow/PasswordReset.vue"),
+        meta: { pageTitle: "密码重置" },
       },
     ],
   },
+
+  // 系统错误页面
   {
     path: "/",
     component: () => import("@/layouts/SystemLayout.vue"),
     children: [
       {
-        // the 404 route, when none of the above matches
         path: "/404",
         name: "404",
         component: () => import("@/views/crafted/authentication/Error404.vue"),
-        meta: {
-          pageTitle: "Error 404",
-        },
+        meta: { pageTitle: "页面不存在" },
       },
       {
         path: "/500",
         name: "500",
         component: () => import("@/views/crafted/authentication/Error500.vue"),
-        meta: {
-          pageTitle: "Error 500",
-        },
+        meta: { pageTitle: "服务器错误" },
       },
     ],
   },
+
+  // 通配符路由，重定向到404
   {
     path: "/:pathMatch(.*)*",
     redirect: "/404",
@@ -608,7 +287,7 @@ const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   scrollBehavior(to) {
-    // If the route has a hash, scroll to the section with the specified ID; otherwise, scroll to the top of the page.
+    // 如果路由有哈希值，滚动到指定ID的section；否则滚动到页面顶部
     if (to.hash) {
       return {
         el: to.hash,
@@ -625,29 +304,38 @@ const router = createRouter({
   },
 });
 
+// 全局路由守卫
 router.beforeEach((to, from, next) => {
   const authStore = useAuthStore();
   const configStore = useConfigStore();
 
-  // current page view title
-  document.title = `${to.meta.pageTitle} - ${import.meta.env.VITE_APP_NAME}`;
+  // 更新页面标题
+  document.title = `${to.meta.pageTitle || '页面'} - ${import.meta.env.VITE_APP_NAME}`;
 
-  // reset config to initial state
+  // 重置布局配置
   configStore.resetLayoutConfig();
 
-  // verify auth token before each page change
+  // 验证认证状态
   authStore.verifyAuth();
 
-  // before page access check if page requires authentication
-  if (to.meta.middleware == "auth") {
+  // 路由访问权限控制
+  if (to.meta.middleware === "auth") {
     if (authStore.isAuthenticated) {
       next();
     } else {
+      // 未认证，重定向到登录页
       next({ name: "sign-in" });
     }
   } else {
+    // 公共路由直接放行
     next();
   }
+});
+
+// 路由错误处理
+router.onError((error) => {
+  console.error('路由错误:', error);
+  // 可以添加全局错误处理逻辑
 });
 
 export default router;
