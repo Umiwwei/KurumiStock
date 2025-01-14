@@ -399,7 +399,7 @@ export default defineComponent({
         name: "Brian Cox",
         image: getAssetPath("media/avatars/300-25.jpg"),
         time: "5 Hours",
-        text: "How likely are you to recommend our company to your friends and family ?",
+        text: "点击人物名以开始",
       },
     ]);
 
