@@ -40,7 +40,27 @@ public class UserManagementController {
     }
 
     @GetMapping("/export")
-    public ResponseEntity<String> exportUsers() {
-        return ResponseEntity.ok(userManagementService.exportUsersToTxt());
+    public ResponseEntity<byte[]> exportUsers() {
+        List<User> users = userManagementService.getAllUsers();
+        StringBuilder txtOutput = new StringBuilder();
+
+        // 添加用户数据
+        for (User user : users) {
+            txtOutput.append("User ID: ").append(user.getUserId()).append("\n")
+                    .append("Username: ").append(user.getUsername()).append("\n")
+                    .append("Email: ").append(user.getEmail()).append("\n")
+                    .append("Password: ").append(user.getPassword()).append("\n")
+                    .append("Nickname: ").append(user.getNickname()).append("\n")
+                    .append("Avatar URL: ").append(user.getAvatarUrl()).append("\n")
+                    .append("Reset Token: ").append(user.getResetToken()).append("\n")
+                    .append("----------\n"); // 分隔每个用户
+        }
+
+        // 设置响应头
+        byte[] output = txtOutput.toString().getBytes();
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=users.txt")
+                .header("Content-Type", "text/plain")
+                .body(output);
     }
 }

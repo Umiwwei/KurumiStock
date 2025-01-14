@@ -18,7 +18,7 @@ const routes: Array<RouteRecordRaw> = [
         path: "/dashboard",
         name: "dashboard",
         component: () => import("@/views/Dashboard.vue"),
-        meta: { pageTitle: "仪表盘", breadcrumbs: ["主页"] },
+        meta: { pageTitle: "驾驶舱", breadcrumbs: ["用户重要信息"] },
       },
 
       // 金融模块
