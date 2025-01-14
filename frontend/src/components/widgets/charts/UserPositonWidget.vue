@@ -53,7 +53,7 @@
 
           <!--begin::Table body-->
           <tbody>
-          <template v-for="(position, index) in positions" :key="index">
+          <template v-for="(position, index) in paginatedPositions" :key="index">
             <tr>
               <td>
                 <div class="form-check form-check-sm form-check-custom form-check-solid">
@@ -87,7 +87,7 @@
                   <KTIcon
                       icon-name="trash"
                       icon-class="fs-3"
-                      @click="deletePosition(position.positionId)"
+                      @click="deletePosition(position.positionId, position.symbol, position.quantity)"
                   />
                 </div>
               </td>
@@ -99,6 +99,13 @@
         <!--end::Table-->
       </div>
       <!--end::Table container-->
+
+      <!-- Pagination -->
+      <div class="pagination-container">
+        <button :disabled="currentPage === 1" @click="changePage(currentPage - 1)">上一页</button>
+        <span>第 {{ currentPage }} 页</span>
+        <button :disabled="currentPage * itemsPerPage >= positions.length" @click="changePage(currentPage + 1)">下一页</button>
+      </div>
     </div>
     <!--end::Body-->
   </div>
@@ -106,21 +113,30 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, onMounted } from "vue";
+import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
-
+import { useAuthStore } from "@/stores/auth";
+import type { FinancialWidget3Instance } from "@/views/crafted/finance/Table.vue";
 export default defineComponent({
   name: "PositionManagement",
   props: {
     widgetClasses: String,
+    userDataTableRef: {
+      type: Object as () => FinancialWidget3Instance | null, // 使用导入的接口
+      required: true,
+    },
   },
-  setup() {
-    const checkedRows = ref<Array<number>>([]);
-    const positions = ref<Array<any>>([]);
-    const statistics = ref<any>(null);
+  setup(props) {
+    const checkedRows = ref<Array<number>>([]); // 用来存储勾选项的索引
+    const positions = ref<Array<any>>([]); // 存储持仓数据
+    const statistics = ref<any>(null); // 存储统计信息
+    const currentPage = ref<number>(1); // 当前页
+    const itemsPerPage = ref<number>(8); // 每页显示的项目数
+
+
 
     // 模拟用户ID，实际情况下可以从登录信息中获取
-    const userId = 1;
+    const userId = useAuthStore().user.user_id;
 
     // 在组件挂载后获取持仓数据
     onMounted(() => {
@@ -138,13 +154,42 @@ export default defineComponent({
       }
     };
 
-    // 删除持仓记录
-    const deletePosition = async (positionId: number) => {
+    // 删除持仓记录并卖出股票
+    const deletePosition = async (positionId: number, symbol: string, quantity: number) => {
       try {
-        await axios.delete(`http://localhost:8080/api/user_positions/${positionId}`);
-        positions.value = positions.value.filter(position => position.positionId !== positionId);
+        // 提示用户确认卖出
+        const confirmSell = confirm(`确定要卖出所有 ${symbol} 股票吗？`);
+        if (!confirmSell) return;
+
+        // 调用后端 API 卖出持仓
+        const response = await axios.delete(`http://localhost:8080/api/user_positions/${positionId}`, {
+          data: {
+            userId: userId,
+            symbol: symbol,
+            quantity: quantity, // 卖出该持仓记录中的所有股票
+          },
+        });
+
+        if (response.status === 200) {
+          // 卖出成功后，从列表中移除该持仓
+          positions.value = positions.value.filter(p => p.positionId !== positionId);
+          alert(`已成功卖出 所有${symbol} 股票`);
+
+          // 重新获取持仓数据以更新界面
+          fetchPositions(userId);
+
+          // 更新用户资产信息
+          if (props.userDataTableRef && props.userDataTableRef.updateAssets) {
+            props.userDataTableRef.updateAssets(userId);
+          } else {
+            console.error("UserDataTableWidgetRef 未正确绑定");
+          }
+        } else {
+          alert("卖出操作失败，请稍后再试");
+        }
       } catch (error) {
-        console.error("Error deleting position:", error);
+        console.error("Error selling position:", error);
+        alert("卖出操作失败，请稍后再试");
       }
     };
 
@@ -196,6 +241,19 @@ export default defineComponent({
       calculateStatistics(positions.value);  // 直接调用 calculateStatistics 来更新统计信息
     };
 
+    // 分页后的数据
+    const paginatedPositions = computed(() => {
+      const start = (currentPage.value - 1) * itemsPerPage.value;
+      const end = start + itemsPerPage.value;
+      return positions.value.slice(start, end);
+    });
+
+    // 改变页码
+    const changePage = (page: number) => {
+      if (page < 1 || page > Math.ceil(positions.value.length / itemsPerPage.value)) return;
+      currentPage.value = page;
+    };
+
     return {
       positions,
       checkedRows,
@@ -205,9 +263,12 @@ export default defineComponent({
       showStatistics,
       printTable,
       toggleSelectAll,
+      paginatedPositions,
+      currentPage,
+      changePage,
+      itemsPerPage,
+      fetchPositions,
     };
   },
 });
 </script>
-
-

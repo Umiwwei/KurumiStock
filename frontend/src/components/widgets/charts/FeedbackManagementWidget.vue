@@ -176,6 +176,7 @@
 <script lang="ts">
 import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
+import { useAuthStore} from "@/stores/auth";
 
 export default defineComponent({
   name: "FeedbackManagement",
@@ -193,7 +194,7 @@ export default defineComponent({
     const showModal = ref(false);
     const feedbackToEdit = ref<any>(null);  // 存储当前编辑的反馈
     // 模拟用户ID
-    const userId = 1;
+    const userId = useAuthStore().user.user_id;
 
     // 在组件挂载后获取反馈数据
     onMounted(() => {

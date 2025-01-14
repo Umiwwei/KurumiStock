@@ -90,7 +90,7 @@
                 <span class="text-gray-900 fw-bold fs-6">{{ tradeRecord.totalValue }} 元</span>
               </td>
               <td>
-                <span class="text-gray-900 fw-bold fs-6">{{ tradeRecord.tradeType}}</span>
+                <span class="text-gray-900 fw-bold fs-6">{{ tradeRecord.tradeType + '_' + tradeRecord.orderType }}</span>
               </td>
               <td>
                 <span class="text-muted fw-semibold fs-6">{{ tradeRecord.tradeTime }}</span>
@@ -124,6 +124,7 @@
 <script lang="ts">
 import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
+import { useAuthStore } from "@/stores/auth";
 
 export default defineComponent({
   name: "TradeHistoryManagement",
@@ -141,8 +142,8 @@ export default defineComponent({
     const sortBy = ref<string>("tradeTime");
     const sortOrder = ref<string>("asc");
 
-    // 模拟用户ID
-    const userId = 1;
+    // 获取用户ID
+    const userId = useAuthStore().user.user_id;
 
     // 在组件挂载后获取交易记录数据
     onMounted(() => {
@@ -153,6 +154,7 @@ export default defineComponent({
     const fetchTradeRecords = async (userId: number) => {
       try {
         const response = await axios.get(`http://localhost:8080/api/trade-records/user/${userId}`);
+
         tradeList.value = response.data;
         calculateStatistics(response.data);  // 更新统计信息
       } catch (error) {
@@ -173,15 +175,38 @@ export default defineComponent({
     // 导出交易记录
     const exportTradeRecords = async () => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/trade-records/export`);
-        alert(response.data);  // 显示导出成功的消息
+        // 获取选中的交易记录 ID
+        const selectedIds = selectedTradeRecords.value.map(record => record.tradeId);
+        if (selectedIds.length === 0) {
+          alert("请选择要导出的交易记录");
+          return;
+        }
+
+        // 调用导出接口
+        const response = await axios.get(`http://localhost:8080/api/trade-records/export`, {
+          params: {
+            tradeIds: selectedIds.join(','), // 将数组转换为逗号分隔的字符串
+          },
+          responseType: 'blob', // 确保正确处理二进制响应
+        });
+
+        // 处理文件下载
+        const url = window.URL.createObjectURL(new Blob([response.data]));
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', 'trade_records.txt'); // 设置下载文件名
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
       } catch (error) {
         console.error("Error exporting trade records:", error);
+        alert("导出失败，请稍后重试");
       }
     };
 
     // 统计功能
     const calculateStatistics = (tradeRecords: Array<any>) => {
+
       const totalTradeRecords = tradeRecords.length;
       statistics.value = {
         totalTradeRecords,

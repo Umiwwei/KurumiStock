@@ -71,9 +71,9 @@
               <select class="form-select" id="StockSelect" aria-label="Floating label select example"
                       v-model="pickedStockNumber">
                 <option value="0" selected>未选择</option>
-                <option value="000001" >000001</option>
-                <option value="000002">000002</option>
-
+                <option v-for="stock in stockList" :key="stock.stockNumber" :value="stock.stockNumber">
+                  {{ stock.stockNumber }} - {{ stock.importanceRate }}
+                </option>
               </select>
               <label for="floatingSelect">自选股票列表</label>
             </div>
@@ -101,7 +101,7 @@
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1 active"
               id="predictButton"
-              @click="$router.push('/financial/ai-chat')"
+              @click="$router.push('/financial/predict')"
             >
               试试AI预测吧
             </a>
@@ -124,6 +124,17 @@
           <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/financial/detail-query')" v-if="stockHis">高级查询</a>
           <a href="#" class="btn btn-light-primary hover-scale" @click="showPredictModal" v-if="!stockHis">猜涨跌</a>
         </div>
+        <!-- 成功添加股票的提示 -->
+        <div v-if="addSuccess" class="alert alert-success d-flex align-items-center p-5" role="alert">
+          <i class="ki-duotone ki-check-circle fs-2hx text-success me-4"></i>
+          <div class="d-flex flex-column">
+            <span>股票已成功添加到您的自选列表！</span>
+          </div>
+        </div>
+        <!-- Add 'Add to Favorites' button -->
+        <div class="col-xl-2">
+          <a href="#" class="btn btn-light-success hover-scale" @click="addPickStock">添加自选</a>
+        </div>
       </div>
       <!--begin::Input group-->
 
@@ -138,6 +149,9 @@
             </li>
             <li class="nav-item" v-if="stockHis">
               <a class="nav-link" data-bs-toggle="tab" href="#candleChartPanel">K线图</a>
+            </li>
+            <li class="nav-item">
+              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_3">Link 3</a>
             </li>
           </ul>
 
@@ -177,7 +191,9 @@
             <li class="nav-item">
               <a class="nav-link" data-bs-toggle="tab" href="#userPreview">资产</a>
             </li>
-
+            <li class="nav-item">
+              <a class="nav-link" data-bs-toggle="tab" href="#tradePreview">交易</a>
+            </li>
           </ul>
 
           <div class="tab-content" id="myTabContent">
@@ -194,6 +210,41 @@
                 widget-classes="card-xl-stretch mb-xl-8"
                 widget-color="primary"
               ></user-data-table>
+            </div>
+            <!-- 交易预览部分 -->
+            <div class="tab-pane fade" id="tradePreview" role="tabpanel">
+              <div class="market-execution">
+                <!-- 交易类型选择 -->
+                <el-select v-model="tradeType" placeholder="选择交易类型" class="mb-3">
+                  <el-option value="buy_market" label="市价买入" />
+                  <el-option value="sell_market" label="市价卖出" />
+                  <el-option value="buy_limit" label="限价买入" />
+                  <el-option value="sell_limit" label="限价卖出" />
+                </el-select>
+
+                <!-- 交易量输入 -->
+                <div class="trade-volume mb-3">
+                  <label class="form-label">交易量</label>
+                  <el-input-number v-model="tradeVolume" :min="0.01" :step="0.01" class="w-100" />
+                </div>
+
+                <!-- 期望价格输入（仅限价单显示） -->
+                <div class="expected-price mb-3" v-if="tradeType === 'buy_limit' || tradeType === 'sell_limit'">
+                  <label class="form-label">期望价格</label>
+                  <el-input-number v-model="expectedPrice" :min="0" :step="0.001" class="w-100" />
+                </div>
+                <!-- 当前价格显示（仅市价单显示） -->
+                <div class="current-price mb-3">
+                  <label class="form-label">当前价格</label>
+                  <el-input v-model="currentPrice" disabled class="w-100" />
+                </div>
+                <!-- 当前价格和操作按钮 -->
+                <div class="price-actions">
+                  <el-button type="primary" @click="placeOrder" class="w-100">
+                    {{ tradeType?.endsWith('market') ? '执行交易' : '挂单' }}
+                  </el-button>
+                </div>
+              </div>
             </div>
             <div class="tab-pane fade" id="kt_tab_pane_overview_3" role="tabpanel">
               ...
@@ -253,9 +304,10 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref } from "vue";
+import {defineComponent, onMounted, ref , watch} from "vue";
 import ChartLine from "@/components/widgets/charts/FinancialWidget1.vue";
 import axios from "axios";
+import { ElMessage } from "element-plus"; // 引入 Element Plus 的消息提示组件
 import UserDataTable from "@/components/widgets/charts/FinancialWidget3.vue";
 import StockDataOverview from "@/components/widgets/charts/FinancialWidget2.vue";
 import ChartCandleStick from "@/components/widgets/charts/FinancialWidget4.vue";
@@ -264,7 +316,21 @@ import KTIcon from "@/core/helpers/kt-icon/KTIcon.vue";
 import { useRoute } from "vue-router";
 import PredictModal from "@/views/crafted/finance/predict.vue";
 import apiService from "@/core/services/ApiService";
-import { ElMessage } from "element-plus";
+import PortfolioManagementTable from "@/components/widgets/charts/UserPositonWidget.vue"; // Import Portfolio Management Table Component
+import PendingOrderWidget from "@/components/widgets/charts/PendingOrderWidget.vue"; // 引入挂单管理组件
+import { useAuthStore} from "@/stores/auth";
+// 定义组件实例的类型
+interface PortfolioManagementTableInstance {
+  fetchPositions: (userId: number) => void;
+}
+
+interface PendingOrderWidgetInstance {
+  refreshOrders: (userId: number) => void;
+}
+
+export interface FinancialWidget3Instance {
+  updateAssets:(userId: number) => void;
+}
 
 export default defineComponent({
   name: "widgets-chart",
@@ -275,6 +341,8 @@ export default defineComponent({
     ChartLine,
     StockDataOverview,
     ChartCandleStick,
+    PortfolioManagementTable,
+    PendingOrderWidget,
   },
   setup() {
     /***********************************定义绑定的变量**************************/
@@ -305,8 +373,105 @@ export default defineComponent({
       stockName: 'Example Stock Name'
     })
     //对自选股票的列表的保存
-    const pickedList=ref(null);
+    const userId = useAuthStore().user.user_id;
+    const tradeType = ref<string | null>(null);
+    const tradeVolume = ref(0.0)
+    const tradeStopLoss = ref(0.0)
+    const tradeTakeProfit = ref(0.0)
+    const tradeDeadLineType = ref<string | null>(null);
+    const tradeDeadLineTime = ref<Date | null>(null);
+    const expectedPrice = ref(0.0); // 期望价格
+    const currentPrice = ref(0.0);
+    const stockNumber = ref<string>(""); // 股票代码
+    const positionWidgetRef = ref<PortfolioManagementTableInstance | null>(null);
+    const pendingOrderWidgetRef = ref<PendingOrderWidgetInstance | null>(null); // 挂单管理组件的引用
+    const UserDataTableWidgetRef =ref<FinancialWidget3Instance | null>(null);
 
+    // 执行交易
+    // 监听股票代码变化，获取实时价格
+
+    watch(stockNumber, async (newValue) => {
+      if (newValue) {
+        console.log("change: ");
+        await fetchCurrentPrice(newValue);
+      }
+    });
+
+    // 获取当前股票的实时价格
+    const fetchCurrentPrice = async (stockNumber: string) => {
+      try {
+        const response = await axios.get(`/stock_data/real/recent/${stockNumber}`);
+        console.log("fetch: " + response);
+        if (response.data && response.data.length > 0) {
+          currentPrice.value = response.data[0].newPrice; // 假设返回的数据中有 newPrice 字段
+        }
+      } catch (error) {
+        console.error("获取实时价格失败:", error);
+        ElMessage.error("获取实时价格失败，请稍后再试");
+      }
+    };
+    // 挂单或执行交易
+    const placeOrder = async () => {
+      if (!tradeType.value) {
+        ElMessage.warning("请选择交易类型");
+        return;
+      }
+
+      if (tradeVolume.value <= 0) {
+        ElMessage.warning("交易量必须大于 0");
+        return;
+      }
+
+
+
+      // 如果是限价单，检查期望价格是否有效
+      if ((tradeType.value === "buy_limit" || tradeType.value === "sell_limit") && expectedPrice.value <= 0) {
+        ElMessage.warning("期望价格必须大于 0");
+        return;
+      }
+
+      // 构造交易数据
+      const tradeData = {
+        userId: userId,
+        symbol: stockNumber.value,
+        side: tradeType.value.startsWith("buy") ? "buy" : "sell",
+        quantity: tradeVolume.value,
+        currentPrice: currentPrice.value,
+        expectedPrice: expectedPrice.value,
+      };
+
+      try {
+        // 调用后端接口执行交易或挂单
+        const endpoint = tradeType.value.endsWith("market") ? "/api/orders/market" : "/api/orders/limit";
+        const response = await axios.post(endpoint, tradeData);
+
+        console.log(response);
+
+        if (response.status === 200) {
+          ElMessage.success(tradeType.value.endsWith("market") ? "交易执行成功" : "挂单成功");
+          // 如果是挂单，刷新挂单管理组件的数据
+          if (tradeType.value.endsWith("limit")) {
+            pendingOrderWidgetRef.value?.refreshOrders(userId); // 使用可选链操作符
+          }
+
+          // 交易成功后刷新持仓数据
+          if (positionWidgetRef.value ) {
+            positionWidgetRef.value.fetchPositions(userId);
+            if (UserDataTableWidgetRef.value) {
+              console.log("调用 updateAssets 方法");
+              UserDataTableWidgetRef.value.updateAssets(userId);
+            } else {
+              console.error("UserDataTableWidgetRef 未正确绑定");
+            }
+          }
+        } else {
+          ElMessage.error(response.data);
+        }
+      } catch (error) {
+        console.error("操作失败:", error);
+        ElMessage.error("操作失败，请稍后再试");
+      }
+    };
     let chartCandleData=ref([
       {
         data:[]
@@ -316,7 +481,6 @@ export default defineComponent({
     const IsOpen=ref(null);
     const alert_appear=ref(false);
     // 创建一个响应式数据来存储股票代码
-    const stockNumber = ref("");
     const stockName=ref("");
     const stockHis=ref(true);
     const selectedTime=ref(2);
@@ -324,9 +488,54 @@ export default defineComponent({
     const openToSell=ref(null);
     const recentData=ref(null);
     const predictModal=ref<InstanceType<typeof PredictModal>|null>(null);
+    const addSuccess = ref(false); // 添加自选股票成功的提示
+    const stockList = ref<{ stockNumber: string; importanceRate: number }[]>([]); // 改为只包含 stockNumber 和 importanceRate
     //绑定数据结束
     //初始化数据
     let intervalID=null;
+    const addPickStock = () => {
+      const stockData = {
+        stockNumber: stockNumber.value,
+        userId: userId,
+        pickTime: new Date().toISOString(),
+        importanceRate: 10, // 默认重要性评分
+      };
+
+      axios
+          .post("/api/user_pick_stock", stockData)
+          .then((response) => {
+            console.log("成功添加股票:", response.data);
+            addSuccess.value = true;
+            loadStockList(userId); // 重新加载自选股票列表
+            setTimeout(() => {
+              addSuccess.value = false;
+            }, 2000);
+          })
+          .catch((error) => {
+            console.error("添加股票失败:", error);
+            alert("添加股票失败，请稍后再试");
+          });
+    };
+
+    const loadStockList = async (userId: number) => {
+      try {
+        const response = await axios.get("/api/user_pick_stock/user/" + userId.toString()); // 替换为实际的API路径
+        stockList.value = response.data.map((item) => ({
+          stockNumber: item.stockNumber,
+          importanceRate: item.importanceRate,
+        }));
+        if (stockList.value.length > 0) {
+          pickedStockNumber.value = stockList.value[0].stockNumber; // 默认选中第一个股票
+        }
+      } catch (error) {
+        console.error("加载自选股票列表失败:", error);
+      }
+    };
+
+    onMounted(async () => {
+      console.log("mounted loadStockList");
+      await loadStockList(userId);
+    });
     //初始化数据结束
     let formattedDate=function(date){
       const year = date.getFullYear();
@@ -473,7 +682,7 @@ export default defineComponent({
           console.log("realtime data:"+JSON.stringify(res.data));
 
           openToSell.value=isWithinTradingHours();//判断是否在工作时间内
-
+          openToSell.value = res.data.length != 0;//为空则代表当天没数据
           getRealTime.value=formattedDate(new Date());
           if(res.data.length==0){
             recentData.value=true;
@@ -615,11 +824,26 @@ export default defineComponent({
       LineChartDataHis,//历史数据面板上的折线图的数据
       LineChartDataReal,//实时数据面板上的折线图的数据
       stockNumber, // 将 stockNumber 绑定到模板中的输入框
+      stockList,
+      addSuccess,
       query, // 将 query 方法暴露给模板
+      addPickStock,
       startInterval,
       stopInterval,
       showPredictModal,
       submitPredict,
+      tradeType,
+      tradeVolume,
+      tradeStopLoss,
+      tradeTakeProfit,
+      tradeDeadLineType,
+      tradeDeadLineTime,
+      placeOrder,
+      expectedPrice,
+      currentPrice,
+      positionWidgetRef,
+      pendingOrderWidgetRef,
+      UserDataTableWidgetRef,
     };
   },
   watch: {
@@ -642,3 +866,26 @@ export default defineComponent({
   },
 });
 </script>
+<style scoped>
+.market-execution {
+  padding: 20px;
+  background-color: #f9fafb;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.trade-volume,
+.expected-price {
+  margin-bottom: 15px;
+}
+
+.form-label {
+  font-weight: 500;
+  margin-bottom: 5px;
+  display: block;
+}
+
+.price-actions {
+  margin-top: 20px;
+}
+</style>

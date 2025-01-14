@@ -1,37 +1,9 @@
 <template>
   <!--begin::Toolbar wrapper-->
   <div class="d-flex flex-shrink-0">
-    <!--begin::Invite user-->
-    <div class="d-flex ms-3">
-      <a
-        href="#"
-        class="btn btn-flex flex-center bg-body btn-color-gray-700 btn-active-color-primary w-40px w-md-auto h-40px px-0 px-md-6"
-        data-bs-toggle="modal"
-        data-bs-target="#kt_modal_invite_friends"
-      >
-        <KTIcon icon-name="plus" icon-class="fs-2 fs-primary me-0 me-md-2" />
-        <span class="d-none d-md-inline">New Member</span>
-      </a>
-    </div>
-    <!--end::Invite user-->
 
-    <!--begin::Create app-->
-    <div class="d-flex ms-3">
-      <a
-        href="#"
-        class="btn btn-flex flex-center bg-body btn-color-gray-700 btn-active-color-primary w-40px w-md-auto h-40px px-0 px-md-6"
-        data-bs-toggle="modal"
-        data-bs-target="#kt_modal_create_app"
-        id="kt_toolbar_primary_button"
-      >
-        <KTIcon
-          icon-name="document"
-          icon-class="fs-2 fs-primary me-0 me-md-2"
-        />
-        <span class="d-none d-md-inline">New App</span>
-      </a>
-    </div>
-    <!--end::Create app-->
+
+
 
     <!--begin::Theme mode-->
     <div class="d-flex ms-3">

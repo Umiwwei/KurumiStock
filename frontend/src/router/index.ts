@@ -126,6 +126,31 @@ const routes: Array<RouteRecordRaw> = [
             component: () => import("@/views/project_todo/TodoList.vue"),
             meta: { pageTitle: "待办事项", breadcrumbs: ["工具", "待办"] },
           },
+          {
+            path:"users",
+            name:"tools-users",
+            component:()=>import("@/views/users/UserHomepage.vue"),
+            meta:{
+              pageTitle: "用户主页", breadcrumbs: ["工具","用户主页"],
+            }
+          },
+          {
+            path:"userrole",
+            name:"tools-userroles",
+            component:()=>import("@/views/users/UserRole.vue"),
+            meta:{
+              pageTitle: "用户权限管理", breadcrumbs: ["工具","用户权限管理"],
+            }
+          },
+          {
+            path:"usermanage",
+            name:"tools-usermanage",
+            component:()=>import("@/views/users/UserManagement.vue"),
+            meta:{
+              pageTitle: "用户管理", breadcrumbs: ["工具","用户管理"],
+            }
+          },
+
 
         ],
       },

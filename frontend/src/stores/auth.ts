@@ -9,15 +9,17 @@ export interface User {
   email: string;
   password: string;
   api_token: string;
+  user_id: number;
 }
 
 export const useAuthStore = defineStore("auth", () => {
   const errors = ref({});
-  const user = ref<User>({} as User);
+  const user = ref<User>(loadUser() || {} as User);
   const isAuthenticated = ref(!!JwtService.getToken());
 
   function setAuth(authUser: User) {
     console.log(authUser);
+    saveUser(authUser);
     isAuthenticated.value = true;
     user.value = authUser;
     errors.value = {};
@@ -28,6 +30,15 @@ export const useAuthStore = defineStore("auth", () => {
     errors.value = { ...error };
   }
 
+  function saveUser(user: object) {
+    localStorage.setItem("user", JSON.stringify(user))
+  }
+
+  function loadUser(): User {
+    const user = localStorage.getItem("user");
+    return user ? JSON.parse(user) : null;
+  }
+
   function purgeAuth() {
     isAuthenticated.value = false;
     user.value = {} as User;
@@ -36,7 +47,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   function login(credentials: User) {
-    console.log("credentials"+JSON.stringify(credentials));
+    console.log("credentials" + JSON.stringify(credentials));
     return ApiService.post("/login", credentials)
       .then(({ data }) => {
         setAuth(data);

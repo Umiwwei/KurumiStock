@@ -10,13 +10,21 @@ public class UserService {
 
     @Autowired
     private UserMapper userMapper;
+
     public List<User> getAllUsers() {
         return userMapper.findAll();
     }
+
     public User getUserById(Integer userId) {
         return userMapper.findById(userId);
     }
+
+    public User getUsersByEmail(String email) {
+        return userMapper.findByEmail(email);
+    }
+
     public void createUser (User user) {
         userMapper.insert(user);
     }
+
 }

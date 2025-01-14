@@ -75,13 +75,31 @@ public class StockDataBaseService {
                                                           String stockName,
                                                           String exchangePlace,
                                                           String beginTime,
-                                                          String endTime){
-        int offset=(page-1)*size;
-        List<StockDetailQuery> stockDetailQueries=stockDataBaseMapper.detailedFind(stockNumber,stockName,exchangePlace,beginTime,endTime,offset,size);
+                                                          String endTime) {
+        int offset = (page - 1) * size;
+        List<StockDetailQuery> stockDetailQueries = stockDataBaseMapper.detailedFind(stockNumber, stockName, exchangePlace, beginTime, endTime, offset, size);
         Page<StockDetailQuery> pageResult = new Page<>(page, size);
         pageResult.setRecords(stockDetailQueries);
         return pageResult;
-
     }
+        // 获取某个股票的最新价格，用于挂单判断
+        public double getLatestStockPrice (String stockNumber){
+            // 假设获取最近的实时数据并返回最新价格
+            RealStock realStock = realStockDataMapper.findRecentRealStockDataByStockNumber(stockNumber)
+                    .stream()
+                    .findFirst()
+                    .orElse(null);
+            return realStock != null ? realStock.getPrice() : 0.0;
+        }
 
+        // 判断是否满足挂单条件
+        public boolean isOrderExecutable (String stockNumber,double expectedPrice, String orderType){
+            double latestPrice = getLatestStockPrice(stockNumber);
+            if (orderType.equals("buy_limit")) {
+                return latestPrice <= expectedPrice; // 买入条件：当前价格 <= 期望价格
+            } else if (orderType.equals("sell_limit")) {
+                return latestPrice >= expectedPrice; // 卖出条件：当前价格 >= 期望价格
+            }
+            return false;
+        }
 }

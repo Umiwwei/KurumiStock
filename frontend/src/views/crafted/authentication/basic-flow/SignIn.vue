@@ -3,226 +3,180 @@
   <div class="w-lg-500px p-10">
     <!--begin::Form-->
     <VForm
-      class="form w-100"
-      id="kt_login_signin_form"
-      @submit="onSubmitLogin"
-      :validation-schema="login"
-      :initial-values="{ email: 'admin@demo.com', password: 'demo' }"
+        class="form w-100"
+        id="kt_login_signin_form"
+        @submit="onSubmitLogin"
+        :validation-schema="login"
+        :initial-values="{ email: 'admin@demo.com', password: 'demo' }"
     >
       <!--begin::Heading-->
       <div class="text-center mb-10">
-        <!--begin::Title-->
         <h1 class="text-gray-900 mb-3">Sign In</h1>
-        <!--end::Title-->
-
-        <!--begin::Link-->
-        <div class="text-gray-500 fw-semibold fs-4">
-          New Here?
-
-          <router-link to="/sign-up" class="link-primary fw-bold">
-            Create an Account
-          </router-link>
-        </div>
-        <!--end::Link-->
       </div>
-      <!--begin::Heading-->
+      <!--end::Heading-->
 
       <div class="mb-10 bg-light-info p-8 rounded">
         <div class="text-info">
-          Use account <strong>admin@demo.com</strong> and password
-          <strong>demo</strong> to continue.
+          Use account <strong>admin@demo.com</strong> and password <strong>demo</strong> to continue.
         </div>
       </div>
 
-      <!--begin::Input group-->
+      <!-- Input groups -->
       <div class="fv-row mb-10">
-        <!--begin::Label-->
         <label class="form-label fs-6 fw-bold text-gray-900">Email</label>
-        <!--end::Label-->
-
-        <!--begin::Input-->
         <Field
-          tabindex="1"
-          class="form-control form-control-lg form-control-solid"
-          type="text"
-          name="email"
-          autocomplete="off"
+            tabindex="1"
+            class="form-control form-control-lg form-control-solid"
+            type="text"
+            name="email"
+            autocomplete="off"
         />
-        <!--end::Input-->
         <div class="fv-plugins-message-container">
           <div class="fv-help-block">
             <ErrorMessage name="email" />
           </div>
         </div>
       </div>
-      <!--end::Input group-->
 
-      <!--begin::Input group-->
       <div class="fv-row mb-10">
-        <!--begin::Wrapper-->
         <div class="d-flex flex-stack mb-2">
-          <!--begin::Label-->
           <label class="form-label fw-bold text-gray-900 fs-6 mb-0">Password</label>
-          <!--end::Label-->
-
-          <!--begin::Link-->
           <router-link to="/password-reset" class="link-primary fs-6 fw-bold">
             Forgot Password ?
           </router-link>
-          <!--end::Link-->
         </div>
-        <!--end::Wrapper-->
-
-        <!--begin::Input-->
         <Field
-          tabindex="2"
-          class="form-control form-control-lg form-control-solid"
-          type="password"
-          name="password"
-          autocomplete="off"
+            tabindex="2"
+            class="form-control form-control-lg form-control-solid"
+            type="password"
+            name="password"
+            autocomplete="off"
         />
-        <!--end::Input-->
         <div class="fv-plugins-message-container">
           <div class="fv-help-block">
             <ErrorMessage name="password" />
           </div>
         </div>
       </div>
-      <!--end::Input group-->
 
-      <!--begin::Actions-->
+      <!-- Actions -->
       <div class="text-center">
-        <!--begin::Submit button-->
         <button
-          tabindex="3"
-          type="submit"
-          ref="submitButton"
-          id="kt_sign_in_submit"
-          class="btn btn-lg btn-primary w-100 mb-5"
+            tabindex="3"
+            type="submit"
+            ref="submitButton"
+            id="kt_sign_in_submit"
+            class="btn btn-lg btn-primary w-100 mb-5"
         >
           <span class="indicator-label"> Continue </span>
-
           <span class="indicator-progress">
             Please wait...
-            <span
-              class="spinner-border spinner-border-sm align-middle ms-2"
-            ></span>
+            <span class="spinner-border spinner-border-sm align-middle ms-2"></span>
           </span>
         </button>
-        <!--end::Submit button-->
 
-        <!--begin::Separator-->
         <div class="text-center text-muted text-uppercase fw-bold mb-5">or</div>
-        <!--end::Separator-->
 
-        <!--begin::Google link-->
-        <a
-          href="#"
-          class="btn btn-flex flex-center btn-light btn-lg w-100 mb-5"
-        >
-          <img
-            alt="Logo"
-            :src="getAssetPath('media/svg/brand-logos/google-icon.svg')"
-            class="h-20px me-3"
-          />
-          Continue with Google
-        </a>
-        <!--end::Google link-->
-
-        <!--begin::Google link-->
-        <a
-          href="#"
-          class="btn btn-flex flex-center btn-light btn-lg w-100 mb-5"
-        >
-          <img
-            alt="Logo"
-            :src="getAssetPath('media/svg/brand-logos/facebook-4.svg')"
-            class="h-20px me-3"
-          />
-          Continue with Facebook
-        </a>
-        <!--end::Google link-->
-
-        <!--begin::Google link-->
-        <a href="#" class="btn btn-flex flex-center btn-light btn-lg w-100">
-          <img
-            alt="Logo"
-            :src="getAssetPath('media/svg/brand-logos/apple-black.svg')"
-            class="h-20px me-3"
-          />
-          Continue with Apple
-        </a>
-        <!--end::Google link-->
+        <div class="text-gray-500 fw-semibold fs-4">
+          New Here?
+          <button type="button" @click="showRegisterModal = true" class="link-primary fw-bold border-0 bg-transparent">
+            Create an Account
+          </button>
+        </div>
       </div>
-      <!--end::Actions-->
     </VForm>
     <!--end::Form-->
+
+    <!-- Register Modal -->
+    <div v-if="showRegisterModal" class="modal">
+      <div class="modal-content">
+        <span class="close" @click="showRegisterModal = false">&times;</span>
+        <h2>Register</h2>
+        <VForm
+            @submit="onSubmitRegister"
+            :validation-schema="registerSchema"
+            :initial-values="{ username: '', userId: '', email: '', password: '' }"
+        >
+          <div class="mb-3">
+            <label class="form-label">Username</label>
+            <Field name="username" type="text" class="form-control" />
+            <ErrorMessage name="username" class="text-danger" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">User ID</label>
+            <Field name="userId" type="text" class="form-control" />
+            <ErrorMessage name="userId" class="text-danger" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Email</label>
+            <Field name="email" type="text" class="form-control" />
+            <ErrorMessage name="email" class="text-danger" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Password</label>
+            <Field name="password" type="password" class="form-control" />
+            <ErrorMessage name="password" class="text-danger" />
+          </div>
+          <button type="submit" class="btn btn-primary w-100">Register</button>
+        </VForm>
+      </div>
+    </div>
   </div>
   <!--end::Wrapper-->
 </template>
 
 <script lang="ts">
-import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent, ref } from "vue";
 import { ErrorMessage, Field, Form as VForm } from "vee-validate";
-import { useAuthStore, type User } from "@/stores/auth";
-import { useRouter } from "vue-router";
-import Swal from "sweetalert2/dist/sweetalert2.js";
 import * as Yup from "yup";
 import axios from "axios";
+import Swal from "sweetalert2/dist/sweetalert2.js";
+import { useAuthStore, type User } from "@/stores/auth";
+import { useRouter } from "vue-router";
 
 export default defineComponent({
   name: "sign-in",
-  components: {
-    Field,
-    VForm,
-    ErrorMessage,
-  },
+  components: { Field, VForm, ErrorMessage },
   setup() {
+    const showRegisterModal = ref(false);
     const store = useAuthStore();
     const router = useRouter();
-
     const submitButton = ref<HTMLButtonElement | null>(null);
 
-    //Create form validation object
+    // Login form validation schema
     const login = Yup.object().shape({
       email: Yup.string().email().required().label("Email"),
       password: Yup.string().min(4).required().label("Password"),
     });
 
-    //Form submit function
+    // Register form validation schema
+    const registerSchema = Yup.object().shape({
+      username: Yup.string().required().label("Username"),
+      userId: Yup.string().required().label("User ID"),
+      email: Yup.string().email().matches(/^[a-zA-Z0-9._%+-]+@163\.com$/, "Email must be a valid 163.com email").required().label("Email"),
+      password: Yup.string().min(4).required().label("Password"),
+    });
+
+    // Login form submit function
     const onSubmitLogin = async (values: any) => {
       values = values as User;
-      // Clear existing errors
       store.logout();
-
       if (submitButton.value) {
-        // eslint-disable-next-line
-        submitButton.value!.disabled = true;
-        // Activate indicator
+        submitButton.value.disabled = true;
         submitButton.value.setAttribute("data-kt-indicator", "on");
       }
-      console.log("send");
-      axios.get("/users").then(res=>{console.log(res)})
-        .catch(err=>{console.log(err)});
-      // Send login request
+
       await store.login(values);
       const error = Object.values(store.errors);
 
       if (error.length === 0) {
-
         Swal.fire({
           text: "You have successfully logged in!",
           icon: "success",
           buttonsStyling: false,
           confirmButtonText: "Ok, got it!",
-          heightAuto: false,
-          customClass: {
-            confirmButton: "btn fw-semibold btn-light-primary",
-          },
         }).then(() => {
-          // Go to page after successfully login
-          router.push({ name: "financial-table" });
+          router.push({ name: "dashboard" });
         });
       } else {
         Swal.fire({
@@ -230,27 +184,83 @@ export default defineComponent({
           icon: "error",
           buttonsStyling: false,
           confirmButtonText: "Try again!",
-          heightAuto: false,
-          customClass: {
-            confirmButton: "btn fw-semibold btn-light-danger",
-          },
         }).then(() => {
-          store.errors = {};
+          // store.errors = {};
         });
       }
 
-      //Deactivate indicator
       submitButton.value?.removeAttribute("data-kt-indicator");
-      // eslint-disable-next-line
-        submitButton.value!.disabled = false;
+      submitButton.value!.disabled = false;
+    };
+
+    // Register form submit function
+    const onSubmitRegister = async (values: any) => {
+      try {
+        // Prevent form from submitting by returning false
+        const response = await axios.post("/api/v1/user-management", values);
+        await Swal.fire({
+          text: "Registration successful! Please check your email to verify your account.",
+          icon: "success",
+          confirmButtonText: "Ok",
+        });
+        showRegisterModal.value = false; // Close modal after success
+      } catch (error) {
+        await Swal.fire({
+          text: "Registration failed. Please try again.",
+          icon: "error",
+          confirmButtonText: "Try again",
+        });
+      }
     };
 
     return {
-      onSubmitLogin,
+      showRegisterModal,
       login,
+      registerSchema,
+      onSubmitLogin,
+      onSubmitRegister,
       submitButton,
-      getAssetPath,
     };
   },
 });
 </script>
+
+<style scoped>
+.modal {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 1050;
+}
+
+.modal-content {
+  background: white;
+  padding: 20px;
+  border-radius: 5px;
+  width: 400px;
+  max-width: 90%;
+}
+
+.close {
+  color: #aaa;
+  float: right;
+  font-size: 28px;
+  font-weight: bold;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+.close:hover,
+.close:focus {
+  color: black;
+  text-decoration: none;
+}
+</style>

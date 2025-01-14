@@ -15,4 +15,8 @@ public class RealStock {
     private int buyVol;
     private int sellVol;
     private double turnoverRate;
+    // 新增获取价格的方法
+    public double getPrice() {
+        return newPrice;
+    }
 }

@@ -5,9 +5,10 @@ import org.apache.ibatis.annotations.*;
 import java.util.List;
 @Mapper
 public interface UserPositionMapper {
+
     @Select("SELECT * FROM user_positions WHERE user_id = #{userId}")
     @Results({
-            @Result(column = "position_id", property = "positionId"),   // 映射 database position_id 到 UserPosition 的 positionId
+            @Result(column = "position_id", property = "positionId"),
             @Result(column = "user_id", property = "userId"),
             @Result(column = "symbol", property = "symbol"),
             @Result(column = "quantity", property = "quantity"),
@@ -16,6 +17,18 @@ public interface UserPositionMapper {
             @Result(column = "status", property = "status")
     })
     List<UserPosition> getPositionsByUserId(int userId);
+
+    @Select("SELECT * FROM user_positions WHERE position_id = #{positionId}")
+    @Results({
+            @Result(column = "position_id", property = "positionId"),
+            @Result(column = "user_id", property = "userId"),
+            @Result(column = "symbol", property = "symbol"),
+            @Result(column = "quantity", property = "quantity"),
+            @Result(column = "entry_price", property = "entryPrice"),
+            @Result(column = "entry_time", property = "entryTime"),
+            @Result(column = "status", property = "status")
+    })
+    UserPosition getPositionById(int positionId);
 
     @Insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, entry_time, status) " +
             "VALUES (#{userId}, #{symbol}, #{quantity}, #{entryPrice}, #{entryTime}, #{status})")
@@ -27,4 +40,8 @@ public interface UserPositionMapper {
 
     @Delete("DELETE FROM user_positions WHERE position_id = #{positionId}")
     int deletePosition(int positionId);
+
+    // 获取用户的某个股票的持仓
+    @Select("SELECT * FROM user_positions WHERE user_id = #{userId} AND symbol = #{stockNumber}")
+    List<UserPosition> getPositionsByUserIdAndStockNumber(@Param("userId") int userId, @Param("stockNumber") String stockNumber);
 }

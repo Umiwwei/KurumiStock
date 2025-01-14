@@ -2,11 +2,12 @@
   <!--begin::Dashboard-->
   <div class="row gy-5 g-xl-8">
     <div class="col-xxl-4">
-      <!--begin::List Widget 1-->
-      <ListWidget1
-        widget-classes="card-xxl-stretch mb-5 mb-xl-10"
-      ></ListWidget1>
-      <!--end::List Widget 1-->
+      <MixedWidget2
+        widget-classes="card-xl-stretch mb-xl-8"
+        widget-color="danger"
+        chart-height="200"
+        stroke-color="#cb1e46"
+      ></MixedWidget2>
     </div>
     <div class="col-xxl-4">
       <ListWidget5
