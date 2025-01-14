@@ -101,7 +101,7 @@
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1 active"
               id="predictButton"
-              @click="$router.push('/crafted/Financial/chat')"
+              @click="$router.push('/financial/ai-chat')"
             >
               试试AI预测吧
             </a>
@@ -121,7 +121,7 @@
         </div>
         <div class="col-xl-2">
           <a href="#" class="btn btn-light-primary hover-scale" style="margin-right: 5px;" @click="query">查询</a>
-          <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/finance/detailQuery')" v-if="stockHis">高级查询</a>
+          <a href="#" class="btn btn-light-primary hover-scale" @click="$router.push('/financial/detail-query')" v-if="stockHis">高级查询</a>
           <a href="#" class="btn btn-light-primary hover-scale" @click="showPredictModal" v-if="!stockHis">猜涨跌</a>
         </div>
       </div>

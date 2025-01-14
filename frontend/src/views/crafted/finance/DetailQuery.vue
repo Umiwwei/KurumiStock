@@ -113,7 +113,7 @@
             <template v-slot:actions="{ row: record }">
               <button
                 class="btn btn-sm btn-light btn-primary"
-                @click="$router.push({ path: '/crafted/finance/table?', query: { stock_number: record.stockNumber } });"
+                @click="$router.push({ path: '/financial/table?', query: { stock_number: record.stockNumber } });"
               >
                 查看详情
               </button>

@@ -50,7 +50,7 @@ const routes: Array<RouteRecordRaw> = [
             path: "detail-query",
             name: "financial-detail-query",
             component: () => import("@/views/crafted/finance/DetailQuery.vue"),
-            meta: { pageTitle: "历史记录", breadcrumbs: ["金融", "历史记录"] },
+            meta: { pageTitle: "高级查询", breadcrumbs: ["金融", "高级查询"] },
           },
           {
             path: "pick-stock",
