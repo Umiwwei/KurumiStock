@@ -1,9 +1,9 @@
 <template>
   <div class="container mt-4">
     <div v-if="!isAdmin" class="alert alert-danger">
-      您没有权限访问此页面。
-    </div>
-    <div v-else>
+<!--      您没有权限访问此页面。-->
+<!--    </div>-->
+<!--    <div v-else>-->
       <!-- 顶部操作栏 -->
       <div class="d-flex justify-content-between align-items-center mb-4">
         <h2>用户管理</h2>
@@ -147,14 +147,14 @@ export default defineComponent({
     const modalRef = ref<HTMLElement | null>(null);
     const modalInstance = ref<Modal | null>(null);
     const formData = ref<User>({
-      userId: 0,
+      userId: 17,
       username: '',
       email: '',
       password: '',
       nickname: '',
       avatarUrl: ''
     });
-    const isAdmin = ref(false); // 是否为管理员
+    const isAdmin = ref(true); // 是否为管理员
 
     // 初始化模态框
     const initModal = () => {
@@ -194,7 +194,7 @@ export default defineComponent({
     // 打开新增用户模态框
     const openAddModal = () => {
       formData.value = {
-        userId: 0,
+        userId: 17,
         username: '',
         email: '',
         password: '',

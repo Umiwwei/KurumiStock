@@ -1,9 +1,9 @@
 <template>
   <div class="container mt-4">
     <div v-if="!isAdmin" class="alert alert-danger">
-      您没有权限访问此页面。
-    </div>
-    <div v-else>
+<!--      您没有权限访问此页面。-->
+<!--    </div>-->
+<!--    <div v-else>-->
       <!-- 用户主页 -->
       <h2 class="mb-6">用户主页</h2>
       <div class="card mb-4">
@@ -196,7 +196,7 @@ export default defineComponent({
     const modalInstance = ref<Modal | null>(null);
     const selectedArticle = ref<Article>({ articleId: 0, title: '', content: '' });
     const newArticleForm = ref({ title: '', content: '' });
-    const isAdmin = ref(false); // 是否为管理员
+    const isAdmin = ref(true); // 是否为管理员
 
     // 初始化模态框
     const initModal = () => {
