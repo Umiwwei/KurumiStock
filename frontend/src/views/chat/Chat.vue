@@ -396,10 +396,10 @@ export default defineComponent({
     let messages = ref<Array<KTMessage>>([
       {
         type: "in",
-        name: "Brian Cox",
+        name: "提示s",
         image: getAssetPath("media/avatars/300-25.jpg"),
         time: "5 Hours",
-        text: "How likely are you to recommend our company to your friends and family ?",
+        text: "点击名字切换窗口",
       },
     ]);
 
