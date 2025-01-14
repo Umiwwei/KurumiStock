@@ -20,6 +20,7 @@ public class UserPickStockService {
 
     // 插入新的自选股票
     public int addPickStock(UserPickStock userPickStock) {
+        System.out.println(userPickStock.getStockNumber());
         return userPickStockMapper.insertPickStock(userPickStock);
     }
 

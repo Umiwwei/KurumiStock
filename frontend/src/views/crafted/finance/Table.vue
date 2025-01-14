@@ -373,7 +373,7 @@ export default defineComponent({
       stockName: 'Example Stock Name'
     })
     //对自选股票的列表的保存
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
     const tradeType = ref<string | null>(null);
     const tradeVolume = ref(0.0)
     const tradeStopLoss = ref(0.0)
@@ -496,7 +496,7 @@ export default defineComponent({
     const addPickStock = () => {
       const stockData = {
         stockNumber: stockNumber.value,
-        userId: userId,
+        userId: JwtService.getToken(),
         pickTime: new Date().toISOString(),
         importanceRate: 10, // 默认重要性评分
       };
