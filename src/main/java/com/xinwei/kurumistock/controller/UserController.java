@@ -67,4 +67,6 @@ public class UserController {
         System.out.println(time);
         return ResponseEntity.ok(userPredictMapper.getUserPredict(userId,stockNumber,time));
     }
+
+
 }

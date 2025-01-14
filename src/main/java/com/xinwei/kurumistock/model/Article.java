@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.model;
 
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
@@ -9,6 +11,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Article {
+    @TableId(type = IdType.AUTO)
     private Integer articleId;
     private Integer userId;
     private String title;

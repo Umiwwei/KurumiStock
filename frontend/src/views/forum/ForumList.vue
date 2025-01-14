@@ -94,6 +94,7 @@ import {
   Plus, View, ChatDotRound, Star
 } from '@element-plus/icons-vue'
 import PostDetailContent from './PostDetail.vue'
+import router from "@/router";
 
 interface ForumPost {
   postId: number
@@ -177,7 +178,9 @@ const handleSizeChange = (size: number) => {
 }
 
 const goToCreatePost = () => {
-  // 根据实际路由跳转
+  router.push({
+    path: '/forum/create',
+  })
 }
 
 onMounted(() => {
