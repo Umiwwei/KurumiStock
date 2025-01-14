@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.controller;
 
+import com.xinwei.kurumistock.model.UserAsset;
 import com.xinwei.kurumistock.model.UserPosition;
 import com.xinwei.kurumistock.service.UserPositionService;
 import org.slf4j.Logger;
@@ -8,11 +9,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.xinwei.kurumistock.service.AssetService;
 
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -23,6 +26,8 @@ public class UserPositionController {
     private static final Logger log = LoggerFactory.getLogger(UserPositionController.class);
     @Autowired
     private UserPositionService userPositionService;
+    @Autowired
+    private AssetService assetService;
 
     @GetMapping("/user/{userId}")
     public List<UserPosition> getPositionsByUserId(@PathVariable int userId) {
@@ -42,9 +47,40 @@ public class UserPositionController {
     }
 
     @DeleteMapping("/{positionId}")
-    public int deletePosition(@PathVariable int positionId) {
-        return userPositionService.deletePosition(positionId);
+    public ResponseEntity<String> deletePosition(@PathVariable int positionId) {
+        try {
+            // 获取持仓记录
+            UserPosition position = userPositionService.getPositionById(positionId);
+            if (position == null) {
+                return new ResponseEntity<>("未找到该持仓记录", HttpStatus.NOT_FOUND);
+            }
+
+            // 卖出持仓中的股票
+            BigDecimal quantity = position.getQuantity();
+            userPositionService.sellPosition(positionId, quantity);
+
+            // 更新用户资产
+            BigDecimal currentPrice = position.getEntryPrice(); // 假设当前价格为持仓的入场价格
+            BigDecimal totalValue = currentPrice.multiply(quantity);
+            UserAsset userAsset = assetService.getAssetByUserId(position.getUserId());
+            if (userAsset != null) {
+                // 卖出股票，增加余额
+                userAsset.setAccountBalance(userAsset.getAccountBalance().add(totalValue));
+                // 更新总资产
+                userAsset.setTotalAssets(userAsset.getAccountBalance().add(userAsset.getPositionValue()));
+                assetService.updateAsset(userAsset);
+            }
+
+            // 删除持仓记录
+            userPositionService.deletePosition(positionId);
+
+            return new ResponseEntity<>("持仓删除成功", HttpStatus.OK);
+        } catch (Exception e) {
+            log.error("删除持仓失败: " + e.getMessage());
+            return new ResponseEntity<>("删除持仓失败", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
+
     @GetMapping("/export/{userId}")
     public ResponseEntity<String> exportPositionsToFile(@PathVariable int userId) {
         File directory = new File("D:\\user_positions");
@@ -86,4 +122,24 @@ public class UserPositionController {
         }
     }
 
+    @PostMapping("/sell/{positionId}")
+    public ResponseEntity<String> sellPosition(
+            @PathVariable int positionId,
+            @RequestBody SellPositionRequest request) {
+        try {
+            // 获取持仓记录
+            UserPosition position = userPositionService.getPositionById(positionId);
+            if (position == null) {
+                return new ResponseEntity<>("未找到该持仓记录", HttpStatus.NOT_FOUND);
+            }
+
+            // 卖出持仓
+            userPositionService.sellPosition(positionId, request.getQuantity());
+
+            return new ResponseEntity<>("卖出成功", HttpStatus.OK);
+        } catch (Exception e) {
+            log.error("卖出操作失败: " + e.getMessage());
+            return new ResponseEntity<>("卖出操作失败", HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
 }

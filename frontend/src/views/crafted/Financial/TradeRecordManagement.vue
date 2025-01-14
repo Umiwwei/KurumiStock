@@ -1,15 +1,18 @@
 <script lang="ts">
 import { defineComponent } from 'vue';
 import TradeRecordManagementWidget from '@/components/widgets/charts/TradeRecordManagementWidget.vue'; // 引入交易记录插件
-
+import { useAuthStore } from "@/stores/auth";
 export default defineComponent({
   name: 'TradeRecordManagement',
   components: {
     TradeRecordManagementWidget, // 注册插件组件
   },
+
   data() {
+    const userId = useAuthStore().user.user_id;
+
     return {
-      userId: 1, // 假设是登录用户的 ID
+      userId: userId, // 假设是登录用户的 ID
     };
   },
 });

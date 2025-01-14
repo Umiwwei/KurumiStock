@@ -29,10 +29,12 @@ public class StockDataBaseService {
     public List<StockDataHistory> getRecord(){
         return stockDataBaseMapper.findAll();
     }
-    /*获取对应股票骗号的历史记录*/
+
+    /*获取对应股票编号的历史记录*/
     public List<StockDataHistory> getRecordByStockNumber(String StockNumber){
         return stockDataBaseMapper.findStockNumber(StockNumber);
     }
+
     /*对历史数据的查询处理*/
     public List<StockDataHistory> getRecordByStockNumberQuery(String stockNumber, JSONObject json){
         Map<String,Object> map = new HashMap<>();
@@ -44,14 +46,17 @@ public class StockDataBaseService {
 
         return stockDataBaseMapper.findStockByParams(map);
     }
+
     /*获取对应的股票的信息*/
     public List<StockInfo> getInfoByStockNumber(String StockNumber){
         return stockInfoMapper.findStockInfo(StockNumber);
     }
+
     /*获取最近的实时股票数据*/
     public List<RealStock> getRecentRealStockByStockNumber(String stockNumber){
         return realStockDataMapper.findRecentRealStockDataByStockNumber(stockNumber);
     }
+
     /*获取对应的股票编号的股票的实时的数据*/
     public List<RealStock> getRealInfoByStockNumber(String StockNumber){
         //初始化当前的日期
@@ -66,5 +71,24 @@ public class StockDataBaseService {
         return realStockDataMapper.findRealStockDataByStockNumber(StockNumber,formattedDate);
     }
 
+    // 获取某个股票的最新价格，用于挂单判断
+    public double getLatestStockPrice(String stockNumber) {
+        // 假设获取最近的实时数据并返回最新价格
+        RealStock realStock = realStockDataMapper.findRecentRealStockDataByStockNumber(stockNumber)
+                .stream()
+                .findFirst()
+                .orElse(null);
+        return realStock != null ? realStock.getPrice() : 0.0;
+    }
 
+    // 判断是否满足挂单条件
+    public boolean isOrderExecutable(String stockNumber, double expectedPrice, String orderType) {
+        double latestPrice = getLatestStockPrice(stockNumber);
+        if (orderType.equals("buy_limit")) {
+            return latestPrice <= expectedPrice; // 买入条件：当前价格 <= 期望价格
+        } else if (orderType.equals("sell_limit")) {
+            return latestPrice >= expectedPrice; // 卖出条件：当前价格 >= 期望价格
+        }
+        return false;
+    }
 }
