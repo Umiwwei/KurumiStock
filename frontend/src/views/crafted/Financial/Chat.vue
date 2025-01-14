@@ -147,7 +147,7 @@ export default defineComponent({
     const fetchStockData = async (stockCode: string): Promise<StockData | null> => {
       try {
         const response = await axios.get(
-            `http://api.biyingapi.com/hsrl/ssjy/${stockCode}/DED60B54-3F13-4F7C-ABAA-1B5E7BD0F5E8`
+            `http://api.biyingapi.com/hsrl/ssjy/${stockCode}/7F8065BE-3BDE-4666-B7EA-369692091C23`
         )
         return response.data
       } catch (error) {
