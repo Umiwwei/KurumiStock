@@ -101,7 +101,7 @@
             <a
               class="btn btn-sm btn-color-muted btn-active btn-active-primary px-4 me-1 active"
               id="predictButton"
-              @click="$router.push('/financial/predict')"
+              @click="$router.push('/financial/ai-chat')"
             >
               试试AI预测吧
             </a>
