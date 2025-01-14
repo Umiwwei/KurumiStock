@@ -68,6 +68,7 @@ export default defineComponent({
 
     // 源数据
     const sourceData = reactive<predictStock>({
+      direction: "", yestDirection: "", yestOk: ""
     })
     // if(this.initialSource){
     //   sourceData.value=this.initialSource;

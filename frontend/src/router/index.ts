@@ -43,7 +43,7 @@ const routes: Array<RouteRecordRaw> = [
           {
             path: "predict",
             name: "financial-predict",
-            component: () => import("@/views/crafted/finance/Predict.vue"),
+            component: () => import("@/views/crafted/finance/predict.vue"),
             meta: { pageTitle: "股票预测", breadcrumbs: ["金融", "股票预测"] },
           },
           {
