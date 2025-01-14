@@ -33,20 +33,7 @@ const MainMenuConfig: Array<MenuItem> = [
             keenthemesIcon: "robot",
             bootstrapIcon: "bi-chat-dots",
           },
-          {
-            heading: "股票预测",
-            route: "/financial/predict",
-            keenthemesIcon: "trend-up",
-            bootstrapIcon: "bi-arrow-up",
-          },
-          {
-            heading: "好友申请处理",
-            route:"/chat/friendCheck"
-          },
-          {
-            heading: "投诉与反馈",
-            route: "/crafted/Financial/Feedback"
-          }
+
         ],
       },
       {
@@ -156,6 +143,10 @@ const MainMenuConfig: Array<MenuItem> = [
             route: "/chat/main",
             keenthemesIcon: "chat",
             bootstrapIcon: "bi-chat",
+          },
+          {
+            heading: "好友申请处理",
+            route:"/chat/friendCheck"
           },
         ],
       },

@@ -132,7 +132,7 @@ const routes: Array<RouteRecordRaw> = [
 
       // 聊天模块
       {
-        path:"/chat/chat",
+        path:"/chat/main",
         name:"financial-chat",
         component:()=>import("@/views/chat/Chat.vue"),
         meta:{
