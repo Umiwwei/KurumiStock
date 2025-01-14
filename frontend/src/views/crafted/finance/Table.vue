@@ -679,7 +679,7 @@ export default defineComponent({
           console.log("realtime data:"+JSON.stringify(res.data));
 
           openToSell.value=isWithinTradingHours();//判断是否在工作时间内
-          openToSell.value = res.data.length != 0;//为空则代表当天没数据
+          // openToSell.value = res.data.length != 0;//为空则代表当天没数据
           getRealTime.value=formattedDate(new Date());
           if(res.data.length==0){
             recentData.value=true;
