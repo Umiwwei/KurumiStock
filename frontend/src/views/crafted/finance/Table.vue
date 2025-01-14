@@ -150,9 +150,6 @@
             <li class="nav-item" v-if="stockHis">
               <a class="nav-link" data-bs-toggle="tab" href="#candleChartPanel">K线图</a>
             </li>
-            <li class="nav-item">
-              <a class="nav-link" data-bs-toggle="tab" href="#kt_tab_pane_3">Link 3</a>
-            </li>
           </ul>
 
           <div class="tab-content" id="myTabContent">
@@ -525,7 +522,7 @@ export default defineComponent({
           importanceRate: item.importanceRate,
         }));
         if (stockList.value.length > 0) {
-          pickedStockNumber.value = stockList.value[0].stockNumber; // 默认选中第一个股票
+          // pickedStockNumber.value = stockList.value[0].stockNumber; // 默认选中第一个股票
         }
       } catch (error) {
         console.error("加载自选股票列表失败:", error);
@@ -802,6 +799,7 @@ export default defineComponent({
     const urlStockNumber = route.query.stock_number;
     if (urlStockNumber) {
       stockNumber.value = urlStockNumber;
+      console.log("股票代码是"+stockNumber.value);
     } else {
       stockNumber.value = "000001"; // 默认值
     }
