@@ -56,7 +56,7 @@ const jumpToStockAssistant = (stockCode: string) => {
   setTimeout(() => {
     // 跳转到AI股票助手页面，并传递股票代码
     router.push({
-      path: '/crafted/Financial/chat',
+      path: '/financial/ai-chat',
       query: {
         initialQuery: `介绍${stockCode}`
       }
