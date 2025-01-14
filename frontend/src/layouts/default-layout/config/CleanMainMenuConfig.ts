@@ -40,11 +40,13 @@ const MainMenuConfig: Array<MenuItem> = [
             bootstrapIcon: "bi-arrow-up",
           },
           {
-            heading: "历史记录",
-            route: "/financial/detail-query",
-            keenthemesIcon: "document-text",
-            bootstrapIcon: "bi-clock-history",
+            heading: "好友申请处理",
+            route:"/chat/friendCheck"
           },
+          {
+            heading: "投诉与反馈",
+            route: "/crafted/Financial/Feedback"
+          }
         ],
       },
       {

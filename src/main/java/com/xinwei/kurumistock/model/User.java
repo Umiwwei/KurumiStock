@@ -1,11 +1,13 @@
 package com.xinwei.kurumistock.model;
 
 
+import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
 import java.time.LocalDateTime;
 
 @Data
+@TableName("users")
 public class User {
     private Integer userId;
     private String username;

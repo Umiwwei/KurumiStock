@@ -1,22 +1,32 @@
 package com.xinwei.kurumistock.controller;
 
-import com.xinwei.kurumistock.model.RealStock;
-import com.xinwei.kurumistock.model.StockDataHistory;
-import com.xinwei.kurumistock.model.StockInfo;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.xinwei.kurumistock.mapper.StockDataBaseMapper;
+import com.xinwei.kurumistock.mapper.StockInfoMapper;
+import com.xinwei.kurumistock.model.*;
 import com.xinwei.kurumistock.service.StockDataBaseService;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 @CrossOrigin(origins = "http://localhost:5173")
 @RestController
 @RequestMapping("/stock_data")
 public class StockDataBaseController {
     @Autowired
     StockDataBaseService stockDataBaseService;
+    @Autowired
+    StockDataBaseMapper stockDataBaseMapper;
+    @Autowired
+    StockInfoMapper stockInfoMapper;
     /**获取股票历史数据的所有，不常用,测试用**/
     @GetMapping
     public ResponseEntity<List<StockDataHistory>> getStockData() {
@@ -52,6 +62,28 @@ public class StockDataBaseController {
     public ResponseEntity<List<RealStock>> getRealStock(@PathVariable String stock_number) {
         return ResponseEntity.ok(stockDataBaseService.getRealInfoByStockNumber(stock_number));
     }
+    /***高级搜索历史数据***/
+    @RequestMapping("/history/detail_query")
+    public ResponseEntity<Page<StockDetailQuery>> getStockHistoryDetailQuery(
+                                                                             @RequestParam(defaultValue = "1") int page,
+                                                                             @RequestParam(defaultValue = "10") int size,
+                                                                             @RequestParam(defaultValue = "") String stockNumber,
+                                                                             @RequestParam(defaultValue = "") String stockName,
+                                                                             @RequestParam(defaultValue="") String exchangePlace,
+                                                                             @RequestParam(defaultValue = "")String beginTime,
+                                                                             @RequestParam(defaultValue = "")String endTime
+                                                                             ) {
+        System.out.println("11111");
+        System.out.println(stockNumber);
+        System.out.println(exchangePlace);
+        System.out.println(beginTime);
+        System.out.println(endTime);
+        System.out.println(page);
+        System.out.println(size);
+        return ResponseEntity.ok(stockDataBaseService.getDetailQueryHistory(page,size,stockNumber,stockName,exchangePlace,beginTime,endTime));
+
+    }
+
 
 
 }

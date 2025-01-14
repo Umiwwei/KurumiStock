@@ -1,12 +1,13 @@
 package com.xinwei.kurumistock.controller;
 
+import com.xinwei.kurumistock.mapper.ChatFriendCheckMapper;
+import com.xinwei.kurumistock.mapper.ChatFriendInfoMapper;
 import com.xinwei.kurumistock.model.ChatMessage;
-import com.xinwei.kurumistock.model.ChatWindow;
-import com.xinwei.kurumistock.model.ServiceStaff;
+import com.xinwei.kurumistock.model.ChatFriendInfo;
+import com.xinwei.kurumistock.model.FriendCheck;
 import com.xinwei.kurumistock.service.ChatService;
-import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Controller;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -16,25 +17,60 @@ import java.util.List;
 public class ChatController {
     @Autowired
     private ChatService chatService;
-    /*聊天窗口的获取*/
-    @RequestMapping("/get_chat_window")
-    public List<ChatWindow> getChatWindow() {return chatService.getChatWindow();}
-    /*根据userid获取用户能有的聊天窗口*/
-    @RequestMapping("/get_chat_window/{userid}")
-    public List<ChatWindow> getChatWindowByUserid(@PathVariable String userid) {return chatService.getChatWindowByUserId(userid);}
-    /*获取客服信息*/
-    @RequestMapping("/get_service_staff/{employee_number}")
-    public List<ServiceStaff> getServiceStaffById(@PathVariable String employee_number){return chatService.getServiceStaffInfoById(employee_number);}
-    /*发送信息*/
-    @PostMapping("/add_message")
-    public void addMessage(@RequestBody String body) {
-        System.out.println(body);
-        JSONObject json=new JSONObject(body);
-        chatService.addMessage(json);
+    @Autowired
+    private ChatFriendCheckMapper chatFriendCheckMapper;
+    @Autowired
+    private ChatFriendInfoMapper chatFriendInfoMapper;
+
+    @RequestMapping("/get_friend_list/{userId}")
+    public ResponseEntity<List<ChatFriendInfo>> getFriendList(@PathVariable String userId){
+        return ResponseEntity.ok(chatService.getFriendList(userId));
     }
-    /*获取信息*/
-    @RequestMapping("/get_window_message/{message_id}")
-    public List<ChatMessage> getWindowMessage(@PathVariable String message_id) {
-        return chatService.getChatMessageById(message_id);
+    @RequestMapping("/get_window_message/{windowId}")
+    public ResponseEntity<List<ChatMessage>> getWindowMessage(@PathVariable String windowId){
+        return ResponseEntity.ok(chatService.getWindowMessageByWindowId(windowId));
+    }
+    @RequestMapping("/add_message")
+    public ResponseEntity<String> addMessage(@RequestBody ChatMessage chatMessage){
+        chatService.addMessage(chatMessage);
+        return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/modify_nickName")
+    public ResponseEntity<String> modifyNickName(@RequestBody ChatFriendInfo body){
+
+        chatService.modifyNickName(body);
+        return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/delete_friend")
+    public ResponseEntity<String> deleteFriend(@RequestBody ChatFriendInfo body){
+        System.out.println(body.getFriendId());
+        chatService.deleteFriend(body);
+        return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/add_friend")
+    public ResponseEntity<String> addFriend(@RequestBody FriendCheck body){
+        chatFriendCheckMapper.addCheck(body.getFriendId(),body.getUserId());
+    return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/get_unchecked")
+    public ResponseEntity<List<FriendCheck>> getUnchecked(@RequestParam String userId){
+        System.out.println(userId);
+        return ResponseEntity.ok(chatFriendCheckMapper.getCheckList(userId));
+    }
+    @RequestMapping("/ack_check")
+    public ResponseEntity<String> ackCheck(@RequestBody FriendCheck friendCheck){
+        System.out.println(friendCheck.getFriendId());
+        System.out.println(friendCheck.getUserId());
+        chatFriendCheckMapper.ackCheck(friendCheck.getUserId(),friendCheck.getFriendId());
+        int messageWindow=chatFriendInfoMapper.getMaxWindow()+1;
+        chatFriendInfoMapper.makeFriend(friendCheck.getUserId(),friendCheck.getFriendId(),messageWindow);
+        chatFriendInfoMapper.makeFriend(friendCheck.getFriendId(),friendCheck.getUserId(),messageWindow);
+        return ResponseEntity.ok("ok");
+    }
+    @RequestMapping("/refuse_check")
+    public ResponseEntity<String> refuseCheck(@RequestBody FriendCheck friendCheck){
+        System.out.println(friendCheck.getFriendId());
+        chatFriendCheckMapper.deleteCheck(friendCheck.getUserId(),friendCheck.getFriendId());
+        return ResponseEntity.ok("ok");
     }
 }

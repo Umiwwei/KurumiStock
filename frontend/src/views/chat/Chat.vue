@@ -14,26 +14,30 @@
             <span>好友列表</span>
           </div>
 
-          <!--begin::Form-->
-          <form class="w-100 position-relative" autocomplete="off">
-            <!--begin::Icon-->
-            <KTIcon
-              icon-name="magnifier"
-              icon-class="fs-2 fs-lg-1 text-gray-500 position-absolute top-50 ms-5 translate-middle-y"
-            />
-            <!--end::Icon-->
 
-            <!--begin::Input-->
-            <input
-              type="text"
-              class="form-control form-control-solid px-15"
-              name="search"
-              value=""
-              placeholder="搜索"
-            />
-            <!--end::Input-->
-          </form>
           <!--end::Form-->
+          <div class="d-flex justify-content-between w-100">
+            <!--begin::Form-->
+            <form class="w-50 position-relative" autocomplete="off">
+              <!--begin::Icon-->
+              <KTIcon
+                icon-name="magnifier"
+                icon-class="fs-2 fs-lg-1 text-gray-500 position-absolute top-50 ms-5 translate-middle-y"
+              />
+              <!--end::Icon-->
+
+              <!--begin::Input-->
+              <input
+                type="text"
+                class="form-control form-control-solid px-15"
+                name="search"
+                value=""
+                placeholder="搜索"
+              />
+              <!--end::Input-->
+            </form>
+            <button class="btn btn-primary" @click="showAddFriendModal">添加好友</button>
+          </div>
         </div>
         <!--end::Card header-->
 
@@ -76,11 +80,11 @@
                     <a
                       href="#"
                       class="fs-5 fw-bold text-gray-900 text-hover-primary mb-2"
-                      @click="windowId=item;console.log(windowId);get_window_messages();"
+                      @click="windowId=item;console.log('change'+JSON.stringify(windowId));get_window_messages();"
                       >{{ item.name }}</a
                     >
                     <div class="fw-semibold text-gray-500">
-                      email:{{ item.email }}
+                      备注:{{ item.nickName }}
                     </div>
                   </div>
                   <!--end::Details-->
@@ -89,7 +93,11 @@
 
                 <!--begin::Lat seen-->
                 <div class="d-flex flex-column align-items-end ms-2">
-                  <span class="text-muted fs-7 mb-1">{{ item.time }}</span>
+                  <button
+                  class="btn btn-primary"
+                  @click="showAddSourceModal(item)"
+                  >编辑</button>
+
                 </div>
                 <!--end::Lat seen-->
               </div>
@@ -174,7 +182,7 @@
                 <a
                   href="#"
                   class="fs-4 fw-bold text-gray-900 text-hover-primary me-1 mb-2 lh-1"
-                  >{{windowId.name}}</a
+                  >{{windowId.nickName!='无'?windowId.nickName:windowId.name}}</a
                 >
 
                 <!--begin::Info-->
@@ -297,8 +305,19 @@
         </div>
         <!--end::Card footer-->
       </div>
+
       <!--end::Messenger-->
     </div>
+    <!-- 添加/编辑RSS源模态框 -->
+    <FriendModal
+      ref="sourceModal"
+      @save="saveModifyNickName"
+      @delete="deleteFriend"
+    />
+    <FriendAddModal
+      ref="addModal"
+     @add="addFriend"
+      ></FriendAddModal>
     <!--end::Content-->
   </div>
   <!--end::Layout-->
@@ -313,6 +332,11 @@ import MessageIn from "@/components/messenger-parts/MessageIn.vue";
 import MessageOut from "@/components/messenger-parts/MessageOut.vue";
 import apiService from "@/core/services/ApiService";
 import axios from "axios";
+import JwtService from "@/core/services/JwtService";
+
+import FriendModal from "@/views/chat/ChatOperateModal.vue";
+import { ElMessage, ElMessageBox } from "element-plus";
+import FriendAddModal from "@/views/chat/ChatAddModal.vue";
 
 interface KTMessage {
   type: string;
@@ -321,17 +345,24 @@ interface KTMessage {
   time: string;
   text: string;
 }
-interface ChatWindow{
+interface Friend {
   image?: string;
   name: string;
-  email: string;
+  nickName: string;
   time: string;
   color: string;
   id: string;
+  messageWindow:string;
+}
+interface  currentUser{
+  name:string;
+  userId?:string;
 }
 export default defineComponent({
   name: "private-chat",
   components: {
+    FriendAddModal,
+    FriendModal,
     MessageIn,
     MessageOut,
     Dropdown4,
@@ -340,18 +371,24 @@ export default defineComponent({
     const messagesRef = ref<null | HTMLElement>(null);
     const messagesInRef = ref<null | HTMLElement>(null);
     const messagesOutRef = ref<null | HTMLElement>(null);
-    const windowId=ref(      {
+    const sourceModal = ref<InstanceType<typeof FriendModal> | null>(null)
+    const addModal=ref<InstanceType<typeof FriendAddModal>|null>(null);
+    const modifyInitData=ref({friendId:1,
+      currentUserId:1,name:"hasaci"})
+    const windowId=ref<Friend|null>(      {
       name: "hasaci",
-      email: "10",
+      nickName: "friend1",
       time: "1 week",
       color: "danger",
-      id:"1"
+      id:"1",
+      messageWindow:"1"
     });
+    const currentUser=ref<currentUser>();
     const route = useRoute();
-    let contacts=ref<Array<ChatWindow>>([
+    let contacts=ref<Array<Friend>>([
       {
         name: "hasaci",
-        email: "10",
+        nickName: "10",
         time: "1 week",
         color: "danger",
         id:"1"
@@ -376,65 +413,64 @@ export default defineComponent({
       return fmt.replace("yyyy",d.substr(1,4)).replace("mm",d.substr(5,2)).replace("dd",d.substr(7,2)).replace(
         "hh",t.substr(1,2)).replace("nn",t.substr(3,2)).replace("ss",t.substr(5,2)).replace("yy",d.substr(3,2));
     };
-    const changeToTime=function(send_date){
-      let send_time=new Date(send_date);
-      let now_time=new Date();
 
-      // 计算时间差（毫秒）
-      let time_diff = now_time - send_time;
-
-      // 转换为天数并向下取整
-      let days_diff = Math.floor(time_diff / (1000 * 60 * 60 * 24));
-
-      return days_diff;
-    }
-    const getStaffName = async function(url, object) {
+    const getFriendInfo = async function(url, object) {
       try {
         const res = await apiService.post(url); // 使用 await 来等待异步操作
         console.log(res);
-        // object.email = res.data[0].evaluate;
-        object.email ="暂无";
-
-        object.name = res.data[0].name;
+        object.name = res.data.username;
         console.log(object);
       } catch (err) {
         console.log(err);
       }
     }
-    const handleChatWindowData = async function(records) { // 将函数声明为 async
-      let windows = [];
+    const handleFriendList = async function(records) { // 将函数声明为 async
+      let list = [];
 
       for (let i of records) { // 使用 for...of 循环更适合异步操作
         let object = {};
         console.log(i);
 
-        let begin_time = i.begin_date;
-        object.time = changeToTime(begin_time) + "天前";
+        // let begin_time = i.begin_date;
+        object.time =  "1天前";
         object.color = "danger";
         object.name = "hasaci"; // 初始值
-        object.email = "评价:10"; // 初始值
-        object.id=i.id;
-        let employee_number = i.employee_number;
-        let url = "/chat/get_service_staff/" + employee_number;
+        object.nickName = i.friendNickName? i.friendNickName:"无";
+        object.id=i.friendId;
+        object.messageWindow=i.messageWindow;
+        let queryUserId = i.friendId;
+        let url = "/users/" + queryUserId;
         console.log("url:" + url);
 
-        await getStaffName(url, object); // 使用 await 等待异步函数执行完毕
+        await getFriendInfo(url, object); // 使用 await 等待异步函数执行完毕
         console.log(JSON.stringify(object));
-        windows.push(object); // 异步操作完成后再推入 windows 数组
+        list.push(object); // 异步操作完成后再推入 windows 数组
         windowId.value=object;
+        // if(windowId.value==null){
+        //   windowId.value=object;
+        // }
+        // else{
+        //   if(windowId.value.id=object.id){
+        //     windowId.value=object;
+        //     get_window_messages();
+        //
+        //   }
+
+        // }
+
       }
 
-      contacts.value = windows; // 更新 contacts
+      contacts.value = list; // 更新 contacts
       console.log("contacts after:", JSON.stringify(contacts.value));
     };
-    const getChatWindowByUserId=function(userid){
-      let url="/chat/get_chat_window/"+userid;
+    const getFriendListByUserId=function(userid){
+      let url="/chat/get_friend_list/"+userid;
       console.log(url);
       apiService.post(url)
         .then(res=>{
           console.log(res);
           let records=res.data;
-          handleChatWindowData(records);
+          handleFriendList(records);
         })
         .catch(err=>{
           console.log(err);
@@ -455,11 +491,11 @@ export default defineComponent({
         text: newMessageText.value,
       });
       let datas={};
-      datas.sender="user";
-      datas.send_time=StrTime(new Date(),"yyyy-mm-dd hh:nn:ss");
+      datas.sender=currentUser.value?.name;//这里要改
+      datas.sendTime=StrTime(new Date(),"yyyy-mm-dd hh:nn:ss");
 
-      datas.text=newMessageText.value;
-      datas.message_id=windowId.value.id;
+      datas.message=newMessageText.value;
+      datas.windowId=windowId.value.messageWindow;
       console.log("add_message_data"+datas);
       let url="/chat/add_message"
       axios.post(url,datas)
@@ -476,44 +512,32 @@ export default defineComponent({
       }, 1);
 
       newMessageText.value = "";
-      // setTimeout(() => {
-      //   messages.value.push({
-      //     type: "in",
-      //     name: "Ja Morant",
-      //     image: getAssetPath("media/avatars/300-25.jpg"),
-      //     time: "Just now",
-      //     text: "Thank you for your awesome support!",
-      //   });
-      //
-      //   setTimeout(() => {
-      //     if (messagesRef.value) {
-      //       messagesRef.value.scrollTop = messagesRef.value.scrollHeight;
-      //     }
-      //   }, 1);
-      // }, 2000);
+
     };
     const handleMessage=function(records){
       let message=[];
       for(let record of records){
         let object={};
         console.log(record);
-        if("user"==record.sender){
+        if(windowId.value.name!=record.sender){
           object.type="out";
           object.name="you"
+          object.image=getAssetPath("media/avatars/300-1.jpg");
         }
         else{
           object.type="in";
+          object.image=getAssetPath("media/avatars/300-25.jpg");
           object.name=windowId.value.name;
         }
-        object.image=getAssetPath("media/avatars/300-25.jpg");
-        object.time=record.send_time;
+
+        object.time=record.sendTime;
         object.text=record.message;
         message.push(object);
       }
       messages.value=message;
     }
     const get_window_messages=function(){
-      let url="/chat/get_window_message/"+windowId.value.id;
+      let url="/chat/get_window_message/"+windowId.value.messageWindow;
       axios.get(url)
         .then(res=>{
           console.log(res);
@@ -527,12 +551,117 @@ export default defineComponent({
     const isGroupChat = computed(() => {
       return route.path.indexOf("/group-chat") !== -1;
     });
+    const showAddSourceModal = (item) => {
+      let obj={};
 
+      obj.friendId=item.id;
+      obj.name=item.nickName;
+      obj.currentUserId=currentUser.value.userId;
+      console.log("obj"+JSON.stringify(obj));
+      sourceModal.value?.show(obj)
+    }
     //执行块
-    getChatWindowByUserId("1");
-    get_window_messages();
-    console.log("contacts"+JSON.stringify(contacts.value[0]));
+    const getuserInfo = async function(userId) {
+      try {
+        let url="/users/"+userId;
+        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        console.log(res);
+        let obj={};
+        obj.name=res.data.username;
+        obj.userId=userId;
+        currentUser.value=obj;
+        console.log(currentUser.value);
+        // currentUser.value=res.data.name;
+
+
+      } catch (err) {
+        console.log(err);
+      }
+    }
+    const saveModifyNickName=(sourceData)=>{
+      console.log("nick"+JSON.stringify(sourceData));
+      let url="/chat/modify_nickName"
+      let data={};
+      data.userId=currentUser.value?.userId;
+      data.friendId=sourceData.friendId;
+      data.friendNickName=sourceData.name;
+      console.log(data);
+      apiService.post(url,data)
+        .then(res=>{
+          console.log(res.data);
+          getFriendListByUserId(JwtService.getToken());
+          ElMessage.success("更新成功!");
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+
+    }
+    const deleteFriend = (sourceData) => {
+      // 弹出确认对话框
+      ElMessageBox.confirm(
+        '确认删除好友？', // 提示消息
+        '删除好友？', // 标题
+        {
+          confirmButtonText: '删除', // 确认按钮文字
+          cancelButtonText: '取消', // 取消按钮文字
+          type: 'warning', // 设置对话框类型，警告类型
+        }
+      )
+        .then(() => {
+          // 用户点击确认，执行删除操作
+          let url = "chat/delete_friend";
+          let data = {
+            userId: currentUser.value?.userId,
+            friendId: sourceData.friendId,
+          };
+
+          console.log("delete", data);
+
+          apiService
+            .post(url, data)
+            .then((res) => {
+              console.log(res.data);
+              getFriendListByUserId(JwtService.getToken());
+              ElMessage.success("Friend deleted successfully!");
+            })
+            .catch((err) => {
+              console.log(err);
+              ElMessage.error("Failed to delete friend.");
+            });
+        })
+        .catch(() => {
+          // 用户点击取消
+          console.log("Delete action was canceled.");
+          ElMessage.info("Delete action was canceled.");
+        });
+    };
+    const showAddFriendModal=()=>{
+      addModal.value?.show();
+    }
+    const  addFriend=(sourceData)=>{
+      console.log(sourceData);
+      let url="/chat/add_friend";
+      let data={};
+      data.userId=currentUser.value?.userId;
+      data.friendId=sourceData.addUserId;
+      apiService.post(url,data)
+        .then(res=>{
+          console.log(res);
+          ElMessage.success("添加成功!");
+        })
+        .catch(err=>{
+          console.log(err);
+        })
+    }
+    getuserInfo(JwtService.getToken());
+    //
+    getFriendListByUserId(JwtService.getToken());//这里需要根据窗口来改
+
+    // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {
+      sourceModal,
+      addModal,
       windowId,
       messages,
       messagesRef,
@@ -542,8 +671,14 @@ export default defineComponent({
       messagesOutRef,
       contacts,
       isGroupChat,
+      modifyInitData,
       getAssetPath,
       get_window_messages,
+      showAddSourceModal,
+      saveModifyNickName,
+      deleteFriend,
+      showAddFriendModal,
+      addFriend,
     };
   },
 });

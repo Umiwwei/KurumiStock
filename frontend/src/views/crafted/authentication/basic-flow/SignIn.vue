@@ -222,7 +222,7 @@ export default defineComponent({
           },
         }).then(() => {
           // Go to page after successfully login
-          router.push({ name: "dashboard" });
+          router.push({ name: "financial-table" });
         });
       } else {
         Swal.fire({

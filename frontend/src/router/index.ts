@@ -132,18 +132,21 @@ const routes: Array<RouteRecordRaw> = [
 
       // 聊天模块
       {
-        path: "/chat",
-        name: "chat",
-        redirect: "/chat/main",
-        meta: { pageTitle: "聊天", breadcrumbs: ["聊天"] },
-        children: [
-          {
-            path: "main",
-            name: "chat-main",
-            component: () => import("@/views/chat/Chat.vue"),
-            meta: { pageTitle: "聊天界面", breadcrumbs: ["聊天", "主界面"] },
-          },
-        ],
+        path:"/chat/chat",
+        name:"financial-chat",
+        component:()=>import("@/views/chat/Chat.vue"),
+        meta:{
+          pageTitle: "聊天界面", breadcrumbs: ["聊天", "主界面"]
+        }
+      },
+      {
+        path:"/chat/friendCheck",
+        name:"financial-chat-check",
+        component:()=>import("@/views/chat/ChatFriendCheck.vue"),
+        meta:{
+          pageTitle: "好友申请界面",
+          breadcrumbs: ["HASACI","金融交易子模块"],
+        }
       },
 
       // 论坛模块
