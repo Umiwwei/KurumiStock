@@ -1,13 +1,13 @@
 package com.xinwei.kurumistock.model;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AllArgsConstructor;
 import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.Date;
 
 
+@AllArgsConstructor
 @Data
 public class UserPosition {
     private Integer positionId;
