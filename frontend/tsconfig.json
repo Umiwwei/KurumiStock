@@ -4,6 +4,7 @@
   "compilerOptions": {
     "lib": ["es2017"],
     "ignoreDeprecations": "5.0",
+    "allowJs": true,
     "noImplicitAny": false,
     "baseUrl": ".",
     "paths": {
