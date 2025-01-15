@@ -214,13 +214,13 @@ const MainMenuConfig: Array<MenuItem> = [
         sub: [
           {
             heading: "个人资料",
-            route: "/account/profile/overview",
+            route: "/tools/users",
             keenthemesIcon: "profile-circle",
             bootstrapIcon: "bi-person-badge",
           },
           {
             heading: "账户设置",
-            route: "/account/settings",
+            route: "/tools/usermanage",
             keenthemesIcon: "setting-2",
             bootstrapIcon: "bi-gear",
           },
