@@ -177,6 +177,7 @@
 import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
 import { useAuthStore} from "@/stores/auth";
+import JwtService from "@/core/services/JwtService";
 
 export default defineComponent({
   name: "FeedbackManagement",
@@ -194,7 +195,7 @@ export default defineComponent({
     const showModal = ref(false);
     const feedbackToEdit = ref<any>(null);  // 存储当前编辑的反馈
     // 模拟用户ID
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
 
     // 在组件挂载后获取反馈数据
     onMounted(() => {
@@ -202,7 +203,7 @@ export default defineComponent({
     });
 
     // 获取反馈数据
-    const fetchFeedbacks = async (userId: number) => {
+    const fetchFeedbacks = async (userId: string | null) => {
       try {
         const response = await axios.get(`http://localhost:8080/api/feedback/user/${userId}`);
         feedbackList.value = response.data;

@@ -2,6 +2,7 @@
 import { defineComponent } from 'vue';
 import TradeRecordManagementWidget from '@/components/widgets/charts/TradeRecordManagementWidget.vue'; // 引入交易记录插件
 import { useAuthStore } from "@/stores/auth";
+import JwtService from "@/core/services/JwtService";
 export default defineComponent({
   name: 'TradeRecordManagement',
   components: {
@@ -9,7 +10,7 @@ export default defineComponent({
   },
 
   data() {
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
 
     return {
       userId: userId, // 登录用户的 ID

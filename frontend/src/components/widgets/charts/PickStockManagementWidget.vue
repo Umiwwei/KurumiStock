@@ -155,6 +155,7 @@
 import {defineComponent, ref, onMounted, onBeforeUnmount, computed} from "vue";
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth";
+import JwtService from "@/core/services/JwtService";
 
 export default defineComponent({
   name: "PickStockManagement",
@@ -175,7 +176,7 @@ export default defineComponent({
     const stockToEdit = ref<any>(null); // 存储当前编辑的股票
 
     // 用户ID，从登录信息中获取
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
 
     let intervalId: ReturnType<typeof setInterval> | null = null;
     const stopFetchingStockPrice = () => {
@@ -199,7 +200,7 @@ export default defineComponent({
     });
 
     // 获取自选股票数据
-    const fetchPickStocks = async (userId: number) => {
+    const fetchPickStocks = async (userId: string | null) => {
       try {
         const response = await axios.get(`http://localhost:8080/api/user_pick_stock/user/${userId}`);
         pickStocks.value = response.data;

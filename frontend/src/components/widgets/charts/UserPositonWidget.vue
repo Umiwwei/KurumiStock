@@ -117,6 +117,7 @@ import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth";
 import type { FinancialWidget3Instance } from "@/views/crafted/finance/Table.vue";
+import JwtService from "@/core/services/JwtService";
 export default defineComponent({
   name: "PositionManagement",
   props: {
@@ -133,10 +134,7 @@ export default defineComponent({
     const currentPage = ref<number>(1); // 当前页
     const itemsPerPage = ref<number>(8); // 每页显示的项目数
 
-
-
-    // 模拟用户ID，实际情况下可以从登录信息中获取
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
 
     // 在组件挂载后获取持仓数据
     onMounted(() => {
@@ -144,7 +142,7 @@ export default defineComponent({
     });
 
     // 获取持仓数据
-    const fetchPositions = async (userId: number) => {
+    const fetchPositions = async (userId: string | null) => {
       try {
         const response = await axios.get(`http://localhost:8080/api/user_positions/user/${userId}`);
         positions.value = response.data;

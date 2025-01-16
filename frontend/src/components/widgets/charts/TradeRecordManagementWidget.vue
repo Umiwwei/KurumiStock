@@ -125,6 +125,7 @@
 import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth";
+import JwtService from "@/core/services/JwtService";
 
 export default defineComponent({
   name: "TradeHistoryManagement",
@@ -143,7 +144,7 @@ export default defineComponent({
     const sortOrder = ref<string>("asc");
 
     // 获取用户ID
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
 
     // 在组件挂载后获取交易记录数据
     onMounted(() => {
@@ -151,7 +152,7 @@ export default defineComponent({
     });
 
     // 获取交易记录数据
-    const fetchTradeRecords = async (userId: number) => {
+    const fetchTradeRecords = async (userId: string | null) => {
       try {
         const response = await axios.get(`http://localhost:8080/api/trade-records/user/${userId}`);
 

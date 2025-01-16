@@ -112,6 +112,7 @@
 import { defineComponent, ref, onMounted, computed } from "vue";
 import axios from "axios";
 import { useAuthStore } from "@/stores/auth";
+import JwtService from "@/core/services/JwtService";
 
 export default defineComponent({
   name: "PendingOrderManagement",
@@ -125,7 +126,7 @@ export default defineComponent({
     const itemsPerPage = ref<number>(8); // 每页显示的项目数
 
     // 模拟用户ID，实际情况下可以从登录信息中获取
-    const userId = useAuthStore().user.user_id;
+    const userId = JwtService.getToken();
 
     // 在组件挂载后获取挂单数据
     onMounted(() => {
@@ -133,7 +134,7 @@ export default defineComponent({
     });
 
     // 获取挂单数据
-    const fetchOrders = async (userId: number) => {
+    const fetchOrders = async (userId: string | null) => {
       try {
         const response = await axios.get(`http://localhost:8080/api/pending-orders/user/${userId}`);
         orders.value = response.data;
