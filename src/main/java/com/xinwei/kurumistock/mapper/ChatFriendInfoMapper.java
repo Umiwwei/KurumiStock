@@ -18,7 +18,7 @@ public interface ChatFriendInfoMapper extends BaseMapper<ChatFriendInfo> {
     public int deleteFriendInfo(int friendId, int userId);
     @Insert("insert into friend_window_info(friendId, userId, messageWindow) values (#{friendId}, #{userId}, #{messageWindow})")
     public int makeFriend(int userId, int friendId,int messageWindow);
-    @Select("select max(messageWindow) from friend_window_info")
+    @Select("select coalesce(max(messageWindow), 0) from friend_window_info")
     public Integer getMaxWindow();
 
 }

@@ -7,8 +7,8 @@ import lombok.Data;
 @TableName("friend_window_message")
 @Data
 public class ChatMessage {
-    @TableId(type = IdType.AUTO)
     private int windowId;
+    @TableId(value = "id", type = IdType.AUTO)
     private int Id;
     private String sender;
     private String message;

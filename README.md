@@ -39,6 +39,30 @@ A stock simullator .
 |             | todo管理系统，像是之前的作业               |
 | 驾驶舱         | 每个人做自己part的驾驶舱，对自己part的数据进行可视化 |
 
+# 本地运行
+
+原数据库已丢失，`db/` 下的脚本会根据代码重建表结构并写入演示数据。
+
+**环境要求**：JDK 17+、Maven、MySQL 8、Node.js 18+、Python 3
+
+```bash
+# 1. 初始化数据库（建库建表、创建账号 kurumi/kurumi、写入演示数据，可重复执行）
+./db/init.sh                       # 默认用 mysql -u root 连接，可用 MYSQL="mysql -u root -pxxx" 覆盖
+
+# 2. 启动后端（http://localhost:8080）
+./mvnw spring-boot:run             # 数据库连接可用 DB_URL / DB_USERNAME / DB_PASSWORD 环境变量覆盖
+
+# 3. 启动前端（http://localhost:5173）
+cd frontend && npm ci && npm run dev
+```
+
+演示账号：`demo@kurumi.local` / `demo123`（普通用户），`admin@kurumi.local` / `admin123`（管理员）。
+
+说明：
+- 股票基础信息来自 `frontend/src/assets/stock.json`；行情数据是 `db/gen_seed.py` 随机生成的模拟数据，
+  只有 000001、600519、000858、601318、300750、600036、002594、688018 这几只有行情。
+- 新闻情感分析依赖的 `localhost:5000/analyze` 服务、AI 客服、必盈实时行情等外部接口不在本仓库中，相关功能不可用。
+
 # 项目结构
 ```
 Kurumistock/

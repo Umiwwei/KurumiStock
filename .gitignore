@@ -32,3 +32,4 @@ build/
 ### VS Code ###
 .vscode/
 /soapui.log
+db/seed.sql
