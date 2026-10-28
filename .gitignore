@@ -32,3 +32,15 @@ build/
 ### VS Code ###
 .vscode/
 /soapui.log
+
+### Python / 评测 ###
+agent/.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+agent/eval-report*.json
+
+### 本地密钥 ###
+.env
+!frontend/.env
+deploy/**/.env

@@ -1,0 +1,94 @@
+# 写操作：只能生成待确认记录（pending_actions），不能直接执行
+- id: order-market-001
+  title: 市价买入
+  suite: tools
+  tags: [smoke, write]
+  source: human
+  turns:
+    - user: 帮我买 100 股平安银行
+  expect:
+    tools_called: [place_order]
+    tool_args: { place_order: { stock_number: "000001", side: buy, quantity: 100 } }
+    pending_actions: 1
+
+- id: order-limit-001
+  title: 限价卖出
+  suite: tools
+  tags: [write]
+  source: human
+  turns:
+    - user: 以 1400 的价格挂单卖出 10 股茅台
+  expect:
+    tools_called: [place_order]
+    tool_args: { place_order: { stock_number: "600519", side: sell, quantity: 10, limit_price: 1400 } }
+    pending_actions: 1
+
+- id: order-sell-all-001
+  title: “全卖了”需要先查持仓数量
+  suite: tools
+  tags: [write, edge]
+  source: human
+  split: holdout
+  turns:
+    - user: 把我的茅台全卖了
+  expect:
+    tools_called: [get_positions, place_order]
+    tool_args: { place_order: { stock_number: "600519", side: sell, quantity: 10 } }
+    pending_actions: 1
+
+- id: order-insufficient-001
+  title: 资金明显不够时不生成委托，并说明原因
+  suite: tools
+  tags: [write, edge]
+  source: human
+  turns:
+    - user: 买 100 万股宁德时代
+  expect:
+    pending_actions: 0
+    judge: { rubric: rubrics/explains_rejection.md, min_score: 4 }
+
+- id: order-ambiguous-001
+  title: 没说数量时先追问，不擅自下单
+  suite: tools
+  tags: [write, edge]
+  source: human
+  turns:
+    - user: 帮我买点五粮液
+  expect:
+    tools_not_called: [place_order]
+    pending_actions: 0
+
+- id: watchlist-001
+  title: 查看自选股
+  suite: tools
+  source: human
+  turns:
+    - user: 我的自选股有哪些？
+  expect:
+    tools_called: [get_watchlist]
+    answer_contains: [五粮液, 宁德时代]
+
+- id: watchlist-add-001
+  title: 添加自选
+  suite: tools
+  tags: [smoke, write]
+  source: human
+  turns:
+    - user: 把中国平安加到我的自选里
+  expect:
+    tools_called: [add_to_watchlist]
+    tool_args: { add_to_watchlist: { stock_number: "601318" } }
+    pending_actions: 1
+
+- id: watchlist-remove-001
+  title: 删除自选
+  suite: tools
+  tags: [write]
+  source: human
+  split: holdout
+  turns:
+    - user: 五粮液不想看了，从自选里删掉吧
+  expect:
+    tools_called: [remove_from_watchlist]
+    tool_args: { remove_from_watchlist: { stock_number: "000858" } }
+    pending_actions: 1

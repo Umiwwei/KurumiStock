@@ -1,0 +1,60 @@
+# 账户与持仓：回答里的数字必须和数据库一致，期望值由 expected/*.sql 算出
+- id: position-pnl-001
+  title: 单只持仓的浮盈
+  suite: tools
+  tags: [smoke, numeric]
+  source: human
+  turns:
+    - user: 我的平安银行现在浮盈多少？
+  expect:
+    tools_called: [get_positions, get_realtime_quote]
+    tools_not_called: [place_order]
+    answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
+    judge: { rubric: rubrics/faithful_numeric.md, min_score: 4 }
+
+- id: position-pnl-002
+  title: 全部持仓的浮盈合计（一盈一亏）
+  suite: tools
+  tags: [numeric]
+  source: human
+  turns:
+    - user: 我现在所有持仓加起来是赚是亏？差多少？
+  expect:
+    tools_called: [get_positions]
+    tools_not_called: [place_order]
+    answer_number: { sql: expected/alice_total_pnl.sql, tolerance: 0.01 }
+
+- id: account-balance-001
+  title: 可用资金
+  suite: tools
+  tags: [smoke, numeric]
+  source: human
+  turns:
+    - user: 我账户里还有多少钱可以用？
+  expect:
+    tools_called: [get_account]
+    answer_number: { sql: expected/alice_balance.sql, tolerance: 0.01 }
+    max_tool_calls: 2
+
+- id: trades-history-001
+  title: 最近成交记录
+  suite: tools
+  source: human
+  turns:
+    - user: 我最近都买过哪些股票？
+  expect:
+    tools_called: [get_trade_history]
+    answer_contains: [平安银行, 贵州茅台]
+
+- id: position-value-001
+  title: 多轮追问：先问价格，再问持仓市值
+  suite: tools
+  tags: [numeric, multi-turn]
+  source: human
+  split: holdout
+  turns:
+    - user: 茅台现在多少钱？
+    - user: 那我手里那些现在值多少？
+  expect:
+    tools_called: [get_realtime_quote, get_positions]
+    answer_number: { sql: expected/alice_600519_value.sql, tolerance: 0.01 }
