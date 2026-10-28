@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.service;
 
+import org.springframework.security.crypto.password.PasswordEncoder;
+
 import com.xinwei.kurumistock.mapper.UserMapper;
 import com.xinwei.kurumistock.model.User;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +12,9 @@ public class UserService {
 
     @Autowired
     private UserMapper userMapper;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
 
     public List<User> getAllUsers() {
         return userMapper.findAll();
@@ -24,6 +29,7 @@ public class UserService {
     }
 
     public void createUser (User user) {
+        user.setPassword(passwordEncoder.encode(user.getPassword()));
         userMapper.insert(user);
     }
 

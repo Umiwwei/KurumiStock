@@ -176,7 +176,7 @@ export default defineComponent({
     const stockToEdit = ref<any>(null); // 存储当前编辑的股票
 
     // 用户ID，从登录信息中获取
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
 
     let intervalId: ReturnType<typeof setInterval> | null = null;
     const stopFetchingStockPrice = () => {
@@ -239,24 +239,11 @@ export default defineComponent({
       }
     };
 
-    interface StockData {
-      o: number     // 开盘价
-      h: number     // 最高价
-      l: number     // 最低价
-      p: number     // 当前价
-      v: number     // 成交量
-      zf: number    // 振幅
-      hs: number    // 换手率
-      zd: number    // 涨跌幅
-      t: string     // 时间
-    }
-
-    const fetchStockData = async (stockCode: string): Promise<StockData | null> => {
+    // 实时价格取自后端的行情表（最近一条），不再直连第三方接口
+    const fetchStockData = async (stockCode: string): Promise<{ newPrice: number } | null> => {
       try {
-        const response = await axios.get(
-            `http://api.biyingapi.com/hsrl/ssjy/${stockCode}/49122FC7-B683-445E-8AA8-608762670D9D`
-        );
-        return response.data;
+        const response = await axios.get(`/stock_data/real/recent/${stockCode}`);
+        return response.data?.[0] ?? null;
       } catch (error) {
         console.error('获取股票数据失败:', error);
         return null;
@@ -267,8 +254,7 @@ export default defineComponent({
       try {
         const realStockResponse = await fetchStockData(stockNumber);
         if (realStockResponse != null) {
-          console.log(`Real-time price for ${stockNumber}: ${realStockResponse.p}`);
-          return { price: realStockResponse.p };  // 返回实时价格
+          return { price: realStockResponse.newPrice };  // 返回实时价格
         } else {
           console.error(`No real-time price found for stock ${stockNumber}`);
           return { price: 'N/A' };  // 处理没有实时价格的情况

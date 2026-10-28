@@ -15,4 +15,7 @@ public interface UserMapper extends BaseMapper<User> {
     public int insert(User user);
     @Select("SELECT * FROM users where email=#{email}")
     User findByEmail(String email);
+
+    @Select("SELECT * FROM users WHERE username = #{username}")
+    User findByUsername(String username);
 }

@@ -39,8 +39,9 @@ public class TradeOrderService {
 
     public void handleMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal currentPrice) {
         TradeOrder order = createMarketOrder(userId, symbol, quantity, side, currentPrice);
-        Integer orderId = tradeOrderMapper.insert(order);
-        executeMarketOrder(orderId);
+        // insert 返回的是影响行数，订单 ID 由 useGeneratedKeys 回填到 order 上
+        tradeOrderMapper.insert(order);
+        executeMarketOrder(order.getOrderId());
 
         // 创建交易记录
         TradeRecord tradeRecord = new TradeRecord();
@@ -59,7 +60,6 @@ public class TradeOrderService {
         tradeRecord.setStatus("EXECUTED");
 
         tradeRecordService.createTradeRecord(tradeRecord);
-        int tradeId = tradeRecordMapper.insertTradeRecord(tradeRecord);
 
         // 只有在买入时才添加到持仓管理中
         if (side == Side.BUY) {
@@ -86,7 +86,7 @@ public class TradeOrderService {
 
     public void handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal currentPrice, BigDecimal price) {
         TradeOrder order = createLimitOrder(userId, symbol, quantity, side, currentPrice, price);
-        Integer orderId = tradeOrderMapper.insert(order);
+        tradeOrderMapper.insert(order);
 
         // 创建挂单记录
         PendingOrder pendingOrder = new PendingOrder();

@@ -144,7 +144,7 @@ export default defineComponent({
     const sortOrder = ref<string>("asc");
 
     // 获取用户ID
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
 
     // 在组件挂载后获取交易记录数据
     onMounted(() => {

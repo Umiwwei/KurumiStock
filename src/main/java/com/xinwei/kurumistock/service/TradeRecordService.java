@@ -31,8 +31,8 @@ public class TradeRecordService {
     }
 
     // 删除交易记录
-    public void deleteTradeRecord(Integer tradeId) {
-        tradeRecordMapper.deleteTradeRecord(tradeId);
+    public void deleteTradeRecord(Integer tradeId, Integer ownerId) {
+        tradeRecordMapper.deleteTradeRecord(tradeId, ownerId);
     }
 
     // 获取用户的所有交易记录
@@ -43,9 +43,6 @@ public class TradeRecordService {
     // 获取单个交易记录
     public TradeRecord getTradeRecordById(Integer tradeId) {
         return tradeRecordMapper.findTradeRecordById(tradeId);
-    }
-    public TradeRecord getTradeRecordByOrderId(Integer orderId) {
-        return tradeRecordMapper.findTradeRecordByOrderId(orderId);
     }
 
     public byte[] exportTradeRecords(List<TradeRecord> tradeRecords) {

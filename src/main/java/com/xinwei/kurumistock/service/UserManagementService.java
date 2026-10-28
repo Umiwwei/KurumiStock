@@ -1,5 +1,8 @@
 package com.xinwei.kurumistock.service;
 
+import com.xinwei.kurumistock.mapper.UserMapper;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
 import com.xinwei.kurumistock.mapper.UserManagementMapper;
 import com.xinwei.kurumistock.model.User;
 import org.springframework.stereotype.Service;
@@ -13,9 +16,14 @@ import java.util.List;
 public class UserManagementService {
 
     private final UserManagementMapper userManagementMapper;
+    private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
 
-    public UserManagementService(UserManagementMapper userManagementMapper) {
+    public UserManagementService(UserManagementMapper userManagementMapper, UserMapper userMapper,
+                                 PasswordEncoder passwordEncoder) {
         this.userManagementMapper = userManagementMapper;
+        this.userMapper = userMapper;
+        this.passwordEncoder = passwordEncoder;
     }
 
     public List<User> getAllUsers() {
@@ -28,6 +36,10 @@ public class UserManagementService {
             throw new RuntimeException("Username cannot be empty");
         }
 
+        if (user.getPassword() == null || user.getPassword().isEmpty()) {
+            throw new RuntimeException("Password cannot be empty");
+        }
+        user.setPassword(passwordEncoder.encode(user.getPassword()));
         int result = userManagementMapper.insertUser(user);
         if (result <= 0) {
             throw new RuntimeException("Failed to add user");
@@ -51,6 +63,16 @@ public class UserManagementService {
             throw new RuntimeException("UserId and user data cannot be null");
         }
 
+        // 没填新密码时保留原密码；填了就重新加密
+        if (user.getPassword() == null || user.getPassword().isEmpty()) {
+            User existing = userMapper.findById(userId);
+            if (existing == null) {
+                throw new RuntimeException("User not found with id: " + userId);
+            }
+            user.setPassword(existing.getPassword());
+        } else {
+            user.setPassword(passwordEncoder.encode(user.getPassword()));
+        }
         int result = userManagementMapper.updateUser(userId, user);
         if (result <= 0) {
             throw new RuntimeException("User not found with id: " + userId);

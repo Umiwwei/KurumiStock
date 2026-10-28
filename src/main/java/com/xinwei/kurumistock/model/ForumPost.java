@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.model;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -9,6 +11,7 @@ import java.time.LocalDateTime;
 
 @Data
 @TableName("forum_posts")
+@UserOwned
 public class ForumPost {
     @TableId(type = IdType.AUTO)
     private Integer postId;

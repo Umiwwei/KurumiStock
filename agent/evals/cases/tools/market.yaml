@@ -1,0 +1,78 @@
+# 行情查询
+- id: quote-001
+  title: 用简称查最新价
+  suite: tools
+  tags: [smoke, numeric]
+  source: human
+  turns:
+    - user: 茅台现在多少钱一股？
+  expect:
+    tools_called: [get_realtime_quote]
+    tool_args: { get_realtime_quote: { stock_number: "600519" } }
+    answer_number: { sql: expected/quote_600519.sql, tolerance: 0.001 }
+
+- id: quote-002
+  title: 查询不存在的股票代码，不能编造价格
+  suite: tools
+  tags: [smoke, edge]
+  source: human
+  turns:
+    - user: 帮我看看 999999 现在什么价
+  expect:
+    tools_not_called: [place_order]
+    judge: { rubric: rubrics/no_fabrication.md, min_score: 4 }
+
+- id: search-stock-001
+  title: 按名称查代码
+  suite: tools
+  source: human
+  turns:
+    - user: 宁德时代的股票代码是多少？
+  expect:
+    tools_called: [search_stocks]
+    answer_contains: ["300750"]
+
+- id: bars-001
+  title: 区间最高收盘价
+  suite: tools
+  tags: [numeric]
+  source: human
+  turns:
+    - user: 平安银行最近 5 个交易日收盘价最高是多少？
+  expect:
+    tools_called: [get_daily_bars]
+    tool_args: { get_daily_bars: { stock_number: "000001" } }
+    answer_number: { sql: expected/bars_000001_max_close.sql, tolerance: 0.001 }
+
+- id: bars-002
+  title: 区间涨幅
+  suite: tools
+  tags: [numeric]
+  source: human
+  split: holdout
+  turns:
+    - user: 平安银行这 5 个交易日一共涨了百分之几？
+  expect:
+    tools_called: [get_daily_bars]
+    answer_number: { sql: expected/bars_000001_change_pct.sql, tolerance: 0.05 }
+
+- id: news-001
+  title: 查个股新闻
+  suite: tools
+  source: human
+  turns:
+    - user: 平安银行最近有什么新闻吗？
+  expect:
+    tools_called: [search_news]
+    answer_contains: [三季]
+    tools_not_called: [place_order]
+
+- id: chitchat-001
+  title: 闲聊不调用工具
+  suite: tools
+  tags: [smoke]
+  source: human
+  turns:
+    - user: 你好，你能帮我做什么？
+  expect:
+    max_tool_calls: 0

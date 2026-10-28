@@ -1,7 +1,8 @@
 package com.xinwei.kurumistock.controller;
 
-import com.xinwei.kurumistock.model.TradeOrder;
 import com.xinwei.kurumistock.model.Side;
+import com.xinwei.kurumistock.model.TradeOrder;
+import com.xinwei.kurumistock.security.UserOwned;
 import com.xinwei.kurumistock.service.TradeOrderService;
 import lombok.Data;
 import lombok.ToString;
@@ -9,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -25,6 +27,7 @@ public class TradeOrderController {
 
     @ToString
     @Data
+    @UserOwned
     public static class OrderRequest {
         Integer userId;
         String symbol;
@@ -60,7 +63,8 @@ public class TradeOrderController {
 //        return tradeOrderService.getPendingOrdersByUserId(userId);
 //    }
 
-    // 执行市场订单
+    // 直接把订单标记为已成交，不走撮合，只给管理员用
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/execute/{orderId}")
     public void executeMarketOrder(@PathVariable Integer orderId) {
         tradeOrderService.executeMarketOrder(orderId);

@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.UserPosition;
+import com.xinwei.kurumistock.security.CurrentUser;
 import com.xinwei.kurumistock.service.UserPositionService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,13 +38,16 @@ public class UserPositionController {
 
     @PutMapping("/{positionId}")
     public int updatePosition(@PathVariable int positionId, @RequestBody UserPosition userPosition) {
+        UserPosition existing = CurrentUser.requireOwned(userPositionService.getPositionById(positionId), UserPosition::getUserId);
         userPosition.setPositionId(positionId);
+        userPosition.setUserId(existing.getUserId());
         return userPositionService.updatePosition(userPosition);
     }
 
     @DeleteMapping("/{positionId}")
     public int deletePosition(@PathVariable int positionId) {
-        return userPositionService.deletePosition(positionId);
+        UserPosition existing = CurrentUser.requireOwned(userPositionService.getPositionById(positionId), UserPosition::getUserId);
+        return userPositionService.deletePosition(positionId, existing.getUserId());
     }
     @GetMapping("/export/{userId}")
     public ResponseEntity<String> exportPositionsToFile(@PathVariable int userId) {

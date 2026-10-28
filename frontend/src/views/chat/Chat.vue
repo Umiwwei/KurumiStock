@@ -416,7 +416,7 @@ export default defineComponent({
 
     const getFriendInfo = async function(url, object) {
       try {
-        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        const res = await apiService.query(url, {}); // 使用 await 来等待异步操作
         console.log(res);
         object.name = res.data.username;
         console.log(object);
@@ -439,7 +439,7 @@ export default defineComponent({
         object.id=i.friendId;
         object.messageWindow=i.messageWindow;
         let queryUserId = i.friendId;
-        let url = "/users/" + queryUserId;
+        let url = "/profiles/" + queryUserId;
         console.log("url:" + url);
 
         await getFriendInfo(url, object); // 使用 await 等待异步函数执行完毕
@@ -563,8 +563,8 @@ export default defineComponent({
     //执行块
     const getuserInfo = async function(userId) {
       try {
-        let url="/users/"+userId;
-        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        let url="/profiles/"+userId;
+        const res = await apiService.query(url, {}); // 使用 await 来等待异步操作
         console.log(res);
         let obj={};
         obj.name=res.data.username;
@@ -589,7 +589,7 @@ export default defineComponent({
       apiService.post(url,data)
         .then(res=>{
           console.log(res.data);
-          getFriendListByUserId(JwtService.getToken());
+          getFriendListByUserId(JwtService.getUserId());
           ElMessage.success("更新成功!");
         })
         .catch(err=>{
@@ -622,7 +622,7 @@ export default defineComponent({
             .post(url, data)
             .then((res) => {
               console.log(res.data);
-              getFriendListByUserId(JwtService.getToken());
+              getFriendListByUserId(JwtService.getUserId());
               ElMessage.success("Friend deleted successfully!");
             })
             .catch((err) => {
@@ -654,9 +654,9 @@ export default defineComponent({
           console.log(err);
         })
     }
-    getuserInfo(JwtService.getToken());
+    getuserInfo(JwtService.getUserId());
     //
-    getFriendListByUserId(JwtService.getToken());//这里需要根据窗口来改
+    getFriendListByUserId(JwtService.getUserId());//这里需要根据窗口来改
 
     // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {

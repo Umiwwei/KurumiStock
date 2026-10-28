@@ -89,7 +89,7 @@ export default defineComponent({
     const totalAssets = ref(0); // 总资产
     const accountBalance = ref(0); // 账户余额
     const authStore = useAuthStore(); // 获取用户状态
-    const userId = authStore.user.api_token; // 获取当前用户ID（登录接口把 userId 放在 api_token 中）
+    const userId = authStore.user.user_id; // 获取当前用户ID
 
     // 从后端 API 获取用户资产数据
     const fetchUserAssets = async (userId:number) => {

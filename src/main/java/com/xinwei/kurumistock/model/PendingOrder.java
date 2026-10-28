@@ -1,8 +1,11 @@
 package com.xinwei.kurumistock.model;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+@UserOwned
 public class PendingOrder {
     private Integer pendingOrderId; // 挂单唯一标识
     private Integer userId;         // 用户ID

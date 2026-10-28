@@ -18,7 +18,6 @@ export const useAuthStore = defineStore("auth", () => {
   const isAuthenticated = ref(!!JwtService.getToken());
 
   function setAuth(authUser: User) {
-    console.log(authUser);
     saveUser(authUser);
     isAuthenticated.value = true;
     user.value = authUser;
@@ -47,13 +46,12 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   function login(credentials: User) {
-    console.log("credentials" + JSON.stringify(credentials));
     return ApiService.post("/login", credentials)
       .then(({ data }) => {
         setAuth(data);
       })
       .catch(({ response }) => {
-        setError(response.data.errors);
+        setError({ login: response?.data?.message || "邮箱或密码错误" });
       });
   }
 
@@ -62,12 +60,12 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   function register(credentials: User) {
-    return ApiService.post("register", credentials)
+    return ApiService.post("/register", credentials)
       .then(({ data }) => {
         setAuth(data);
       })
       .catch(({ response }) => {
-        setError(response.data.errors);
+        setError({ register: response?.data?.message || "注册失败" });
       });
   }
 
@@ -84,13 +82,14 @@ export const useAuthStore = defineStore("auth", () => {
   function verifyAuth() {
     if (JwtService.getToken()) {
       ApiService.setHeader();
-      ApiService.post("verify_token", { api_token: JwtService.getToken() })
+      ApiService.post("/verify_token", {})
         .then(({ data }) => {
           setAuth(data);
         })
         .catch(({ response }) => {
-          setError(response.data.errors);
-          purgeAuth();
+          if (response?.status === 401) {
+            purgeAuth();
+          }
         });
     } else {
       purgeAuth();

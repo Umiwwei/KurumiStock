@@ -35,11 +35,11 @@ public interface UserPositionMapper {
     int insertPosition(UserPosition userPosition);
 
     @Update("UPDATE user_positions SET symbol = #{symbol}, quantity = #{quantity}, entry_price = #{entryPrice}, entry_time = #{entryTime}, " +
-            "status = #{status} WHERE position_id = #{positionId}")
+            "status = #{status} WHERE position_id = #{positionId} AND user_id = #{userId}")
     int updatePosition(UserPosition userPosition);
 
-    @Delete("DELETE FROM user_positions WHERE position_id = #{positionId}")
-    int deletePosition(int positionId);
+    @Delete("DELETE FROM user_positions WHERE position_id = #{positionId} AND user_id = #{userId}")
+    int deletePosition(@Param("positionId") int positionId, @Param("userId") int userId);
 
     // 获取用户的某个股票的持仓
     @Select("SELECT * FROM user_positions WHERE user_id = #{userId} AND symbol = #{stockNumber}")

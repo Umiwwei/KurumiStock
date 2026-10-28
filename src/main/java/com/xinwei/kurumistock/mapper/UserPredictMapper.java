@@ -11,15 +11,15 @@ public interface UserPredictMapper {
     @Select("SELECT * FROM user_predict " +
             "WHERE userId = #{userId} " +
             "AND stockNumber = #{stockNumber} " +
-            "AND time >= DATE_SUB(CURDATE(), INTERVAL 1 DAY) " +
-            "AND time < CURDATE()")
+            "AND time >= CURRENT_DATE - INTERVAL '1 day' " +
+            "AND time < CURRENT_DATE")
     public UserPredict getUserPredict(String userId,String stockNumber,String time);
 
     @Delete("DELETE FROM user_predict " +
             "WHERE userId = #{userId} " +
             "AND stockNumber = #{stockNumber} " +
-            "AND time >= CURDATE() " +
-            "AND time < CURDATE() + INTERVAL 1 DAY")
+            "AND time >= CURRENT_DATE " +
+            "AND time < CURRENT_DATE + INTERVAL '1 day'")
     public int deleteTodayRecords(int userId, String stockNumber);
     @Insert("INSERT INTO user_predict (stockNumber, userId, direction, time) " +
             "VALUES (#{stockNumber}, #{userId}, #{direction}, NOW())")

@@ -21,6 +21,23 @@ class ApiService {
     ApiService.vueInstance.use(VueAxios, axios);
     ApiService.vueInstance.axios.defaults.baseURL =
       import.meta.env.VITE_APP_API_URL;
+
+    // 很多页面直接 import axios 发请求，所以在全局实例上统一加令牌、统一处理过期
+    axios.interceptors.request.use((config) => {
+      const token = JwtService.getToken();
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+    axios.interceptors.response.use(undefined, (error) => {
+      if (error.response?.status === 401 && JwtService.getToken()) {
+        JwtService.destroyToken();
+        window.localStorage.removeItem("user");
+        window.location.assign("/sign-in");
+      }
+      return Promise.reject(error);
+    });
   }
 
   /**
@@ -29,7 +46,7 @@ class ApiService {
   public static setHeader(): void {
     ApiService.vueInstance.axios.defaults.headers.common[
       "Authorization"
-    ] = `Token ${JwtService.getToken()}`;
+    ] = `Bearer ${JwtService.getToken()}`;
     ApiService.vueInstance.axios.defaults.headers.common["Accept"] =
       "application/json";
   }

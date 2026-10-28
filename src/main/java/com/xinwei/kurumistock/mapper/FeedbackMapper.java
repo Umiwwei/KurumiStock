@@ -38,10 +38,13 @@ public interface FeedbackMapper {
 
     // 更新反馈
     @Update("UPDATE feedback SET type = #{type}, content = #{content}, create_time = #{createTime} " +
-            "WHERE feedback_id = #{feedbackId}")
+            "WHERE feedback_id = #{feedbackId} AND user_id = #{userId}")
     int update(Feedback feedback);
 
     // 删除反馈
-    @Delete("DELETE FROM feedback WHERE feedback_id = #{feedbackId}")
-    int delete(int feedbackId);
+    @Delete("DELETE FROM feedback WHERE feedback_id = #{feedbackId} AND user_id = #{userId}")
+    int delete(@Param("feedbackId") int feedbackId, @Param("userId") int userId);
+
+    @Select("SELECT feedback_id, user_id, type, content, create_time FROM feedback WHERE feedback_id = #{feedbackId}")
+    Feedback findById(int feedbackId);
 }

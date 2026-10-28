@@ -1,0 +1,25 @@
+# 本地开发用的 PostgreSQL。后端默认连 localhost:5432/kurumi（账号 kurumi/kurumi），
+# 启动后由 Flyway 自动建表；dev profile 还会装入演示数据。
+#   docker compose up -d
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kurumi
+      POSTGRES_USER: kurumi
+      POSTGRES_PASSWORD: kurumi
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    ports:
+      - 127.0.0.1:5432:5432
+    volumes:
+      - kurumi_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kurumi -d kurumi"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  kurumi_pg_data:

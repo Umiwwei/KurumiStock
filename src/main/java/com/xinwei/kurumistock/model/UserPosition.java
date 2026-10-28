@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.model;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -9,6 +11,7 @@ import java.time.LocalDateTime;
 
 @AllArgsConstructor
 @Data
+@UserOwned
 public class UserPosition {
     private Integer positionId;
 

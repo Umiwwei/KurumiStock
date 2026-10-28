@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.model;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -7,6 +9,7 @@ import java.time.LocalDateTime;
 
 
 @Data
+@UserOwned
 public class WxUserPosition {
     private Integer positionId;
 

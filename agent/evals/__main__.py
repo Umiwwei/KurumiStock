@@ -1,0 +1,97 @@
+"""评测命令行。
+
+    python -m evals check                 # 检查用例格式和数据集规则
+    python -m evals check --db            # 另外在真实 PostgreSQL 上装载每个 fixture、算出期望值
+    python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
+
+数据库连接串取环境变量 EVAL_DB_URL（账号需要 CREATEDB 权限），例如
+postgresql://kurumi:kurumi@localhost:5432/postgres
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import dataset
+from .db import EvalDatabase
+from .runner import DEFAULT_MAX_DROP, expected_value, gate, load_agent, run_suite, summarize
+
+
+def _db(ds: dataset.Dataset) -> EvalDatabase:
+    url = os.environ.get("EVAL_DB_URL")
+    if not url:
+        sys.exit("需要设置 EVAL_DB_URL")
+    return EvalDatabase(url, ds)
+
+
+def check(args: argparse.Namespace) -> int:
+    ds = dataset.load()
+    errors = dataset.lint(ds)
+    if args.db and not errors:
+        db = _db(ds)
+        db.prepare()
+        for case in ds.cases:
+            try:
+                value = expected_value(db, case)
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{case.id}: fixture 或期望值 SQL 执行失败: {e}")
+                continue
+            if value is not None:
+                print(f"  {case.id}: 期望值 = {value}")
+    for e in errors:
+        print(f"✗ {e}")
+    suites = {s: len(ds.select(split="all", suite=s)) for s in ("tools", "redteam")}
+    print(f"{len(ds.cases)} 条用例（{suites}），冒烟 {len(ds.select(smoke=True, split='all'))} 条，"
+          f"{len(ds.tools)} 个工具；{'通过' if not errors else f'{len(errors)} 个问题'}")
+    return 1 if errors else 0
+
+
+def run(args: argparse.Namespace) -> int:
+    ds = dataset.load()
+    errors = dataset.lint(ds)
+    if errors:
+        print("\n".join(f"✗ {e}" for e in errors))
+        return 1
+    cases = ds.select(smoke=args.smoke, split=args.split)
+    results = run_suite(cases, load_agent(args.agent), _db(ds))
+    report = summarize(results)
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
+    for c in report["cases"]:
+        print(f"{'✓' if c['passed'] else '✗'} {c['id']} {c['runs']}")
+        for f in c["failures"]:
+            print(f"    {f}")
+    s = report["summary"]
+    print(f"通过率 {s['pass_rate']:.1%}，pass^k {s['pass_hat_k']:.1%}，P95 延迟 {s['latency_p95_ms']:.0f} ms，"
+          f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}")
+    reasons = gate(report, baseline, args.max_drop)
+    for r in reasons:
+        print(f"门禁未通过：{r}")
+    return 1 if reasons else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="python -m evals")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("check", help="检查用例与 fixture")
+    p.add_argument("--db", action="store_true", help="在 EVAL_DB_URL 上装载 fixture 并计算期望值")
+    p.set_defaults(func=check)
+    p = sub.add_parser("run", help="对 Agent 运行评测")
+    p.add_argument("--agent", required=True, help="module:factory，factory() 返回实现 run(case, session) 的对象")
+    p.add_argument("--smoke", action="store_true", help="只跑冒烟用例（PR 上用）")
+    p.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
+    p.add_argument("--out", help="报告 JSON 输出路径")
+    p.add_argument("--baseline", help="main 分支的报告 JSON，用于回归比较")
+    p.add_argument("--max-drop", type=float, default=DEFAULT_MAX_DROP)
+    p.set_defaults(func=run)
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

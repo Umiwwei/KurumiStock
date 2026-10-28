@@ -29,11 +29,11 @@ public interface ArticleMapper {
             "title = #{article.title}, " +
             "content = #{article.content}, " +
             "status = #{article.status} " +
-            "WHERE article_id = #{articleId}")
-    int updateArticle(@Param("articleId") Integer articleId, @Param("article") Article article);
+            "WHERE article_id = #{articleId} AND user_id = #{userId}")
+    int updateArticle(@Param("articleId") Integer articleId, @Param("userId") Integer userId, @Param("article") Article article);
 
-    @Delete("DELETE FROM user_articles WHERE article_id = #{articleId}")
-    int deleteArticle(@Param("articleId") Integer articleId);
+    @Delete("DELETE FROM user_articles WHERE article_id = #{articleId} AND user_id = #{userId}")
+    int deleteArticle(@Param("articleId") Integer articleId, @Param("userId") Integer userId);
 
     @Select("SELECT * FROM user_articles WHERE article_id = #{articleId}")
     Article findById(@Param("articleId") Integer articleId);

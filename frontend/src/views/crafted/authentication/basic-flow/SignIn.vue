@@ -95,17 +95,12 @@
         <VForm
             @submit="onSubmitRegister"
             :validation-schema="registerSchema"
-            :initial-values="{ username: '', userId: '', email: '', password: '' }"
+            :initial-values="{ username: '', email: '', password: '' }"
         >
           <div class="mb-3">
             <label class="form-label">Username</label>
             <Field name="username" type="text" class="form-control" />
             <ErrorMessage name="username" class="text-danger" />
-          </div>
-          <div class="mb-3">
-            <label class="form-label">User ID</label>
-            <Field name="userId" type="text" class="form-control" />
-            <ErrorMessage name="userId" class="text-danger" />
           </div>
           <div class="mb-3">
             <label class="form-label">Email</label>
@@ -152,9 +147,8 @@ export default defineComponent({
     // Register form validation schema
     const registerSchema = Yup.object().shape({
       username: Yup.string().required().label("Username"),
-      userId: Yup.string().required().label("User ID"),
       email: Yup.string().email().matches(/^[a-zA-Z0-9._%+-]+@163\.com$/, "Email must be a valid 163.com email").required().label("Email"),
-      password: Yup.string().min(4).required().label("Password"),
+      password: Yup.string().min(8).required().label("Password"),
     });
 
     // Login form submit function
@@ -197,9 +191,9 @@ export default defineComponent({
     const onSubmitRegister = async (values: any) => {
       try {
         // Prevent form from submitting by returning false
-        const response = await axios.post("/api/v1/user-management", values);
+        const response = await axios.post("/register", { username: values.username, email: values.email, password: values.password });
         await Swal.fire({
-          text: "Registration successful! Please check your email to verify your account.",
+          text: "注册成功，请用邮箱和密码登录。",
           icon: "success",
           confirmButtonText: "Ok",
         });

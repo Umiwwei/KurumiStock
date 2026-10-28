@@ -38,8 +38,12 @@ public class FeedbackService {
     }
 
     // 删除反馈
-    public int deleteFeedback(int feedbackId) {
-        return feedbackMapper.delete(feedbackId);
+    public Feedback getFeedback(int feedbackId) {
+        return feedbackMapper.findById(feedbackId);
+    }
+
+    public int deleteFeedback(int feedbackId, int ownerId) {
+        return feedbackMapper.delete(feedbackId, ownerId);
     }
 
     // 导出反馈数据

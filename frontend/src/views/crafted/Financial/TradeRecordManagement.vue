@@ -10,7 +10,7 @@ export default defineComponent({
   },
 
   data() {
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
 
     return {
       userId: userId, // 登录用户的 ID

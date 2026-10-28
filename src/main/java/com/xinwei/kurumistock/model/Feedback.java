@@ -1,9 +1,12 @@
 package com.xinwei.kurumistock.model;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 
 
 import java.time.LocalDateTime;
 
+@UserOwned
 public class Feedback {
     private int feedbackId;        // 主键
     private int userId;            // 用户 ID

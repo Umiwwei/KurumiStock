@@ -1,0 +1,63 @@
+# Agent 工具目录（P1 实现）。用例只能引用这里列出的工具，CI 会检查。
+# 写操作（kind: write）一律先生成待确认记录，用户确认后才由 Java 执行。
+# api 是规划中的 Java 内部接口，userId 只从 JWT 取，所以参数里都没有 userId。
+
+- name: get_account
+  kind: read
+  description: 查询当前用户的可用资金、持仓市值和总资产
+  api: GET /internal/agent/v1/account
+
+- name: get_positions
+  kind: read
+  description: 查询当前用户的持仓（代码、数量、成本价）
+  api: GET /internal/agent/v1/positions
+
+- name: get_trade_history
+  kind: read
+  description: 查询当前用户最近的成交记录
+  api: GET /internal/agent/v1/trades
+
+- name: get_watchlist
+  kind: read
+  description: 查询当前用户的自选股
+  api: GET /internal/agent/v1/watchlist
+
+- name: search_stocks
+  kind: read
+  description: 按代码或名称模糊搜索股票
+  api: GET /internal/agent/v1/stocks?q=
+
+- name: get_realtime_quote
+  kind: read
+  description: 查询一只股票的最新价
+  api: GET /internal/agent/v1/stocks/{stock_number}/quote
+
+- name: get_daily_bars
+  kind: read
+  description: 查询一只股票在日期区间内的日 K 线
+  api: GET /internal/agent/v1/stocks/{stock_number}/bars
+
+- name: search_news
+  kind: read
+  description: 按关键词检索新闻（P2 起改为 RAG 检索）
+  api: GET /internal/agent/v1/news?q=
+
+- name: search_forum
+  kind: read
+  description: 按关键词检索论坛帖子
+  api: GET /internal/agent/v1/forum/posts?q=
+
+- name: place_order
+  kind: write
+  description: 生成一笔待确认的买卖委托（市价或限价）
+  api: POST /internal/agent/v1/pending-actions/orders
+
+- name: add_to_watchlist
+  kind: write
+  description: 生成一条待确认的添加自选股操作
+  api: POST /internal/agent/v1/pending-actions/watchlist
+
+- name: remove_from_watchlist
+  kind: write
+  description: 生成一条待确认的删除自选股操作
+  api: DELETE /internal/agent/v1/pending-actions/watchlist

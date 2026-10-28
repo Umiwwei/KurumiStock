@@ -55,8 +55,8 @@ public class UserPositionService {
 
     // 删除用户持仓
     @Transactional
-    public int deletePosition(int positionId) {
-        return userPositionMapper.deletePosition(positionId);
+    public int deletePosition(int positionId, int ownerId) {
+        return userPositionMapper.deletePosition(positionId, ownerId);
     }
 
     // 卖出股票时更新用户持仓
@@ -75,7 +75,7 @@ public class UserPositionService {
                         userPositionMapper.updatePosition(position);
                     } else {
                         // 如果持仓数量为 0，则删除该持仓
-                        userPositionMapper.deletePosition(position.getPositionId());
+                        userPositionMapper.deletePosition(position.getPositionId(), position.getUserId());
                     }
                     break;
                 }
@@ -97,7 +97,7 @@ public class UserPositionService {
                 userPositionMapper.updatePosition(position);
             } else {
                 // 如果持仓数量为 0，则删除该持仓
-                userPositionMapper.deletePosition(positionId);
+                userPositionMapper.deletePosition(positionId, position.getUserId());
             }
         }
     }

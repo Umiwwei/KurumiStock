@@ -31,20 +31,20 @@ public class StockProvider {
             FROM("stock_data_history s");
             LEFT_OUTER_JOIN("stock_info i ON s.stock_number = i.stock_number");
             if (StringUtils.hasText(stockNumber)) {
-                WHERE("s.stock_number LIKE CONCAT('%', #{stockNumber}, '%')");
+                WHERE("s.stock_number LIKE '%' || #{stockNumber} || '%'");
             }
             if (StringUtils.hasText(stockName)) {
-                WHERE("i.stock_name LIKE CONCAT('%', #{stockName}, '%')");
+                WHERE("i.stock_name LIKE '%' || #{stockName} || '%'");
             }
             if (StringUtils.hasText(exchangePlace)) {
                 if (exchangePlace.equals("sz")) {
-                    WHERE("i.exchange_place like CONCAT('%', '深圳', '%')");
+                    WHERE("i.exchange_place LIKE '%深圳%'");
                 }
                 if (exchangePlace.equals("bj")) {
-                    WHERE("i.exchange_place like CONCAT('%', '北京', '%')");
+                    WHERE("i.exchange_place LIKE '%北京%'");
                 }
                 if (exchangePlace.equals("sh")) {
-                    WHERE("i.exchange_place like CONCAT('%', '上海', '%')");
+                    WHERE("i.exchange_place LIKE '%上海%'");
 //            }
                 }
                 if (StringUtils.hasText(beginTime)) {

@@ -27,8 +27,12 @@ public class WxUserPositionService {
         return userPositionMapper.updatePosition(userPosition);
     }
 
-    public int deletePosition(int positionId) {
-        return userPositionMapper.deletePosition(positionId);
+    public WxUserPosition getPositionById(int positionId) {
+        return userPositionMapper.getPositionById(positionId);
+    }
+
+    public int deletePosition(int positionId, int ownerId) {
+        return userPositionMapper.deletePosition(positionId, ownerId);
     }
 }
 
