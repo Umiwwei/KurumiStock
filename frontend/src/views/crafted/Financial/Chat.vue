@@ -55,32 +55,9 @@
 import { ref, defineComponent, onMounted } from 'vue'
 import { getAssetPath } from "@/core/helpers/assets"
 import { ElMessage } from 'element-plus'
-import axios from 'axios'
-import { chat } from "@/utils/openai"
-import stockJson from '@/assets/stock.json'
 import { marked } from 'marked'
 import { useRoute } from 'vue-router'
 
-
-// 股票基础信息接口
-interface StockBase {
-  dm: string    // 股票代码
-  mc: string    // 股票名称
-  jys: string   // 交易所
-}
-
-// 股票实时数据接口
-interface StockData {
-  o: number     // 开盘价
-  h: number     // 最高价
-  l: number     // 最低价
-  p: number     // 当前价
-  v: number     // 成交量
-  zf: number    // 振幅
-  hs: number    // 换手率
-  zd: number    // 涨跌幅
-  t: string     // 时间
-}
 
 // AI助手消息类型
 interface AIMessage {
@@ -101,26 +78,25 @@ interface AIMessage {
   }
 }
 
+const UPGRADE_NOTICE = 'AI 股票助手正在升级，暂时无法回答。行情、交易等功能不受影响。'
+
 export default defineComponent({
   name: 'AIStockAssistant',
   setup() {
     const messages = ref<AIMessage[]>([])
     const newMessageText = ref('')
-    const stockList = ref<StockBase[]>([])
     const route = useRoute()
 
 
     // 加载股票列表
     onMounted(async () => {
       try {
-        stockList.value = stockJson
-
         messages.value.push({
           type: 'in',
           name: 'AI股票助手',
           image: getAssetPath('media/avatars/sakiko.png'),
           time: new Date().toLocaleTimeString(),
-          text: '您好！我是您的AI股票助手小祥。可以帮您查询股票信息、提供投资建议、解答金融问题。请问有什么可以帮您？'
+          text: UPGRADE_NOTICE
         })
       } catch (error) {
         console.error('加载股票列表失败:', error)
@@ -138,59 +114,6 @@ export default defineComponent({
       }
     })
 
-    // 查找股票基本信息
-    const findStockInfo = (stockCode: string): StockBase | undefined => {
-      return stockList.value.find(stock => stock.dm === stockCode)
-    }
-
-    // 获取股票实时数据
-    const fetchStockData = async (stockCode: string): Promise<StockData | null> => {
-      try {
-        const response = await axios.get(
-            `http://api.biyingapi.com/hsrl/ssjy/${stockCode}/7F8065BE-3BDE-4666-B7EA-369692091C23`
-        )
-        return response.data
-      } catch (error) {
-        console.error('获取股票数据失败:', error)
-        return null
-      }
-    }
-
-    // AI分析
-    const aiStockAnalysis = async (
-        stockCode: string,
-        stockData: {
-          price: number
-          open: number
-          high: number
-          low: number
-          turnoverRate: number
-          volume: number
-        }
-    ): Promise<string> => {
-      const messages = [
-        {
-          role: 'system',
-          content: '你是一个专业的股票分析师'
-        },
-        {
-          role: 'user',
-          content: `请分析股票${stockCode}的数据:
-            当前价: ${stockData.price}
-            开盘价: ${stockData.open}
-            最高价: ${stockData.high}
-            最低价: ${stockData.low}
-            换手率: ${stockData.turnoverRate}%
-            成交量: ${stockData.volume}
-            并提供购买建议
-            请以纯文本回复
-            `
-        }
-      ]
-
-      return await chat(messages, import.meta.env.VITE_OPENAI_API_KEY)
-    }
-
     // Markdown 渲染方法
     const renderMarkdown = (text: string) => {
       return marked(text, {
@@ -199,7 +122,8 @@ export default defineComponent({
       })
     }
 
-    // 添加新消息
+    // 旧版直接在前端调用第三方模型的实现已移除（Key 会暴露在浏览器里），
+    // 新版由后端 Agent 服务提供，上线前统一回复升级提示。
     const addNewMessage = async () => {
       if (!newMessageText.value.trim()) return
 
@@ -210,90 +134,15 @@ export default defineComponent({
         time: new Date().toLocaleTimeString(),
         text: newMessageText.value
       })
-
-      const userInput = newMessageText.value.trim()
       newMessageText.value = ''
 
-
-      // 股票代码匹配
-      const stockCodeMatch = userInput.match(/\b(\d{6})\b/)
-
-      try {
-        if (stockCodeMatch) {
-          const stockCode = stockCodeMatch[1]
-
-          // 获取股票基本信息
-          const stockBase = findStockInfo(stockCode)
-          if (!stockBase) {
-            throw new Error('未找到该股票信息')
-          }
-
-          // 获取实时行情数据
-          const stockData = await fetchStockData(stockCode)
-          if (!stockData) {
-            throw new Error('获取股票实时数据失败')
-          }
-
-
-
-          // AI分析
-          const analysis = await aiStockAnalysis(stockCode, {
-            price: stockData.p,
-            open: stockData.o,
-            high: stockData.h,
-            low: stockData.l,
-            turnoverRate: stockData.hs,
-            volume: stockData.v
-          })
-
-          messages.value.push({
-            type: 'in',
-            name: 'AI股票助手',
-            image: getAssetPath('media/avatars/sakiko.png'),
-            time: new Date().toLocaleTimeString(),
-            messageType: 'stock',
-            stockInfo: {
-              code: stockCode,
-              name: stockBase.mc,
-              price: stockData.p,
-              change: stockData.p - stockData.o,
-              changePercent: ((stockData.p - stockData.o) / stockData.o) * 100,
-              turnoverRate: stockData.hs,
-              volume: stockData.v
-            },
-            text: analysis
-          })
-
-        } else {
-          // 普通对话处理
-          const response = await chat([
-            {
-              role: 'system',
-              content: '你是一个智能的金融助手'
-            },
-            {
-              role: 'user',
-              content: userInput
-            }
-          ], import.meta.env.VITE_OPENAI_API_KEY)
-
-          messages.value.push({
-            type: 'in',
-            name: 'AI股票助手',
-            image: getAssetPath('media/avatars/sakiko.png'),
-            time: new Date().toLocaleTimeString(),
-            text: response
-          })
-        }
-      } catch (error) {
-        messages.value.push({
-          type: 'in',
-          name: 'AI股票助手',
-          image: getAssetPath('media/avatars/sakiko.png'),
-          time: new Date().toLocaleTimeString(),
-          text: `抱歉，${error instanceof Error ? error.message : '处理请求时发生错误'}`
-        })
-      }
+      messages.value.push({
+        type: 'in',
+        name: 'AI股票助手',
+        image: getAssetPath('media/avatars/sakiko.png'),
+        time: new Date().toLocaleTimeString(),
+        text: UPGRADE_NOTICE
+      })
     }
 
     return {
