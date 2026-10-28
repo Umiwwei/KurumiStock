@@ -9,11 +9,11 @@ import java.util.List;
 public interface TradeOrderMapper {
 
     // 查询所有挂单
-    @Select("SELECT * FROM trade_orders WHERE status = 'pending'")
+    @Select("SELECT * FROM trade_orders WHERE status = 'PENDING'")
     List<TradeOrder> findAllPendingOrders();
 
     // 根据用户ID查询挂单
-    @Select("SELECT * FROM trade_orders WHERE user_id = #{userId} AND status = 'pending'")
+    @Select("SELECT * FROM trade_orders WHERE user_id = #{userId} AND status = 'PENDING'")
     List<TradeOrder> findPendingOrdersByUserId(Integer userId);
 
     // 查询特定订单
@@ -23,8 +23,8 @@ public interface TradeOrderMapper {
     // 插入新的订单
     @Insert("INSERT INTO trade_orders (user_id, symbol, order_type, side, quantity, price, status, create_time, limit_price) " +
             "VALUES (#{userId}, #{symbol}, #{orderType}, #{side}, #{quantity}, #{price}, #{status}, NOW(), #{limitPrice})")
-    @SelectKey(statement = "SELECT LAST_INSERT_ID()", keyProperty = "orderId", before = false, resultType = Integer.class)
-    Integer insert(TradeOrder tradeOrder);
+    @Options(useGeneratedKeys = true, keyProperty = "orderId", keyColumn = "order_id")
+    int insert(TradeOrder tradeOrder);
 
     // 更新订单状态
     @Update("UPDATE trade_orders SET status = #{status} WHERE order_id = #{orderId}")

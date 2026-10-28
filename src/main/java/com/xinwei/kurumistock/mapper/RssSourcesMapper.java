@@ -16,7 +16,7 @@ public interface RssSourcesMapper extends BaseMapper<RssSources> {
      *
      * @return 活跃的RSS源列表
      */
-    @Select("SELECT * FROM rss_sources WHERE is_active = 1")
+    @Select("SELECT * FROM rss_sources WHERE is_active = true")
     List<RssSources> selectActiveSources();
 
     /**
