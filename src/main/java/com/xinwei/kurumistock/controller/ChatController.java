@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.controller;
 
+import com.xinwei.kurumistock.security.CurrentUser;
+
 import com.xinwei.kurumistock.mapper.ChatFriendCheckMapper;
 import com.xinwei.kurumistock.mapper.ChatFriendInfoMapper;
 import com.xinwei.kurumistock.model.ChatMessage;
@@ -49,6 +51,7 @@ public class ChatController {
     }
     @RequestMapping("/add_friend")
     public ResponseEntity<String> addFriend(@RequestBody FriendCheck body){
+        CurrentUser.checkOwner(body.getUserId());
         chatFriendCheckMapper.addCheck(body.getFriendId(),body.getUserId());
     return ResponseEntity.ok("ok");
     }
@@ -61,6 +64,7 @@ public class ChatController {
     public ResponseEntity<String> ackCheck(@RequestBody FriendCheck friendCheck){
         System.out.println(friendCheck.getFriendId());
         System.out.println(friendCheck.getUserId());
+        CurrentUser.checkOwner(friendCheck.getFriendId());
         chatFriendCheckMapper.ackCheck(friendCheck.getUserId(),friendCheck.getFriendId());
         int messageWindow=chatFriendInfoMapper.getMaxWindow()+1;
         chatFriendInfoMapper.makeFriend(friendCheck.getUserId(),friendCheck.getFriendId(),messageWindow);
@@ -70,6 +74,7 @@ public class ChatController {
     @RequestMapping("/refuse_check")
     public ResponseEntity<String> refuseCheck(@RequestBody FriendCheck friendCheck){
         System.out.println(friendCheck.getFriendId());
+        CurrentUser.checkOwner(friendCheck.getFriendId());
         chatFriendCheckMapper.deleteCheck(friendCheck.getUserId(),friendCheck.getFriendId());
         return ResponseEntity.ok("ok");
     }

@@ -28,8 +28,8 @@ public class UserController {
     public List<User> getAllUsers() {
         return userService.getAllUsers();
     }
-    @RequestMapping("/{id}")
-    public User getUser (@PathVariable Integer id) {
+    @RequestMapping("/{userId}")
+    public User getUser (@PathVariable("userId") Integer id) {
         return userService.getUserById(id);
     }
     @PostMapping

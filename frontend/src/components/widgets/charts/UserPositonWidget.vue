@@ -134,7 +134,7 @@ export default defineComponent({
     const currentPage = ref<number>(1); // 当前页
     const itemsPerPage = ref<number>(8); // 每页显示的项目数
 
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
 
     // 在组件挂载后获取持仓数据
     onMounted(() => {

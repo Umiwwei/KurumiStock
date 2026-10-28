@@ -110,6 +110,7 @@
 <script lang="ts">
 import { defineComponent, ref, onMounted } from 'vue';
 import axios from 'axios';
+import JwtService from '@/core/services/JwtService';
 
 export default defineComponent({
   name: 'ArticleManagement',
@@ -121,7 +122,7 @@ export default defineComponent({
 
     const fetchUserArticles = async () => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/v1/articles/user/17`);
+        const response = await axios.get(`/api/v1/articles/user/${JwtService.getUserId()}`);
         articles.value = response.data;
       } catch (error) {
         console.error('获取文章失败:', error);
@@ -131,7 +132,6 @@ export default defineComponent({
     const addArticle = async () => {
       try {
         await axios.post('http://localhost:8080/api/v1/articles', {
-          userId: 17,
           title: newArticleForm.value.title,
           content: newArticleForm.value.content,
         });

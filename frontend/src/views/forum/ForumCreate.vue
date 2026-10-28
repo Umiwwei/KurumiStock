@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import JwtService from "@/core/services/JwtService";
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import axios from 'axios'
@@ -65,7 +66,7 @@ const postForm = ref({
 
 const submitPost = async () => {
   try {
-    const token = localStorage.getItem('userId') || '1' // 假设token就是userId
+    const token = String(JwtService.getUserId() ?? '')
     const response = await axios.post('/posts', postForm.value, {
       headers: { token }
     })

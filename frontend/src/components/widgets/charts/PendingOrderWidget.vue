@@ -126,7 +126,7 @@ export default defineComponent({
     const itemsPerPage = ref<number>(8); // 每页显示的项目数
 
     // 模拟用户ID，实际情况下可以从登录信息中获取
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
 
     // 在组件挂载后获取挂单数据
     onMounted(() => {

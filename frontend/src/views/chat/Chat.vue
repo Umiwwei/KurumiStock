@@ -589,7 +589,7 @@ export default defineComponent({
       apiService.post(url,data)
         .then(res=>{
           console.log(res.data);
-          getFriendListByUserId(JwtService.getToken());
+          getFriendListByUserId(JwtService.getUserId());
           ElMessage.success("更新成功!");
         })
         .catch(err=>{
@@ -622,7 +622,7 @@ export default defineComponent({
             .post(url, data)
             .then((res) => {
               console.log(res.data);
-              getFriendListByUserId(JwtService.getToken());
+              getFriendListByUserId(JwtService.getUserId());
               ElMessage.success("Friend deleted successfully!");
             })
             .catch((err) => {
@@ -654,9 +654,9 @@ export default defineComponent({
           console.log(err);
         })
     }
-    getuserInfo(JwtService.getToken());
+    getuserInfo(JwtService.getUserId());
     //
-    getFriendListByUserId(JwtService.getToken());//这里需要根据窗口来改
+    getFriendListByUserId(JwtService.getUserId());//这里需要根据窗口来改
 
     // console.log("contacts"+JSON.stringify(contacts.value[0]));
     return {

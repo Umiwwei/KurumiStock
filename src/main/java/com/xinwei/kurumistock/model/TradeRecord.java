@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.model;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 import lombok.Data;
 import lombok.ToString;
 
@@ -8,6 +10,7 @@ import java.util.Date;
 
 @ToString
 @Data
+@UserOwned
 public class TradeRecord {
     private Integer tradeId;
     private Integer userId;

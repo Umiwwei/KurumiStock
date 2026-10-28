@@ -176,7 +176,7 @@ export default defineComponent({
     const stockToEdit = ref<any>(null); // 存储当前编辑的股票
 
     // 用户ID，从登录信息中获取
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
 
     let intervalId: ReturnType<typeof setInterval> | null = null;
     const stopFetchingStockPrice = () => {

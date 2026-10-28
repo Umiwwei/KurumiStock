@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.controller;
 
+import com.xinwei.kurumistock.security.UserOwned;
+
 import com.xinwei.kurumistock.model.TradeOrder;
 import com.xinwei.kurumistock.model.Side;
 import com.xinwei.kurumistock.service.TradeOrderService;
@@ -25,6 +27,7 @@ public class TradeOrderController {
 
     @ToString
     @Data
+    @UserOwned
     public static class OrderRequest {
         Integer userId;
         String symbol;

@@ -55,6 +55,7 @@
 </template>
 
 <script setup lang="ts">
+import JwtService from "@/core/services/JwtService";
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import axios from 'axios'
@@ -83,7 +84,7 @@ const currentPage = ref(1)
 
 const fetchUserPosts = async () => {
   try {
-    const token = localStorage.getItem('userId') || '1' // 假设token就是userId
+    const token = String(JwtService.getUserId() ?? '')
     const response = await axios.get(`/posts/user/${token}`)
     userPosts.value = response.data
     total.value = response.data.length

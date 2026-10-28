@@ -164,7 +164,7 @@ export default defineComponent({
     const loadCheckList = async () => {
       try {
         let params = {
-          userId: JwtService.getToken()
+          userId: JwtService.getUserId()
         };
         const response = await ApiService.query('/chat/get_unchecked', { params });
         console.log(response);
@@ -192,7 +192,7 @@ export default defineComponent({
         // 调用接受接口
         let data={}
         data.userId=userId;
-        data.friendId=JwtService.getToken()
+        data.friendId=JwtService.getUserId()
         await ApiService.post("/chat/ack_check",data)
         ElMessage.success("成功!");
         // 从本地数据中移除
@@ -211,7 +211,7 @@ export default defineComponent({
         // 调用删除接口
         let data={}
         data.userId=userToDelete.value;
-        data.friendId=JwtService.getToken()
+        data.friendId=JwtService.getUserId()
         await ApiService.post("/chat/refuse_check",data)
 
         // 从本地数据中移除

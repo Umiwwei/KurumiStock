@@ -22,4 +22,16 @@ export const destroyToken = (): void => {
   window.localStorage.removeItem(ID_TOKEN_KEY);
 };
 
-export default { getToken, saveToken, destroyToken };
+/**
+ * @description 当前登录用户的 ID（登录接口返回的 user_id）；未登录时为 null
+ */
+export const getUserId = (): string | null => {
+  try {
+    const user = JSON.parse(window.localStorage.getItem("user") || "null");
+    return user?.user_id != null ? String(user.user_id) : null;
+  } catch {
+    return null;
+  }
+};
+
+export default { getToken, saveToken, destroyToken, getUserId };

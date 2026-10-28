@@ -1,5 +1,8 @@
 package com.xinwei.kurumistock.controller;
 
+import com.xinwei.kurumistock.security.AuthController;
+import com.xinwei.kurumistock.security.AuthService;
+
 import com.xinwei.kurumistock.model.WxUser;
 import com.xinwei.kurumistock.service.WxUserService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,16 +18,13 @@ public class WxUserController {
     @Autowired
     private WxUserService userService;
 
+    @Autowired
+    private AuthService authService;
+
+    // 与网页端 /login 返回相同的令牌；旧版只返回 userId，小程序需要改为保存 api_token
     @PostMapping("/login")
-    public Long login(@RequestBody WxUser loginUser) {
-        WxUser user = userService.validateLogin(loginUser.getUsername(), loginUser.getPassword());
-        if (user != null) {
-            userService.updateLastLoginTime(loginUser.getUsername());
-            WxUser current=userService.getUserByUsername(loginUser.getUsername());
-            return current.getUser_id();  // 登录成功
-        } else {
-            return (long) -1;  // 登录失败
-        }
+    public AuthController.LoginResponse login(@RequestBody WxUser loginUser) {
+        return authService.loginByUsername(loginUser.getUsername(), loginUser.getPassword());
     }
     @PostMapping("/register")
     public boolean register(@RequestBody WxUser registerUser) {

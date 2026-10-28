@@ -96,6 +96,7 @@
 </template>
 
 <script setup lang="ts">
+import JwtService from "@/core/services/JwtService";
 import { ref, onMounted, defineProps, defineEmits } from 'vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
@@ -181,7 +182,7 @@ const submitComment = async () => {
   }
 
   try {
-    const token = localStorage.getItem('userId') || '1'
+    const token = String(JwtService.getUserId() ?? '')
     await axios.post('/comments', {
       postId: props.postId,
       content: newComment.value
@@ -203,7 +204,7 @@ const submitComment = async () => {
 // 点赞帖子
 const toggleLike = async () => {
   try {
-    const token = localStorage.getItem('userId') || '1'
+    const token = String(JwtService.getUserId() ?? '')
     await axios.post(`/posts/${props.postId}/like`, {}, {
       headers: { token }
     })
@@ -221,7 +222,7 @@ const toggleLike = async () => {
 // 点赞评论
 const likeComment = async (commentId: number) => {
   try {
-    const token = localStorage.getItem('userId') || '1'
+    const token = String(JwtService.getUserId() ?? '')
     await axios.post(`/comments/${commentId}/like`, {}, {
       headers: { token }
     })

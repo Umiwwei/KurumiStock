@@ -370,7 +370,7 @@ export default defineComponent({
       stockName: 'Example Stock Name'
     })
     //对自选股票的列表的保存
-    const userId = JwtService.getToken();
+    const userId = JwtService.getUserId();
     const tradeType = ref<string | null>(null);
     const tradeVolume = ref(0.0)
     const tradeStopLoss = ref(0.0)
@@ -493,7 +493,7 @@ export default defineComponent({
     const addPickStock = () => {
       const stockData = {
         stockNumber: stockNumber.value,
-        userId: JwtService.getToken(),
+        userId: JwtService.getUserId(),
         pickTime: new Date().toISOString(),
         importanceRate: 10, // 默认重要性评分
       };
@@ -710,7 +710,7 @@ export default defineComponent({
     }
     // query 函数
     const query = () => {
-      console.log("get token:"+JwtService.getToken());
+      
       if (stockNumber.value) {
         if(stockNumber.value!=pickedStockNumber.value){
           pickedStockNumber.value="0";
@@ -754,7 +754,7 @@ export default defineComponent({
         let params = {
           time: new Date().toISOString(),
           stockNumber: stockNumber.value,
-          userId: JwtService.getToken(),
+          userId: JwtService.getUserId(),
         };
         const response = await apiService.query(url, { params });
 
@@ -781,7 +781,7 @@ export default defineComponent({
       console.log(sourceData);
       let url="/users/set_predict";
       let data={}
-      data.userId=JwtService.getToken();
+      data.userId=JwtService.getUserId();
       data.stockNumber=stockNumber.value;
       data.time=new Date().toISOString();
       data.direction=sourceData.direction;
