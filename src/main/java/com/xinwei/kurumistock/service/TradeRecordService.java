@@ -44,9 +44,6 @@ public class TradeRecordService {
     public TradeRecord getTradeRecordById(Integer tradeId) {
         return tradeRecordMapper.findTradeRecordById(tradeId);
     }
-    public TradeRecord getTradeRecordByOrderId(Integer orderId) {
-        return tradeRecordMapper.findTradeRecordByOrderId(orderId);
-    }
 
     public byte[] exportTradeRecords(List<TradeRecord> tradeRecords) {
         // 使用 StringBuilder 构建文本内容

@@ -16,8 +16,20 @@ public interface ProjectTodoMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     void insertProjectTodo(ProjectTodo projectTodo);
 
-    // 根据 ID 查询
+    // 根据 ID 查询。ProjectTodo 的字段名形如 parent_Id，不能自动映射，所以显式声明
     @Select("SELECT * FROM project_todo WHERE id = #{id}")
+    @Results(id = "projectTodo", value = {
+            @Result(column = "id", property = "id", id = true),
+            @Result(column = "user_id", property = "user_id"),
+            @Result(column = "parent_id", property = "parent_Id"),
+            @Result(column = "object_id", property = "object_Id"),
+            @Result(column = "limit_time", property = "limit_Time"),
+            @Result(column = "end_tag", property = "end_Tag"),
+            @Result(column = "begin_time", property = "begin_Time"),
+            @Result(column = "end_time", property = "end_Time"),
+            @Result(column = "creator_id", property = "creator_Id"),
+            @Result(column = "create_time", property = "create_Time")
+    })
     ProjectTodo getProjectTodoById(Long id);
 
     // 更新记录
@@ -33,5 +45,6 @@ public interface ProjectTodoMapper {
 
     // 查询所有记录
     @Select("SELECT * FROM project_todo")
+    @ResultMap("projectTodo")
     List<ProjectTodo> getAllProjectTodos();
 }

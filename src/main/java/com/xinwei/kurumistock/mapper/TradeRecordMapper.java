@@ -22,7 +22,6 @@ public interface TradeRecordMapper {
     @Delete("DELETE FROM trade_records WHERE trade_id=#{tradeId}")
     int deleteTradeRecord(@Param("tradeId") Integer tradeId);
 
-    TradeRecord findTradeRecordByOrderId(Integer orderId);
 
     // 获取用户所有的交易记录
     @Select("SELECT * FROM trade_records WHERE user_id=#{userId} ORDER BY trade_time DESC")

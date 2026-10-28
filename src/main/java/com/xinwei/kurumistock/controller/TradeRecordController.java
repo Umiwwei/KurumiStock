@@ -64,12 +64,6 @@ public class TradeRecordController {
         tradeRecordService.deleteTradeRecord(tradeId);
         return ResponseEntity.ok().build();
     }
-    //支持通过订单 ID 获取交易记录
-    @GetMapping("/order/{orderId}")
-    public ResponseEntity<TradeRecord> getTradeRecordByOrderId(@PathVariable Integer orderId) {
-        TradeRecord tradeRecord = tradeRecordService.getTradeRecordByOrderId(orderId);
-        return tradeRecord != null ? ResponseEntity.ok(tradeRecord) : ResponseEntity.notFound().build();
-    }
 
     @GetMapping("/export")
     public ResponseEntity<byte[]> exportTradeRecords(@RequestParam List<Integer> tradeIds) {
