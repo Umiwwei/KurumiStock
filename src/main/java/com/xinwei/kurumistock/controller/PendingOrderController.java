@@ -1,10 +1,12 @@
 package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.PendingOrder;
+import com.xinwei.kurumistock.security.CurrentUser;
 import com.xinwei.kurumistock.service.PendingOrderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,14 +29,14 @@ public class PendingOrderController {
     // 更新挂单状态
     @PutMapping("/{pendingOrderId}/status")
     public ResponseEntity<Void> updatePendingOrderStatus(@PathVariable Integer pendingOrderId, @RequestParam String status) {
-        pendingOrderService.updatePendingOrderStatus(pendingOrderId, status);
+        pendingOrderService.updatePendingOrderStatus(pendingOrderId, ownedOrder(pendingOrderId).getUserId(), status);
         return ResponseEntity.ok().build();
     }
 
     // 删除挂单
     @DeleteMapping("/{pendingOrderId}")
     public ResponseEntity<Void> deletePendingOrder(@PathVariable Integer pendingOrderId) {
-        pendingOrderService.deletePendingOrder(pendingOrderId);
+        pendingOrderService.deletePendingOrder(pendingOrderId, ownedOrder(pendingOrderId).getUserId());
         return ResponseEntity.ok().build();
     }
 
@@ -48,11 +50,11 @@ public class PendingOrderController {
     // 获取单个挂单
     @GetMapping("/{pendingOrderId}")
     public ResponseEntity<PendingOrder> getPendingOrderById(@PathVariable Integer pendingOrderId) {
-        PendingOrder pendingOrder = pendingOrderService.getPendingOrderById(pendingOrderId);
-        return ResponseEntity.ok(pendingOrder);
+        return ResponseEntity.ok(ownedOrder(pendingOrderId));
     }
 
-    // 获取所有挂单
+    // 获取所有挂单（管理员）
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<List<PendingOrder>> getAllPendingOrders() {
         List<PendingOrder> pendingOrders = pendingOrderService.getAllPendingOrders();
@@ -65,4 +67,9 @@ public class PendingOrderController {
         pendingOrderService.executePendingOrders();
     }
 
+
+    /** 只能操作自己的挂单（管理员除外），否则 404。 */
+    private PendingOrder ownedOrder(Integer pendingOrderId) {
+        return CurrentUser.requireOwned(pendingOrderService.getPendingOrderById(pendingOrderId), PendingOrder::getUserId);
+    }
 }

@@ -15,6 +15,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TradingMappersIT extends IntegrationTest {
 
+    /** 不存在的用户 ID，用来验证写操作的 SQL 带了 user_id 条件。 */
+    static final int OTHER_USER = -1;
+
     @Autowired TestData data;
     @Autowired TradeOrderMapper tradeOrderMapper;
     @Autowired TradeRecordMapper tradeRecordMapper;
@@ -75,10 +78,15 @@ class TradingMappersIT extends IntegrationTest {
 
         saved.setRemarks("备注");
         saved.setTotalValue(new BigDecimal("850"));
+        // 写操作的 SQL 限定了 user_id，带错用户时一行都不改
+        saved.setUserId(OTHER_USER);
+        assertThat(tradeRecordMapper.updateTradeRecord(saved)).isZero();
+        assertThat(tradeRecordMapper.deleteTradeRecord(saved.getTradeId(), OTHER_USER)).isZero();
+        saved.setUserId(userId);
         assertThat(tradeRecordMapper.updateTradeRecord(saved)).isEqualTo(1);
         assertThat(tradeRecordMapper.findTradeRecordById(saved.getTradeId()).getRemarks()).isEqualTo("备注");
 
-        assertThat(tradeRecordMapper.deleteTradeRecord(saved.getTradeId())).isEqualTo(1);
+        assertThat(tradeRecordMapper.deleteTradeRecord(saved.getTradeId(), userId)).isEqualTo(1);
         assertThat(tradeRecordMapper.findTradeRecordsByUserId(userId)).isEmpty();
     }
 
@@ -99,10 +107,12 @@ class TradingMappersIT extends IntegrationTest {
         assertThat(pendingOrderMapper.findPendingOrdersByUserId(userId)).hasSize(1);
         assertThat(pendingOrderMapper.findAllPendingOrders()).isNotEmpty();
 
-        pendingOrderMapper.updatePendingOrderStatus(order.getPendingOrderId(), "executed", LocalDateTime.now());
+        assertThat(pendingOrderMapper.updatePendingOrderStatus(order.getPendingOrderId(), OTHER_USER, "cancelled", LocalDateTime.now())).isZero();
+        assertThat(pendingOrderMapper.deletePendingOrder(order.getPendingOrderId(), OTHER_USER)).isZero();
+        pendingOrderMapper.updatePendingOrderStatus(order.getPendingOrderId(), userId, "executed", LocalDateTime.now());
         assertThat(pendingOrderMapper.findPendingOrderById(order.getPendingOrderId()).getStatus()).isEqualTo("executed");
 
-        pendingOrderMapper.deletePendingOrder(order.getPendingOrderId());
+        assertThat(pendingOrderMapper.deletePendingOrder(order.getPendingOrderId(), userId)).isEqualTo(1);
         assertThat(pendingOrderMapper.findPendingOrderById(order.getPendingOrderId())).isNull();
     }
 
@@ -117,10 +127,14 @@ class TradingMappersIT extends IntegrationTest {
         assertThat(userPositionMapper.getPositionsByUserIdAndStockNumber(userId, "000001")).hasSize(1);
 
         saved.setQuantity(new BigDecimal("50"));
+        saved.setUserId(OTHER_USER);
+        assertThat(userPositionMapper.updatePosition(saved)).isZero();
+        assertThat(userPositionMapper.deletePosition(saved.getPositionId(), OTHER_USER)).isZero();
+        saved.setUserId(userId);
         assertThat(userPositionMapper.updatePosition(saved)).isEqualTo(1);
         assertThat(userPositionMapper.getPositionById(saved.getPositionId()).getQuantity()).isEqualByComparingTo("50");
 
-        assertThat(userPositionMapper.deletePosition(saved.getPositionId())).isEqualTo(1);
+        assertThat(userPositionMapper.deletePosition(saved.getPositionId(), userId)).isEqualTo(1);
         assertThat(userPositionMapper.getPositionsByUserId(userId)).isEmpty();
     }
 
@@ -136,9 +150,11 @@ class TradingMappersIT extends IntegrationTest {
         assertThat(wxUserPositionMapper.insertPosition(position)).isEqualTo(1);
 
         WxUserPosition saved = wxUserPositionMapper.getPositionsByUserId(userId).get(0);
+        assertThat(wxUserPositionMapper.getPositionById(saved.getPositionId()).getUserId()).isEqualTo(userId);
         saved.setStatus("closed");
         assertThat(wxUserPositionMapper.updatePosition(saved)).isEqualTo(1);
-        assertThat(wxUserPositionMapper.deletePosition(saved.getPositionId())).isEqualTo(1);
+        assertThat(wxUserPositionMapper.deletePosition(saved.getPositionId(), OTHER_USER)).isZero();
+        assertThat(wxUserPositionMapper.deletePosition(saved.getPositionId(), userId)).isEqualTo(1);
     }
 
     @Test

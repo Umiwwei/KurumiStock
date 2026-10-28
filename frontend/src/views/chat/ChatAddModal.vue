@@ -208,7 +208,7 @@ export default defineComponent({
           page:1,
           size:pagination.value.pageSize
         }
-        const response = await ApiService.query('/users/query',{params} )
+        const response = await ApiService.query('/profiles/search', {params})
         console.log(response.data);
         // 注意这里的数据获取
         tableData.value = response.data.records  // 使用 records 获取数据列表

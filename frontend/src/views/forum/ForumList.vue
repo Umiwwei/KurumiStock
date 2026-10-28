@@ -95,6 +95,7 @@ import {
 } from '@element-plus/icons-vue'
 import PostDetailContent from './PostDetail.vue'
 import router from "@/router";
+import { fetchProfiles } from "@/core/services/ProfileService";
 
 interface ForumPost {
   postId: number
@@ -133,10 +134,10 @@ const fetchPosts = async () => {
   }
 }
 
+// 只取帖子作者的公开资料
 const fetchUsers = async () => {
   try {
-    const response = await axios.get('/users')
-    users.value = response.data
+    users.value = await fetchProfiles(posts.value.map(p => p.userId))
   } catch (error) {
     console.error('获取用户列表失败', error)
   }
@@ -183,9 +184,9 @@ const goToCreatePost = () => {
   })
 }
 
-onMounted(() => {
-  fetchPosts()
-  fetchUsers()
+onMounted(async () => {
+  await fetchPosts()
+  await fetchUsers()
 })
 </script>
 

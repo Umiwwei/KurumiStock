@@ -36,14 +36,14 @@ public class PendingOrderService {
     }
 
     @Transactional
-    public void updatePendingOrderStatus(Integer pendingOrderId, String status) {
-        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, status, LocalDateTime.now());
+    public void updatePendingOrderStatus(Integer pendingOrderId, Integer ownerId, String status) {
+        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, ownerId, status, LocalDateTime.now());
     }
 
     @Transactional
-    public void deletePendingOrder(Integer pendingOrderId) {
-        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, "cancelled", LocalDateTime.now());
-        pendingOrderMapper.deletePendingOrder(pendingOrderId);
+    public void deletePendingOrder(Integer pendingOrderId, Integer ownerId) {
+        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, ownerId, "cancelled", LocalDateTime.now());
+        pendingOrderMapper.deletePendingOrder(pendingOrderId, ownerId);
     }
 
     public List<PendingOrder> getPendingOrdersByUserId(Integer userId) {
@@ -66,7 +66,7 @@ public class PendingOrderService {
             double latestPrice = stockDataBaseService.getLatestStockPrice(order.getStockNumber());
             if (order.getSide().equals("buy") && latestPrice <= order.getLimitPrice().doubleValue()) {
                 // 执行买入挂单
-                updatePendingOrderStatus(order.getPendingOrderId(), "executed");
+                updatePendingOrderStatus(order.getPendingOrderId(), order.getUserId(), "executed");
                 // 更新用户持仓
                 userPositionService.addPosition(new UserPosition(
                         null,
@@ -84,7 +84,7 @@ public class PendingOrderService {
                 assetService.updateAsset(userAsset);
             } else if (order.getSide().equals("sell") && latestPrice >= order.getLimitPrice().doubleValue()) {
                 // 执行卖出挂单
-                updatePendingOrderStatus(order.getPendingOrderId(), "executed");
+                updatePendingOrderStatus(order.getPendingOrderId(), order.getUserId(), "executed");
                 // 更新用户持仓
                 userPositionService.updatePositionForSell(order.getUserId(), order.getStockNumber(), order.getQuantity());
                 // 更新用户余额和总资产

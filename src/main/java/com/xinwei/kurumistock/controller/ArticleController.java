@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.Article;
+import com.xinwei.kurumistock.security.CurrentUser;
 import com.xinwei.kurumistock.service.ArticleService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -30,12 +31,14 @@ public class ArticleController {
 
     @PutMapping("/{articleId}")
     public ResponseEntity<Article> updateArticle(@PathVariable Integer articleId, @RequestBody Article article) {
-        return ResponseEntity.ok(articleService.updateArticle(articleId, article));
+        Article existing = CurrentUser.requireOwned(articleService.getArticle(articleId), Article::getUserId);
+        return ResponseEntity.ok(articleService.updateArticle(articleId, existing.getUserId(), article));
     }
 
     @DeleteMapping("/{articleId}")
     public ResponseEntity<Void> deleteArticle(@PathVariable Integer articleId) {
-        articleService.deleteArticle(articleId);
+        Article existing = CurrentUser.requireOwned(articleService.getArticle(articleId), Article::getUserId);
+        articleService.deleteArticle(articleId, existing.getUserId());
         return ResponseEntity.noContent().build();
     }
 

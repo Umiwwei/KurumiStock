@@ -16,12 +16,14 @@ public interface PendingOrderMapper {
     void insertPendingOrder(PendingOrder pendingOrder);
 
     // 更新挂单状态
-    @Update("UPDATE pending_orders SET status = #{status}, update_time = #{updateTime} WHERE pending_order_id = #{pendingOrderId}")
-    void updatePendingOrderStatus(@Param("pendingOrderId") Integer pendingOrderId, @Param("status") String status, @Param("updateTime") LocalDateTime updateTime);
+    @Update("UPDATE pending_orders SET status = #{status}, update_time = #{updateTime} " +
+            "WHERE pending_order_id = #{pendingOrderId} AND user_id = #{userId}")
+    int updatePendingOrderStatus(@Param("pendingOrderId") Integer pendingOrderId, @Param("userId") Integer userId,
+                                 @Param("status") String status, @Param("updateTime") LocalDateTime updateTime);
 
     // 删除挂单
-    @Delete("DELETE FROM pending_orders WHERE pending_order_id = #{pendingOrderId}")
-    void deletePendingOrder(Integer pendingOrderId);
+    @Delete("DELETE FROM pending_orders WHERE pending_order_id = #{pendingOrderId} AND user_id = #{userId}")
+    int deletePendingOrder(@Param("pendingOrderId") Integer pendingOrderId, @Param("userId") Integer userId);
 
     // 根据用户ID查询挂单
     @Select("SELECT * FROM pending_orders WHERE user_id = #{userId}")

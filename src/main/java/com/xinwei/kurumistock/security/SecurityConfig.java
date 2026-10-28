@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -29,8 +30,12 @@ import java.util.List;
 /**
  * 无状态 JWT 认证：登录接口签发 HS256 令牌，其余接口都要求携带 {@code Authorization: Bearer <token>}。
  * 令牌里的 sub 是 userId，roles 是角色（USER / ADMIN）。
+ * <p>
+ * 管理员接口以处理方法上的 {@code @PreAuthorize("hasRole('ADMIN')")} 为准，不受请求方法和路径写法影响；
+ * 这里的路径规则只是第二道防线，所以不按 HTTP 方法区分。
  */
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     private final SecretKey jwtKey;
@@ -56,8 +61,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/login", "/register", "/wx/users/login", "/wx/users/register").permitAll()
                         .requestMatchers("/error").permitAll()
                         .requestMatchers("/api/v1/user-management/**", "/api/v1/user-role/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.GET, "/users", "/users/query").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/users").hasRole("ADMIN")
+                        .requestMatchers("/users", "/users/", "/users/query").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();

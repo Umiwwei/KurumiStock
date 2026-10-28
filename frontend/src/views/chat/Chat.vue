@@ -416,7 +416,7 @@ export default defineComponent({
 
     const getFriendInfo = async function(url, object) {
       try {
-        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        const res = await apiService.query(url, {}); // 使用 await 来等待异步操作
         console.log(res);
         object.name = res.data.username;
         console.log(object);
@@ -439,7 +439,7 @@ export default defineComponent({
         object.id=i.friendId;
         object.messageWindow=i.messageWindow;
         let queryUserId = i.friendId;
-        let url = "/users/" + queryUserId;
+        let url = "/profiles/" + queryUserId;
         console.log("url:" + url);
 
         await getFriendInfo(url, object); // 使用 await 等待异步函数执行完毕
@@ -563,8 +563,8 @@ export default defineComponent({
     //执行块
     const getuserInfo = async function(userId) {
       try {
-        let url="/users/"+userId;
-        const res = await apiService.post(url); // 使用 await 来等待异步操作
+        let url="/profiles/"+userId;
+        const res = await apiService.query(url, {}); // 使用 await 来等待异步操作
         console.log(res);
         let obj={};
         obj.name=res.data.username;

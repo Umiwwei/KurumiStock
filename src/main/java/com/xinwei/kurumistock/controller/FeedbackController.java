@@ -1,9 +1,11 @@
 package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.Feedback;
+import com.xinwei.kurumistock.security.CurrentUser;
 import com.xinwei.kurumistock.service.FeedbackService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -17,7 +19,8 @@ public class FeedbackController {
     @Autowired
     private FeedbackService feedbackService;
 
-    // 获取所有反馈
+    // 获取所有反馈（管理员）
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/")
     public List<Feedback> getAllFeedback() {
         return feedbackService.getAllFeedback();
@@ -44,7 +47,9 @@ public class FeedbackController {
     // 更新反馈
     @PutMapping("/{feedbackId}")
     public ResponseEntity<String> updateFeedback(@PathVariable int feedbackId, @RequestBody Feedback feedback) {
+        Feedback existing = CurrentUser.requireOwned(feedbackService.getFeedback(feedbackId), Feedback::getUserId);
         feedback.setFeedbackId(feedbackId);
+        feedback.setUserId(existing.getUserId());
         int result = feedbackService.updateFeedback(feedback);
         if (result > 0) {
             return ResponseEntity.ok("Feedback updated successfully.");
@@ -56,7 +61,8 @@ public class FeedbackController {
     // 删除反馈
     @DeleteMapping("/{feedbackId}")
     public ResponseEntity<String> deleteFeedback(@PathVariable int feedbackId) {
-        int result = feedbackService.deleteFeedback(feedbackId);
+        Feedback existing = CurrentUser.requireOwned(feedbackService.getFeedback(feedbackId), Feedback::getUserId);
+        int result = feedbackService.deleteFeedback(feedbackId, existing.getUserId());
         if (result > 0) {
             return ResponseEntity.ok("Feedback deleted successfully.");
         } else {
@@ -64,7 +70,8 @@ public class FeedbackController {
         }
     }
 
-    // 导出反馈
+    // 导出反馈（管理员）
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/export")
     public ResponseEntity<String> exportFeedback() {
         String result = feedbackService.exportFeedbackToFile();
@@ -75,7 +82,8 @@ public class FeedbackController {
         }
     }
 
-    // 打印统计信息
+    // 打印统计信息（管理员）
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/stats")
     public ResponseEntity<String> printFeedbackStats() {
         String stats = feedbackService.printFeedbackStats();

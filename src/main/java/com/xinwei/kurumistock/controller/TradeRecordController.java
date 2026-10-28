@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.controller;
 
 import com.xinwei.kurumistock.model.TradeRecord;
+import com.xinwei.kurumistock.security.CurrentUser;
 import com.xinwei.kurumistock.service.TradeRecordService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,10 +16,8 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
-
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 @RestController
@@ -39,8 +38,7 @@ public class TradeRecordController {
     // 获取单个交易记录
     @GetMapping("/{tradeId}")
     public ResponseEntity<TradeRecord> getTradeRecordById(@PathVariable Integer tradeId) {
-        TradeRecord tradeRecord = tradeRecordService.getTradeRecordById(tradeId);
-        return tradeRecord != null ? ResponseEntity.ok(tradeRecord) : ResponseEntity.notFound().build();
+        return ResponseEntity.ok(ownedRecord(tradeId));
     }
 
     // 创建交易记录
@@ -53,7 +51,9 @@ public class TradeRecordController {
     // 更新交易记录
     @PutMapping("/{tradeId}")
     public ResponseEntity<Void> updateTradeRecord(@PathVariable Integer tradeId, @RequestBody TradeRecord tradeRecord) {
+        TradeRecord existing = ownedRecord(tradeId);
         tradeRecord.setTradeId(tradeId);
+        tradeRecord.setUserId(existing.getUserId());
         tradeRecordService.updateTradeRecord(tradeRecord);
         return ResponseEntity.ok().build();
     }
@@ -61,7 +61,7 @@ public class TradeRecordController {
     // 删除交易记录
     @DeleteMapping("/{tradeId}")
     public ResponseEntity<Void> deleteTradeRecord(@PathVariable Integer tradeId) {
-        tradeRecordService.deleteTradeRecord(tradeId);
+        tradeRecordService.deleteTradeRecord(tradeId, ownedRecord(tradeId).getUserId());
         return ResponseEntity.ok().build();
     }
 
@@ -74,8 +74,7 @@ public class TradeRecordController {
 
         // 获取交易记录，过滤掉 null 值
         List<TradeRecord> tradeRecords = tradeIds.stream()
-                .map(tradeRecordService::getTradeRecordById)
-                .filter(Objects::nonNull)
+                .map(this::ownedRecord)
                 .collect(Collectors.toList());
 
         // 如果 tradeRecords 为空，返回错误响应
@@ -107,10 +106,14 @@ public class TradeRecordController {
     @GetMapping("/print")
     public ResponseEntity<String> printTradeRecords(@RequestParam List<Integer> tradeIds) {
         List<TradeRecord> tradeRecords = tradeIds.stream()
-                .map(tradeRecordService::getTradeRecordById)
+                .map(this::ownedRecord)
                 .collect(Collectors.toList());
         String printContent = tradeRecordService.printTradeRecords(tradeRecords);
         return ResponseEntity.ok(printContent);
     }
-}
 
+    /** 只能读写自己的交易记录（管理员除外），否则 404。 */
+    private TradeRecord ownedRecord(Integer tradeId) {
+        return CurrentUser.requireOwned(tradeRecordService.getTradeRecordById(tradeId), TradeRecord::getUserId);
+    }
+}

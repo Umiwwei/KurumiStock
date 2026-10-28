@@ -25,22 +25,18 @@ public class ArticleService {
         return article;
     }
 
-    public Article updateArticle(Integer articleId, Article article) {
-        Article existingArticle = articleMapper.findById(articleId);
-        if (existingArticle == null) {
-            throw new RuntimeException("Article not found");
-        }
-
-        articleMapper.updateArticle(articleId, article);
+    public Article getArticle(Integer articleId) {
         return articleMapper.findById(articleId);
     }
 
-    public void deleteArticle(Integer articleId) {
-        Article article = articleMapper.findById(articleId);
-        if (article == null) {
-            throw new RuntimeException("Article not found");
-        }
-        articleMapper.deleteArticle(articleId);
+    /** 调用方需先确认文章属于 ownerId（见 CurrentUser.requireOwned）。 */
+    public Article updateArticle(Integer articleId, Integer ownerId, Article article) {
+        articleMapper.updateArticle(articleId, ownerId, article);
+        return articleMapper.findById(articleId);
+    }
+
+    public void deleteArticle(Integer articleId, Integer ownerId) {
+        articleMapper.deleteArticle(articleId, ownerId);
     }
 
     public String exportUserArticlesToTxt(Integer userId) {

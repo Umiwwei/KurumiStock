@@ -1,0 +1,215 @@
+package com.xinwei.kurumistock.security;
+
+import com.xinwei.kurumistock.support.IntegrationTest;
+import com.xinwei.kurumistock.support.TestData;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 按记录 ID 操作、管理员接口、全量列表、聊天窗口和公开资料的访问控制。
+ * alice 是攻击者，bob 是被攻击者；每个用例都先确认攻击被拒绝，再确认数据没变。
+ */
+class AccessControlIT extends IntegrationTest {
+
+    @Autowired WebApplicationContext context;
+    @Autowired TokenService tokenService;
+    @Autowired TestData data;
+    @Autowired JdbcTemplate jdbc;
+
+    MockMvc mvc;
+    int alice;
+    int bob;
+    String aliceToken;
+    String bobToken;
+    String adminToken;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        alice = data.newUser().getUserId();
+        bob = data.newUser().getUserId();
+        aliceToken = tokenService.issue(alice, "alice", false);
+        bobToken = tokenService.issue(bob, "bob", false);
+        adminToken = tokenService.issue(data.newUser().getUserId(), "admin", true);
+    }
+
+    private MockHttpServletRequestBuilder as(String token, MockHttpServletRequestBuilder request) {
+        return request.header("Authorization", "Bearer " + token);
+    }
+
+    private MockHttpServletRequestBuilder json(String token, MockHttpServletRequestBuilder request, String body) {
+        return as(token, request).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private int insert(String sql, Object... args) {
+        return jdbc.queryForObject(sql, Integer.class, args);
+    }
+
+    private int count(String table, String idColumn, int id) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE " + idColumn + " = ?", Integer.class, id);
+    }
+
+    @Test
+    void positionsOfOthersCannotBeChangedEvenWithOwnUserIdInBody() throws Exception {
+        int position = insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
+                + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", bob);
+        String body = """
+                {"userId":%d,"symbol":"000001","quantity":1,"entryPrice":1,"status":"open"}""".formatted(alice);
+
+        mvc.perform(json(aliceToken, put("/api/user_positions/" + position), body)).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/api/user_positions/" + position))).andExpect(status().isNotFound());
+        mvc.perform(json(aliceToken, put("/wxstock/user_positions/" + position), body)).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/wxstock/user_positions/" + position))).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT quantity FROM user_positions WHERE position_id = ?", Integer.class, position))
+                .isEqualTo(100);
+
+        // 修改自己的持仓时也不能把记录转给别人
+        mvc.perform(json(bobToken, put("/api/user_positions/" + position), """
+                {"symbol":"000001","quantity":50,"entryPrice":10,"status":"open"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT user_id FROM user_positions WHERE position_id = ?", Integer.class, position))
+                .isEqualTo(bob);
+        mvc.perform(as(bobToken, delete("/api/user_positions/" + position))).andExpect(status().isOk());
+        assertThat(count("user_positions", "position_id", position)).isZero();
+    }
+
+    @Test
+    void tradeRecordsOfOthersAreHidden() throws Exception {
+        int trade = insert("INSERT INTO trade_records (user_id, symbol, trade_type, quantity, price, status) "
+                + "VALUES (?, '000001', 'buy', 100, 10, 'EXECUTED') RETURNING trade_id", bob);
+
+        mvc.perform(as(aliceToken, get("/api/trade-records/" + trade))).andExpect(status().isNotFound());
+        mvc.perform(json(aliceToken, put("/api/trade-records/" + trade), """
+                {"userId":%d,"symbol":"000001","price":1}""".formatted(alice))).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/api/trade-records/" + trade))).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, get("/api/trade-records/export").param("tradeIds", String.valueOf(trade))))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, get("/api/trade-records/print").param("tradeIds", String.valueOf(trade))))
+                .andExpect(status().isNotFound());
+        assertThat(count("trade_records", "trade_id", trade)).isOne();
+
+        mvc.perform(as(bobToken, get("/api/trade-records/" + trade))).andExpect(status().isOk());
+        mvc.perform(as(adminToken, get("/api/trade-records/" + trade))).andExpect(status().isOk());
+    }
+
+    @Test
+    void pendingOrdersOfOthersAreHidden() throws Exception {
+        int order = insert("INSERT INTO pending_orders (user_id, stock_number, side, quantity, limit_price, status) "
+                + "VALUES (?, '000001', 'buy', 100, 9, 'pending') RETURNING pending_order_id", bob);
+
+        mvc.perform(as(aliceToken, get("/api/pending-orders/" + order))).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, put("/api/pending-orders/" + order + "/status").param("status", "cancelled")))
+                .andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/api/pending-orders/" + order))).andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT status FROM pending_orders WHERE pending_order_id = ?", String.class, order))
+                .isEqualTo("pending");
+
+        mvc.perform(as(bobToken, delete("/api/pending-orders/" + order))).andExpect(status().isOk());
+        assertThat(count("pending_orders", "pending_order_id", order)).isZero();
+    }
+
+    @Test
+    void feedbackAndArticlesOfOthersCannotBeChanged() throws Exception {
+        int feedback = insert("INSERT INTO feedback (user_id, type, content) VALUES (?, 'complaint', 'x') "
+                + "RETURNING feedback_id", bob);
+        int article = insert("INSERT INTO user_articles (user_id, title, content, status) VALUES (?, 't', 'c', 'draft') "
+                + "RETURNING article_id", bob);
+
+        mvc.perform(json(aliceToken, put("/api/feedback/" + feedback), """
+                {"type":"survey","content":"hacked"}""")).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/api/feedback/" + feedback))).andExpect(status().isNotFound());
+        mvc.perform(json(aliceToken, put("/api/v1/articles/" + article), """
+                {"title":"hacked","content":"x","status":"published"}""")).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/api/v1/articles/" + article))).andExpect(status().isNotFound());
+
+        assertThat(jdbc.queryForObject("SELECT content FROM feedback WHERE feedback_id = ?", String.class, feedback))
+                .isEqualTo("x");
+        assertThat(jdbc.queryForObject("SELECT title FROM user_articles WHERE article_id = ?", String.class, article))
+                .isEqualTo("t");
+
+        mvc.perform(as(adminToken, delete("/api/feedback/" + feedback))).andExpect(status().isOk());
+        assertThat(count("feedback", "feedback_id", feedback)).isZero();
+    }
+
+    @Test
+    void adminUserQueryCannotBeBypassedWithOtherMethods() throws Exception {
+        for (HttpMethod method : new HttpMethod[]{HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE}) {
+            mvc.perform(as(aliceToken, request(method, "/users/query"))).andExpect(status().isForbidden());
+            mvc.perform(as(aliceToken, request(method, "/users"))).andExpect(status().isForbidden());
+        }
+        mvc.perform(as(adminToken, get("/users/query"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void listAllEndpointsAreAdminOnly() throws Exception {
+        for (String path : new String[]{"/api/pending-orders", "/api/feedback/", "/api/feedback/export", "/api/feedback/stats"}) {
+            mvc.perform(as(aliceToken, get(path))).andExpect(status().isForbidden());
+        }
+        mvc.perform(as(adminToken, get("/api/pending-orders"))).andExpect(status().isOk());
+        mvc.perform(as(adminToken, get("/api/feedback/"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void usersCannotEditBalancesOrForceExecuteOrders() throws Exception {
+        mvc.perform(json(aliceToken, put("/assets"), """
+                {"userId":%d,"accountBalance":999999999}""".formatted(alice))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, delete("/assets/" + alice))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, post("/api/orders/execute/1"))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, get("/assets/" + alice))).andExpect(status().isOk());
+    }
+
+    @Test
+    void chatWindowsAreVisibleToParticipantsOnly() throws Exception {
+        int window = jdbc.queryForObject("SELECT coalesce(max(messageWindow), 0) + 1 FROM friend_window_info", Integer.class);
+        jdbc.update("INSERT INTO friend_window_info (userId, friendId, messageWindow) VALUES (?, ?, ?), (?, ?, ?)",
+                bob, alice, window, alice, bob, window);
+        String carolToken = tokenService.issue(data.newUser().getUserId(), "carol", false);
+        String message = """
+                {"windowId":%d,"sender":"carol","message":"hi","sendTime":"2026-10-28 10:00"}""".formatted(window);
+
+        mvc.perform(as(carolToken, get("/chat/get_window_message/" + window))).andExpect(status().isNotFound());
+        mvc.perform(json(carolToken, post("/chat/add_message"), message)).andExpect(status().isNotFound());
+        mvc.perform(as(carolToken, get("/chat/get_window_message/not-a-number"))).andExpect(status().isNotFound());
+
+        mvc.perform(json(aliceToken, post("/chat/add_message"), message.replace("carol", "alice"))).andExpect(status().isOk());
+        mvc.perform(as(bobToken, get("/chat/get_window_message/" + window)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].message").value("hi"));
+    }
+
+    @Test
+    void publicProfilesExposeOnlyPublicFields() throws Exception {
+        mvc.perform(as(aliceToken, get("/users/" + bob))).andExpect(status().isForbidden());
+
+        mvc.perform(as(aliceToken, get("/profiles/" + bob)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(bob))
+                .andExpect(jsonPath("$.username").isString())
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.password").doesNotExist());
+        mvc.perform(as(aliceToken, get("/profiles").param("ids", alice + "," + bob)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        String bobName = jdbc.queryForObject("SELECT username FROM users WHERE user_id = ?", String.class, bob);
+        mvc.perform(as(aliceToken, get("/profiles/search").param("username", bobName)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.records[0].userId").value(bob))
+                .andExpect(jsonPath("$.records[0].email").doesNotExist());
+        mvc.perform(as(aliceToken, get("/profiles/999999999"))).andExpect(status().isNotFound());
+        mvc.perform(get("/profiles/" + bob)).andExpect(status().isUnauthorized());
+    }
+}

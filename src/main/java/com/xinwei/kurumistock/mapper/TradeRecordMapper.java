@@ -15,12 +15,12 @@ public interface TradeRecordMapper {
 
     // 更新交易记录
     @Update("UPDATE trade_records SET symbol=#{symbol}, order_type=#{orderType}, trade_type=#{tradeType}, quantity=#{quantity}, price=#{price}, " +
-            "total_value=#{totalValue}, trade_time=#{tradeTime}, status=#{status}, remarks=#{remarks} WHERE trade_id=#{tradeId}")
+            "total_value=#{totalValue}, trade_time=#{tradeTime}, status=#{status}, remarks=#{remarks} WHERE trade_id=#{tradeId} AND user_id=#{userId}")
     int updateTradeRecord(TradeRecord tradeRecord);
 
     // 删除交易记录
-    @Delete("DELETE FROM trade_records WHERE trade_id=#{tradeId}")
-    int deleteTradeRecord(@Param("tradeId") Integer tradeId);
+    @Delete("DELETE FROM trade_records WHERE trade_id=#{tradeId} AND user_id=#{userId}")
+    int deleteTradeRecord(@Param("tradeId") Integer tradeId, @Param("userId") Integer userId);
 
 
     // 获取用户所有的交易记录

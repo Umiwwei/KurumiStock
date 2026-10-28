@@ -99,6 +99,7 @@
 import JwtService from "@/core/services/JwtService";
 import { ref, onMounted, defineProps, defineEmits } from 'vue'
 import axios from 'axios'
+import { fetchProfile, fetchProfiles } from '@/core/services/ProfileService'
 import { ElMessage } from 'element-plus'
 import { Star, ChatDotRound } from '@element-plus/icons-vue'
 
@@ -156,9 +157,9 @@ const fetchPostDetails = async () => {
     commentCount.value = response.data.commentCount
 
     // 获取作者信息
-    const userResponse = await axios.get(`/users/${response.data.userId}`)
-    username.value = userResponse.data.username
-    authorAvatar.value = userResponse.data.avatarUrl || '/default-avatar.png'
+    const author = await fetchProfile(response.data.userId)
+    username.value = author.username
+    authorAvatar.value = author.avatarUrl || '/default-avatar.png'
   } catch (error) {
     console.error('获取帖子详情失败', error)
   }
@@ -169,6 +170,8 @@ const fetchComments = async () => {
   try {
     const response = await axios.get(`/comments/post/${props.postId}`)
     comments.value = response.data
+    // 评论者的用户名和头像
+    users.value = await fetchProfiles(comments.value.map(c => c.userId))
   } catch (error) {
     console.error('获取评论失败', error)
   }
@@ -279,13 +282,6 @@ const getCategoryLabel = (category?: string) => {
 onMounted(() => {
   fetchPostDetails()
   fetchComments()
-
-  // 获取用户列表（用于显示用户名和头像）
-  axios.get('/users').then(response => {
-    users.value = response.data
-  }).catch(error => {
-    console.error('获取用户列表失败', error)
-  })
 })
 </script>
 

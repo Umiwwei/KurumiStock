@@ -152,7 +152,7 @@ export default defineComponent({
     ])
     const handledata = async (item) => {
       try {
-        const response = await ApiService.query('/users/' + item.userId, {});
+        const response = await ApiService.query('/profiles/' + item.userId, {});
         console.log(response);
         item.username = response.data.username;
       } catch (error) {

@@ -42,7 +42,8 @@ class ContentMappersIT extends IntegrationTest {
         assertThat(article.getArticleId()).isNotNull();
 
         article.setStatus("published");
-        assertThat(articleMapper.updateArticle(article.getArticleId(), article)).isEqualTo(1);
+        assertThat(articleMapper.updateArticle(article.getArticleId(), -1, article)).isZero();
+        assertThat(articleMapper.updateArticle(article.getArticleId(), userId, article)).isEqualTo(1);
         assertThat(articleMapper.findById(article.getArticleId()).getStatus()).isEqualTo("published");
 
         Article deleted = new Article(null, userId, "已删除", "x", null, null, "deleted");
@@ -50,7 +51,8 @@ class ContentMappersIT extends IntegrationTest {
         assertThat(articleMapper.findByUserId(userId)).extracting(Article::getArticleId)
                 .containsExactly(article.getArticleId());
 
-        assertThat(articleMapper.deleteArticle(article.getArticleId())).isEqualTo(1);
+        assertThat(articleMapper.deleteArticle(article.getArticleId(), -1)).isZero();
+        assertThat(articleMapper.deleteArticle(article.getArticleId(), userId)).isEqualTo(1);
     }
 
     @Test
@@ -66,10 +68,12 @@ class ContentMappersIT extends IntegrationTest {
         assertThat(feedbackMapper.findByUserId(userId)).hasSize(1);
         assertThat(feedbackMapper.findAll()).extracting(Feedback::getFeedbackId).contains(feedback.getFeedbackId());
 
+        assertThat(feedbackMapper.findById(feedback.getFeedbackId()).getUserId()).isEqualTo(userId);
         feedback.setType("survey");
         assertThat(feedbackMapper.update(feedback)).isEqualTo(1);
         assertThat(feedbackMapper.findByUserId(userId).get(0).getType()).isEqualTo("survey");
-        assertThat(feedbackMapper.delete(feedback.getFeedbackId())).isEqualTo(1);
+        assertThat(feedbackMapper.delete(feedback.getFeedbackId(), -1)).isZero();
+        assertThat(feedbackMapper.delete(feedback.getFeedbackId(), userId)).isEqualTo(1);
     }
 
     @Test
