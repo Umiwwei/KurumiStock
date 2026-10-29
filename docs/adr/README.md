@@ -10,5 +10,6 @@
 | [0004](0004-jooq-for-new-code.md) | 新代码用 jOOQ，逐步迁出 MyBatis-Plus | 已接受 |
 | [0005](0005-stateless-jwt-and-record-ownership.md) | 无状态 JWT 认证，按记录校验归属 | 已接受 |
 | [0006](0006-openapi-generated-from-code.md) | 接口文档从代码生成 | 已接受 |
+| [0007](0007-jooq-codegen-from-flyway-schema.md) | jOOQ 代码在构建时从一个专用 schema 生成，不用 Testcontainers 插件 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
