@@ -60,6 +60,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/login", "/register", "/wx/users/login", "/wx/users/register").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // 只在 dev / test 打开（springdoc.api-docs.enabled），其他环境这个路径不存在
+                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers("/api/v1/user-management/**", "/api/v1/user-role/**").hasRole("ADMIN")
                         .requestMatchers("/users", "/users/", "/users/query").hasRole("ADMIN")
                         .anyRequest().authenticated())
