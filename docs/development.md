@@ -1,0 +1,97 @@
+# 开发指南
+
+## 环境
+
+| 工具 | 版本 | 用途 |
+|---|---|---|
+| JDK | 21 | 后端 |
+| Docker | 任意较新版本 | 本地 PostgreSQL、集成测试（Testcontainers）、Langfuse |
+| Node.js | 22 | 前端 |
+| Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | 只有评测框架需要 |
+
+不想装 Docker 的话，也可以用本机 PostgreSQL 16，建库 `kurumi`、账号 `kurumi/kurumi`。
+
+## 启动
+
+```bash
+docker compose up -d                  # PostgreSQL
+./mvnw spring-boot:run                # 后端 http://localhost:8080，dev profile 自动建表并装入演示数据
+cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
+```
+
+演示账号：`demo@kurumi.local / demo123`（普通用户），`admin@kurumi.local / admin123`（管理员）。
+
+## 环境变量
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 数据库连接 | `localhost:5432/kurumi`，kurumi / kurumi |
+| `JWT_SECRET` | 令牌签名密钥，至少 32 字节；非 dev 环境必填 | dev 下有一个不安全的固定值 |
+| `CORS_ALLOWED_ORIGINS` | 允许跨域的前端地址，逗号分隔 | `http://localhost:5173` |
+| `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
+
+## 测试
+
+```bash
+./mvnw verify                         # 后端：单元测试 + 集成测试（*IT）
+```
+
+- 集成测试默认用 Testcontainers 启动 PostgreSQL。没有 Docker 时，指向一个**空库**：
+  `TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw verify`
+- 每个测试方法都在事务里执行，结束后回滚，不会留下数据。
+- 只跑一个测试类：`./mvnw verify -Dit.test=AccessControlIT`
+
+前端：
+
+```bash
+cd frontend
+npm run build-only                    # 构建
+npm run check-baseline                # 类型错误和 lint 错误不能超过 quality-baseline.json
+```
+
+前端还有存量的类型错误和 lint 错误。CI 按基线卡住：数量只能减少。修掉一些后，把 `quality-baseline.json` 里的数字改小，一起提交。
+
+评测框架见 [agent/README.md](../agent/README.md)。
+
+## 接口文档
+
+接口文档由 springdoc 从代码生成，提交在 [api/openapi.yaml](api/openapi.yaml)，不要手改。
+
+- 本地查看：启动后端，打开 `http://localhost:8080/v3/api-docs.yaml`（只在 dev profile 开放）。也可以把这个文件导入 Postman、Apifox 等工具。
+- 改了接口之后重新生成，并和代码一起提交：
+
+  ```bash
+  OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT
+  ```
+
+- CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
+
+## CI
+
+`.github/workflows/ci.yml`，每个 PR 都跑：
+
+| Job | 内容 |
+|---|---|
+| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查 |
+| 前端 | 构建 + 质量基线 |
+| Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest |
+
+## 链路追踪（Langfuse）
+
+P1 接入 Agent 后使用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
+
+## 常见问题
+
+**`./mvnw: Permission denied`**：文件丢了可执行权限，执行 `chmod +x mvnw`。
+
+**`npm ci` 卡住或连不上 `registry.npmmirror.com`**：锁文件里的下载地址是国内镜像。在国外网络下改用官方源：
+
+```bash
+npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
+```
+
+**实体字段查出来是 null**：多半是 snake_case 字段没有映射，见 [database.md](database.md#持久层)。
+
+**`could not determine data type of parameter`**：SQL 里用了 `CONCAT(#{x})`，改成 `||`。
+
+**改了已合并的迁移后启动失败**：Flyway 的 checksum 校验不过。改回原样，另写一个新迁移。

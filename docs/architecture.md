@@ -1,0 +1,69 @@
+# 架构
+
+KurumiStock 是一个模拟炒股平台：Vue 前端 + Spring Boot 后端 + PostgreSQL，另有一个规划中的 Python 智能助手服务（Agent）。
+本文描述**当前已经存在的部分**；Agent 的设计见 [agent/design.md](agent/design.md)，做出各项选择的理由见 [adr/](adr/)。
+
+## 组成
+
+```
+浏览器 ── Vue 3 前端（frontend/，Vite 开发服务器 :5173）
+   │  HTTP + JSON，Authorization: Bearer <JWT>
+   ▼
+Spring Boot 后端（src/，:8080）── PostgreSQL 16（schema: biz，Flyway 管理）
+   ▲
+   │  类型化内部 HTTP API（P1 起，/internal/agent/v1/*）
+Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse/）
+```
+
+| 组件 | 目录 | 技术 | 状态 |
+|---|---|---|---|
+| 前端 | `frontend/` | Vue 3、Vite、Pinia、Element Plus、Metronic 布局 | 运行中 |
+| 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus | 运行中 |
+| 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
+| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检） |
+| Agent 服务 | `agent/app/`（未建） | FastAPI、LangGraph | P1 |
+| 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
+
+## 后端分层
+
+包路径 `com.xinwei.kurumistock`：
+
+| 包 | 职责 | 约定 |
+|---|---|---|
+| `controller` | HTTP 接口 | 只做参数绑定和权限检查（见 [security.md](security.md)），不写业务逻辑 |
+| `service` | 业务逻辑、事务 | `@Transactional` 放在这一层 |
+| `mapper` | SQL | MyBatis 注解 SQL；新代码改用 jOOQ（[ADR 0004](adr/0004-jooq-for-new-code.md)） |
+| `model` | 表对应的实体、请求体 | 带 `userId` 的请求体加 `@UserOwned` |
+| `security` | JWT、当前用户、归属校验 | 见 [security.md](security.md) |
+| `config` | MyBatis-Plus、OpenAPI 等配置 | |
+| `provider` | 动态 SQL 拼装（MyBatis `@SelectProvider`） | |
+
+接口清单不手写，由代码生成在 [api/openapi.yaml](api/openapi.yaml)（[ADR 0006](adr/0006-openapi-generated-from-code.md)）。
+
+## 一次请求怎么走
+
+以「用户修改自己的一条持仓」`PUT /api/user_positions/{positionId}` 为例：
+
+1. **JWT 过滤器**（Spring Security OAuth2 Resource Server）：校验签名和过期时间，没有令牌或令牌无效返回 401。
+2. **路径规则**（`SecurityConfig`）：管理员路径要求 `ROLE_ADMIN`。
+3. **`OwnershipInterceptor`**：路径变量、查询参数、`token` 请求头里的 `userId` 必须是本人，否则 403。
+4. **`OwnershipBodyAdvice`**：`@UserOwned` 请求体里的 `userId` 为空时填成本人，填了别人则 403。
+5. **方法安全**：处理方法上的 `@PreAuthorize("hasRole('ADMIN')")`。
+6. **控制器**：`CurrentUser.requireOwned(...)` 查出这条持仓的所有者，不是本人返回 404。
+7. **Mapper**：`UPDATE ... WHERE position_id = ? AND user_id = ?`，SQL 本身也限定了所有者。
+
+## 前端结构
+
+| 目录 | 内容 |
+|---|---|
+| `src/views/` | 页面：`forum/`、`chat/`、`news/`、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
+| `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料） |
+| `src/stores/` | Pinia：`auth`（登录状态）、主题和布局配置 |
+| `src/layouts/` | Metronic 布局外壳 |
+
+前端不直连任何大模型，也不保存第三方 Key。前端的开发说明见 [frontend/README.md](../frontend/README.md)。
+
+## 部署形态
+
+- **本地开发**：`docker compose up -d` 起 PostgreSQL，`./mvnw spring-boot:run` 起后端，`npm run dev` 起前端。见 [development.md](development.md)。
+- **生产**：尚未定型。前端构建产物（`frontend/dist`）应由 Nginx 等静态服务器托管，后端只提供 API；不要再把构建产物拷进 `src/main/resources/static`。

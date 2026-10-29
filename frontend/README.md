@@ -1,46 +1,43 @@
-# demo7
+# KurumiStock 前端
 
-This template should help get you started developing with Vue 3 in Vite.
+Vue 3 + Vite + Pinia，UI 组件以 Element Plus 为主，布局外壳来自 Metronic 模板。整体架构见 [docs/architecture.md](../docs/architecture.md)。
 
-## Recommended IDE Setup
+## 开发
 
-[VSCode](https://code.visualstudio.com/) + [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur) + [TypeScript Vue Plugin (Volar)](https://marketplace.visualstudio.com/items?itemName=Vue.vscode-typescript-vue-plugin).
-
-## Type Support for `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [TypeScript Vue Plugin (Volar)](https://marketplace.visualstudio.com/items?itemName=Vue.vscode-typescript-vue-plugin) to make the TypeScript language service aware of `.vue` types.
-
-If the standalone TypeScript plugin doesn't feel fast enough to you, Volar has also implemented a [Take Over Mode](https://github.com/johnsoncodehk/volar/discussions/471#discussioncomment-1361669) that is more performant. You can enable it by the following steps:
-
-1. Disable the built-in TypeScript Extension
-    1) Run `Extensions: Show Built-in Extensions` from VSCode's command palette
-    2) Find `TypeScript and JavaScript Language Features`, right click and select `Disable (Workspace)`
-2. Reload the VSCode window by running `Developer: Reload Window` from the command palette.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vitejs.dev/config/).
-
-## Project Setup
-
-```sh
-npm install
+```bash
+npm ci                    # 安装依赖（连不上镜像源见 docs/development.md 常见问题）
+npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 ```
 
-### Compile and Hot-Reload for Development
+演示账号：`demo@kurumi.local / demo123`，`admin@kurumi.local / admin123`。
 
-```sh
-npm run dev
-```
+## 脚本
 
-### Type-Check, Compile and Minify for Production
+| 命令 | 作用 |
+|---|---|
+| `npm run dev` | 开发服务器 |
+| `npm run build-only` | 生产构建，输出到 `dist/` |
+| `npm run check-baseline` | 类型错误和 lint 错误不能超过 `quality-baseline.json`（CI 也跑这个） |
+| `npm run type-check` | 只做类型检查（目前有存量错误，会失败） |
+| `npm run lint` | ESLint，**带 `--fix`，会直接改文件** |
+| `npm run build` | 类型检查 + 构建；存量类型错误清完之前会失败，先用 `build-only` |
 
-```sh
-npm run build
-```
+## 约定
 
-### Lint with [ESLint](https://eslint.org/)
+- **请求后端**：用 `ApiService`，或者直接 `import axios`。全局 axios 拦截器会自动带上 `Authorization: Bearer <token>`，令牌过期时跳回登录页。后端地址取 `.env` 里的 `VITE_APP_API_URL`。
+- **显示别人的用户名、头像**：用 `core/services/ProfileService.ts` 的 `fetchProfile` / `fetchProfiles`，不要请求 `/users`（只有管理员能用）或 `/users/{id}`（只能看本人）。
+- **不要在前端放任何密钥**：`VITE_` 开头的变量会被打包进浏览器代码。前端也不直接调用大模型，智能助手由后端提供。
+- **质量基线**：不要新增类型错误或 lint 错误；修掉一些之后，把 `quality-baseline.json` 里的数字改小。
+- **新页面**用 Element Plus 组件，不再引入新的 Metronic 演示组件（模板授权待确认，见 [docs/agent/design.md](../docs/agent/design.md#待确认事项)）。
 
-```sh
-npm run lint
-```
+## 目录
+
+| 目录 | 内容 |
+|---|---|
+| `src/views/` | 页面，按功能分目录（`forum/`、`chat/`、`news/`、`crafted/finance/` 等） |
+| `src/components/` | 通用组件和 Metronic 组件 |
+| `src/core/services/` | `ApiService`、`JwtService`、`ProfileService` |
+| `src/stores/` | Pinia：`auth`、主题、布局 |
+| `src/router/` | 路由 |
+| `src/layouts/` | 布局外壳 |
+| `scripts/` | `check-baseline.mjs` |
