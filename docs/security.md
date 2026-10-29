@@ -1,0 +1,78 @@
+# 安全约定
+
+新增或修改接口前先读这一页。所有规则都有测试守着：`SecurityIT`、`AccessControlIT`（`src/test/java/.../security/`）。
+
+## 认证
+
+- 登录（`POST /login`，小程序 `POST /wx/users/login`）校验 bcrypt 密码，签发 HS256 JWT，有效期 12 小时（`app.jwt.ttl`）。
+- 令牌里 `sub` 是 userId，`roles` 是 `USER` 或 `USER, ADMIN`；角色来自 `user_role_mapping.role_id`（0 = 普通用户，其他 = 管理员）。
+- 除 `/login`、`/register`、小程序登录注册、`/error` 外，所有接口都要带 `Authorization: Bearer <token>`，否则 401。
+- 服务无状态，不用 Session，不需要 CSRF 令牌。
+- 密钥：`JWT_SECRET` 环境变量，至少 32 字节；非 dev 环境没配置会拒绝启动。
+
+## 访问控制：三条规则
+
+### 1. 别人的数据，看不到也改不了
+
+| 场景 | 怎么做 | 违反时 |
+|---|---|---|
+| 路径 / 查询参数 / `token` 头里带 `userId` | `OwnershipInterceptor` 自动校验，不用写代码 | 403 |
+| 请求体带 `userId` | 请求体类型加 `@UserOwned`；为空自动填成本人 | 403 |
+| **按记录 ID 读写**（`/{positionId}`、`/{tradeId}` 等） | 控制器里先 `CurrentUser.requireOwned(service.getXxx(id), Xxx::getUserId)`，再把返回记录的 `userId` 传给 SQL | 404 |
+| SQL | 更新、删除一律带 `AND user_id = #{userId}` | 影响 0 行 |
+
+按记录 ID 访问时，「不存在」和「不是你的」都返回 404，不区分两者，免得被用来探测别人的记录。
+
+更新时不信任请求体里的 `userId`：用查出来的记录的所有者覆盖它，防止把记录转给别人。
+
+```java
+@PutMapping("/{positionId}")
+public int updatePosition(@PathVariable int positionId, @RequestBody UserPosition body) {
+    UserPosition existing = CurrentUser.requireOwned(service.getPositionById(positionId), UserPosition::getUserId);
+    body.setPositionId(positionId);
+    body.setUserId(existing.getUserId());
+    return service.updatePosition(body);   // SQL: WHERE position_id = ? AND user_id = ?
+}
+```
+
+### 2. 管理员接口标在方法上
+
+- 在处理方法上加 `@PreAuthorize("hasRole('ADMIN')")`。不要只靠 `SecurityConfig` 里的路径规则：路径规则容易漏掉某个 HTTP 方法或路径写法（这个项目就出过 `/users/query` 改用 POST 绕过的问题）。
+- 路径规则只作第二道防线，并且不区分 HTTP 方法。
+- 列表接口返回全体用户的数据（全量挂单、全量反馈、用户列表），一律只给管理员。
+- 处理方法用具体的 `@GetMapping` / `@PostMapping`，不要用不限方法的 `@RequestMapping`。
+
+### 3. 展示别人用公开资料
+
+论坛作者、好友、好友申请人等场景用 `/profiles`，只返回 `userId`、`username`、`nickname`、`avatarUrl`：
+
+- `GET /profiles/{id}`
+- `GET /profiles?ids=1,2,3`（一次最多 200 个；前端用 `ProfileService.fetchProfiles`）
+- `GET /profiles/search?username=&page=&size=`
+
+`/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。`User.password` 是只写字段，不会出现在任何响应里。
+
+## 新增接口检查清单
+
+- [ ] 需要登录吗？默认需要；匿名接口要在 `SecurityConfig` 里明确放行。
+- [ ] 只给管理员？加 `@PreAuthorize("hasRole('ADMIN')")`。
+- [ ] 按记录 ID 访问？用 `CurrentUser.requireOwned`，SQL 带 `user_id`。
+- [ ] 请求体带 `userId`？类型加 `@UserOwned`。
+- [ ] 会返回别人的数据？只返回公开字段，或者限制为管理员。
+- [ ] 在 `AccessControlIT` 里加一条用例：别人访问被拒绝，并且数据没变。
+- [ ] 重新生成 `docs/api/openapi.yaml`（见 [development.md](development.md#接口文档)）。
+
+## 密钥
+
+- 密钥只放在后端的环境变量里：`JWT_SECRET`，以及 P1 起 Agent 服务用的 `DEEPSEEK_API_KEY`。
+- 永远不要放进 `frontend/.env` 的 `VITE_` 变量：它们会被打包进浏览器代码。
+- 本地 `.env` 文件已在 `.gitignore` 里；不要把密钥贴到 issue、PR 或聊天里。
+- 曾经泄露过的 Key（早期前端代码里的 OpenAI Key，仍在 git 历史中）必须在服务商处作废，删代码不等于失效。
+
+## 已知缺口
+
+| 问题 | 影响 | 计划 |
+|---|---|---|
+| 内容管理类写接口没有限制为管理员：新闻（批量改推荐分、软删除）、RSS 源（新增、修改、停用、手动抓取）、小程序新闻和股票、天气、项目待办 | 任何登录用户都能修改共享内容 | 逐个确认前端是否有普通用户在用，然后加 `@PreAuthorize` |
+| 普通用户能直接修改自己的交易记录 | 可以伪造自己的交易历史，但不能影响别人 | 交易记录改为只由交易流程写入 |
+| 仪表盘对普通用户请求了管理员数据 | 页面上部分数据块报 403 | 前端按角色隐藏，或改用只返回本人数据的接口 |

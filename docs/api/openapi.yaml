@@ -1,0 +1,6020 @@
+openapi: 3.1.0
+info:
+  description: "除 /login、/register 外，所有接口都需要 Authorization: Bearer <JWT>。访问控制约定见 docs/security.md。"
+  title: KurumiStock API
+  version: v1
+servers:
+- url: /
+security:
+- bearerAuth: []
+paths:
+  /api/feedback/:
+    get:
+      operationId: getAllFeedback
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Feedback"
+          description: OK
+      tags:
+      - feedback-controller
+    post:
+      operationId: addFeedback
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Feedback"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - feedback-controller
+  /api/feedback/export:
+    get:
+      operationId: exportFeedback
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - feedback-controller
+  /api/feedback/stats:
+    get:
+      operationId: printFeedbackStats
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - feedback-controller
+  /api/feedback/user/{userId}:
+    get:
+      operationId: getFeedbackByUserId
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Feedback"
+          description: OK
+      tags:
+      - feedback-controller
+  /api/feedback/{feedbackId}:
+    delete:
+      operationId: deleteFeedback
+      parameters:
+      - in: path
+        name: feedbackId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - feedback-controller
+    put:
+      operationId: updateFeedback
+      parameters:
+      - in: path
+        name: feedbackId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Feedback"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - feedback-controller
+  /api/orders/execute/{orderId}:
+    post:
+      operationId: executeMarketOrder
+      parameters:
+      - in: path
+        name: orderId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+      tags:
+      - trade-order-controller
+  /api/orders/limit:
+    post:
+      operationId: createLimitOrder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - trade-order-controller
+  /api/orders/market:
+    post:
+      operationId: handleMarketOrder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - trade-order-controller
+  /api/pending-orders:
+    get:
+      operationId: getAllPendingOrders
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PendingOrder"
+          description: OK
+      tags:
+      - pending-order-controller
+    post:
+      operationId: createPendingOrder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PendingOrder"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - pending-order-controller
+  /api/pending-orders/user/{userId}:
+    get:
+      operationId: getPendingOrdersByUserId
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PendingOrder"
+          description: OK
+      tags:
+      - pending-order-controller
+  /api/pending-orders/{pendingOrderId}:
+    delete:
+      operationId: deletePendingOrder
+      parameters:
+      - in: path
+        name: pendingOrderId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+      tags:
+      - pending-order-controller
+    get:
+      operationId: getPendingOrderById
+      parameters:
+      - in: path
+        name: pendingOrderId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PendingOrder"
+          description: OK
+      tags:
+      - pending-order-controller
+  /api/pending-orders/{pendingOrderId}/status:
+    put:
+      operationId: updatePendingOrderStatus
+      parameters:
+      - in: path
+        name: pendingOrderId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: status
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+      tags:
+      - pending-order-controller
+  /api/stock_info/{stockNumber}:
+    get:
+      operationId: getStockName
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - stock-info-controller
+  /api/trade-records:
+    post:
+      operationId: createTradeRecord
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TradeRecord"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - trade-record-controller
+  /api/trade-records/export:
+    get:
+      operationId: exportTradeRecords
+      parameters:
+      - in: query
+        name: tradeIds
+        required: true
+        schema:
+          type: array
+          items:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: byte
+          description: OK
+      tags:
+      - trade-record-controller
+  /api/trade-records/print:
+    get:
+      operationId: printTradeRecords
+      parameters:
+      - in: query
+        name: tradeIds
+        required: true
+        schema:
+          type: array
+          items:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - trade-record-controller
+  /api/trade-records/user/{userId}:
+    get:
+      operationId: getAllTradeRecords
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TradeRecord"
+          description: OK
+      tags:
+      - trade-record-controller
+  /api/trade-records/{tradeId}:
+    delete:
+      operationId: deleteTradeRecord
+      parameters:
+      - in: path
+        name: tradeId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+      tags:
+      - trade-record-controller
+    get:
+      operationId: getTradeRecordById
+      parameters:
+      - in: path
+        name: tradeId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TradeRecord"
+          description: OK
+      tags:
+      - trade-record-controller
+    put:
+      operationId: updateTradeRecord
+      parameters:
+      - in: path
+        name: tradeId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TradeRecord"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - trade-record-controller
+  /api/user_pick_stock:
+    post:
+      operationId: addPickStock_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPickStock"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-pick-stock-controller
+  /api/user_pick_stock/export/{userId}:
+    get:
+      operationId: exportPickStocks
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-pick-stock-controller
+  /api/user_pick_stock/stats/{userId}:
+    get:
+      operationId: printStats
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-pick-stock-controller
+  /api/user_pick_stock/user/{userId}:
+    get:
+      operationId: getPickStocksByUserId_1
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserPickStock"
+          description: OK
+      tags:
+      - user-pick-stock-controller
+  /api/user_pick_stock/{stockNumber}:
+    put:
+      operationId: updatePickStock_1
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPickStock"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-pick-stock-controller
+  /api/user_pick_stock/{stockNumber}/{userId}:
+    delete:
+      operationId: deletePickStock_1
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-pick-stock-controller
+  /api/user_positions:
+    post:
+      operationId: addPosition_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPosition"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int32
+          description: OK
+      tags:
+      - user-position-controller
+  /api/user_positions/export/{userId}:
+    get:
+      operationId: exportPositionsToFile_1
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-position-controller
+  /api/user_positions/user/{userId}:
+    get:
+      operationId: getPositionsByUserId_1
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserPosition"
+          description: OK
+      tags:
+      - user-position-controller
+  /api/user_positions/{positionId}:
+    delete:
+      operationId: deletePosition_1
+      parameters:
+      - in: path
+        name: positionId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int32
+          description: OK
+      tags:
+      - user-position-controller
+    put:
+      operationId: updatePosition_1
+      parameters:
+      - in: path
+        name: positionId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPosition"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int32
+          description: OK
+      tags:
+      - user-position-controller
+  /api/v1/articles:
+    post:
+      operationId: createArticle
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Article"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Article"
+          description: OK
+      tags:
+      - article-controller
+  /api/v1/articles/export/{userId}:
+    get:
+      operationId: exportUserArticles
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - article-controller
+  /api/v1/articles/user/{userId}:
+    get:
+      operationId: getUserArticles
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Article"
+          description: OK
+      tags:
+      - article-controller
+  /api/v1/articles/{articleId}:
+    delete:
+      operationId: deleteArticle
+      parameters:
+      - in: path
+        name: articleId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+      tags:
+      - article-controller
+    put:
+      operationId: updateArticle
+      parameters:
+      - in: path
+        name: articleId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Article"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Article"
+          description: OK
+      tags:
+      - article-controller
+  /api/v1/user-management:
+    get:
+      operationId: getAllUsers_1
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+          description: OK
+      tags:
+      - user-management-controller
+    post:
+      operationId: addUser
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/User"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+      tags:
+      - user-management-controller
+  /api/v1/user-management/export:
+    get:
+      operationId: exportUsers
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: byte
+          description: OK
+      tags:
+      - user-management-controller
+  /api/v1/user-management/{userId}:
+    delete:
+      operationId: deleteUser
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+      tags:
+      - user-management-controller
+    put:
+      operationId: updateUser
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/User"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+      tags:
+      - user-management-controller
+  /api/v1/user-role/add:
+    post:
+      operationId: addUserRole
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: roleId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+          description: OK
+      tags:
+      - user-role-controller
+  /api/v1/user-role/all:
+    get:
+      operationId: getAllUserRoles
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserRoleMapping"
+          description: OK
+      tags:
+      - user-role-controller
+  /api/v1/user-role/export:
+    get:
+      operationId: exportUserRoles
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Resource"
+          description: OK
+      tags:
+      - user-role-controller
+  /api/v1/user-role/user/{userId}:
+    get:
+      operationId: getUserRole
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserRoleMapping"
+          description: OK
+      tags:
+      - user-role-controller
+    put:
+      operationId: updateUserRole
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: roleId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserRoleMapping"
+          description: OK
+      tags:
+      - user-role-controller
+  /assets:
+    post:
+      operationId: addAsset
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserAsset"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - asset-controller
+    put:
+      operationId: updateAsset
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserAsset"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - asset-controller
+  /assets/{userId}:
+    delete:
+      operationId: deleteAsset
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - asset-controller
+    get:
+      operationId: getAsset
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserAsset"
+          description: OK
+      tags:
+      - asset-controller
+  /chat/ack_check:
+    delete:
+      operationId: ackCheck_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: ackCheck
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: ackCheck_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: ackCheck_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: ackCheck_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: ackCheck_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: ackCheck_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+  /chat/add_friend:
+    delete:
+      operationId: addFriend_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: addFriend
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: addFriend_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: addFriend_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: addFriend_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: addFriend_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: addFriend_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+  /chat/add_message:
+    delete:
+      operationId: addMessage_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: addMessage
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: addMessage_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: addMessage_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: addMessage_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: addMessage_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: addMessage_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessage"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+  /chat/delete_friend:
+    delete:
+      operationId: deleteFriend_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: deleteFriend
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: deleteFriend_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: deleteFriend_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: deleteFriend_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: deleteFriend_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: deleteFriend_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+  /chat/get_friend_list/{userId}:
+    delete:
+      operationId: getFriendList_3
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: getFriendList
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: getFriendList_5
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: getFriendList_6
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: getFriendList_4
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: getFriendList_1
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: getFriendList_2
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatFriendInfo"
+          description: OK
+      tags:
+      - chat-controller
+  /chat/get_unchecked:
+    delete:
+      operationId: getUnchecked_3
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: getUnchecked
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: getUnchecked_5
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: getUnchecked_6
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: getUnchecked_4
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: getUnchecked_1
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: getUnchecked_2
+      parameters:
+      - in: query
+        name: userId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FriendCheck"
+          description: OK
+      tags:
+      - chat-controller
+  /chat/get_window_message/{windowId}:
+    delete:
+      operationId: getWindowMessage_3
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: getWindowMessage
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: getWindowMessage_5
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: getWindowMessage_6
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: getWindowMessage_4
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: getWindowMessage_1
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: getWindowMessage_2
+      parameters:
+      - in: path
+        name: windowId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChatMessage"
+          description: OK
+      tags:
+      - chat-controller
+  /chat/modify_nickName:
+    delete:
+      operationId: modifyNickName_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: modifyNickName
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: modifyNickName_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: modifyNickName_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: modifyNickName_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: modifyNickName_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: modifyNickName_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFriendInfo"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+  /chat/refuse_check:
+    delete:
+      operationId: refuseCheck_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    get:
+      operationId: refuseCheck
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    head:
+      operationId: refuseCheck_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    options:
+      operationId: refuseCheck_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    patch:
+      operationId: refuseCheck_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    post:
+      operationId: refuseCheck_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+    put:
+      operationId: refuseCheck_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FriendCheck"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - chat-controller
+  /comments:
+    post:
+      operationId: createComment
+      parameters:
+      - in: header
+        name: token
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForumComment"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - forum-comment-controller
+  /comments/post/{postId}:
+    get:
+      operationId: getCommentsByPostId
+      parameters:
+      - in: path
+        name: postId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ForumComment"
+          description: OK
+      tags:
+      - forum-comment-controller
+  /comments/{commentId}/like:
+    post:
+      operationId: likeComment
+      parameters:
+      - in: path
+        name: commentId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: header
+        name: token
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - forum-comment-controller
+  /login:
+    post:
+      operationId: login_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+          description: OK
+      tags:
+      - auth-controller
+  /news/all:
+    get:
+      operationId: getAllNews
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/author/{author}:
+    get:
+      operationId: getNewsByAuthor
+      parameters:
+      - in: path
+        name: author
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/batch-recommend-score:
+    put:
+      operationId: batchUpdateRecommendScore
+      parameters:
+      - in: query
+        name: newsIds
+        required: true
+        schema:
+          type: array
+          items:
+            type: integer
+            format: int32
+      - in: query
+        name: score
+        required: true
+        schema:
+          type: number
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: boolean
+          description: OK
+      tags:
+      - news-controller
+  /news/category/{category}:
+    get:
+      operationId: getNewsByCategory
+      parameters:
+      - in: path
+        name: category
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/count:
+    get:
+      operationId: getTotalNewsCount
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int64
+          description: OK
+      tags:
+      - news-controller
+  /news/hot-today:
+    get:
+      operationId: getTodayHotNews
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/page:
+    get:
+      operationId: getAllNewsPaged
+      parameters:
+      - in: query
+        name: pageNum
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IPageNews"
+          description: OK
+      tags:
+      - news-controller
+  /news/page/sorted:
+    get:
+      operationId: getAllNewsPagedAndSorted
+      parameters:
+      - in: query
+        name: pageNum
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: pageSize
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IPageNews"
+          description: OK
+      tags:
+      - news-controller
+  /news/recent:
+    get:
+      operationId: getRecentNews
+      parameters:
+      - in: query
+        name: days
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 7
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/recommend-score:
+    get:
+      operationId: getNewsByRecommendScore
+      parameters:
+      - in: query
+        name: minScore
+        required: true
+        schema:
+          type: number
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/search:
+    get:
+      operationId: searchNewsByKeywords
+      parameters:
+      - in: query
+        name: keywords
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/sentiment-count:
+    get:
+      operationId: countBySentiment
+      parameters:
+      - in: query
+        name: sentiment
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int64
+          description: OK
+      tags:
+      - news-controller
+  /news/soft-delete/{newsId}:
+    delete:
+      operationId: softDeleteNews
+      parameters:
+      - in: path
+        name: newsId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: boolean
+          description: OK
+      tags:
+      - news-controller
+  /news/sorted:
+    get:
+      operationId: getAllNewsSortedByCreateTime
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/source/{source}:
+    get:
+      operationId: getNewsBySource
+      parameters:
+      - in: path
+        name: source
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/top-read:
+    get:
+      operationId: getTopReadNews
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 5
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /news/{id}:
+    get:
+      operationId: getNewsById
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/News"
+          description: OK
+      tags:
+      - news-controller
+  /posts:
+    get:
+      operationId: getPostsByCategory
+      parameters:
+      - in: query
+        name: category
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ForumPost"
+          description: OK
+      tags:
+      - forum-post-controller
+    post:
+      operationId: createPost
+      parameters:
+      - in: header
+        name: token
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForumPost"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - forum-post-controller
+  /posts/all:
+    get:
+      operationId: getAllPosts
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ForumPost"
+          description: OK
+      tags:
+      - forum-post-controller
+  /posts/user/{userId}:
+    get:
+      operationId: getUserPostsPaged
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/IPageForumPost"
+          description: OK
+      tags:
+      - forum-post-controller
+  /posts/{postId}:
+    get:
+      operationId: getPostById
+      parameters:
+      - in: path
+        name: postId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ForumPost"
+          description: OK
+      tags:
+      - forum-post-controller
+  /posts/{postId}/like:
+    post:
+      operationId: likePost
+      parameters:
+      - in: path
+        name: postId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: header
+        name: token
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - forum-post-controller
+  /profiles:
+    get:
+      operationId: list
+      parameters:
+      - in: query
+        name: ids
+        required: true
+        schema:
+          type: array
+          items:
+            type: integer
+            format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PublicProfile"
+          description: OK
+      tags:
+      - profile-controller
+  /profiles/search:
+    get:
+      operationId: search
+      parameters:
+      - in: query
+        name: username
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PagePublicProfile"
+          description: OK
+      tags:
+      - profile-controller
+  /profiles/{id}:
+    get:
+      operationId: get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PublicProfile"
+          description: OK
+      tags:
+      - profile-controller
+  /projectTodo/create:
+    post:
+      operationId: createProjectTodo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectTodo"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - project-todo-controller
+  /projectTodo/delete/{id}:
+    delete:
+      operationId: deleteProjectTodo
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+      tags:
+      - project-todo-controller
+  /projectTodo/pending:
+    get:
+      operationId: getPendingTodos
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectTodo"
+          description: OK
+      tags:
+      - project-todo-controller
+  /projectTodo/query:
+    get:
+      operationId: getAllProjectTodos
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProjectTodo"
+          description: OK
+      tags:
+      - project-todo-controller
+  /projectTodo/update:
+    put:
+      operationId: updateProjectTodo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectTodo"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - project-todo-controller
+  /projectTodo/{id}:
+    get:
+      operationId: getProjectTodoById
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ProjectTodo"
+          description: OK
+      tags:
+      - project-todo-controller
+  /register:
+    post:
+      operationId: register_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+          description: OK
+      tags:
+      - auth-controller
+  /rss/article/{articleId}:
+    get:
+      operationId: getArticleDetail
+      parameters:
+      - in: path
+        name: articleId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RssArticles"
+          description: OK
+      tags:
+      - rss-controller
+  /rss/articles:
+    get:
+      operationId: listArticles
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: category
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: author
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageRssArticles"
+          description: OK
+      tags:
+      - rss-controller
+  /rss/fetch:
+    post:
+      operationId: manualFetch
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - rss-controller
+  /rss/fetch-records:
+    get:
+      operationId: listFetchRecords
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: status
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageRssFetchLogs"
+          description: OK
+      tags:
+      - rss-controller
+  /rss/fetch-stats:
+    get:
+      operationId: getFetchStats
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      tags:
+      - rss-controller
+  /rss/source:
+    post:
+      operationId: addRssSource
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RssSources"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RssSources"
+          description: OK
+      tags:
+      - rss-controller
+  /rss/source/{sourceId}:
+    put:
+      operationId: updateRssSource
+      parameters:
+      - in: path
+        name: sourceId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RssSources"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RssSources"
+          description: OK
+      tags:
+      - rss-controller
+  /rss/source/{sourceId}/disable:
+    put:
+      operationId: disableRssSource
+      parameters:
+      - in: path
+        name: sourceId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - rss-controller
+  /rss/sources:
+    get:
+      operationId: listRssSources
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RssSources"
+          description: OK
+      tags:
+      - rss-controller
+  /rss/stats:
+    get:
+      operationId: getArticleStats
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      tags:
+      - rss-controller
+  /stock_data:
+    get:
+      operationId: getStockData
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockDataHistory"
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /stock_data/history/detail_query:
+    delete:
+      operationId: getStockHistoryDetailQuery_3
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    get:
+      operationId: getStockHistoryDetailQuery
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    head:
+      operationId: getStockHistoryDetailQuery_5
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    options:
+      operationId: getStockHistoryDetailQuery_6
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    patch:
+      operationId: getStockHistoryDetailQuery_4
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    post:
+      operationId: getStockHistoryDetailQuery_1
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    put:
+      operationId: getStockHistoryDetailQuery_2
+      parameters:
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockName
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: exchangePlace
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: beginTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: endTime
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageStockDetailQuery"
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /stock_data/info/{stock_number}:
+    delete:
+      operationId: getStockInfo_10
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    get:
+      operationId: getStockInfo_7
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    head:
+      operationId: getStockInfo_12
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    options:
+      operationId: getStockInfo_13
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    patch:
+      operationId: getStockInfo_11
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    post:
+      operationId: getStockInfo_8
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    put:
+      operationId: getStockInfo_9
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockInfo"
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /stock_data/order/executable:
+    get:
+      operationId: isOrderExecutable
+      parameters:
+      - in: query
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: expectedPrice
+        required: true
+        schema:
+          type: number
+          format: double
+      - in: query
+        name: orderType
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: boolean
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /stock_data/real/recent/{stock_number}:
+    delete:
+      operationId: getRecentRealStock_3
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    get:
+      operationId: getRecentRealStock
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    head:
+      operationId: getRecentRealStock_5
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    options:
+      operationId: getRecentRealStock_6
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    patch:
+      operationId: getRecentRealStock_4
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    post:
+      operationId: getRecentRealStock_1
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    put:
+      operationId: getRecentRealStock_2
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /stock_data/real/{stock_number}:
+    delete:
+      operationId: getRealStock_3
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    get:
+      operationId: getRealStock
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    head:
+      operationId: getRealStock_5
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    options:
+      operationId: getRealStock_6
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    patch:
+      operationId: getRealStock_4
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    post:
+      operationId: getRealStock_1
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    put:
+      operationId: getRealStock_2
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RealStock"
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /stock_data/{stock_number}:
+    get:
+      operationId: getByStockNumber
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockDataHistory"
+          description: OK
+      tags:
+      - stock-data-base-controller
+    post:
+      operationId: getByStockNumberQuery
+      parameters:
+      - in: path
+        name: stock_number
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: string
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/StockDataHistory"
+          description: OK
+      tags:
+      - stock-data-base-controller
+  /users:
+    get:
+      operationId: getAllUsers
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/User"
+          description: OK
+      tags:
+      - user-controller
+    post:
+      operationId: createUser
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/User"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - user-controller
+  /users/get_predict:
+    delete:
+      operationId: getPredict_3
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+    get:
+      operationId: getPredict
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+    head:
+      operationId: getPredict_5
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+    options:
+      operationId: getPredict_6
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+    patch:
+      operationId: getPredict_4
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+    post:
+      operationId: getPredict_1
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+    put:
+      operationId: getPredict_2
+      parameters:
+      - in: query
+        name: userId
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: stockNumber
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: time
+        required: false
+        schema:
+          type: string
+          default: ""
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UserPredict"
+          description: OK
+      tags:
+      - user-controller
+  /users/query:
+    get:
+      operationId: queryUsers
+      parameters:
+      - in: query
+        name: username
+        required: false
+        schema:
+          type: string
+          default: ""
+      - in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 1
+      - in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/PageUser"
+          description: OK
+      tags:
+      - user-controller
+  /users/set_predict:
+    delete:
+      operationId: setPredict_3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+    get:
+      operationId: setPredict
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+    head:
+      operationId: setPredict_5
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+    options:
+      operationId: setPredict_6
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+    patch:
+      operationId: setPredict_4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+    post:
+      operationId: setPredict_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+    put:
+      operationId: setPredict_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserPredict"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - user-controller
+  /users/{userId}:
+    get:
+      operationId: getUser
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/User"
+          description: OK
+      tags:
+      - user-controller
+  /verify_token:
+    post:
+      operationId: verify
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+          description: OK
+      tags:
+      - auth-controller
+  /weather/add:
+    post:
+      operationId: addWeather
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Weather"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - weather-controller
+  /weather/delete/{id}:
+    delete:
+      operationId: deleteWeather
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - in: query
+        name: city
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: date
+        required: false
+        schema:
+          type: string
+          format: date-time
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Weather"
+          description: OK
+      tags:
+      - weather-controller
+  /weather/get/{id}:
+    get:
+      operationId: getWeatherByid
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Weather"
+          description: OK
+      tags:
+      - weather-controller
+  /weather/query:
+    get:
+      operationId: getWeatherByCityAndDate
+      parameters:
+      - in: query
+        name: city
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: date
+        required: false
+        schema:
+          type: string
+          format: date-time
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Weather"
+          description: OK
+      tags:
+      - weather-controller
+  /weather/update:
+    post:
+      operationId: updateWeather
+      parameters:
+      - in: query
+        name: key
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - weather-controller
+  /wx/users/login:
+    post:
+      operationId: login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxUser"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+          description: OK
+      tags:
+      - wx-user-controller
+  /wx/users/register:
+    post:
+      operationId: register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxUser"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: boolean
+          description: OK
+      tags:
+      - wx-user-controller
+  /wxnews/add:
+    post:
+      operationId: addWxNews
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxNews"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-news-controller
+  /wxnews/delete/{id}:
+    delete:
+      operationId: deleteWxNews
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-news-controller
+  /wxnews/get/{id}:
+    get:
+      operationId: getWxNewsById
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WxNews"
+          description: OK
+      tags:
+      - wx-news-controller
+  /wxnews/query:
+    get:
+      operationId: getWxNews50
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxNews"
+          description: OK
+      tags:
+      - wx-news-controller
+  /wxnews/update:
+    put:
+      operationId: updateWxNews
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxNews"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-news-controller
+  /wxstock:
+    post:
+      operationId: addWxStock
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxStock"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-stock-controller
+  /wxstock/all:
+    get:
+      operationId: getAllWxStocks
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStock"
+          description: OK
+      tags:
+      - wx-stock-controller
+  /wxstock/info/{stock_name}:
+    delete:
+      operationId: getStockInfo_3
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+    get:
+      operationId: getStockInfo
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+    head:
+      operationId: getStockInfo_5
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+    options:
+      operationId: getStockInfo_6
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+    patch:
+      operationId: getStockInfo_4
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+    post:
+      operationId: getStockInfo_1
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+    put:
+      operationId: getStockInfo_2
+      parameters:
+      - in: path
+        name: stock_name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxStockInfo"
+          description: OK
+      tags:
+      - wx-stock-controller
+  /wxstock/user_pick_stock/add:
+    post:
+      operationId: addPickStock
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxUserPickStock"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-user-pick-stock-controller
+  /wxstock/user_pick_stock/user/{userId}:
+    get:
+      operationId: getPickStocksByUserId
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxUserPickStock"
+          description: OK
+      tags:
+      - wx-user-pick-stock-controller
+  /wxstock/user_pick_stock/{stockNumber}:
+    put:
+      operationId: updatePickStock
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxUserPickStock"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-user-pick-stock-controller
+  /wxstock/user_pick_stock/{stockNumber}/{userId}:
+    delete:
+      operationId: deletePickStock
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-user-pick-stock-controller
+  /wxstock/user_positions:
+    post:
+      operationId: addPosition
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxUserPosition"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int32
+          description: OK
+      tags:
+      - wx-user-position-controller
+  /wxstock/user_positions/export/{userId}:
+    get:
+      operationId: exportPositionsToFile
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-user-position-controller
+  /wxstock/user_positions/user/{userId}:
+    get:
+      operationId: getPositionsByUserId
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WxUserPosition"
+          description: OK
+      tags:
+      - wx-user-position-controller
+  /wxstock/user_positions/{positionId}:
+    delete:
+      operationId: deletePosition
+      parameters:
+      - in: path
+        name: positionId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int32
+          description: OK
+      tags:
+      - wx-user-position-controller
+    put:
+      operationId: updatePosition
+      parameters:
+      - in: path
+        name: positionId
+        required: true
+        schema:
+          type: integer
+          format: int32
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WxUserPosition"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int32
+          description: OK
+      tags:
+      - wx-user-position-controller
+  /wxstock/{stockNumber}:
+    delete:
+      operationId: deleteWxStockByNumber
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: string
+          description: OK
+      tags:
+      - wx-stock-controller
+    get:
+      operationId: getWxStockByNumber
+      parameters:
+      - in: path
+        name: stockNumber
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WxStock"
+          description: OK
+      tags:
+      - wx-stock-controller
+components:
+  schemas:
+    Article:
+      type: object
+      properties:
+        articleId:
+          type: integer
+          format: int32
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        status:
+          type: string
+        title:
+          type: string
+        updateTime:
+          type: string
+          format: date-time
+        userId:
+          type: integer
+          format: int32
+    ChatFriendInfo:
+      type: object
+      properties:
+        friendId:
+          type: integer
+          format: int32
+        friendNickName:
+          type: string
+        messageWindow:
+          type: integer
+          format: int32
+        userId:
+          type: integer
+          format: int32
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int32
+        message:
+          type: string
+        sendTime:
+          type: string
+        sender:
+          type: string
+        windowId:
+          type: integer
+          format: int32
+    Feedback:
+      type: object
+      properties:
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        feedbackId:
+          type: integer
+          format: int32
+        type:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    ForumComment:
+      type: object
+      properties:
+        commentId:
+          type: integer
+          format: int32
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        likeCount:
+          type: integer
+          format: int32
+        parentCommentId:
+          type: integer
+          format: int32
+        postId:
+          type: integer
+          format: int32
+        replyUserId:
+          type: integer
+          format: int32
+        userId:
+          type: integer
+          format: int32
+    ForumPost:
+      type: object
+      properties:
+        category:
+          type: string
+        commentCount:
+          type: integer
+          format: int32
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        lastReplyTime:
+          type: string
+          format: date-time
+        likeCount:
+          type: integer
+          format: int32
+        postId:
+          type: integer
+          format: int32
+        status:
+          type: string
+        tags:
+          type: string
+        title:
+          type: string
+        userId:
+          type: integer
+          format: int32
+        viewCount:
+          type: integer
+          format: int32
+    FriendCheck:
+      type: object
+      properties:
+        checkStatue:
+          type: string
+        friendId:
+          type: integer
+          format: int32
+        id:
+          type: integer
+          format: int32
+        userId:
+          type: integer
+          format: int32
+    IPageForumPost:
+      type: object
+      properties:
+        current:
+          type: integer
+          format: int64
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/ForumPost"
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    IPageNews:
+      type: object
+      properties:
+        current:
+          type: integer
+          format: int64
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/News"
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    LoginResponse:
+      type: object
+      properties:
+        admin:
+          type: boolean
+        api_token:
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+        surname:
+          type: string
+        user_id:
+          type: integer
+          format: int32
+    News:
+      type: object
+      properties:
+        author:
+          type: string
+        category:
+          type: string
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        keywords:
+          type: string
+        newsId:
+          type: integer
+          format: int32
+        readCount:
+          type: integer
+          format: int32
+        recommendScore:
+          type: number
+        sentiment:
+          type: string
+        source:
+          type: string
+        title:
+          type: string
+        updateTime:
+          type: string
+          format: date-time
+    OrderItem:
+      type: object
+      properties:
+        asc:
+          type: boolean
+        column:
+          type: string
+    OrderRequest:
+      type: object
+      properties:
+        currentPrice:
+          type: number
+        expectedPrice:
+          type: number
+        quantity:
+          type: number
+        side:
+          type: string
+        symbol:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    PagePublicProfile:
+      type: object
+      properties:
+        countId:
+          type: string
+          writeOnly: true
+        current:
+          type: integer
+          format: int64
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        optimizeCountSql:
+          $ref: "#/components/schemas/PagePublicProfile"
+          writeOnly: true
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicProfile"
+        searchCount:
+          $ref: "#/components/schemas/PagePublicProfile"
+          writeOnly: true
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    PageRssArticles:
+      type: object
+      properties:
+        countId:
+          type: string
+          writeOnly: true
+        current:
+          type: integer
+          format: int64
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        optimizeCountSql:
+          $ref: "#/components/schemas/PageRssArticles"
+          writeOnly: true
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/RssArticles"
+        searchCount:
+          $ref: "#/components/schemas/PageRssArticles"
+          writeOnly: true
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    PageRssFetchLogs:
+      type: object
+      properties:
+        countId:
+          type: string
+          writeOnly: true
+        current:
+          type: integer
+          format: int64
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        optimizeCountSql:
+          $ref: "#/components/schemas/PageRssFetchLogs"
+          writeOnly: true
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/RssFetchLogs"
+        searchCount:
+          $ref: "#/components/schemas/PageRssFetchLogs"
+          writeOnly: true
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    PageStockDetailQuery:
+      type: object
+      properties:
+        countId:
+          type: string
+          writeOnly: true
+        current:
+          type: integer
+          format: int64
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        optimizeCountSql:
+          $ref: "#/components/schemas/PageStockDetailQuery"
+          writeOnly: true
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/StockDetailQuery"
+        searchCount:
+          $ref: "#/components/schemas/PageStockDetailQuery"
+          writeOnly: true
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    PageUser:
+      type: object
+      properties:
+        countId:
+          type: string
+          writeOnly: true
+        current:
+          type: integer
+          format: int64
+        maxLimit:
+          type: integer
+          format: int64
+          writeOnly: true
+        optimizeCountSql:
+          $ref: "#/components/schemas/PageUser"
+          writeOnly: true
+        optimizeJoinOfCountSql:
+          type: boolean
+          writeOnly: true
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+          writeOnly: true
+        pages:
+          type: integer
+          format: int64
+          deprecated: true
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+        searchCount:
+          $ref: "#/components/schemas/PageUser"
+          writeOnly: true
+        size:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+    PendingOrder:
+      type: object
+      properties:
+        createTime:
+          type: string
+          format: date-time
+        limitPrice:
+          type: number
+        pendingOrderId:
+          type: integer
+          format: int32
+        quantity:
+          type: number
+        side:
+          type: string
+        status:
+          type: string
+        stockNumber:
+          type: string
+        updateTime:
+          type: string
+          format: date-time
+        userId:
+          type: integer
+          format: int32
+    ProjectTodo:
+      type: object
+      properties:
+        begin_Time:
+          type: string
+          format: date-time
+        content:
+          type: string
+        create_Time:
+          type: string
+          format: date-time
+        creator:
+          type: string
+        creator_Id:
+          type: string
+        end_Tag:
+          type: integer
+          format: int32
+        end_Time:
+          type: string
+          format: date-time
+        id:
+          type: integer
+          format: int64
+        limit_Time:
+          type: string
+          format: date-time
+        object_Id:
+          type: string
+        parent_Id:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
+        type:
+          type: string
+        user_id:
+          type: integer
+          format: int64
+    PublicProfile:
+      type: object
+      properties:
+        avatarUrl:
+          type: string
+        nickname:
+          type: string
+        userId:
+          type: integer
+          format: int32
+        username:
+          type: string
+    RealStock:
+      type: object
+      properties:
+        buyVol:
+          type: integer
+          format: int32
+        getTime:
+          type: string
+        newPrice:
+          type: number
+          format: double
+        price:
+          type: number
+          format: double
+        sellVol:
+          type: integer
+          format: int32
+        stockNumber:
+          type: string
+        turnoverRate:
+          type: number
+          format: double
+    RegisterRequest:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+        username:
+          type: string
+    Resource: {}
+    RssArticles:
+      type: object
+      properties:
+        articleId:
+          type: integer
+          format: int64
+        author:
+          type: string
+        category:
+          type: string
+        content:
+          type: string
+        description:
+          type: string
+        fetchDate:
+          type: string
+          format: date-time
+        isImportant:
+          type: boolean
+        language:
+          type: string
+        link:
+          type: string
+        publishDate:
+          type: string
+          format: date-time
+        qualityScore:
+          type: number
+        sourceId:
+          type: integer
+          format: int32
+        tags:
+          type: string
+        title:
+          type: string
+        wordCount:
+          type: integer
+          format: int32
+    RssFetchLogs:
+      type: object
+      properties:
+        articlesFetched:
+          type: integer
+          format: int32
+        errorMessage:
+          type: string
+        executionTimeMs:
+          type: integer
+          format: int32
+        fetchTime:
+          type: string
+          format: date-time
+        logId:
+          type: integer
+          format: int64
+        sourceId:
+          type: integer
+          format: int32
+        status:
+          type: string
+    RssSources:
+      type: object
+      properties:
+        category:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        errorCount:
+          type: integer
+          format: int32
+        isActive:
+          type: boolean
+        language:
+          type: string
+        lastFetchTime:
+          type: string
+          format: date-time
+        name:
+          type: string
+        reliabilityScore:
+          type: number
+        sourceId:
+          type: integer
+          format: int32
+        sourceType:
+          type: string
+        updateTime:
+          type: string
+          format: date-time
+        url:
+          type: string
+    StockDataHistory:
+      type: object
+      properties:
+        amplitude:
+          type: number
+          format: double
+        closePrice:
+          type: number
+          format: double
+        getTime:
+          type: string
+        highestPrice:
+          type: number
+          format: double
+        lowestPrice:
+          type: number
+          format: double
+        openPrice:
+          type: number
+          format: double
+        priceAmplitude:
+          type: number
+          format: double
+        priceChange:
+          type: number
+          format: double
+        stockNumber:
+          type: string
+        turnover:
+          type: integer
+          format: int32
+        turnoverPrice:
+          type: number
+          format: double
+        turnoverRate:
+          type: number
+          format: double
+    StockDetailQuery:
+      type: object
+      properties:
+        closePrice:
+          type: number
+          format: double
+        exchangePlace:
+          type: string
+        getTime:
+          type: string
+        openPrice:
+          type: number
+          format: double
+        realPrice:
+          type: number
+          format: double
+        stockName:
+          type: string
+        stockNumber:
+          type: string
+    StockInfo:
+      type: object
+      properties:
+        exchangePlace:
+          type: string
+        stockName:
+          type: string
+        stockNumber:
+          type: string
+    TradeRecord:
+      type: object
+      properties:
+        orderType:
+          type: string
+        price:
+          type: number
+        quantity:
+          type: number
+        remarks:
+          type: string
+        status:
+          type: string
+        symbol:
+          type: string
+        totalValue:
+          type: number
+        tradeId:
+          type: integer
+          format: int32
+        tradeTime:
+          type: string
+          format: date-time
+        tradeType:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    User:
+      type: object
+      properties:
+        avatarUrl:
+          type: string
+        email:
+          type: string
+        lastLoginTime:
+          type: string
+          format: date-time
+        nickname:
+          type: string
+        password:
+          type: string
+          writeOnly: true
+        registerTime:
+          type: string
+          format: date-time
+        resetToken:
+          type: string
+          writeOnly: true
+        resetTokenExpires:
+          type: string
+          format: date-time
+        status:
+          type: string
+        userId:
+          type: integer
+          format: int32
+        username:
+          type: string
+    UserAsset:
+      type: object
+      properties:
+        accountBalance:
+          type: number
+        assetId:
+          type: integer
+          format: int32
+        createTime:
+          type: string
+          format: date-time
+        positionValue:
+          type: number
+        totalAssets:
+          type: number
+        updateTime:
+          type: string
+          format: date-time
+        userId:
+          type: integer
+          format: int32
+    UserPickStock:
+      type: object
+      properties:
+        importanceRate:
+          type: integer
+          format: int32
+        pickTime:
+          type: string
+          format: date-time
+        stockNumber:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    UserPosition:
+      type: object
+      properties:
+        entryPrice:
+          type: number
+        entryTime:
+          type: string
+          format: date-time
+        positionId:
+          type: integer
+          format: int32
+        quantity:
+          type: number
+        status:
+          type: string
+        symbol:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    UserPredict:
+      type: object
+      properties:
+        direction:
+          type: string
+        stockNumber:
+          type: string
+        time:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    UserRoleMapping:
+      type: object
+      properties:
+        roleId:
+          type: integer
+          format: int32
+        roleName:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    Weather:
+      type: object
+      properties:
+        airQuality:
+          type: string
+        aqi:
+          type: integer
+          format: int32
+        cityKey:
+          type: string
+        cityName:
+          type: string
+        createdAt:
+          type: string
+          format: date
+        date:
+          type: string
+          format: date-time
+        humidity:
+          type: string
+        id:
+          type: integer
+          format: int64
+        notice:
+          type: string
+        parent:
+          type: string
+        pm10:
+          type: integer
+          format: int32
+        pm25:
+          type: integer
+          format: int32
+        sunrise:
+          type: string
+          format: date-time
+        sunset:
+          type: string
+          format: date-time
+        temperatureHigh:
+          type: string
+        temperatureLow:
+          type: string
+        updatedAt:
+          type: string
+          format: date
+        weatherType:
+          type: string
+        windDirection:
+          type: string
+        windLevel:
+          type: string
+    WxNews:
+      type: object
+      properties:
+        article_id:
+          type: integer
+          format: int64
+        author:
+          type: string
+        description:
+          type: string
+        fetch_date:
+          type: string
+        link:
+          type: string
+        publish_date:
+          type: string
+        title:
+          type: string
+    WxStock:
+      type: object
+      properties:
+        buy_vol:
+          type: number
+          format: double
+        get_time:
+          type: string
+        new_price:
+          type: number
+          format: double
+        sell_vol:
+          type: number
+          format: double
+        stock_number:
+          type: string
+        turnover_rate:
+          type: number
+          format: double
+    WxStockInfo:
+      type: object
+      properties:
+        exchange_place:
+          type: string
+        stock_name:
+          type: string
+        stock_number:
+          type: string
+    WxUser:
+      type: object
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+          writeOnly: true
+        user_id:
+          type: integer
+          format: int64
+        username:
+          type: string
+    WxUserPickStock:
+      type: object
+      properties:
+        importanceRate:
+          type: integer
+          format: int32
+        pickTime:
+          type: string
+          format: date-time
+        stockNumber:
+          type: string
+        userId:
+          type: integer
+          format: int32
+    WxUserPosition:
+      type: object
+      properties:
+        entryPrice:
+          type: number
+        entryTime:
+          type: string
+          format: date-time
+        positionId:
+          type: integer
+          format: int32
+        quantity:
+          type: number
+        status:
+          type: string
+        symbol:
+          type: string
+        userId:
+          type: integer
+          format: int32
+  securitySchemes:
+    bearerAuth:
+      bearerFormat: JWT
+      scheme: bearer
+      type: http

@@ -44,3 +44,6 @@ agent/eval-report*.json
 .env
 !frontend/.env
 deploy/**/.env
+
+### 前端构建产物不进后端 jar（前端由静态服务器单独托管）###
+src/main/resources/static/

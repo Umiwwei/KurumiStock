@@ -1,0 +1,14 @@
+# 架构决策记录（ADR）
+
+每个影响面大、以后可能被追问「为什么这样做」的决策记一页。已经接受的 ADR 不改内容；推翻时写一篇新的，并把旧的状态改为「已被 ADR xxxx 取代」。
+
+| 编号 | 决策 | 状态 |
+|---|---|---|
+| [0001](0001-postgresql.md) | 数据库统一到 PostgreSQL | 已接受 |
+| [0002](0002-python-agent-service.md) | Agent 是独立的 Python 服务，用 LangGraph 编排 | 已接受 |
+| [0003](0003-typed-internal-api-mcp-external-only.md) | 内部用类型化 HTTP API，MCP 只做对外的只读适配层 | 已接受 |
+| [0004](0004-jooq-for-new-code.md) | 新代码用 jOOQ，逐步迁出 MyBatis-Plus | 已接受 |
+| [0005](0005-stateless-jwt-and-record-ownership.md) | 无状态 JWT 认证，按记录校验归属 | 已接受 |
+| [0006](0006-openapi-generated-from-code.md) | 接口文档从代码生成 | 已接受 |
+
+新增时复制 [template.md](template.md)，编号顺延。
