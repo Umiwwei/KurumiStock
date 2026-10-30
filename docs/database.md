@@ -70,7 +70,9 @@ DB_PASSWORD=kurumi
 
 ## 行情（tick）
 
-逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和撮合还在读它们。
+逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和 Agent 还在读它们。
+
+市价单和挂单撮合的价格只读 `latest_quote`（`QuoteService`）；dev 下 `latest_quote` 里没有的股票回退到 `stock_data_realtime` 的最新一行，因为演示行情只写在旧表里。见 [ADR 0009](adr/0009-server-side-pricing-from-latest-quote.md)。
 
 | 表 | 内容 | 注意 |
 |---|---|---|

@@ -3,13 +3,13 @@ package com.xinwei.kurumistock.controller;
 import com.xinwei.kurumistock.model.Side;
 import com.xinwei.kurumistock.model.TradeOrder;
 import com.xinwei.kurumistock.security.UserOwned;
+import com.xinwei.kurumistock.service.SettlementService;
 import com.xinwei.kurumistock.service.TradeOrderService;
 import lombok.Data;
 import lombok.ToString;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,6 +25,7 @@ public class TradeOrderController {
     @Autowired
     private TradeOrderService tradeOrderService;
 
+    /** 成交价由服务端取（市价单）或撮合时确定（限价单），请求里不带当前价；多传的字段会被忽略。 */
     @ToString
     @Data
     @UserOwned
@@ -32,28 +33,28 @@ public class TradeOrderController {
         Integer userId;
         String symbol;
         BigDecimal quantity;
+        /** buy 或 sell */
         String side;
-        BigDecimal currentPrice;
+        /** 限价单的限价，市价单不用 */
         BigDecimal expectedPrice;
     }
 
 
 
-    // 创建市场订单
+    // 创建市价订单：按服务端最新价立即成交。没有行情 409，余额或持仓不足 422
     @PostMapping("/market")
     public String handleMarketOrder(@RequestBody OrderRequest orderRequest) {
         log.info(orderRequest.toString());
-        Side orderSide = orderRequest.side.equalsIgnoreCase("buy") ? Side.BUY : Side.SELL;
-        // Service handle this order execution and pending
-        tradeOrderService.handleMarketOrder(orderRequest.userId, orderRequest.symbol, orderRequest.quantity, orderSide, orderRequest.currentPrice);
+        Side orderSide = SettlementService.parseSide(orderRequest.side);
+        tradeOrderService.handleMarketOrder(orderRequest.userId, orderRequest.symbol, orderRequest.quantity, orderSide);
         return "ok";
     }
 
-    // 创建限价订单
+    // 创建限价订单：写入挂单，由撮合任务按服务端最新价成交
     @PostMapping("/limit")
     public String createLimitOrder(@RequestBody OrderRequest orderRequest) {
-        Side orderSide = orderRequest.side.equalsIgnoreCase("buy") ? Side.BUY : Side.SELL;
-        tradeOrderService.handleLimitOrder(orderRequest.userId, orderRequest.symbol, orderRequest.quantity, orderSide, orderRequest.currentPrice, orderRequest.expectedPrice);
+        Side orderSide = SettlementService.parseSide(orderRequest.side);
+        tradeOrderService.handleLimitOrder(orderRequest.userId, orderRequest.symbol, orderRequest.quantity, orderSide, orderRequest.expectedPrice);
         return "ok";
     }
 
@@ -74,13 +75,6 @@ public class TradeOrderController {
 //    @PostMapping("/cancel/{orderId}")
 //    public void cancelOrder(@PathVariable Integer orderId) {
 //        tradeOrderService.cancelOrder(orderId);
-//    }
-//
-//    // 定时执行挂单
-//    // 每 10 秒执行一次
-//    @Scheduled(fixedRate = 10000)
-//    public void executePendingOrders() {
-//        tradeOrderService.executePendingOrders();
 //    }
 
 }

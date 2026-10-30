@@ -36,4 +36,20 @@ public interface PendingOrderMapper {
     // 查询所有挂单
     @Select("SELECT * FROM pending_orders")
     List<PendingOrder> findAllPendingOrders();
+
+    // 撮合任务用：仍在挂单中的订单
+    @Select("SELECT * FROM pending_orders WHERE status = 'pending' ORDER BY pending_order_id")
+    List<PendingOrder> findOpenPendingOrders();
+
+    // 撮合时抢占挂单：只有仍为 pending 的才会改成 executed。返回 0 说明已经成交或撤单，
+    // 撮合方必须放弃，这样一张挂单最多成交一次
+    @Update("UPDATE pending_orders SET status = 'executed', update_time = #{updateTime} " +
+            "WHERE pending_order_id = #{pendingOrderId} AND status = 'pending'")
+    int markExecutedIfPending(@Param("pendingOrderId") Integer pendingOrderId, @Param("updateTime") LocalDateTime updateTime);
+
+    // 用户撤单：只能撤自己仍在挂单中的订单，已成交的返回 0
+    @Update("UPDATE pending_orders SET status = 'cancelled', update_time = #{updateTime} " +
+            "WHERE pending_order_id = #{pendingOrderId} AND user_id = #{userId} AND status = 'pending'")
+    int cancelIfPending(@Param("pendingOrderId") Integer pendingOrderId, @Param("userId") Integer userId,
+                        @Param("updateTime") LocalDateTime updateTime);
 }

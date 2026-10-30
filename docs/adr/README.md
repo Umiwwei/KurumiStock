@@ -12,5 +12,6 @@
 | [0006](0006-openapi-generated-from-code.md) | 接口文档从代码生成 | 已接受 |
 | [0007](0007-jooq-codegen-from-flyway-schema.md) | jOOQ 代码在构建时从一个专用 schema 生成，不用 Testcontainers 插件 | 已接受 |
 | [0008](0008-market-data-replay-and-tick-store.md) | 行情走可替换数据源，先做逐笔回放，写入按天分区的 tick 表 | 已接受 |
+| [0009](0009-server-side-pricing-from-latest-quote.md) | 成交价由服务端从 latest_quote 取，演示行情只在 dev 回退到旧表 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。

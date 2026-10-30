@@ -30,6 +30,14 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | `CORS_ALLOWED_ORIGINS` | 允许跨域的前端地址，逗号分隔 | `http://localhost:5173` |
 | `AGENT_SERVICE_TOKEN` | Agent 内部接口的服务令牌，至少 32 字节；Agent 服务配同一个值。不配时内部接口拒绝所有请求 | dev 下有一个不安全的固定值 |
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
+| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟）。测试里固定关闭 | `true` |
+
+## 交易与定时任务
+
+- 市价单按服务端最新价立即成交，请求里不带价格；没有行情返回 409，余额或持仓不足返回 422。
+- 限价单写入 `pending_orders`，由撮合任务按最新价成交；没有行情时一直挂着。
+- 价格来源见 [ADR 0009](adr/0009-server-side-pricing-from-latest-quote.md)：读 `latest_quote`；dev 下 `app.trading.legacy-quote-fallback=true`，演示股票会回退到 `stock_data_realtime`。
+- 测试不跑定时任务，需要撮合时直接调用 `PendingOrderService.executePendingOrders()`。
 
 ## 行情回放
 
