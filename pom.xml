@@ -51,9 +51,9 @@
 			<optional>true</optional>
 		</dependency>
 		<dependency>
+			<!-- 编译期也需要：行情写入用驱动的 COPY API（CopyManager） -->
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
-			<scope>runtime</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.projectlombok</groupId>
