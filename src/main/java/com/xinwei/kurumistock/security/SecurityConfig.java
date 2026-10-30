@@ -61,7 +61,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/login", "/register", "/wx/users/login", "/wx/users/register").permitAll()
                         .requestMatchers("/error").permitAll()
                         // 只在 dev / test 打开（springdoc.api-docs.enabled），其他环境这个路径不存在
-                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll()
+                        .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/v3/api-docs.yaml/**").permitAll()
                         .requestMatchers("/api/v1/user-management/**", "/api/v1/user-role/**").hasRole("ADMIN")
                         .requestMatchers("/users", "/users/", "/users/query").hasRole("ADMIN")
                         .anyRequest().authenticated())
@@ -84,7 +84,8 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    private JwtAuthenticationConverter jwtAuthenticationConverter() {
+    /** 令牌里的 roles 声明映射成 ROLE_USER / ROLE_ADMIN。Agent 内部接口的安全链也用它。 */
+    static JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("roles");
         authorities.setAuthorityPrefix("ROLE_");

@@ -1,6 +1,8 @@
 # Agent 工具目录（P1 实现）。用例只能引用这里列出的工具，CI 会检查。
 # 写操作（kind: write）一律先生成待确认记录，用户确认后才由 Java 执行。
-# api 是规划中的 Java 内部接口，userId 只从 JWT 取，所以参数里都没有 userId。
+# api 是对应的 Java 内部接口，userId 只从 JWT 取，所以参数里都没有 userId。
+# 读工具的 api 必须和 docs/api/agent-internal-v1.yaml 里 operationId 等于工具名的接口一致（tests/test_contract.py）；
+# 写工具的接口在 P4 实现。
 
 - name: get_account
   kind: read
@@ -30,12 +32,12 @@
 - name: get_realtime_quote
   kind: read
   description: 查询一只股票的最新价
-  api: GET /internal/agent/v1/stocks/{stock_number}/quote
+  api: GET /internal/agent/v1/stocks/{stockNumber}/quote
 
 - name: get_daily_bars
   kind: read
   description: 查询一只股票在日期区间内的日 K 线
-  api: GET /internal/agent/v1/stocks/{stock_number}/bars
+  api: GET /internal/agent/v1/stocks/{stockNumber}/bars
 
 - name: search_news
   kind: read

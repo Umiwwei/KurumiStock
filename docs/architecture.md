@@ -11,14 +11,15 @@ KurumiStock 是一个模拟炒股平台：Vue 前端 + Spring Boot 后端 + Post
    ▼
 Spring Boot 后端（src/，:8080）── PostgreSQL 16（schema: biz，Flyway 管理）
    ▲
-   │  类型化内部 HTTP API（P1 起，/internal/agent/v1/*）
+   │  类型化内部 HTTP API（/internal/agent/v1/*，X-Service-Token + 用户 JWT）
 Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse/）
 ```
 
 | 组件 | 目录 | 技术 | 状态 |
 |---|---|---|---|
 | 前端 | `frontend/` | Vue 3、Vite、Pinia、Element Plus、Metronic 布局 | 运行中 |
-| 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus | 运行中 |
+| 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus、jOOQ | 运行中 |
+| Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检） |
 | Agent 服务 | `agent/app/`（未建） | FastAPI、LangGraph | P1 |
@@ -34,11 +35,13 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 | `service` | 业务逻辑、事务 | `@Transactional` 放在这一层 |
 | `mapper` | SQL | MyBatis 注解 SQL；新代码改用 jOOQ（[ADR 0004](adr/0004-jooq-for-new-code.md)） |
 | `model` | 表对应的实体、请求体 | 带 `userId` 的请求体加 `@UserOwned` |
-| `security` | JWT、当前用户、归属校验 | 见 [security.md](security.md) |
+| `security` | JWT、当前用户、归属校验；Agent 内部接口的安全链 | 见 [security.md](security.md) |
+| `agent` | Agent 内部接口（`/internal/agent/v1/*`）：控制器、服务、jOOQ 仓储 | 只用 jOOQ；错误返回 Problem Details；`operationId` 就是工具名 |
+| `jooq`（生成） | jOOQ 从表结构生成的代码，在 `target/generated-sources/jooq` | 不提交，见 [database.md](database.md#jooq) |
 | `config` | MyBatis-Plus、OpenAPI 等配置 | |
 | `provider` | 动态 SQL 拼装（MyBatis `@SelectProvider`） | |
 
-接口清单不手写，由代码生成在 [api/openapi.yaml](api/openapi.yaml)（[ADR 0006](adr/0006-openapi-generated-from-code.md)）。
+接口清单不手写，由代码生成在 [api/openapi.yaml](api/openapi.yaml) 和 [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml)（[ADR 0006](adr/0006-openapi-generated-from-code.md)）。
 
 ## 一次请求怎么走
 

@@ -1,0 +1,48 @@
+package com.xinwei.kurumistock.agent;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+
+import java.net.URI;
+
+/**
+ * Agent 内部接口的错误码。响应体是 RFC 9457 Problem Details，{@code code} 字段给 Agent 判断怎么处理
+ * （比如股票不存在时让模型改用 search_stocks），{@code detail} 只用于日志和调试，不直接展示给用户。
+ */
+public enum AgentError {
+
+    SERVICE_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "服务令牌缺失或无效"),
+    UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "用户令牌缺失、无效或已过期"),
+    FORBIDDEN(HttpStatus.FORBIDDEN, "没有权限"),
+    INVALID_ARGUMENT(HttpStatus.BAD_REQUEST, "参数不合法"),
+    ACCOUNT_NOT_FOUND(HttpStatus.NOT_FOUND, "当前用户没有资金账户"),
+    STOCK_NOT_FOUND(HttpStatus.NOT_FOUND, "股票代码不存在"),
+    QUOTE_NOT_FOUND(HttpStatus.NOT_FOUND, "这只股票暂无行情数据"),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "接口不存在"),
+    INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "服务内部错误");
+
+    private final HttpStatus status;
+    private final String title;
+
+    AgentError(HttpStatus status, String title) {
+        this.status = status;
+        this.title = title;
+    }
+
+    public HttpStatus status() {
+        return status;
+    }
+
+    /** 小写下划线形式，例如 stock_not_found。 */
+    public String code() {
+        return name().toLowerCase();
+    }
+
+    public ProblemDetail problem(String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail != null ? detail : title);
+        problem.setType(URI.create("urn:kurumistock:agent:" + code()));
+        problem.setTitle(title);
+        problem.setProperty("code", code());
+        return problem;
+    }
+}

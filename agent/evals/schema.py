@@ -100,4 +100,4 @@ class Tool(_Strict):
     name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     kind: Literal["read", "write"]
     description: str
-    api: str = Field(description="对应的 Java 内部接口（规划中）")
+    api: str = Field(description="对应的 Java 内部接口，例如 GET /internal/agent/v1/positions")

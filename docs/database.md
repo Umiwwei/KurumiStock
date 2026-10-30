@@ -38,6 +38,28 @@ DB_PASSWORD=kurumi
 ## 持久层
 
 现有代码用 MyBatis-Plus 加注解 SQL。新代码用 jOOQ，旧代码逐步迁移（[ADR 0004](adr/0004-jooq-for-new-code.md)）。
+同一个模块里不混用两种写法：Agent 内部接口（`agent` 包）只用 jOOQ。
+
+### jOOQ
+
+代码在构建时生成，不提交进仓库（[ADR 0007](adr/0007-jooq-codegen-from-flyway-schema.md)）：
+
+1. `generate-sources` 阶段，`flyway-maven-plugin` 把 `db/migration` 跑进专用 schema `jooq_codegen`（每次先 clean，只动这个 schema）。
+2. `jooq-codegen-maven` 从这个 schema 生成 `com.xinwei.kurumistock.jooq` 包，在 `target/generated-sources/jooq`。
+3. 生成的代码不带 schema 名，运行时按连接串的 `currentSchema=biz` 查 `biz` 里的表。
+
+所以**编译需要一个能连上的 PostgreSQL**，默认是 `docker compose up -d` 起的库（`localhost:5432/kurumi`，kurumi/kurumi）。连别的库：
+
+```bash
+./mvnw verify -Djooq.codegen.url=jdbc:postgresql://host:5432/db -Djooq.codegen.user=u -Djooq.codegen.password=p
+```
+
+改了迁移之后重新编译一次，生成代码就跟着更新；IDE 里找不到 `com.xinwei.kurumistock.jooq` 时先跑 `./mvnw generate-sources`。
+
+写 jOOQ 时注意：
+
+- 模糊查询用 `contains` / `containsIgnoreCase` / `startsWith`，jOOQ 会转义 `%` 和 `_`；不要自己拼 `like("%" + q + "%")`。
+- 旧表的时间列是 `TIMESTAMP`，生成的类型是 `LocalDateTime`。
 
 写 MyBatis SQL 时注意：
 

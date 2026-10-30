@@ -1,21 +1,44 @@
 package com.xinwei.kurumistock.config;
 
+import com.xinwei.kurumistock.agent.AgentApi;
+import com.xinwei.kurumistock.agent.AgentError;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.IntegerSchema;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
+import org.springdoc.core.models.GroupedOpenApi;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
-/** OpenAPI 文档的元信息。生成的文档提交在 docs/api/openapi.yaml，由 OpenApiSpecIT 检查是否过期。 */
+/**
+ * OpenAPI 文档分两组，生成的文件都由 OpenApiSpecIT 检查是否过期：
+ * <ul>
+ *     <li>public：给前端用的接口，docs/api/openapi.yaml</li>
+ *     <li>agent-internal：只给 Agent 服务用的内部接口，docs/api/agent-internal-v1.yaml</li>
+ * </ul>
+ */
 @Configuration
 public class OpenApiConfig {
 
+    public static final String PUBLIC_GROUP = "public";
+    public static final String AGENT_INTERNAL_GROUP = "agent-internal";
+
     private static final String BEARER = "bearerAuth";
+    private static final String SERVICE_TOKEN = "serviceToken";
+    private static final String PROBLEM = "Problem";
 
     @Bean
     public OpenAPI kurumiOpenApi() {
@@ -27,8 +50,71 @@ public class OpenApiConfig {
                                 + "访问控制约定见 docs/security.md。"))
                 // 固定 server，避免生成结果随请求地址变化
                 .servers(List.of(new Server().url("/")))
-                .components(new Components().addSecuritySchemes(BEARER, new SecurityScheme()
-                        .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
+                .components(new Components().addSecuritySchemes(BEARER, bearerScheme()))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER));
+    }
+
+    @Bean
+    public GroupedOpenApi publicApi() {
+        return GroupedOpenApi.builder()
+                .group(PUBLIC_GROUP)
+                .pathsToExclude("/internal/**")
+                .build();
+    }
+
+    @Bean
+    public GroupedOpenApi agentInternalApi() {
+        return GroupedOpenApi.builder()
+                .group(AGENT_INTERNAL_GROUP)
+                .pathsToMatch(AgentApi.PREFIX + "/**")
+                .addOpenApiCustomizer(openApi -> openApi
+                        .info(new Info()
+                                .title("KurumiStock Agent 内部接口")
+                                .version("v1")
+                                .description("只给 Python Agent 服务调用，不对外暴露。每个请求都要同时带服务令牌（"
+                                        + AgentApi.SERVICE_TOKEN_HEADER + "）和用户的 JWT；用户只从 JWT 取，接口没有 userId 参数。"
+                                        + "错误一律是 RFC 9457 Problem Details，code 字段是机器可读的错误码。"
+                                        + "operationId 就是 Agent 的工具名。不兼容的变更只能走 v2。"))
+                        .components(new Components()
+                                .addSecuritySchemes(BEARER, bearerScheme())
+                                .addSecuritySchemes(SERVICE_TOKEN, new SecurityScheme()
+                                        .type(SecurityScheme.Type.APIKEY)
+                                        .in(SecurityScheme.In.HEADER)
+                                        .name(AgentApi.SERVICE_TOKEN_HEADER))
+                                .schemas(openApi.getComponents().getSchemas()))
+                        .security(List.of(new SecurityRequirement().addList(SERVICE_TOKEN).addList(BEARER))))
+                .addOpenApiCustomizer(OpenApiConfig::addProblemResponses)
+                .build();
+    }
+
+    /** 错误响应在 AgentProblemHandler 和安全链里统一处理，这里给每个接口补上对应的文档。 */
+    private static void addProblemResponses(OpenAPI openApi) {
+        Schema<Object> problem = new ObjectSchema()
+                .description("RFC 9457 Problem Details")
+                .addProperty("type", new StringSchema())
+                .addProperty("title", new StringSchema())
+                .addProperty("status", new IntegerSchema())
+                .addProperty("detail", new StringSchema().description("错误详情，只用于日志和调试，不直接展示给用户"))
+                .addProperty("instance", new StringSchema())
+                .addProperty("code", new StringSchema()
+                        .description("机器可读的错误码")
+                        ._enum(Arrays.stream(AgentError.values()).map(AgentError::code).toList()));
+        problem.setRequired(List.of("type", "title", "status", "code"));
+        openApi.getComponents().addSchemas(PROBLEM, problem);
+
+        Content content = new Content().addMediaType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                new MediaType().schema(new Schema<>().$ref("#/components/schemas/" + PROBLEM)));
+        Map<String, String> responses = Map.of(
+                "400", "参数不合法（invalid_argument）",
+                "401", "服务令牌或用户令牌缺失、无效（service_unauthorized、unauthenticated）",
+                "404", "资源不存在（account_not_found、stock_not_found、quote_not_found）",
+                "500", "服务内部错误（internal），读接口可以重试一次");
+        openApi.getPaths().values().forEach(path -> path.readOperations().forEach(operation ->
+                responses.forEach((status, description) -> operation.getResponses()
+                        .addApiResponse(status, new ApiResponse().description(description).content(content)))));
+    }
+
+    private static SecurityScheme bearerScheme() {
+        return new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT");
     }
 }

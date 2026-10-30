@@ -29,6 +29,7 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | [docs/security.md](docs/security.md) | 认证与访问控制约定、新增接口检查清单、已知缺口 |
 | [docs/database.md](docs/database.md) | Flyway 迁移规则、演示数据、持久层注意事项 |
 | [docs/api/openapi.yaml](docs/api/openapi.yaml) | 接口文档（由代码生成，CI 校验） |
+| [docs/api/agent-internal-v1.yaml](docs/api/agent-internal-v1.yaml) | Agent 内部接口契约（由代码生成，CI 校验） |
 | [docs/adr/](docs/adr/) | 架构决策记录 |
 | [docs/agent/design.md](docs/agent/design.md) | 智能助手设计摘要与落地路线 |
 | [agent/README.md](agent/README.md) | Agent 评测框架与用例格式 |
