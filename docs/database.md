@@ -68,6 +68,37 @@ DB_PASSWORD=kurumi
 - 更新、删除用户数据的 SQL 一律带 `AND user_id = #{userId}`，见 [security.md](security.md)。
 - 每个 Mapper 至少要有一条集成测试（`src/test/java/.../mapper/*IT.java`），跑在真实 PostgreSQL 上。
 
+## 行情（tick）
+
+逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和撮合还在读它们。
+
+| 表 | 内容 | 注意 |
+|---|---|---|
+| `market_tick` | 逐笔成交，主键 `(symbol, ts, seq)` | 按 `ts` 每天（UTC）一个分区，分区名 `market_tick_pYYYYMMDD`。查询要带 `ts` 范围，才能只扫相关的分区 |
+| `latest_quote` | 每只股票一行最新成交 | 和 `market_tick` 在同一事务里更新，只会往前走 |
+
+- 分区由 `market_tick_ensure_partition(date)` 创建，写入时缺哪天建哪天；`market_tick_drop_partitions_before(date)` 删除旧分区。不要手工 `CREATE TABLE … PARTITION OF`。
+- 实测 200 万笔约占 300 MB（含主键索引），约 150 字节/笔。按 A 股全市场每天 2400 万笔算，大约每天 3.6 GB，默认保留 7 天。
+- 只有 `MarketDataReplayRunner` 写这两张表（写入路径用 JDBC `COPY`，见 ADR 0008），没有对外的写接口。
+
+回放文件的格式（规范化之后的格式，与厂商无关；各家数据先转换成这个格式）：
+
+```
+ts,symbol,seq,price,size,side
+2026-10-27T13:30:00.000123Z,AAPL,1,227.5,100,B
+2026-10-27T13:30:00.000456Z,MSFT,2,415.12,0.5,
+```
+
+| 列 | 要求 |
+|---|---|
+| `ts` | ISO-8601 UTC 时间，最多到纳秒；整个文件按 `ts` 非递减排列 |
+| `symbol` | 1～32 位，只能是字母、数字和 `._:/-` |
+| `seq` | 整数，数据源里的成交序号；同一 `symbol` 同一 `ts` 下不能重复 |
+| `price`、`size` | 大于 0，最多 8 位小数 |
+| `side` | 主动方：`B` 买、`S` 卖，未知时留空 |
+
+第一行必须是表头；文件名以 `.gz` 结尾时按 gzip 读取。格式错误时回放会停止，日志里带文件名和行号。
+
 ## 规划中的表（P1 起）
 
 Agent 的待确认操作、审计日志、用量统计也放在 `biz` schema，因为真正执行写操作的是 Java。表结构见 [agent/design.md](agent/design.md)。
