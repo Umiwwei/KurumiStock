@@ -38,7 +38,12 @@ public class AgentMarketController {
             @Parameter(description = "股票代码或名称的一部分，例如 600519、茅台")
             @RequestParam @Size(min = 1, max = 32) String q,
             @Parameter(description = "最多返回几条") @RequestParam(defaultValue = "10") @Min(1) @Max(50) int limit) {
-        return new StockList(market.search(q.trim(), limit));
+        String query = q.trim();
+        if (query.isEmpty()) {
+            // 只有空白时 startsWith("") 会匹配所有股票，按参数错误处理，让 Agent 换关键词
+            throw new AgentApiException(AgentError.INVALID_ARGUMENT, "q: 不能只有空白");
+        }
+        return new StockList(market.search(query, limit));
     }
 
     @GetMapping("/{stockNumber}/quote")
