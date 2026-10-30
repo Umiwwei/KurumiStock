@@ -10,5 +10,6 @@
 | [0004](0004-jooq-for-new-code.md) | 新代码用 jOOQ，逐步迁出 MyBatis-Plus | 已接受 |
 | [0005](0005-stateless-jwt-and-record-ownership.md) | 无状态 JWT 认证，按记录校验归属 | 已接受 |
 | [0006](0006-openapi-generated-from-code.md) | 接口文档从代码生成 | 已接受 |
+| [0007](0007-market-data-replay-and-tick-store.md) | 行情走可替换数据源，先做逐笔回放，写入按天分区的 tick 表 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
