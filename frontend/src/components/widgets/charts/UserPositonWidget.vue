@@ -83,11 +83,11 @@
               </td>
 
               <td class="text-end">
-                <div class="btn btn-icon btn-bg-light btn-active-color-primary btn-sm me-1">
+                <div class="btn btn-icon btn-bg-light btn-active-color-primary btn-sm me-1" title="按市价卖出全部">
                   <KTIcon
-                      icon-name="trash"
+                      icon-name="exit-down"
                       icon-class="fs-3"
-                      @click="sellPosition(position.positionId, position.symbol, position.quantity)"
+                      @click="sellPosition(position.symbol, position.quantity)"
                   />
                 </div>
               </td>
@@ -153,7 +153,7 @@ export default defineComponent({
     };
 
     // 按市价卖出该持仓的全部股票（持仓只能通过交易修改，成交价由服务端决定）
-    const sellPosition = async (positionId: number, symbol: string, quantity: number) => {
+    const sellPosition = async (symbol: string, quantity: number) => {
       try {
         // 提示用户确认卖出
         const confirmSell = confirm(`确定要卖出所有 ${symbol} 股票吗？`);
@@ -168,8 +168,6 @@ export default defineComponent({
         });
 
         if (response.status === 200) {
-          // 卖出成功后，从列表中移除该持仓
-          positions.value = positions.value.filter(p => p.positionId !== positionId);
           alert(`已成功卖出 所有${symbol} 股票`);
 
           // 重新获取持仓数据以更新界面
@@ -205,9 +203,11 @@ export default defineComponent({
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-        window.URL.revokeObjectURL(url);
+        // 等浏览器开始读取 Blob 之后再释放，部分浏览器立即释放会下载失败
+        setTimeout(() => window.URL.revokeObjectURL(url), 0);
       } catch (error) {
         console.error("Error exporting data:", error);
+        alert("导出失败，请稍后再试");
       }
     };
 
