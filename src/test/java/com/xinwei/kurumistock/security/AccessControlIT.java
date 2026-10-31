@@ -154,8 +154,8 @@ class AccessControlIT extends IntegrationTest {
 
         mvc.perform(as(aliceToken, get("/api/trade-records/" + trade))).andExpect(status().isNotFound());
         mvc.perform(json(aliceToken, put("/api/trade-records/" + trade), """
-                {"userId":%d,"symbol":"000001","price":1}""".formatted(alice))).andExpect(status().isNotFound());
-        mvc.perform(as(aliceToken, delete("/api/trade-records/" + trade))).andExpect(status().isNotFound());
+                {"userId":%d,"symbol":"000001","price":1}""".formatted(alice))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, delete("/api/trade-records/" + trade))).andExpect(status().isForbidden());
         mvc.perform(as(aliceToken, get("/api/trade-records/export").param("tradeIds", String.valueOf(trade))))
                 .andExpect(status().isNotFound());
         mvc.perform(as(aliceToken, get("/api/trade-records/print").param("tradeIds", String.valueOf(trade))))
@@ -164,6 +164,59 @@ class AccessControlIT extends IntegrationTest {
 
         mvc.perform(as(bobToken, get("/api/trade-records/" + trade))).andExpect(status().isOk());
         mvc.perform(as(adminToken, get("/api/trade-records/" + trade))).andExpect(status().isOk());
+    }
+
+    @Test
+    void usersCannotForgeOwnTradeRecords() throws Exception {
+        // 交易记录只由交易流程写入：本人也不能新增、修改、删除，否则可以伪造交易历史
+        int trade = insert("INSERT INTO trade_records (user_id, symbol, trade_type, quantity, price, status) "
+                + "VALUES (?, '000001', 'buy', 100, 10, 'EXECUTED') RETURNING trade_id", alice);
+
+        mvc.perform(json(aliceToken, post("/api/trade-records"), """
+                {"userId":%d,"symbol":"000002","tradeType":"buy","quantity":1000000,"price":0.01,"status":"EXECUTED"}"""
+                .formatted(alice))).andExpect(status().isForbidden());
+        mvc.perform(json(aliceToken, put("/api/trade-records/" + trade), """
+                {"symbol":"000001","tradeType":"sell","quantity":100,"price":99999,"status":"EXECUTED"}"""))
+                .andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, delete("/api/trade-records/" + trade))).andExpect(status().isForbidden());
+
+        assertThat(jdbc.queryForList("SELECT trade_id FROM trade_records WHERE user_id = ?", Integer.class, alice))
+                .containsExactly(trade);
+        assertThat(jdbc.queryForMap("SELECT trade_type, price FROM trade_records WHERE trade_id = ?", trade))
+                .containsEntry("trade_type", "buy");
+        assertThat(jdbc.queryForObject("SELECT price FROM trade_records WHERE trade_id = ?", BigDecimal.class, trade))
+                .isEqualByComparingTo("10");
+
+        // 本人仍然可以查看、导出自己的交易记录
+        mvc.perform(as(aliceToken, get("/api/trade-records/user/" + alice)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(as(aliceToken, get("/api/trade-records/export").param("tradeIds", String.valueOf(trade))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void adminsCanCorrectTradeRecords() throws Exception {
+        int trade = insert("INSERT INTO trade_records (user_id, symbol, trade_type, quantity, price, status) "
+                + "VALUES (?, '000001', 'buy', 100, 10, 'EXECUTED') RETURNING trade_id", bob);
+
+        // 修正时不能把记录转给别人：所有者以数据库里的为准
+        mvc.perform(json(adminToken, put("/api/trade-records/" + trade), """
+                {"userId":%d,"symbol":"000001","tradeType":"buy","quantity":100,"price":11,"status":"EXECUTED"}"""
+                .formatted(alice))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT user_id FROM trade_records WHERE trade_id = ?", Integer.class, trade))
+                .isEqualTo(bob);
+        assertThat(jdbc.queryForObject("SELECT price FROM trade_records WHERE trade_id = ?", BigDecimal.class, trade))
+                .isEqualByComparingTo("11");
+
+        mvc.perform(as(adminToken, delete("/api/trade-records/" + trade))).andExpect(status().isOk());
+        assertThat(count("trade_records", "trade_id", trade)).isZero();
+
+        mvc.perform(json(adminToken, post("/api/trade-records"), """
+                {"userId":%d,"symbol":"000002","tradeType":"buy","quantity":10,"price":5,"status":"EXECUTED"}"""
+                .formatted(bob))).andExpect(status().isOk());
+        assertThat(jdbc.queryForList("SELECT symbol FROM trade_records WHERE user_id = ?", String.class, bob))
+                .containsExactly("000002");
     }
 
     @Test
