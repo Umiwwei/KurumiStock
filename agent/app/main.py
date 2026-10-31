@@ -24,6 +24,8 @@ from .kurumi.client import KurumiClient
 from .memory import ConversationStore
 from .model import ChatModel, OpenAICompatibleModel, close_model
 from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
+from .task_api import router as task_router
+from .tasks import TaskRegistry
 from .tools.registry import ToolExecutor
 from .tracing import Tracer, create_tracer
 
@@ -76,9 +78,22 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                                   tool_result_max_chars=s.tool_result_max_chars),
                 budget=app.state.budget,
             )
+            # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
+            # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。
+            app.state.tasks = TaskRegistry(
+                app.state.chat.runner,
+                enabled=s.tasks_enabled,
+                concurrency=s.task_concurrency,
+                max_per_user=s.task_max_per_user,
+                retention_s=s.task_retention_s,
+                event_max=s.task_event_max,
+                sse_max_per_user=s.task_sse_max_per_user,
+            )
             try:
                 yield
             finally:
+                # 先让后台任务收尾（running → interrupted 并通知订阅者），再关模型客户端
+                await app.state.tasks.shutdown()
                 await close_model(chat_model)
 
     # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md
@@ -86,6 +101,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
     app.include_router(router)
+    app.include_router(task_router)
     # 只用 Authorization 头传令牌，不用 Cookie，所以不开 allow_credentials
     app.add_middleware(
         CORSMiddleware,

@@ -12,7 +12,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
@@ -24,6 +23,7 @@ from .auth import CurrentUser, current_user
 from .budget import MonthlyBudget
 from .chat import ChatService
 from .quota import AGENT_UNAVAILABLE, CircuitBreaker, DailyTokenBudget, RateLimiter, Rejection
+from .sse import sse
 
 router = APIRouter(prefix="/v1")
 CONVERSATION_ID = r"^[0-9a-f]{32}$"
@@ -37,13 +37,8 @@ class ChatRequest(BaseModel):
     conversationId: str | None = Field(default=None, pattern=CONVERSATION_ID)
 
 
-def sse(event: dict[str, Any]) -> str:
-    kind = event["type"]
-    data = {k: v for k, v in event.items() if k != "type"}
-    return f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
-
-
-def _reject(status_code: int, rejection: Rejection) -> JSONResponse:
+def reject(status_code: int, rejection: Rejection) -> JSONResponse:
+    """把配额/预算拒绝转成 `{"code": ...}` + Retry-After。任务接口（app/task_api.py）也用同一个格式。"""
     return JSONResponse({"code": rejection.code}, status_code=status_code,
                         headers={"Retry-After": str(rejection.retry_after_s)})
 
@@ -56,15 +51,15 @@ async def chat(body: ChatRequest, request: Request, user: User) -> StreamingResp
     breaker: CircuitBreaker = request.app.state.breaker
     # 先看熔断：服务不可用期间的重试不占用户的频率配额
     if breaker.is_open:
-        return _reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
+        return reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
     # 全站额度用尽：只停用 AI 助手，不调用任何收费模型
     monthly_budget: MonthlyBudget = request.app.state.monthly_budget
     exhausted = monthly_budget.check()
     if exhausted:
-        return _reject(status.HTTP_503_SERVICE_UNAVAILABLE, exhausted)
+        return reject(status.HTTP_503_SERVICE_UNAVAILABLE, exhausted)
     rejection = limiter.acquire(user.user_id) or budget.check(user.user_id, user.admin)
     if rejection:
-        return _reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
+        return reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
 
     async def stream() -> AsyncIterator[str]:
         async for event in service.turn(user, body.message, body.conversationId):

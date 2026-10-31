@@ -64,6 +64,22 @@ class Settings(BaseSettings):
     # 压缩元数据本身约 200 字符，再小就基本只剩元数据了。
     tool_result_max_chars: int | None = Field(default=None, ge=512, alias="AGENT_TOOL_RESULT_MAX_CHARS")
 
+    # M2 进程内后台任务（app/tasks.py，docs/agent/long-horizon-plan.md §6 M2）。默认关闭灰度；
+    # 开启后 /v1/tasks 才可用（HTTP 层按 tasks_enabled 决定是否暴露，见 app/task_api.py）。
+    tasks_enabled: bool = Field(default=False, alias="AGENT_TASKS_ENABLED")
+    # 同时执行的 worker 数（排队中的任务状态保持 queued）
+    task_concurrency: int = Field(default=4, ge=1, alias="AGENT_TASK_CONCURRENCY")
+    # 每个用户同时 queued/running 的任务上限
+    task_max_per_user: int = Field(default=2, ge=1, alias="AGENT_TASK_MAX_PER_USER")
+    # 终态任务在内存里保留多久（秒），过期后在下次 create/get/list 时清理
+    task_retention_s: float = Field(default=3600.0, gt=0, alias="AGENT_TASK_RETENTION_S")
+    # 每个任务最多保留多少条事件；超出丢弃最老的，seq 不回退
+    task_event_max: int = Field(default=5000, ge=10, alias="AGENT_TASK_EVENT_MAX")
+    # 任务事件 SSE 心跳间隔（秒），HTTP 层用
+    heartbeat_s: float = Field(default=15.0, gt=0, alias="AGENT_HEARTBEAT_S")
+    # 每个用户同时打开的任务事件 SSE 连接上限
+    task_sse_max_per_user: int = Field(default=5, ge=1, alias="AGENT_TASK_SSE_MAX_PER_USER")
+
     # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
     daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")
     daily_tokens_admin: int = Field(default=1_000_000, gt=0, alias="AGENT_DAILY_TOKENS_ADMIN")

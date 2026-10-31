@@ -40,6 +40,73 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下） |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
+### 任务接口（M2）
+
+长任务与 HTTP 生命周期解耦：`POST /v1/tasks` 创建进程内后台任务，客户端断开后任务继续执行，可用事件流
+（SSE）重连。默认关闭（`AGENT_TASKS_ENABLED=false`）；关闭时所有 `/v1/tasks*` 都返回 404 `{"code": "tasks_disabled"}`。
+身份仍是 Java 签发的 JWT，跨用户访问一律 404（不泄露任务是否存在）。
+
+| 接口 | 说明 |
+|---|---|
+| `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202） |
+| `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`（时间戳是 epoch 秒） |
+| `GET /v1/tasks` | 任务发现：`status`（`queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` / `active` / `all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`。返回 `{"items": [summary...], "nextCursor": str|null}`；非法 status 400 `invalid_status`，非法 cursor 400 `invalid_cursor` |
+| `GET /v1/tasks/{taskId}/events` | 任务事件流（SSE，见下）。`after` query 或 `Last-Event-ID` 请求头指定从哪个 seq 之后开始；每用户并发连接数上限 429 `too_many_streams` |
+| `DELETE /v1/tasks/{taskId}` | 请求取消：活动任务 202 `{"taskId", "status": "cancelling"}`；已 cancelled/interrupted 幂等返回 200；completed/failed 409 `task_not_cancellable` |
+
+`POST /v1/tasks` 的准入顺序和 `/v1/chat` 一致（熔断 → 全站月预算 → 频率/日额度），拒绝时同样带 `Retry-After`。
+POST 的请求体校验失败是 422（与 `/v1/chat` 相同）。
+
+**任务状态机**：
+
+```
+queued ──(拿到并发名额)──→ running ──→ completed   runner 正常结束（answer/stop/usage/toolCalls 落快照）
+                               ├──→ failed        其他 SSE error（model_error / agent_unavailable /
+                              │                  budget_* / task_budget_exhausted / task_timeout /
+                              │                  auth_expired / internal），errorCode 是错误码
+                              ├──→ cancelled     DELETE 取消（只承诺本地停止，见下）
+                              └──→ interrupted   进程优雅退出；MVP 不跨重启恢复
+```
+
+**SSE 事件格式**（任务事件流；和 `/v1/chat` 的 wire 格式一致，只是多了 `id:` 行）：
+
+```
+event: snapshot
+data: {"taskId": "...", "conversationId": "...", "status": "running", "partialAnswer": "...",
+       "lastEventSeq": 7, "usage": {...}, "toolCalls": [...], "error": {"code": "..."}|null}
+
+id: 8
+event: delta
+data: {"text": "..."}
+```
+
+- 第一条固定是 `snapshot`（没有 `id:` 行），`lastEventSeq` 是回放边界的精确值；之后只发 `seq > after`
+  的事件，再切实时。每条实时/回放事件都有 `id: <seq>`，seq 严格递增、不重复；`data` 去掉了内部字段
+  `type`/`seq`，事件名就是 `event:` 行。
+- 事件类型：`progress`（状态/步骤/工具次数/elapsedMs 等）、`meta`、`delta`、`tool_call`、`tool_result`、
+  `done`、`error`。注意任务事件流的第一条带 seq 的事件是 registry 的 `progress`（seq=1），`meta` 是执行核心的
+  第一个事件（seq=2），不要假设 `meta` 一定是第一条。
+- 空闲超过 `AGENT_HEARTBEAT_S` 发一条 SSE 注释 `: ping`。
+- 断线重连：把最后收到的 `id` 放进 `Last-Event-ID` 头（或 `?after=<seq>`，query 优先），服务端先发 snapshot
+  再补发 `seq > after` 的事件；非法/负数/非整数按 0 从头回放。已终态的任务回放完立即关闭连接。
+- 终态事件（`done` 或 `error`）是最后一条；发出后连接关闭。慢客户端靠 `Last-Event-ID` 重连补齐。
+
+**取消语义（ADR 0013 D8）**：只承诺**本地**停止——取消 worker、关闭进行中的上游流、不在模型/工具边界再发起
+新调用（2 秒内）；已经发起的上游模型调用是否停止、是否计费不由 Agent 保证。取消后任务终态是 `cancelled`。
+
+**JWT 过期**：任务运行期间只在内存里持有本次请求的 JWT（不落盘、不进日志/snapshot/追踪/Langfuse，终态或取消
+后立即丢弃引用）。任务 deadline 不超过 JWT 剩余有效期：过期后不再发起新的模型/工具调用，任务以
+`failed` + `errorCode = auth_expired` 结束（不重试）。
+
+**MVP 边界**：任务状态只在进程内存里（不落库、不引入 checkpointer、不改表结构），单实例；重启后不恢复
+（优雅退出时尽力把 running/queued 标 `interrupted` 并通知已连接客户端）。同会话同时只允许一个活动任务；
+每用户活动任务数和并发 worker 数由 `AGENT_TASK_*` 控制；事件最多保留 `AGENT_TASK_EVENT_MAX` 条（超了丢最老的，
+seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/v1/chat` 的同步语义不受影响。
+
+> **已知边界（MVP）**：`conversation_busy` 只约束后台任务之间；`/v1/chat` 不检查任务注册表，所以同一个
+> `conversationId` 上仍可能同时有一个同步轮次和一个后台任务在跑，两者共用同一个会话记忆。前端在任务模式下
+> 只走任务接口，不会触发；直接调 API 的客户端应避免这种组合。按会话调度（chat 与 task 互斥）留给 Full 阶段。
+
 ### 配额与降级
 
 `app/quota.py`，数值见 [design.md](../docs/agent/design.md#配额与降级p1)：
@@ -112,6 +179,9 @@ app/
   graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限、纯文本续写与取消边界
   runner.py         一轮/一个任务的执行核心（TurnRunner）：装配提示词、会话记忆和状态图，产出事件
   chat.py           /v1/chat 的同步接口：ChatService 委托 TurnRunner，产出 SSE 事件
+  tasks.py          M2 进程内任务注册表：状态机、事件 seq、取消、JWT 过期、幂等、并发与优雅退出
+  task_api.py       M2 任务接口：POST/GET/list/events/DELETE /v1/tasks（SSE 回放与实时衔接）
+  sse.py            SSE 序列化（/v1/chat 与任务事件流共用）
   memory.py         会话记忆
   prompts/          提示词和注册表
   tracing.py        Langfuse 追踪
