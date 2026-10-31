@@ -23,7 +23,7 @@ export interface RssArticle {
 export interface RssFetchLog {
   logId: number;
   sourceId: number;
-  fetchTime: string;
+  fetchTime?: string | null;
   status: string;
   articlesFetched?: number;
   errorMessage?: string;
