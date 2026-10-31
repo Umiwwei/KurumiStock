@@ -17,8 +17,11 @@
     (function () {
       var mode = "system";
       try {
-        mode = localStorage.getItem("kurumi_theme_mode") || "system";
+        mode = localStorage.getItem("kurumi_theme_mode");
       } catch (e) {}
+      if (mode !== "light" && mode !== "dark") {
+        mode = "system";
+      }
       if (mode === "system") {
         mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       }
