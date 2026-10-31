@@ -3,11 +3,15 @@ package com.xinwei.kurumistock.marketdata;
 import com.xinwei.kurumistock.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +86,52 @@ class BarAggregationIT extends IntegrationTest {
     @Test
     void incrementalBarsMatchAFullRecomputationFromTicks() {
         // 随机价格、乱序分批、批内和批间重复：增量结果必须和直接从 market_tick 重算的完全一样
+        writeRandomTicksInShuffledBatches();
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM market_bar_1d WHERE symbol LIKE 'BAR.R%'", Long.class))
+                .isGreaterThanOrEqualTo(8); // 4 只 × 2 天，确认数据确实跨了天
+        assertThat(differences("market_bar_1m", "bucket", "date_trunc('minute', ts, 'UTC')")).isZero();
+        assertThat(differences("market_bar_1d", "trade_date", "(ts AT TIME ZONE 'UTC')::date")).isZero();
+        assertThat(jdbc.queryForObject("SELECT sum(trade_count) FROM market_bar_1m WHERE symbol LIKE 'BAR.R%'", Long.class))
+                .isEqualTo(jdbc.queryForObject("SELECT count(*) FROM market_tick WHERE symbol LIKE 'BAR.R%'", Long.class));
+    }
+
+    @Test
+    void migrationBackfillMatchesTheIncrementalBars() throws IOException {
+        // V3 迁移里回补已有成交的 SQL（日线从 1 分钟线汇总）必须和增量写入的口径一致
+        writeRandomTicksInShuffledBatches();
+        List<Map<String, Object>> incremental1m = jdbc.queryForList(BARS_1M);
+        List<Map<String, Object>> incremental1d = jdbc.queryForList(BARS_1D);
+
+        jdbc.update("DELETE FROM market_bar_1m");
+        jdbc.update("DELETE FROM market_bar_1d");
+        for (String statement : backfillStatements()) {
+            jdbc.update(statement);
+        }
+
+        assertThat(jdbc.queryForList(BARS_1M)).isNotEmpty().isEqualTo(incremental1m);
+        assertThat(jdbc.queryForList(BARS_1D)).isNotEmpty().isEqualTo(incremental1d);
+    }
+
+    private static final String BAR_COLUMNS = """
+            open, high, low, close, volume, turnover, trade_count, open_ts, open_seq, close_ts, close_seq""";
+    private static final String BARS_1M = "SELECT symbol, bucket, " + BAR_COLUMNS
+            + " FROM market_bar_1m WHERE symbol LIKE 'BAR.R%' ORDER BY symbol, bucket";
+    private static final String BARS_1D = "SELECT symbol, trade_date, " + BAR_COLUMNS
+            + " FROM market_bar_1d WHERE symbol LIKE 'BAR.R%' ORDER BY symbol, trade_date";
+
+    /** V3__market_bar.sql 里「回补已有的成交」之后的语句。 */
+    private static List<String> backfillStatements() throws IOException {
+        String sql = new ClassPathResource("db/migration/V3__market_bar.sql").getContentAsString(StandardCharsets.UTF_8);
+        int start = sql.indexOf("回补已有的成交");
+        assertThat(start).isPositive();
+        return Arrays.stream(sql.substring(sql.indexOf('\n', start)).split(";"))
+                .map(String::strip)
+                .filter(statement -> statement.lines().anyMatch(line -> !line.isBlank() && !line.startsWith("--")))
+                .toList();
+    }
+
+    private void writeRandomTicksInShuffledBatches() {
         Random random = new Random(42);
         List<Tick> ticks = new ArrayList<>();
         for (int i = 0; i < 3000; i++) {
@@ -99,13 +149,6 @@ class BarAggregationIT extends IntegrationTest {
             writer.write(batch, "replay");
             from = to;
         }
-
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM market_bar_1d WHERE symbol LIKE 'BAR.R%'", Long.class))
-                .isGreaterThanOrEqualTo(8); // 4 只 × 2 天，确认数据确实跨了天
-        assertThat(differences("market_bar_1m", "bucket", "date_trunc('minute', ts, 'UTC')")).isZero();
-        assertThat(differences("market_bar_1d", "trade_date", "(ts AT TIME ZONE 'UTC')::date")).isZero();
-        assertThat(jdbc.queryForObject("SELECT sum(trade_count) FROM market_bar_1m WHERE symbol LIKE 'BAR.R%'", Long.class))
-                .isEqualTo(jdbc.queryForObject("SELECT count(*) FROM market_tick WHERE symbol LIKE 'BAR.R%'", Long.class));
     }
 
     /** 增量维护的 K 线和从 market_tick 全量重算的结果对比，返回不一致的行数（两个方向都算）。 */
