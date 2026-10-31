@@ -520,11 +520,30 @@ async def test_compaction_reports_original_and_kept_sizes_to_tracing():
     assert meta and meta[0]["originalChars"] > meta[0]["resultChars"]
 
 
-async def test_twenty_tool_calls_with_the_configured_limit(make_service):
-    model = FakeModel(reply("", *[("get_positions", {})] * 20), reply("够了"))
-    events = await collect(make_service(model, TurnLimits(max_tool_calls=20)))
+async def test_twenty_tool_calls_with_compaction():
+    # M1 验收：20 次工具调用 + 压缩同时生效，每次结果 ≤ 上限且 tool_call/tool_result 配对
+    async with httpx.AsyncClient(
+            base_url="http://kurumi.test",
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_big_positions()))) as http:
+        model = FakeModel(reply("", *[("get_positions", {})] * 20), reply("够了"))
+        service = ChatService(model, ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN)), ConversationStore(),
+                              Prompt("system", 7, "系统提示"), NoopTracer(),
+                              limits=TurnLimits(max_tool_calls=20, tool_result_max_chars=2000))
+        events = await collect(service)
     done = events[-1]
     assert done["stop"] == "answered" and done["answer"] == "够了"
     assert sum(e["type"] == "tool_call" for e in events) == 20
+    assert sum(e["type"] == "tool_result" for e in events) == 20
     assert len(done["toolCalls"]) == 20
-    assert model.calls[1][1] is None
+    # 每个工具结果都压缩到上限内，tool_call_id 一一对应（配对不变）
+    tool_messages = [m for m in model.calls[-1][0] if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in tool_messages] == [f"call_{i}" for i in range(20)]
+    for message in tool_messages:
+        assert len(message["content"]) <= 2000
+        assert json.loads(message["content"])["_compacted"]["originalChars"] > 2000
+    assert model.calls[-1][1] is None
+
+
+def test_tool_result_limit_has_a_validated_minimum():
+    with pytest.raises(ValueError):
+        TurnLimits(tool_result_max_chars=500)

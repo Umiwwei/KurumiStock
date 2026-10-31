@@ -48,6 +48,11 @@ class TurnLimits:
     # 单次工具结果交给模型前的字符上限（M1-C）；None = 不限制（默认保持 P1 行为）
     tool_result_max_chars: int | None = None
 
+    def __post_init__(self) -> None:
+        # 配置错误在构造/启动期暴露，不要等到用户请求里压缩时才发现
+        if self.tool_result_max_chars is not None and self.tool_result_max_chars < 512:
+            raise ValueError("tool_result_max_chars 至少为 512（AGENT_TOOL_RESULT_MAX_CHARS 的下限）")
+
 
 @dataclass(frozen=True)
 class TurnContext:
