@@ -62,7 +62,15 @@ class ModelResponse:
 
 
 class ModelError(Exception):
-    """模型接口出错（网络、5xx、限流、返回格式不对）。"""
+    """模型接口出错。
+
+    transient：暂时性故障（网络、超时、429、5xx），值得重试，也说明模型服务可能不可用；
+    其他 4xx 多半是这次请求本身的问题，重试没用，也不应该因此熔断、影响所有用户。
+    """
+
+    def __init__(self, message: str, *, transient: bool = True):
+        super().__init__(message)
+        self.transient = transient
 
 
 class ChatModel(Protocol):
@@ -126,6 +134,7 @@ class OpenAICompatibleModel:
         except Exception as e:  # noqa: BLE001 — SDK 的各种异常统一成 ModelError，由上层决定重试和熔断
             # 只记异常类型和 HTTP 状态码（区分限流、鉴权、5xx、超时），不记响应体和请求头
             status = getattr(e, "status_code", None)
-            raise ModelError(f"{type(e).__name__}{f' status={status}' if status else ''}") from e
+            transient = status is None or status == 429 or status >= 500
+            raise ModelError(f"{type(e).__name__}{f' status={status}' if status else ''}", transient=transient) from e
         result.tool_calls = [calls[i] for i in sorted(calls)]
         yield result

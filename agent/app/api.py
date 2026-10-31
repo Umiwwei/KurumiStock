@@ -51,11 +51,12 @@ async def chat(body: ChatRequest, request: Request, user: User) -> StreamingResp
     limiter: RateLimiter = request.app.state.limiter
     budget: DailyTokenBudget = request.app.state.budget
     breaker: CircuitBreaker = request.app.state.breaker
+    # 先看熔断：服务不可用期间的重试不占用户的频率配额
+    if breaker.is_open:
+        return _reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
     rejection = limiter.acquire(user.user_id) or budget.check(user.user_id, user.admin)
     if rejection:
         return _reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
-    if breaker.is_open:
-        return _reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
 
     async def stream() -> AsyncIterator[str]:
         async for event in service.turn(user, body.message, body.conversationId):
