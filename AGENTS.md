@@ -32,7 +32,7 @@ DeepSeek 的意见不能照单全收，每一条都要对照代码确认：
 GitHub Actions 暂停使用（`ci.yml` 只保留手动触发），验证一律在本地按 `.github/workflows/ci.yml` 的步骤跑：
 
 - **什么时候跑**：这一轮审阅意见全部修完之后，在最终的 head 上跑**一次**完整 CI。不要每修一处就跑一次。之后如果又推了代码改动，再跑一次。
-- **只改文档的 PR 不跑**：改动只涉及 `docs/` 下的文件和 `*.md` 文件时，不跑后端、前端、Agent 三套检查，在 PR 评论里注明「只改文档，未跑 CI」。改了 `docs/api/` 下的契约文件不算只改文档。
+- **只改文档的 PR 不跑**：`git diff --name-only origin/main...HEAD` 列出的每个文件都在 `docs/` 下（`docs/api/` 除外，契约文件要跑后端检查）或以 `.md` 结尾时，不跑后端、前端、Agent 三套检查，在 PR 评论里注明「只改文档，未跑 CI」。列表里有任何别的文件（包括 `.github/`、配置文件）就要跑。
 
 ```bash
 # 本机 PostgreSQL 16：账号 kurumi/kurumi（CREATEDB），库 kurumi、kurumi_test。已经建过的话会报 already exists，可以忽略
