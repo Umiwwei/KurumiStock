@@ -41,10 +41,11 @@ class Settings(BaseSettings):
     cors_allowed_origins: str = Field(default="http://localhost:5173", alias="CORS_ALLOWED_ORIGINS")
 
     # 全站月度预算（app/budget.py）。单价是元 / 百万 token，按 DeepSeek 官方价格页填写；
-    # 默认值取的是偏高的估计（宁可早停），维护者核对官方价格后可以用环境变量改
+    # 默认值取的是偏高的估计（宁可早停），维护者核对官方价格后可以用环境变量改。
+    # 缓存命中价按输入价的 1/10 估（第三方资料里有 1/50 的，取偏高的一档）
     monthly_budget_cny: Decimal = Field(default=Decimal(100), gt=0, alias="AGENT_MONTHLY_BUDGET_CNY")
     price_input_cny: Decimal = Field(default=Decimal("2.16"), ge=0, alias="MODEL_PRICE_INPUT_CNY")
-    price_cached_input_cny: Decimal = Field(default=Decimal("0.0432"), ge=0, alias="MODEL_PRICE_CACHED_INPUT_CNY")
+    price_cached_input_cny: Decimal = Field(default=Decimal("0.216"), ge=0, alias="MODEL_PRICE_CACHED_INPUT_CNY")
     price_output_cny: Decimal = Field(default=Decimal("4.32"), ge=0, alias="MODEL_PRICE_OUTPUT_CNY")
     # 需要跨重启保留的状态（目前只有预算记录 budget.json）放在这个目录
     state_dir: Path = Field(default=Path(".agent-state"), alias="AGENT_STATE_DIR")
