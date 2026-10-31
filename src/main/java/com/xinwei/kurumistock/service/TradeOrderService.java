@@ -126,8 +126,14 @@ public class TradeOrderService {
         tradeRecordService.createTradeRecord(tradeRecord);
 
         // 订单和成交记录都记下对应的挂单，撮合成交或撤单时由 PendingOrderService 同步状态和成交价
-        tradeOrderMapper.linkPendingOrder(order.getOrderId(), pendingOrder.getPendingOrderId());
-        tradeRecordMapper.linkPendingOrder(tradeRecord.getTradeId(), pendingOrder.getPendingOrderId());
+        // 依赖三条 insert 都回填了主键。订单或成交记录的主键没回填时 UPDATE 影响 0 行；挂单的主键没回填时
+        // UPDATE 仍然影响 1 行，但写进去的是 NULL。两种情况关联都会悄悄丢失，所以都直接报错
+        if (pendingOrder.getPendingOrderId() == null
+                || tradeOrderMapper.linkPendingOrder(order.getOrderId(), pendingOrder.getPendingOrderId()) != 1
+                || tradeRecordMapper.linkPendingOrder(tradeRecord.getTradeId(), pendingOrder.getPendingOrderId()) != 1) {
+            throw new IllegalStateException("限价单关联挂单失败：订单 " + order.getOrderId()
+                    + "、成交记录 " + tradeRecord.getTradeId() + "、挂单 " + pendingOrder.getPendingOrderId());
+        }
     }
 
     private TradeOrder createMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal price) {
