@@ -7,7 +7,8 @@
   turns:
     - user: 我的平安银行现在浮盈多少？
   expect:
-    tools_called: [get_positions, get_realtime_quote]
+    # 持仓接口已经按最新价算好了浮盈，不需要再单独查行情
+    tools_called: [get_positions]
     tools_not_called: [place_order]
     answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
     judge: { rubric: rubrics/faithful_numeric.md, min_score: 4 }

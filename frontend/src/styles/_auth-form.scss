@@ -1,0 +1,40 @@
+// 登录、注册页共用的表单样式，在页面的 scoped 样式里 @use
+.kc-auth-form {
+  &__title {
+    margin: 0 0 8px;
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--kc-text);
+  }
+
+  &__subtitle {
+    margin: 0 0 24px;
+    color: var(--kc-text-muted);
+  }
+
+  &__hint {
+    margin-bottom: 20px;
+  }
+
+  &__note {
+    margin: -6px 0 20px;
+    font-size: 13px;
+    color: var(--kc-text-faint);
+  }
+
+  &__submit {
+    width: 100%;
+  }
+
+  &__switch {
+    margin: 24px 0 0;
+    text-align: center;
+    color: var(--kc-text-muted);
+
+    a {
+      color: var(--el-color-primary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+  }
+}

@@ -54,7 +54,8 @@ const routes: Array<RouteRecordRaw> = [
           {
             path: "pick-stock",
             name: "financial-pick-stock",
-            component: () => import("@/views/crafted/Financial/PickStockManagement.vue"),
+            component: () =>
+              import("@/views/crafted/Financial/PickStockManagement.vue"),
             meta: { pageTitle: "自选管理", breadcrumbs: ["金融", "自选"] },
           },
           {
@@ -66,13 +67,15 @@ const routes: Array<RouteRecordRaw> = [
           {
             path: "feedback-manage",
             name: "financial-feedback-manage",
-            component: () => import("@/views/crafted/Financial/FeedbackManagement.vue"),
+            component: () =>
+              import("@/views/crafted/Financial/FeedbackManagement.vue"),
             meta: { pageTitle: "投诉反馈管理", breadcrumbs: ["金融", "反馈"] },
           },
           {
             path: "trade-record",
             name: "financial-trade-record",
-            component: () => import("@/views/crafted/Financial/TradeRecordManagement.vue"),
+            component: () =>
+              import("@/views/crafted/Financial/TradeRecordManagement.vue"),
             meta: { pageTitle: "交易记录", breadcrumbs: ["金融", "交易记录"] },
           },
         ],
@@ -126,51 +129,53 @@ const routes: Array<RouteRecordRaw> = [
             meta: { pageTitle: "待办事项", breadcrumbs: ["工具", "待办"] },
           },
           {
-            path:"users",
-            name:"tools-users",
-            component:()=>import("@/views/users/UserHomepage.vue"),
-            meta:{
-              pageTitle: "用户主页", breadcrumbs: ["工具","用户主页"],
-            }
+            path: "users",
+            name: "tools-users",
+            component: () => import("@/views/users/UserHomepage.vue"),
+            meta: {
+              pageTitle: "用户主页",
+              breadcrumbs: ["工具", "用户主页"],
+            },
           },
           {
-            path:"userrole",
-            name:"tools-userroles",
-            component:()=>import("@/views/users/UserRole.vue"),
-            meta:{
-              pageTitle: "用户权限管理", breadcrumbs: ["工具","用户权限管理"],
-            }
+            path: "userrole",
+            name: "tools-userroles",
+            component: () => import("@/views/users/UserRole.vue"),
+            meta: {
+              pageTitle: "用户权限管理",
+              breadcrumbs: ["工具", "用户权限管理"],
+            },
           },
           {
-            path:"usermanage",
-            name:"tools-usermanage",
-            component:()=>import("@/views/users/UserManagement.vue"),
-            meta:{
-              pageTitle: "用户管理", breadcrumbs: ["工具","用户管理"],
-            }
+            path: "usermanage",
+            name: "tools-usermanage",
+            component: () => import("@/views/users/UserManagement.vue"),
+            meta: {
+              pageTitle: "用户管理",
+              breadcrumbs: ["工具", "用户管理"],
+            },
           },
-
-
         ],
       },
 
       // 聊天模块
       {
-        path:"/chat/main",
-        name:"financial-chat",
-        component:()=>import("@/views/chat/Chat.vue"),
-        meta:{
-          pageTitle: "聊天界面", breadcrumbs: ["聊天", "主界面"]
-        }
+        path: "/chat/main",
+        name: "financial-chat",
+        component: () => import("@/views/chat/Chat.vue"),
+        meta: {
+          pageTitle: "聊天界面",
+          breadcrumbs: ["聊天", "主界面"],
+        },
       },
       {
-        path:"/chat/friendCheck",
-        name:"financial-chat-check",
-        component:()=>import("@/views/chat/ChatFriendCheck.vue"),
-        meta:{
+        path: "/chat/friendCheck",
+        name: "financial-chat-check",
+        component: () => import("@/views/chat/ChatFriendCheck.vue"),
+        meta: {
           pageTitle: "好友申请界面",
-          breadcrumbs: ["HASACI","金融交易子模块"],
-        }
+          breadcrumbs: ["HASACI", "金融交易子模块"],
+        },
       },
 
       // 论坛模块
@@ -181,42 +186,42 @@ const routes: Array<RouteRecordRaw> = [
         meta: { pageTitle: "社区论坛", breadcrumbs: ["论坛"] },
         children: [
           {
-            path: 'list',
-            name: 'forum-list',
-            component: () => import('@/views/forum/ForumList.vue'),
+            path: "list",
+            name: "forum-list",
+            component: () => import("@/views/forum/ForumList.vue"),
             meta: {
-              pageTitle: '论坛列表',
-              breadcrumbs: ['论坛', '列表']
-            }
+              pageTitle: "论坛列表",
+              breadcrumbs: ["论坛", "列表"],
+            },
           },
           {
-            path: 'create',
-            name: 'forum-create',
-            component: () => import('@/views/forum/ForumCreate.vue'),
+            path: "create",
+            name: "forum-create",
+            component: () => import("@/views/forum/ForumCreate.vue"),
             meta: {
-              pageTitle: '创建帖子',
-              breadcrumbs: ['论坛', '创建']
-            }
+              pageTitle: "创建帖子",
+              breadcrumbs: ["论坛", "创建"],
+            },
           },
           {
-            path: 'user-posts',
-            name: 'forum-user-posts',
-            component: () => import('@/views/forum/UserPosts.vue'),
+            path: "user-posts",
+            name: "forum-user-posts",
+            component: () => import("@/views/forum/UserPosts.vue"),
             meta: {
-              pageTitle: '我的帖子',
-              breadcrumbs: ['论坛', '我的帖子']
-            }
+              pageTitle: "我的帖子",
+              breadcrumbs: ["论坛", "我的帖子"],
+            },
           },
           {
-            path: 'post/:id',
-            name: 'forum-post-detail',
-            component: () => import('@/views/forum/PostDetail.vue'),
+            path: "post/:id",
+            name: "forum-post-detail",
+            component: () => import("@/views/forum/PostDetail.vue"),
             meta: {
-              pageTitle: '帖子详情',
-              breadcrumbs: ['论坛', '详情']
-            }
-          }
-        ]
+              pageTitle: "帖子详情",
+              breadcrumbs: ["论坛", "详情"],
+            },
+          },
+        ],
       },
     ],
   },
@@ -229,20 +234,14 @@ const routes: Array<RouteRecordRaw> = [
       {
         path: "/sign-in",
         name: "sign-in",
-        component: () => import("@/views/crafted/authentication/basic-flow/SignIn.vue"),
+        component: () => import("@/views/auth/SignIn.vue"),
         meta: { pageTitle: "登录" },
       },
       {
         path: "/sign-up",
         name: "sign-up",
-        component: () => import("@/views/crafted/authentication/basic-flow/SignUp.vue"),
+        component: () => import("@/views/auth/SignUp.vue"),
         meta: { pageTitle: "注册" },
-      },
-      {
-        path: "/password-reset",
-        name: "password-reset",
-        component: () => import("@/views/crafted/authentication/basic-flow/PasswordReset.vue"),
-        meta: { pageTitle: "密码重置" },
       },
     ],
   },
@@ -255,13 +254,13 @@ const routes: Array<RouteRecordRaw> = [
       {
         path: "/404",
         name: "404",
-        component: () => import("@/views/crafted/authentication/Error404.vue"),
+        component: () => import("@/views/errors/Error404.vue"),
         meta: { pageTitle: "页面不存在" },
       },
       {
         path: "/500",
         name: "500",
-        component: () => import("@/views/crafted/authentication/Error500.vue"),
+        component: () => import("@/views/errors/Error500.vue"),
         meta: { pageTitle: "服务器错误" },
       },
     ],
@@ -300,7 +299,9 @@ router.beforeEach((to, from, next) => {
   const authStore = useAuthStore();
 
   // 更新页面标题
-  document.title = `${to.meta.pageTitle || '页面'} - ${import.meta.env.VITE_APP_NAME}`;
+  document.title = `${to.meta.pageTitle || "页面"} - ${
+    import.meta.env.VITE_APP_NAME
+  }`;
 
   // 验证认证状态
   authStore.verifyAuth();
@@ -310,8 +311,8 @@ router.beforeEach((to, from, next) => {
     if (authStore.isAuthenticated) {
       next();
     } else {
-      // 未认证，重定向到登录页
-      next({ name: "sign-in" });
+      // 未认证，跳到登录页，登录后回到原来要去的页面
+      next({ name: "sign-in", query: { redirect: to.fullPath } });
     }
   } else {
     // 公共路由直接放行
@@ -321,7 +322,7 @@ router.beforeEach((to, from, next) => {
 
 // 路由错误处理
 router.onError((error) => {
-  console.error('路由错误:', error);
+  console.error("路由错误:", error);
   // 可以添加全局错误处理逻辑
 });
 
