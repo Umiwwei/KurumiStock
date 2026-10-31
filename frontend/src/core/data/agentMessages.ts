@@ -12,6 +12,19 @@ export const AGENT_ERROR_MESSAGES: Record<string, string> = {
   model_error: "智能助手刚才出了点问题，请重新发送一次。",
   internal: "智能助手遇到内部错误，请稍后再试。",
   network: "连接智能助手失败，请检查网络后重试。",
+  // 任务接口（M2）的错误码，见 agent/README.md「任务接口（M2）」
+  tasks_disabled: "长任务接口暂时没有开启。",
+  conversation_busy: "这个会话还有一个回答没结束，请等它完成或先取消再问。",
+  task_limit_exceeded: "同时进行的回答太多了，请等当前的回答结束再问。",
+  idempotency_conflict: "重复的请求被拒绝了，请重新发送一次。",
+  task_not_cancellable: "这个回答已经结束，无法取消。",
+  task_not_found: "找不到这个回答任务（可能已过期），请重新提问。",
+  too_many_streams: "打开的问答连接太多了，请稍后再试。",
+  cancelled: "已取消本次回答。",
+  interrupted: "智能助手服务刚刚重启，本次回答被中断，请重新提问。",
+  auth_expired: "登录已过期，请重新登录后再试。",
+  task_budget_exhausted: "本次回答的额度已用完，请把问题拆小一点再问。",
+  task_timeout: "本次回答超时了，请重新提问或把问题拆小一点。",
 };
 
 export const AGENT_UNKNOWN_ERROR = "智能助手暂时无法回答，请稍后再试。";
@@ -20,6 +33,12 @@ export const AGENT_UNKNOWN_ERROR = "智能助手暂时无法回答，请稍后�
 export const AGENT_STOP_NOTES: Record<string, string> = {
   output_limit: "（回答较长，已截断。可以把问题拆小一点再问。）",
   filtered: "（这个问题暂时无法回答。）",
+};
+
+// 任务终态不是故障、但回答没写完（取消/服务重启）时，在已生成内容末尾追加的说明
+export const AGENT_TASK_END_NOTES: Record<string, string> = {
+  cancelled: "（已取消本次回答，以上是已生成的内容。）",
+  interrupted: "（智能助手服务刚刚重启，本次回答已中断。以上是已生成的内容，请重新提问。）",
 };
 
 // 调用工具时显示的进度提示，工具名见 agent/evals/tools.yaml
