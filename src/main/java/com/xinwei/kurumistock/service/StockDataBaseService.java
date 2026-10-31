@@ -42,7 +42,10 @@ import static org.jooq.impl.DSL.noCondition;
 @Service
 public class StockDataBaseService {
 
-    /** 一只股票最多返回多少根日线（约 8 年）。 */
+    /**
+     * {@code /stock_data/{code}} 和 {@code POST /stock_data/{code}} 一次最多返回多少根日线（约 8 年，取最近的）。
+     * 旧接口返回全部历史；新表不分区、保留期不限，不设上限的话一次请求可能扫出几十年的数据。
+     */
     static final int MAX_DAILY_BARS = 2000;
     /** 分时最多返回多少根 1 分钟线（一整天）。 */
     static final int MAX_MINUTE_BARS = 1440;
