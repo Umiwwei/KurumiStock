@@ -31,8 +31,8 @@ from psycopg.conninfo import conninfo_to_dict
 from evals.runner import Session
 from evals.schema import Case, ToolCall, Transcript, Usage
 
-from .contract.generated import OPERATIONS
 from .kurumi.client import SERVICE_TOKEN_HEADER
+from .tools.registry import tool_specs
 
 ADMIN_ROLE_MIN = 1  # user_role_mapping.role_id：0 = 用户，其他 = 管理员
 
@@ -65,7 +65,7 @@ class LiveAgent:
     service_token: str
     timeout_s: float = 180.0
     # 评测框架据此跳过需要写工具的用例（P1 只有只读工具）
-    tools: set[str] = field(default_factory=lambda: set(OPERATIONS))
+    tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
 
     def run(self, case: Case, session: Session) -> Transcript:
         self._swap_live_db(session.db_url)
