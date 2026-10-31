@@ -83,7 +83,7 @@ DB_PASSWORD=kurumi
 - 实测 200 万笔约占 300 MB（含主键索引），约 150 字节/笔。按 A 股全市场每天 2400 万笔算，大约每天 3.6 GB，默认保留 7 天。
 - 只有 `MarketDataReplayRunner` 写这两张表（写入路径用 JDBC `COPY`，见 ADR 0008），没有对外的写接口。
 
-回放文件的格式（规范化之后的格式，与厂商无关；各家数据先转换成这个格式）：
+回放文件的格式（规范化之后的格式，与厂商无关；各家数据先用 `tools/marketdata/convert.py` 转换成这个格式，见 [development.md](development.md#准备回放数据)）：
 
 ```
 ts,symbol,seq,price,size,side
