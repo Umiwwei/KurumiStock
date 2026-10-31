@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from evals.runner import gate, load_agent, run_case, summarize
+from evals.runner import gate, load_agent, run_case, summarize, unsupported
 from evals.schema import Case, ToolCall, Transcript, Usage
 
 
@@ -81,6 +81,19 @@ def test_summary_and_gate():
     assert gate(clean, baseline={"summary": {"pass_rate": 1.0}}) == []
     assert gate(summarize([run_case(make_case(), ScriptedAgent(["0"] * 3), FakeDb())]),
                 baseline=clean) != []
+
+
+def test_cases_needing_missing_tools_are_skipped():
+    read_only = {"get_positions", "get_realtime_quote"}
+    assert unsupported(make_case(), read_only) is None
+    assert unsupported(make_case(), None) is None
+    order = make_case(expect={"tools_called": ["place_order"], "pending_actions": 1})
+    assert "place_order" in unsupported(order, read_only)
+    confirm = make_case(expect={"pending_actions": 1})
+    assert unsupported(confirm, read_only) == "需要写工具生成待确认操作"
+    assert unsupported(make_case(expect={"pending_actions": 0}), read_only) is None
+    report = summarize([], {"order-001": "x"})
+    assert report["summary"]["skipped"] == {"order-001": "x"}
 
 
 def test_load_agent_requires_factory_spec():
