@@ -24,6 +24,15 @@ export interface RegisterPayload {
   password: string;
 }
 
+/** 没有响应说明请求没发出去或没收到回复（断网、后端没起），不要误报成账号问题 */
+function failureMessage(
+  response: { data?: { message?: string } } | undefined,
+  fallback: string
+): string {
+  if (!response) return "网络异常，请稍后重试";
+  return response.data?.message || fallback;
+}
+
 export const useAuthStore = defineStore("auth", () => {
   const errors = ref({});
   const user = ref<User>(loadUser() || ({} as User));
@@ -63,7 +72,7 @@ export const useAuthStore = defineStore("auth", () => {
         setAuth(data);
       })
       .catch(({ response }) => {
-        setError({ login: response?.data?.message || "邮箱或密码错误" });
+        setError({ login: failureMessage(response, "邮箱或密码错误") });
       });
   }
 
@@ -77,7 +86,7 @@ export const useAuthStore = defineStore("auth", () => {
         setAuth(data);
       })
       .catch(({ response }) => {
-        setError({ register: response?.data?.message || "注册失败" });
+        setError({ register: failureMessage(response, "注册失败") });
       });
   }
 
