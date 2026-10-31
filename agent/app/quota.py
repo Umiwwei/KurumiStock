@@ -17,14 +17,15 @@ import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from datetime import time as dtime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from .model import ChatModel, ModelError, ModelResponse, TextDelta
 from .tools.registry import ToolSpec
 
-TZ = ZoneInfo("Asia/Shanghai")
+# 北京时间。用固定的 +08:00（中国没有夏令时），不依赖运行环境里有没有时区数据库
+TZ = timezone(timedelta(hours=8), "Asia/Shanghai")
 
 # 错误码（前端按码显示文案）
 RATE_LIMITED = "rate_limited"
@@ -97,8 +98,8 @@ class DailyTokenBudget:
     def check(self, user_id: int, admin: bool) -> Rejection | None:
         now = self._roll()
         if self._used.get(user_id, 0) >= self.limit(admin):
-            midnight = datetime.combine(now.date(), datetime.min.time(), TZ).timestamp() + 86400
-            return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int(midnight - now.timestamp())))
+            midnight = datetime.combine(now.date() + timedelta(days=1), dtime.min, TZ)
+            return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int((midnight - now).total_seconds())))
         return None
 
     def charge(self, user_id: int, tokens: int) -> None:
