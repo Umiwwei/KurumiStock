@@ -67,19 +67,23 @@
     </el-form>
 
     <p class="kc-auth-form__switch">
-      已有账号？<router-link to="/sign-in">登录</router-link>
+      已有账号？<router-link :to="{ name: 'sign-in', query: route.query }"
+        >登录</router-link
+      >
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { useAuthStore } from "@/stores/auth";
+import { safeRedirect } from "@/core/helpers/redirect";
 
 const store = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 
 const formRef = ref<FormInstance>();
 const form = reactive({ username: "", email: "", password: "", confirm: "" });
@@ -134,7 +138,7 @@ async function submit() {
     return;
   }
   ElMessage.success("注册成功，已自动登录");
-  router.push("/dashboard");
+  router.push(safeRedirect(route.query.redirect));
 }
 </script>
 

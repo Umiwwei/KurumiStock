@@ -60,7 +60,9 @@
     </el-form>
 
     <p class="kc-auth-form__switch">
-      还没有账号？<router-link to="/sign-up">注册</router-link>
+      还没有账号？<router-link :to="{ name: 'sign-up', query: route.query }"
+        >注册</router-link
+      >
     </p>
   </div>
 </template>
