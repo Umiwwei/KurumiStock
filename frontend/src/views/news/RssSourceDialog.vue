@@ -62,11 +62,11 @@ const rules: FormRules = {
 
 function open(source?: RssSource) {
   isEdit.value = !!source;
-  Object.assign(
-    form,
-    { sourceId: undefined, name: "", url: "", category: "" },
-    source
-  );
+  // 只取表单里的字段，不把别的源的状态、抓取时间带进来
+  form.sourceId = source?.sourceId;
+  form.name = source?.name ?? "";
+  form.url = source?.url ?? "";
+  form.category = source?.category ?? "";
   visible.value = true;
 }
 
@@ -76,8 +76,9 @@ function close() {
 
 async function submit() {
   if (!(await formRef.value?.validate().catch(() => false))) return;
+  // 只提交表单里能改的字段；编辑时后端 updateById 会跳过没传的字段，启停状态不受影响
   emit("save", {
-    ...form,
+    sourceId: form.sourceId,
     name: form.name.trim(),
     url: form.url.trim(),
     category: form.category?.trim(),
