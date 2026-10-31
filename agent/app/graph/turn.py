@@ -42,6 +42,8 @@ class TurnContext:
     user: CurrentUser
     limits: TurnLimits
     span: Span
+    # 本轮所有模型调用的 token 累计。出错时状态图拿不到最终状态，靠它给每日额度记账
+    meter: ModelUsage
 
 
 StopReason = Literal["answered", "output_limit"]
@@ -72,6 +74,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             write({"type": "delta", "text": event.text})
         else:
             response = event
+    ctx.meter.add(response.usage)
     generation.end(output=response.text or None,
                    usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
     total = ModelUsage()

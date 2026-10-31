@@ -18,6 +18,7 @@ from .config import Settings, get_settings
 from .kurumi.client import KurumiClient
 from .memory import ConversationStore
 from .model import ChatModel, OpenAICompatibleModel
+from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
 from .tools.registry import ToolExecutor
 from .tracing import Tracer, create_tracer
 
@@ -29,8 +30,10 @@ def _model(s: Settings) -> ChatModel:
 
 
 def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
-               model: ChatModel | None = None, tracer: Tracer | None = None) -> FastAPI:
-    """transport、model、tracer 只给测试用：替换到 Java 的网络请求、模型和追踪。"""
+               model: ChatModel | None = None, tracer: Tracer | None = None,
+               quota: QuotaConfig | None = None) -> FastAPI:
+    """transport、model、tracer、quota 只给测试用：替换到 Java 的网络请求、模型、追踪和配额参数。"""
+    q = quota or QuotaConfig()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -40,8 +43,11 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
             app.state.settings = s
+            app.state.limiter = RateLimiter(q.requests_per_minute)
+            app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
+            app.state.breaker = CircuitBreaker(q.breaker_cooldown_s)
             app.state.chat = ChatService(
-                model=model or _model(s),
+                model=ResilientModel(model or _model(s), app.state.breaker),
                 tools=ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value())),
                 memory=ConversationStore(),
                 prompt=prompt,
@@ -49,6 +55,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     s.langfuse_public_key,
                     s.langfuse_secret_key.get_secret_value() if s.langfuse_secret_key else None,
                     s.langfuse_host),
+                budget=app.state.budget,
             )
             yield
 

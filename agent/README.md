@@ -26,6 +26,7 @@ curl localhost:8000/healthz
 |---|---|
 | `POST /v1/chat` | 请求体 `{"message": "...", "conversationId": "可选，续聊时带上"}`，返回 `text/event-stream` |
 | `DELETE /v1/conversations/{id}` | 清空一个会话 |
+| `GET /v1/quota` | 今天已用和可用的 token：`{"usedTokens", "limitTokens"}` |
 
 SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 
@@ -38,7 +39,19 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered` 或 `output_limit`（单轮输出 token 用完） |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
-单轮上限：最多 8 次工具调用、4k 输出 token（`app/graph/turn.py` 的 `TurnLimits`）。
+### 配额与降级
+
+`app/quota.py`，数值见 [design.md](../docs/agent/design.md#配额与降级p1)：
+
+| 限制 | 超出时 |
+|---|---|
+| 每用户每日 200k token（管理员 1M），输入 + 输出，按北京时间自然日 | `POST /v1/chat` 返回 429 `{"code": "daily_quota_exceeded"}` |
+| 每用户 10 次/分钟 | 429 `{"code": "rate_limited"}` |
+| 单轮最多 8 次工具调用、4k 输出 token（`app/graph/turn.py`） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
+| 模型调用失败重试一次（还没输出文字时），仍失败就熔断 60 秒 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
+
+429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
+给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
 
 ### 会话记忆
 

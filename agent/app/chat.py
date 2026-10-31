@@ -10,6 +10,8 @@
 | tool_result | name, ok, error | 工具调用结束；error 是错误码 |
 | done | answer, stop, usage, toolCalls | 最后一条事件。stop: answered / output_limit |
 | error | code | 出错时代替 done 作为最后一条事件。给用户看的文案由前端按 code 映射 |
+
+error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、internal。
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from .graph.turn import TurnContext, TurnLimits, TurnState, build_graph, recursi
 from .memory import ConversationStore
 from .model import ChatModel, ModelError, ModelUsage
 from .prompts import Prompt
+from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
 from .tools.registry import ToolExecutor, tool_specs
 from .tracing import Tracer
 
@@ -42,6 +45,7 @@ class ChatService:
     prompt: Prompt
     tracer: Tracer
     limits: TurnLimits = TurnLimits()
+    budget: DailyTokenBudget | None = None
 
     def __post_init__(self) -> None:
         self._graph = build_graph()
@@ -55,7 +59,8 @@ class ChatService:
                     *({"role": m.role, "content": m.content} for m in history),
                     {"role": "user", "content": text}]
         span = self.tracer.turn(user_id=user.user_id, conversation_id=cid, prompt_ref=self.prompt.ref, input=text)
-        ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span)
+        meter = ModelUsage()
+        ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter)
         final: TurnState = {}
         try:
             async for mode, chunk in self._graph.astream(
@@ -66,6 +71,10 @@ class ChatService:
                     yield chunk
                 else:
                     final = chunk
+        except ModelUnavailable:
+            span.end(level="WARNING", status_message=AGENT_UNAVAILABLE)
+            yield {"type": "error", "code": AGENT_UNAVAILABLE}
+            return
         except ModelError as e:
             log.warning("模型调用失败: %s", e)
             span.end(level="ERROR", status_message=MODEL_ERROR)
@@ -76,6 +85,10 @@ class ChatService:
             span.end(level="ERROR", status_message=INTERNAL)
             yield {"type": "error", "code": INTERNAL}
             return
+        finally:
+            # 出错的轮次也要记账：失败前的模型调用已经消耗了 token
+            if self.budget is not None:
+                self.budget.charge(user.user_id, meter.total)
         answer = final.get("answer", "")
         usage = final.get("usage") or ModelUsage()
         if answer:

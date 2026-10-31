@@ -130,3 +130,13 @@ async def test_model_failure_ends_with_error_event_and_is_not_remembered(make_se
     events = await collect(make_service(FakeModel(ModelError("boom")), memory=memory))
     assert events[-1] == {"type": "error", "code": "model_error"}
     assert memory.history(USER.user_id, events[0]["conversationId"]) == []
+
+
+async def test_tokens_are_charged_even_when_the_turn_fails(make_service):
+    from app.quota import DailyTokenBudget
+
+    service = make_service(FakeModel(reply("", ("get_positions", {}), input_tokens=300, output_tokens=50),
+                                     ModelError("boom")))
+    service.budget = DailyTokenBudget(1000, 1000)
+    events = await collect(service)
+    assert events[-1]["code"] == "model_error" and service.budget.used(USER.user_id) == 350
