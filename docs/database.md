@@ -84,7 +84,7 @@ DB_PASSWORD=kurumi
 - 分区由 `market_tick_ensure_partition(date)` 创建，写入时缺哪天建哪天；`market_tick_drop_partitions_before(date)` 删除旧分区。不要手工 `CREATE TABLE … PARTITION OF`。
 - 实测 200 万笔约占 300 MB（含主键索引），约 150 字节/笔。按 A 股全市场每天 2400 万笔算，大约每天 3.6 GB，默认保留 7 天。
 - 只有 `MarketDataReplayRunner` 写这些表（写入路径用 JDBC `COPY`，见 ADR 0008），没有对外的写接口。
-- K 线只累加真正新写入的成交，重放、重试不会重复计数；开盘、收盘按 `(ts, seq)` 取最早、最晚的那笔，乱序到达也一样。`volume`、`turnover` 是不限精度的 `NUMERIC`，VWAP = `turnover / volume`。
+- K 线只累加真正新写入的成交，去重靠 `market_tick` 的主键，所以**在逐笔保留期内**重放、重试不会重复计数。分区过期被删掉以后，再用 `speed=0` 导入同一批原始时间的数据，这些成交会被当成新的再累加一次；导入历史数据要像 ADR 0008 说的那样把保留天数设成 0。`speed>0` 的回放每次都把时间平移到「现在」，不受影响。开盘、收盘按 `(ts, seq)` 取最早、最晚的那笔，乱序到达也一样。`volume`、`turnover` 是不限精度的 `NUMERIC`，VWAP = `turnover / volume`。
 - 不要手工往 `market_tick` 插数据或删数据：K 线不会跟着变。
 
 回放文件的格式（规范化之后的格式，与厂商无关；各家数据先用 `tools/marketdata/convert.py` 转换成这个格式，见 [development.md](development.md#准备回放数据)）：
