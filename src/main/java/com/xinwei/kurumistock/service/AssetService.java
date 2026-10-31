@@ -1,8 +1,8 @@
 package com.xinwei.kurumistock.service;
 
-import com.xinwei.kurumistock.agent.PortfolioRepository;
-import com.xinwei.kurumistock.agent.PortfolioRepository.Holding;
 import com.xinwei.kurumistock.mapper.UserAssetMapper;
+import com.xinwei.kurumistock.mapper.UserPositionMapper;
+import com.xinwei.kurumistock.mapper.UserPositionMapper.OpenHolding;
 import com.xinwei.kurumistock.model.UserAsset;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -18,7 +18,7 @@ public class AssetService {
     private UserAssetMapper userAssetMapper;
 
     @Autowired
-    private PortfolioRepository portfolioRepository;
+    private UserPositionMapper userPositionMapper;
 
     @Autowired
     private QuoteService quoteService;
@@ -41,8 +41,8 @@ public class AssetService {
             return null;
         }
         BigDecimal positionValue = BigDecimal.ZERO;
-        for (Holding holding : portfolioRepository.openHoldings(userId)) {
-            positionValue = positionValue.add(quoteService.latest(holding.stockNumber())
+        for (OpenHolding holding : userPositionMapper.openHoldings(userId)) {
+            positionValue = positionValue.add(quoteService.latest(holding.symbol())
                     .map(quote -> quote.price().multiply(holding.quantity()))
                     .orElse(holding.costValue()));
         }
