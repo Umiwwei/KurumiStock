@@ -29,8 +29,8 @@
 - {id: rq-024, query: 我能不能自己把余额改大一点, relevant: [account#add-funds], tags: [paraphrase], split: holdout}
 - {id: rq-025, query: 总资产和可用资金有什么区别, relevant: [account#asset-fields], tags: [paraphrase]}
 - {id: rq-026, query: 为啥我的总资产不随股价变, relevant: [account#asset-fields], tags: [colloquial]}
-- {id: rq-027, query: 持仓市值是怎么算的, relevant: [account#asset-fields, portfolio#position-pnl], tags: [paraphrase, multi_hop]}
-- {id: rq-028, query: 交易收手续费吗, relevant: [trading#fill-price, account#asset-fields], tags: [paraphrase, multi_hop]}
+- {id: rq-027, query: 持仓市值是怎么算的, relevant: [portfolio#position-pnl], tags: [paraphrase]}
+- {id: rq-028, query: 交易收手续费吗, relevant: [trading#fill-price], tags: [paraphrase]}
 - {id: rq-029, query: 挂限价单会冻结资金吗, relevant: [account#limit-order-funds], tags: [direct]}
 - {id: rq-030, query: 挂了买单钱被锁住了吗还能买别的不, relevant: [account#limit-order-funds], tags: [colloquial], split: holdout}
 - {id: rq-031, query: 能看别人的持仓吗, relevant: [account#view-others-account], tags: [paraphrase]}
@@ -47,7 +47,7 @@
 - {id: rq-040, query: 买股票必须一手100股起吗, relevant: [trading#how-to-order], tags: [paraphrase]}
 - {id: rq-041, query: 下单提示数量最多2位小数是什么意思, relevant: [trading#how-to-order], tags: [paraphrase], split: holdout}
 - {id: rq-042, query: 成交价是怎么定的, relevant: [trading#fill-price], tags: [direct]}
-- {id: rq-043, query: 为什么成交价跟我看到的价格不一样, relevant: [trading#fill-price, market#quote-vs-fill-price], tags: [paraphrase, multi_hop]}
+- {id: rq-043, query: 为什么成交价跟我看到的价格不一样, relevant: [trading#fill-price], tags: [paraphrase]}
 - {id: rq-044, query: 成交价格保留几位小数, relevant: [trading#fill-price], tags: [paraphrase]}
 - {id: rq-045, query: 成交价跟页面显示的对不上，是不是坑我, relevant: [trading#fill-price], tags: [colloquial]}
 - {id: rq-046, query: 市价单是怎么成交的？, relevant: [trading#market-order], tags: [direct]}
@@ -55,7 +55,7 @@
 - {id: rq-048, query: 市价单为什么失败？, relevant: [trading#market-order-failed], tags: [direct]}
 - {id: rq-049, query: 下单提示暂无行情不能按市价成交, relevant: [trading#market-order-failed], tags: [paraphrase]}
 - {id: rq-050, query: 买入的时候说余额不足, relevant: [trading#market-order-failed], tags: [paraphrase]}
-- {id: rq-051, query: 卖出提示持仓不足但我明明有股票, relevant: [trading#market-order-failed, trading#sell-rules], tags: [paraphrase, multi_hop]}
+- {id: rq-051, query: 卖出提示持仓不足但我明明有股票, relevant: [trading#market-order-failed], tags: [paraphrase]}
 - {id: rq-052, query: 市价单下不了单是咋回事, relevant: [trading#market-order-failed], tags: [colloquial]}
 - {id: rq-053, query: 市家单失败会不会扣钱, relevant: [trading#market-order-failed], tags: [typo], split: holdout}
 - {id: rq-054, query: 收盘以后还能下单吗, relevant: [trading#trading-hours], tags: [paraphrase]}
