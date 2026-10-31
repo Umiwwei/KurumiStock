@@ -111,11 +111,6 @@ public class PendingOrderService {
     }
 
     private boolean tryFill(PendingOrder order, TransactionStatus status) {
-        Optional<QuoteService.Quote> quote = quoteService.latest(order.getStockNumber());
-        if (quote.isEmpty()) {
-            return false;
-        }
-        BigDecimal price = quote.get().price();
         Side side = "buy".equalsIgnoreCase(order.getSide()) ? Side.BUY
                 : "sell".equalsIgnoreCase(order.getSide()) ? Side.SELL : null;
         if (side == null || !isValidQuantity(order.getQuantity())
@@ -126,6 +121,12 @@ public class PendingOrderService {
             pendingOrderMapper.rejectIfPending(order.getPendingOrderId(), LocalDateTime.now());
             return false;
         }
+        // 先校验再取价：没有行情的股票上的脏挂单也能及时作废
+        Optional<QuoteService.Quote> quote = quoteService.latest(order.getStockNumber());
+        if (quote.isEmpty()) {
+            return false;
+        }
+        BigDecimal price = quote.get().price();
         int cmp = price.compareTo(order.getLimitPrice());
         if (side == Side.BUY ? cmp > 0 : cmp < 0) {
             return false;
