@@ -40,7 +40,7 @@
 - `latest_quote` 每只股票一行，记录最新成交。以后市价单、撮合、Agent 取价都只读这张表，查询是 O(1)。
 - 写入批量进行：先用 `COPY` 写进会话级的临时表，再用一个事务 `INSERT … ON CONFLICT DO NOTHING` 写进 `market_tick`，同时更新 `latest_quote`（只有时间更新的成交才覆盖）。
 - 写入路径直接用 JDBC 的 `COPY`，不用 jOOQ：jOOQ 不提供 `COPY`，这条路径也不需要拼接查询。读接口落地时按 ADR 0004 用 jOOQ。
-- 旧表 `stock_data_realtime`、`stock_data_history` 和读它们的代码这一步不改。把撮合、市价单、行情页切到新表是下一步，届时再处理旧表的去留。
+- 旧表 `stock_data_realtime`、`stock_data_history` 和读它们的代码这一步不改。撮合和市价单已经改为读 `latest_quote`（[ADR 0009](0009-server-side-pricing-from-latest-quote.md)）；行情页和 Agent 取价切到新表之后，再处理旧表的去留。
 
 ### 在后端进程里运行，默认关闭
 
@@ -64,7 +64,8 @@
 - 后续工作：
   - Databento 和 Binance 的格式转换脚本
   - 实时源适配器
-  - 撮合和市价单改为读 `latest_quote`，由服务端取价
+  - ~~撮合和市价单改为读 `latest_quote`，由服务端取价~~（已由 ADR 0009 完成）
+  - 行情页和 Agent 取价改为读新表
   - 从 tick 聚合出 1 分钟线和日线
   - 用 SSE 向前端推送行情
   - 处理旧表和 `POST /wxstock`

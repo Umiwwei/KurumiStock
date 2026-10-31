@@ -1,4 +1,4 @@
--- 逐笔行情与最新报价，设计见 docs/adr/0007-market-data-replay-and-tick-store.md。
+-- 逐笔行情与最新报价，设计见 docs/adr/0008-market-data-replay-and-tick-store.md。
 -- 旧表 stock_data_realtime / stock_data_history 暂时保留，读取方切换后再处理。
 
 -- ---------------------------------------------------------------- 逐笔成交
