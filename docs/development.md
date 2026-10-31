@@ -38,8 +38,10 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | 变量 | 说明 | 默认值 |
 |---|---|---|
 | `KURUMI_API_URL` | Java 后端地址，Agent 调它的 `/internal/agent/v1/*` | `http://localhost:8080` |
+| `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口的超时（秒） | `10` |
 | `AGENT_SERVICE_TOKEN` | 和后端配同一个值，至少 32 字节 | 必填 |
 | `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT，至少 32 字节 | 必填 |
+| `JWT_ISSUER` | JWT 的签发者，和后端 `TokenService` 一致 | `kurumistock` |
 | `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
 | `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 无 |
 
