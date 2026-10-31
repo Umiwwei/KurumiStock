@@ -92,3 +92,16 @@ def test_unauthenticated_body_is_a_top_level_code(settings):
     r = client.get("/me")
     assert r.status_code == 401 and r.json() == {"code": "unauthenticated"}
     assert r.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_model_is_closed_on_shutdown(settings):
+    closed = []
+
+    class Closable(FakeModel):
+        async def aclose(self):
+            closed.append(True)
+
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []}))
+    with TestClient(create_app(settings, transport=transport, model=Closable())):
+        pass
+    assert closed == [True]

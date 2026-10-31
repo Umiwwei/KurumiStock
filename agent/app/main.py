@@ -19,7 +19,7 @@ from .chat import ChatService
 from .config import Settings, get_settings
 from .kurumi.client import KurumiClient
 from .memory import ConversationStore
-from .model import ChatModel, OpenAICompatibleModel
+from .model import ChatModel, OpenAICompatibleModel, close_model
 from .tools.registry import ToolExecutor
 from .tracing import Tracer, create_tracer
 
@@ -42,8 +42,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         prompt = prompts.load("system")
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
+            chat_model = model or _model(s)
             app.state.chat = ChatService(
-                model=model or _model(s),
+                model=chat_model,
                 tools=ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value())),
                 memory=ConversationStore(),
                 prompt=prompt,
@@ -52,7 +53,10 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     s.langfuse_secret_key.get_secret_value() if s.langfuse_secret_key else None,
                     s.langfuse_host),
             )
-            yield
+            try:
+                yield
+            finally:
+                await close_model(chat_model)
 
     # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md
     app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan,
