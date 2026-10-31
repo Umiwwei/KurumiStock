@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from collections.abc import Mapping
@@ -41,6 +42,15 @@ def available_versions(name: str, directory: Path = PROMPTS_DIR) -> list[int]:
     return sorted(int(m.group(1)) for p in folder.iterdir() if (m := _VERSION_FILE.match(p.name)))
 
 
+def released(directory: Path = PROMPTS_DIR) -> dict[str, str]:
+    """released.sha256：已发布版本的相对路径 → 校验和。"""
+    path = directory / "released.sha256"
+    if not path.is_file():
+        return {}
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {rel: digest for digest, rel in (line.split() for line in lines if line.strip())}
+
+
 def load(name: str, *, directory: Path = PROMPTS_DIR, env: Mapping[str, str] | None = None) -> Prompt:
     """按注册表（或 PROMPT_OVERRIDE_<名称>）加载提示词。版本不存在时报错，不悄悄换成别的版本。"""
     env = os.environ if env is None else env
@@ -57,4 +67,12 @@ def load(name: str, *, directory: Path = PROMPTS_DIR, env: Mapping[str, str] | N
     if not path.is_file():
         source = f"PROMPT_OVERRIDE_{name.upper()}" if override else "registry.yaml"
         raise PromptError(f"{source} 指定的 {name}@{version} 不存在，可用版本 {available_versions(name, directory)}")
-    return Prompt(name, version, path.read_text(encoding="utf-8").strip())
+    # 只加载已发布（登记了校验和）且内容没被改过的版本
+    rel = f"{name}/v{version}.md"
+    digest = released(directory).get(rel)
+    if digest is None:
+        raise PromptError(f"{rel} 没有登记在 released.sha256 里，不能上线")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise PromptError(f"{rel} 的内容和 released.sha256 里的校验和不一致；已发布的版本不能修改")
+    return Prompt(name, version, data.decode("utf-8").strip())
