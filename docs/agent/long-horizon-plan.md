@@ -27,7 +27,7 @@
 | e2e 适配器已合并，但 `http.post` 全量读完响应再解析 SSE，无法表达断线/重连/取消 | [eval_adapter.py](../../agent/app/eval_adapter.py) |
 | 前端 AgentService 已合并，用 fetch 流式读取；没有事件 ID，也没有「任务」概念 | [AgentService.ts](../../frontend/src/core/services/AgentService.ts) |
 | 新分支实测（`2c37967`）：设 `EVAL_DB_URL` 时 `pytest -q` **181 passed**；不设时为 **175 passed / 6 skipped**。`ruff check .`、`evals check --db` 通过（28 条用例 + 232 条检索标注） | 2026-10-31 本地验证 |
-| 评测 suite 仍只允许 `tools/redteam`；`retrieval/` 是 P2 检索评测子包，不走 case suite | [schema.py](agent/evals/schema.py)、[README（main）](https://github.com/Umiwwei/KurumiStock/blob/main/agent/README.md) |
+| 评测 suite 仍只允许 `tools/redteam`；`retrieval/` 是 P2 检索评测子包，不走 case suite | [schema.py](../../agent/evals/schema.py)、[README（main）](https://github.com/Umiwwei/KurumiStock/blob/main/agent/README.md) |
 | 行情读取迁移已通过 PR #28 合并进 main（ADR 0011），已处理 `latest_quote`、`market_bar_1d`、时区、volume 类型；`turnoverRate` 在新表没有，固定为空 | [ADR 0011](../../docs/adr/0011-market-readers-on-new-tables.md)、[MarketRepository.java](../../src/main/java/com/xinwei/kurumistock/agent/MarketRepository.java) |
 | 追踪使用 main 的原生 `user.id` / `session.id` 字段；之前未提交的「改回 metadata」回退已核实不符合事实并丢弃 | `agent/app/tracing.py`；`pytest tests/test_app_tracing.py` 5 passed |
 
@@ -35,14 +35,14 @@
 
 | 约束 | 说明 |
 |---|---|
-| 单轮 8 次工具调用、4096 输出 token（含工具调用响应） | [turn.py:29](agent/app/graph/turn.py#L29)、[turn.py:75](agent/app/graph/turn.py#L75) |
-| 8 次用完后**不是直接结束**，而是再做一次不带工具的模型调用来作答 | [turn.py:78](agent/app/graph/turn.py#L78)、[turn.py:84](agent/app/graph/turn.py#L84) |
-| 16k 字是**每次构造模型输入时**的历史裁剪，不是会话存储容量；会话只保留最近 10 轮 | [chat.py:64](agent/app/chat.py#L64)、[memory.py:32](agent/app/memory.py#L32) |
-| 模型 60s 是 SDK 客户端超时配置，不是任务 deadline；Java 10s 且 GET 会重试一次 | [model.py:96](agent/app/model.py#L96)、[config.py:22](agent/app/config.py#L22)、[client.py:60](agent/app/kurumi/client.py#L60) |
-| 无 checkpointer，断线即取消；无后台任务/队列/调度 | [turn.py:148](agent/app/graph/turn.py#L148)、[chat.py:102](agent/app/chat.py#L102)、[api.py:48](agent/app/api.py#L48) |
-| 会话、用户日额度、频率、熔断在进程内；全站月预算在文件里（单实例） | [memory.py:32](agent/app/memory.py#L32)、[quota.py:76](agent/app/quota.py#L76)、`origin/main:agent/app/budget.py` |
-| 只有 9 个只读工具；P4 写操作未实现 | [契约](../../docs/api/agent-internal-v1.yaml)、[v1.md](agent/app/prompts/system/v1.md#L13) |
-| 每次工具调用都要转发用户 JWT；后台恢复没有可用身份 | [auth.py:20](agent/app/auth.py#L20)、[registry.py:82](agent/app/tools/registry.py#L82) |
+| 单轮 8 次工具调用、4096 输出 token（含工具调用响应） | [turn.py:29](../../agent/app/graph/turn.py#L29)、[turn.py:75](../../agent/app/graph/turn.py#L75) |
+| 8 次用完后**不是直接结束**，而是再做一次不带工具的模型调用来作答 | [turn.py:78](../../agent/app/graph/turn.py#L78)、[turn.py:84](../../agent/app/graph/turn.py#L84) |
+| 16k 字是**每次构造模型输入时**的历史裁剪，不是会话存储容量；会话只保留最近 10 轮 | [chat.py:64](../../agent/app/chat.py#L64)、[memory.py:32](../../agent/app/memory.py#L32) |
+| 模型 60s 是 SDK 客户端超时配置，不是任务 deadline；Java 10s 且 GET 会重试一次 | [model.py:96](../../agent/app/model.py#L96)、[config.py:22](../../agent/app/config.py#L22)、[client.py:60](../../agent/app/kurumi/client.py#L60) |
+| 无 checkpointer，断线即取消；无后台任务/队列/调度 | [turn.py:148](../../agent/app/graph/turn.py#L148)、[chat.py:102](../../agent/app/chat.py#L102)、[api.py:48](../../agent/app/api.py#L48) |
+| 会话、用户日额度、频率、熔断在进程内；全站月预算在文件里（单实例） | [memory.py:32](../../agent/app/memory.py#L32)、[quota.py:76](../../agent/app/quota.py#L76)、`origin/main:agent/app/budget.py` |
+| 只有 9 个只读工具；P4 写操作未实现 | [契约](../../docs/api/agent-internal-v1.yaml)、[v1.md](../../agent/app/prompts/system/v1.md#L13) |
+| 每次工具调用都要转发用户 JWT；后台恢复没有可用身份 | [auth.py:20](../../agent/app/auth.py#L20)、[registry.py:82](../../agent/app/tools/registry.py#L82) |
 
 ## 2. 非目标（本计划不做）
 
@@ -124,8 +124,8 @@ SSE 约定：
 
 - 状态：进行中（本阶段的 PR 实现 schema/runner 扩展、流式 `eval_adapter` 和 FakeModel + 真实 PostgreSQL 故障驱动）。
 
-- 扩展 [schema.py](agent/evals/schema.py)：`suite` 增加 `longrun`（或先用 tag 分组）；`Transcript` 增加 task status、turn 结果、恢复次数、事件一致性、部分费用；`Expect` 增加 stop 原因、任务状态、用量上限等断言。
-- 扩展 [runner.py](agent/evals/runner.py)：超时、失败时的用量、分 suite 汇总与门禁。
+- 扩展 [schema.py](../../agent/evals/schema.py)：`suite` 增加 `longrun`（或先用 tag 分组）；`Transcript` 增加 task status、turn 结果、恢复次数、事件一致性、部分费用；`Expect` 增加 stop 原因、任务状态、用量上限等断言。
+- 扩展 [runner.py](../../agent/evals/runner.py)：超时、失败时的用量、分 suite 汇总与门禁。
 - 扩展 [eval_adapter.py](../../agent/app/eval_adapter.py)：真正的流式读取、主动断开/重连、取消、受控重启钩子；不能再用 `http.post` 全量读取。
 - 独立 FakeModel + 真实 PG 的故障测试驱动：不断言「模型质量」，只断言运行时行为（断线/取消/预算/恢复）。
 
