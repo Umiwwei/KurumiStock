@@ -25,7 +25,7 @@ from .tracing import Tracer, create_tracer
 
 
 def _model(s: Settings) -> ChatModel:
-    if s.deepseek_api_key is None:
+    if s.deepseek_api_key is None or not s.deepseek_api_key.get_secret_value().strip():
         raise RuntimeError("没有配置 DEEPSEEK_API_KEY")
     return OpenAICompatibleModel(s.model_base_url, s.deepseek_api_key.get_secret_value(), s.model_name)
 

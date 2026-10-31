@@ -2,6 +2,7 @@ import json
 
 import httpx
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.main import create_app
 from tests.conftest import FakeModel, make_token, reply
@@ -105,3 +106,11 @@ def test_model_is_closed_on_shutdown(settings):
     with TestClient(create_app(settings, transport=transport, model=Closable())):
         pass
     assert closed == [True]
+
+
+def test_empty_model_key_fails_at_startup(settings):
+    import pytest
+
+    blank = settings.model_copy(update={"deepseek_api_key": SecretStr("  ")})
+    with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"), TestClient(create_app(blank)):
+        pass
