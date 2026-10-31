@@ -6,6 +6,8 @@ import com.xinwei.kurumistock.mapper.UserPositionMapper.OpenHolding;
 import com.xinwei.kurumistock.model.UserAsset;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -33,8 +35,12 @@ public class AssetService {
      * </ul>
      *
      * @param userId 用户ID
+     * 几条查询放在同一个 REPEATABLE READ 只读事务里，读到的余额和持仓是同一个快照，
+     * 不会正好碰上结算提交，读到「钱已扣、持仓还没加」。
+     *
      * @return 用户资产信息；没有资产账户时为 null
      */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public UserAsset getAssetByUserId(Integer userId) {
         UserAsset asset = userAssetMapper.findByUserId(userId);
         if (asset == null) {
