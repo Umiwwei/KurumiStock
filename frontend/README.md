@@ -28,7 +28,7 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 - **显示别人的用户名、头像**：用 `core/services/ProfileService.ts` 的 `fetchProfile` / `fetchProfiles`，不要请求 `/users`（只有管理员能用）或 `/users/{id}`（只能看本人）。
 - **不要在前端放任何密钥**：`VITE_` 开头的变量会被打包进浏览器代码。前端也不直接调用大模型，智能助手由后端提供。
 - **质量基线**：不要新增类型错误或 lint 错误；修掉一些之后，把 `quality-baseline.json` 里的数字改小。
-- **新页面**用 Element Plus 组件，不再引入新的 Metronic 演示组件（模板授权待确认，见 [docs/agent/design.md](../docs/agent/design.md#待确认事项)）。
+- **新页面**用 Element Plus 组件，不再引入新的 Metronic 演示组件。Metronic 的代码和素材会逐步移除，只保留布局风格；移除完成之前仍视为未完成（见 [docs/agent/design.md](../docs/agent/design.md#已定事项)）。
 
 ## 目录
 

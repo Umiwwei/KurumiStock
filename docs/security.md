@@ -40,6 +40,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - 在处理方法上加 `@PreAuthorize("hasRole('ADMIN')")`。不要只靠 `SecurityConfig` 里的路径规则：路径规则容易漏掉某个 HTTP 方法或路径写法（这个项目就出过 `/users/query` 改用 POST 绕过的问题）。
 - 路径规则只作第二道防线，并且不区分 HTTP 方法。
 - 列表接口返回全体用户的数据（全量挂单、全量反馈、用户列表），一律只给管理员。
+- 余额和持仓只由交易结算修改。直接改余额（`/assets`）或增删改持仓（`/api/user_positions`、`/wxstock/user_positions` 的 POST / PUT / DELETE）的接口只给管理员修正数据，否则用户可以凭空造出持仓再卖出换钱。前端「卖出全部」走市价卖单。
 - 处理方法用具体的 `@GetMapping` / `@PostMapping`，不要用不限方法的 `@RequestMapping`。
 
 ### 3. 展示别人用公开资料

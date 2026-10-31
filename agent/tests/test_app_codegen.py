@@ -28,3 +28,45 @@ def test_nullable_fields_accept_null():
         "prevClose": None, "change": None, "changePct": None, "turnoverRate": None,
     })
     assert quote.prevClose is None
+
+
+def _contract(tmp_path, spec):
+    path = tmp_path / "contract.yaml"
+    path.write_text(yaml.safe_dump(spec, allow_unicode=True), encoding="utf-8")
+    return path
+
+
+def _spec(**override):
+    spec = {
+        "info": {"version": "v1"},
+        "paths": {"/x": {"get": {"operationId": "get_x", "responses": {"200": {"content": {"application/json": {
+            "schema": {"$ref": "#/components/schemas/X"}}}}}}}},
+        "components": {"schemas": {"X": {"type": "object", "properties": {"a": {"type": "string"}}}}},
+    }
+    spec.update(override)
+    return spec
+
+
+def test_generator_rejects_unsupported_contracts_with_a_readable_error(tmp_path):
+    import pytest
+
+    empty = _spec(components={"schemas": {"X": {"type": "object"}}})
+    with pytest.raises(ValueError, match="空对象"):
+        gen.generate(_contract(tmp_path, empty))
+
+    path_level = _spec()
+    path_level["paths"]["/x"]["parameters"] = []
+    with pytest.raises(ValueError, match="路径级别"):
+        gen.generate(_contract(tmp_path, path_level))
+
+    created = _spec()
+    op = created["paths"]["/x"]["get"]
+    op["responses"] = {"201": op["responses"]["200"]}
+    with pytest.raises(ValueError, match="get_x: 需要 200"):
+        gen.generate(_contract(tmp_path, created))
+
+
+def test_response_field_constraints_are_kept(tmp_path):
+    spec = _spec(components={"schemas": {"X": {"type": "object", "properties": {
+        "a": {"type": "string", "maxLength": 3, "description": "说明"}}}}})
+    assert "a: str = Field(max_length=3, description='说明')" in gen.generate(_contract(tmp_path, spec))

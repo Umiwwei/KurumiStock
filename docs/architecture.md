@@ -40,6 +40,7 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 | `jooq`（生成） | jOOQ 从表结构生成的代码，在 `target/generated-sources/jooq` | 不提交，见 [database.md](database.md#jooq) |
 | `config` | MyBatis-Plus、OpenAPI 等配置 | |
 | `provider` | 动态 SQL 拼装（MyBatis `@SelectProvider`） | |
+| `marketdata` | 行情写入：逐笔回放、批量写 `market_tick` 和 `latest_quote`、分区维护 | 默认关闭，见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md) 和 [development.md](development.md#行情回放) |
 
 接口清单不手写，由代码生成在 [api/openapi.yaml](api/openapi.yaml) 和 [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml)（[ADR 0006](adr/0006-openapi-generated-from-code.md)）。
 

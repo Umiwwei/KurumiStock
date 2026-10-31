@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import jwt
 from fastapi import HTTPException, Request, status
@@ -22,11 +22,8 @@ class CurrentUser:
     user_id: int
     username: str
     admin: bool
-    # 原始 JWT，只用于转发给 Java；不写日志、不交给模型
-    token: str
-
-    def __repr__(self) -> str:
-        return f"CurrentUser(user_id={self.user_id}, username={self.username!r}, admin={self.admin})"
+    # 原始 JWT，只用于转发给 Java；不写日志、不交给模型，也不参与比较和哈希
+    token: str = field(repr=False, compare=False)
 
 
 class InvalidToken(Exception):

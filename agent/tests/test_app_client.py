@@ -55,6 +55,16 @@ async def test_problem_details_become_error_code(client):
 
 
 @respx.mock
+async def test_error_detail_is_logged_without_tokens(client, caplog):
+    respx.get(f"{BASE}/internal/agent/v1/account").respond(
+        404, json={"type": "about:blank", "title": "x", "status": 404, "code": "account_not_found", "detail": "排查用"})
+    with pytest.raises(KurumiApiError):
+        await client.call("get_account", args("get_account"), "secret-user-jwt")
+    assert "account_not_found" in caplog.text and "排查用" in caplog.text
+    assert "secret-user-jwt" not in caplog.text and TEST_SERVICE_TOKEN not in caplog.text
+
+
+@respx.mock
 async def test_read_is_retried_once_after_5xx(client):
     route = respx.get(f"{BASE}/internal/agent/v1/stocks/600519/quote")
     route.side_effect = [httpx.Response(500, json={"code": "internal"}), httpx.Response(200, json=QUOTE)]
@@ -93,3 +103,11 @@ async def test_path_parameter_is_escaped(client):
     route = respx.get(f"{BASE}/internal/agent/v1/stocks/..%2Faccount/quote").respond(json=QUOTE)
     await client.call("get_realtime_quote", bad, "t")
     assert route.called
+
+
+@respx.mock
+async def test_error_body_that_is_not_an_object(client):
+    respx.get(f"{BASE}/internal/agent/v1/account").respond(400, json=["oops"])
+    with pytest.raises(KurumiApiError) as e:
+        await client.call("get_account", args("get_account"), "t")
+    assert (e.value.code, e.value.status) == (KurumiApiError.BAD_RESPONSE, 400)
