@@ -166,3 +166,12 @@ def test_empty_model_key_fails_at_startup(settings):
     blank = settings.model_copy(update={"deepseek_api_key": SecretStr("  ")})
     with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"), TestClient(create_app(blank)):
         pass
+
+
+def test_requests_during_breaker_do_not_use_rate_limit(settings):
+    with client(settings, reply("好"), quota=QuotaConfig(requests_per_minute=1)) as c:
+        c.app.state.breaker.trip()
+        for _ in range(3):
+            assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 503
+        c.app.state.breaker.reset()
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200
