@@ -24,7 +24,7 @@
         <el-input
           v-model="form.username"
           name="username"
-          autocomplete="nickname"
+          autocomplete="username"
           placeholder="在社区和聊天里显示的名字"
         />
       </el-form-item>
