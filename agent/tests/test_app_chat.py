@@ -235,7 +235,7 @@ async def test_budget_exhausted_mid_turn_ends_with_its_own_code(make_service):
 
 
 class SlowModel:
-    """先等一会儿再回复的模型，用来测任务墙钟预算。"""
+    """先流出一段文字、再等一会儿才结束的模型，用来测任务墙钟预算。"""
 
     name = "slow-model"
 
@@ -244,25 +244,49 @@ class SlowModel:
 
         from app.model import ModelResponse, ModelUsage, TextDelta
 
-        await asyncio.sleep(0.05)
         yield TextDelta("慢")
+        await asyncio.sleep(0.5)
         yield ModelResponse("慢", [], ModelUsage(10, 5, 0), "stop")
+
+
+class SlowTools:
+    """执行很慢的工具桩，用来测工具节点的墙钟检查。"""
+
+    async def execute(self, name, args, user):
+        import asyncio
+
+        await asyncio.sleep(0.5)
+        raise AssertionError("墙钟超时后不应该执行完这个工具")
 
 
 async def test_task_total_token_budget_ends_with_error(make_service):
     model = FakeModel(reply("", ("get_positions", {}), input_tokens=100, output_tokens=20),
-                      reply("答", input_tokens=100, output_tokens=100))
-    events = await collect(make_service(model, TurnLimits(max_total_tokens=200)))
+                      reply("", ("get_positions", {}), input_tokens=300, output_tokens=300))
+    events = await collect(make_service(model, TurnLimits(max_total_tokens=600)))
     assert events[-1] == {"type": "error", "code": "task_budget_exhausted"}
     assert len(model.calls) == 2
-    # 第二次调用按剩余预算收窄了 max_tokens，但 FakeModel 仍按脚本返回超预算用量
-    assert model.calls[1][2] == 80
+
+
+async def test_task_token_budget_too_small_does_not_start_another_call(make_service):
+    model = FakeModel(reply("", ("get_positions", {}), input_tokens=100, output_tokens=20))
+    events = await collect(make_service(model, TurnLimits(max_total_tokens=200)))
+    # 第一次调用用掉 120，剩余 80 < MIN_MODEL_CALL_TOKENS，不再发起注定超预算的第二次调用
+    assert events[-1] == {"type": "error", "code": "task_budget_exhausted"}
+    assert len(model.calls) == 1
 
 
 async def test_task_wall_clock_ends_with_error(make_service):
-    events = await collect(make_service(SlowModel(), TurnLimits(wall_clock_s=0.01)))
+    events = await collect(make_service(SlowModel(), TurnLimits(wall_clock_s=0.2)))
     assert events[-1] == {"type": "error", "code": "task_timeout"}
     assert any(e["type"] == "delta" for e in events)
+
+
+async def test_task_wall_clock_covers_tool_execution(make_service):
+    service = make_service(FakeModel(reply("", ("get_positions", {}))), TurnLimits(wall_clock_s=0.2))
+    service.tools = SlowTools()
+    events = await collect(service)
+    assert events[-1] == {"type": "error", "code": "task_timeout"}
+    assert not any(e["type"] == "tool_result" for e in events)
 
 
 async def test_task_output_budget_caps_each_model_request(make_service):
@@ -272,10 +296,20 @@ async def test_task_output_budget_caps_each_model_request(make_service):
     assert model.calls[0][2] == 200 and done["stop"] == "answered"
 
 
+async def test_unlimited_task_output_uses_single_response_cap(make_service):
+    model = FakeModel(reply("", ("get_positions", {}), output_tokens=3000),
+                      reply("答", output_tokens=50))
+    done = (await collect(make_service(model, TurnLimits(max_output_tokens=4096,
+                                                         max_task_output_tokens=None))))[-1]
+    # 任务输出不限时，每次模型响应只受单次响应上限约束
+    assert [c[2] for c in model.calls] == [4096, 4096]
+    assert done["stop"] == "answered"
+
+
 async def test_task_budget_exhaustion_does_not_write_memory(make_service):
     memory = ConversationStore()
     model = FakeModel(reply("", ("get_positions", {}), input_tokens=100, output_tokens=20),
-                      reply("半截", input_tokens=100, output_tokens=100))
-    events = await collect(make_service(model, TurnLimits(max_total_tokens=200), memory=memory))
+                      reply("", ("get_positions", {}), input_tokens=300, output_tokens=300))
+    events = await collect(make_service(model, TurnLimits(max_total_tokens=600), memory=memory))
     assert events[-1]["code"] == "task_budget_exhausted"
     assert memory.history(USER.user_id, events[0]["conversationId"]) == []

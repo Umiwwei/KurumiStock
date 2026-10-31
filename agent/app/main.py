@@ -68,7 +68,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     s.langfuse_host),
                 limits=TurnLimits(max_tool_calls=s.max_tool_calls,
                                   max_output_tokens=s.model_max_tokens,
-                                  max_task_output_tokens=s.task_max_output_tokens,
+                                  max_task_output_tokens=(s.task_max_output_tokens
+                                                          if s.task_max_output_tokens is not None
+                                                          else s.model_max_tokens),
                                   max_total_tokens=s.task_max_tokens,
                                   wall_clock_s=s.task_wall_clock_s),
                 budget=app.state.budget,

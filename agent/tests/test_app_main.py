@@ -58,7 +58,12 @@ def test_task_limits_have_p1_defaults(settings):
     default = Settings(AGENT_SERVICE_TOKEN=settings.agent_service_token.get_secret_value(),
                        JWT_SECRET=settings.jwt_secret.get_secret_value())
     assert (default.max_tool_calls, default.model_max_tokens, default.task_max_output_tokens,
-            default.task_max_tokens, default.task_wall_clock_s) == (8, 4096, 4096, None, None)
+            default.task_max_tokens, default.task_wall_clock_s) == (8, 4096, None, None, None)
+    # 任务输出上限不设时跟随单次响应上限（默认 4096，保持 P1 行为）
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []}))
+    app = create_app(default, transport=transport, model=FakeModel())
+    with TestClient(app):
+        assert app.state.chat.limits.max_task_output_tokens == 4096
 
 
 def test_healthz(settings):

@@ -12,8 +12,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
@@ -23,7 +25,7 @@ from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
 from ..model import ChatModel, ModelResponse, ModelUsage, TextDelta
-from ..tools.registry import ToolExecutor, ToolSpec
+from ..tools.registry import ToolExecutor, ToolResult, ToolSpec
 from ..tracing import Span
 
 
@@ -66,6 +68,8 @@ _FINISH_TO_STOP: dict[str | None, StopReason] = {"length": "output_limit", "cont
 # 配置后以 error 结束（不是 done.stop，保持 /v1/chat 的 answered/output_limit/filtered 三个 stop）。
 TASK_BUDGET_EXHAUSTED = "task_budget_exhausted"
 TASK_TIMEOUT = "task_timeout"
+# 剩余总 token 少于这个数时不再发起新的模型调用：新一轮请求的输入本身就不止这么多，发出去也必然超预算
+MIN_MODEL_CALL_TOKENS = 128
 
 
 class TaskLimitExceeded(Exception):
@@ -82,9 +86,41 @@ def _check_task_timeout(ctx: TurnContext) -> None:
 
 
 def _check_task_tokens(ctx: TurnContext, usage: ModelUsage) -> None:
-    """下一次模型调用前检查总 token；已经到上限就不再调用。"""
+    """下一次模型/工具调用前检查总 token；已经到上限就不再调用。"""
     if ctx.limits.max_total_tokens is not None and usage.total >= ctx.limits.max_total_tokens:
         raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
+
+
+async def _model_events(ctx: TurnContext, messages: list[dict[str, Any]], tools: list[ToolSpec] | None,
+                        max_tokens: int) -> AsyncIterator[TextDelta | ModelResponse]:
+    """模型流；配置了墙钟时，整个流式调用都受 deadline 约束，不只在边界检查。"""
+    if ctx.deadline is None:
+        async for event in ctx.model.stream(messages, tools, max_tokens):
+            yield event
+        return
+    remaining = ctx.deadline - time.monotonic()
+    if remaining <= 0:
+        raise TaskLimitExceeded(TASK_TIMEOUT)
+    try:
+        async with asyncio.timeout(remaining):
+            async for event in ctx.model.stream(messages, tools, max_tokens):
+                yield event
+    except TimeoutError:
+        raise TaskLimitExceeded(TASK_TIMEOUT) from None
+
+
+async def _run_tool(ctx: TurnContext, name: str, args: dict[str, Any]) -> ToolResult:
+    """单次工具调用；配置了墙钟时，工具执行本身也受 deadline 约束。"""
+    if ctx.deadline is None:
+        return await ctx.tools.execute(name, args, ctx.user)
+    remaining = ctx.deadline - time.monotonic()
+    if remaining <= 0:
+        raise TaskLimitExceeded(TASK_TIMEOUT)
+    try:
+        async with asyncio.timeout(remaining):
+            return await ctx.tools.execute(name, args, ctx.user)
+    except TimeoutError:
+        raise TaskLimitExceeded(TASK_TIMEOUT) from None
 
 
 class TurnState(TypedDict, total=False):
@@ -119,7 +155,8 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         remaining = min(remaining, task_left)
     if ctx.limits.max_total_tokens is not None:
         total_left = ctx.limits.max_total_tokens - usage.total
-        if total_left <= 0:
+        # 剩余预算连一次像样的模型调用都不够时直接结束，不发注定超预算的请求
+        if total_left <= 0 or total_left < MIN_MODEL_CALL_TOKENS:
             raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
         remaining = min(remaining, total_left)
     if remaining <= 0:
@@ -130,7 +167,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                                 model_parameters={"max_tokens": remaining})
     response = ModelResponse()
     try:
-        async for event in ctx.model.stream(state["messages"], ctx.specs if offer_tools else None, remaining):
+        async for event in _model_events(ctx, state["messages"], ctx.specs if offer_tools else None, remaining):
             if isinstance(event, TextDelta):
                 write({"type": "delta", "text": event.text})
             else:
@@ -144,10 +181,6 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     total = ModelUsage()
     total.add(usage)
     total.add(response.usage)
-    # 这一次响应把预算用超了：不再继续，本轮以 error 结束（已流出的文字不能撤回）
-    _check_task_timeout(ctx)
-    if ctx.limits.max_total_tokens is not None and total.total > ctx.limits.max_total_tokens:
-        raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
     message: dict[str, Any] = {"role": "assistant", "content": response.text or None}
     pending = []
     # 没给工具时模型仍然返回了工具调用：忽略，免得在上限之后继续循环
@@ -165,6 +198,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     ctx = runtime.context
     write = get_stream_writer()
     _check_task_timeout(ctx)
+    _check_task_tokens(ctx, state.get("usage") or ModelUsage())
     messages = list(state["messages"])
     calls = list(state.get("tool_calls", []))
     for call in state.get("pending", []):
@@ -181,7 +215,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             write({"type": "tool_call", "name": name, "args": args})
             span = ctx.span.child(name, "tool", input=args)
             try:
-                result = await ctx.tools.execute(name, args, ctx.user)
+                result = await _run_tool(ctx, name, args)
             except BaseException as e:
                 span.end(level="ERROR", status_message=type(e).__name__)
                 raise

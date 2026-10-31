@@ -54,6 +54,8 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
 任务级总 token / 墙钟预算（`AGENT_TASK_MAX_TOKENS` / `AGENT_TASK_WALL_CLOCK_S`）默认不设，`/v1/chat` 行为与 P1 相同；
 配置后预算用尽以 SSE `error` 结束（`task_budget_exhausted` / `task_timeout`），不会写成 `done.stop`；M2 的任务接口使用这两个 code。
+墙钟预算覆盖整段模型流和单次工具执行（不只是节点边界）；预算只在发起下一步前拦截，已经完整生成的回答按正常结束处理。
+总 token 剩余不足 128 时不再发起新的模型调用，避免发一次注定超预算的请求。
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
