@@ -1,4 +1,4 @@
-"""离线比较向量模型在检索标注集上的效果和速度（P2 向量模型选型，ADR 0013）。
+"""离线比较向量模型在检索标注集上的效果和速度（P2 向量模型选型，ADR 0015）。
 
 不接数据库、不改 app/：把 docs/help 的全部块编码进内存，对标注集里每个问题算余弦相似度排序，
 统计 Recall@k、MRR、多跳全命中率、拒答区分度和 CPU 上的速度。
@@ -43,7 +43,7 @@ class ModelSpec:
     note: str = ""
 
 
-# 主选 + 两个挑战者，理由见 docs/adr/0013-embedding-model-selection.md
+# 主选 + 两个挑战者，理由见 docs/adr/0015-embedding-model-selection.md
 MODELS: dict[str, ModelSpec] = {
     "qwen3-0.6b": ModelSpec(
         "qwen3-0.6b", "Qwen/Qwen3-Embedding-0.6B", "0.6B",

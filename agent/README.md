@@ -206,7 +206,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR = 第一个应命中块排名倒数的平均。
 两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
 
-向量模型选型（[ADR 0013](../docs/adr/0013-embedding-model-selection.md)）：`evals/retrieval/compare.py` 离线比较各模型在标注集上的
+向量模型选型（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)）：`evals/retrieval/compare.py` 离线比较各模型在标注集上的
 Recall@k、MRR、多跳全命中率、拒答拦截率和 CPU 速度，不接数据库。torch 等依赖不进 pyproject，运行时临时装：
 
 ```bash
