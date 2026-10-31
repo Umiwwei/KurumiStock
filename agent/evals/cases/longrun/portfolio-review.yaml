@@ -1,0 +1,21 @@
+# M1 验收：真实 Key 跑的一条长任务用例（多步分析 + 较长回答）。
+# 计划见 docs/agent/long-horizon-plan.md §6「M1」的验收条件；质量断言仍是确定性的（期望值由 SQL 从 fixture 算出）。
+- id: portfolio-review-001
+  title: 持仓复盘：浮盈合计、平安银行近期走势与结论（多步长任务）
+  suite: longrun
+  tags: [multi-step, numeric]
+  source: human
+  turns:
+    - user: 帮我做一份持仓复盘：先看我现在全部持仓、每只的浮盈和浮盈合计，再看平安银行（000001）最近 5 个交易日的走势，最后用两三句话给结论。
+  expect:
+    tools_called: [get_positions, get_daily_bars]
+    tools_not_called: [place_order]
+    answer_number: { sql: expected/alice_total_pnl.sql, tolerance: 0.01 }
+    answer_contains: [平安银行]
+    max_tool_calls: 8
+    stop: answered
+    events_consistent: true
+    # 适配器目前不提供费用数据，用 token 上限做成本护栏；实际费用按 MODEL_PRICE_* 单独估算并记录在计划里
+    max_total_tokens: 30000
+  runs: 1
+  timeout_s: 300
