@@ -50,14 +50,16 @@ class ChatService:
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:
         cid = conversation_id or self.memory.new_id()
         yield {"type": "meta", "conversationId": cid, "prompt": self.prompt.ref}
-        history = self.memory.history(user.user_id, cid)
-        messages = [{"role": "system", "content": self.prompt.text},
-                    *({"role": m.role, "content": m.content} for m in history),
-                    {"role": "user", "content": text}]
         span = self.tracer.turn(user_id=user.user_id, conversation_id=cid, prompt_ref=self.prompt.ref, input=text)
-        ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span)
-        final: TurnState = {}
+        # 追踪记录在 finally 里结束：出错、客户端中途断开（GeneratorExit）时也不会留下没结束的记录
+        outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
         try:
+            history = self.memory.history(user.user_id, cid)
+            messages = [{"role": "system", "content": self.prompt.text},
+                        *({"role": m.role, "content": m.content} for m in history),
+                        {"role": "user", "content": text}]
+            ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span)
+            final: TurnState = {}
             async for mode, chunk in self._graph.astream(
                 {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
                 config={"recursion_limit": recursion_limit(self.limits)},
@@ -66,26 +68,27 @@ class ChatService:
                     yield chunk
                 else:
                     final = chunk
+            answer = final.get("answer", "")
+            usage = final.get("usage") or ModelUsage()
+            if answer:
+                self.memory.append_turn(user.user_id, cid, text, answer)
+            outcome = {"output": answer}
+            done = {
+                "type": "done",
+                "answer": answer,
+                "stop": final.get("stop", "answered"),
+                "usage": {"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens,
+                          "cachedTokens": usage.cached_tokens},
+                "toolCalls": final.get("tool_calls", []),
+            }
         except ModelError as e:
             log.warning("模型调用失败: %s", e)
-            span.end(level="ERROR", status_message=MODEL_ERROR)
-            yield {"type": "error", "code": MODEL_ERROR}
-            return
+            outcome = {"level": "ERROR", "status_message": MODEL_ERROR}
+            done = {"type": "error", "code": MODEL_ERROR}
         except Exception:
             log.exception("对话处理失败")
-            span.end(level="ERROR", status_message=INTERNAL)
-            yield {"type": "error", "code": INTERNAL}
-            return
-        answer = final.get("answer", "")
-        usage = final.get("usage") or ModelUsage()
-        if answer:
-            self.memory.append_turn(user.user_id, cid, text, answer)
-        span.end(output=answer)
-        yield {
-            "type": "done",
-            "answer": answer,
-            "stop": final.get("stop", "answered"),
-            "usage": {"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens,
-                      "cachedTokens": usage.cached_tokens},
-            "toolCalls": final.get("tool_calls", []),
-        }
+            outcome = {"level": "ERROR", "status_message": INTERNAL}
+            done = {"type": "error", "code": INTERNAL}
+        finally:
+            span.end(**outcome)
+        yield done

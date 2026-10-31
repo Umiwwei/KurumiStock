@@ -185,3 +185,25 @@ async def test_every_span_is_ended_when_the_model_fails(make_service):
     rec = service.tracer
     assert sorted(rec.started) == sorted(name for name, _ in rec.ended)
     assert ("model", "ERROR") in rec.ended and ("turn", "ERROR") in rec.ended
+
+
+async def test_failure_before_the_model_is_called_still_ends_with_error_event(make_service):
+    class BrokenMemory(ConversationStore):
+        def history(self, user_id, conversation_id):
+            raise RuntimeError("store down")
+
+    service = make_service(FakeModel(), memory=BrokenMemory())
+    service.tracer = SpanRecorder()
+    events = await collect(service)
+    assert [e["type"] for e in events] == ["meta", "error"] and events[-1]["code"] == "internal"
+    assert service.tracer.ended == [("turn", "ERROR")]
+
+
+async def test_turn_span_ends_when_the_client_disconnects(make_service):
+    service = make_service(FakeModel(reply("你好")))
+    service.tracer = SpanRecorder()
+    stream = service.turn(USER, "hi", None)
+    await stream.__anext__()  # meta
+    await stream.__anext__()  # 第一段文字
+    await stream.aclose()
+    assert service.tracer.ended[-1] == ("turn", "WARNING")
