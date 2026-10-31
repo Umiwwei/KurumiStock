@@ -244,6 +244,102 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
+    void usersCannotWriteSharedContent() throws Exception {
+        int news = insert("INSERT INTO news (title, recommend_score) VALUES ('n', 1) RETURNING news_id");
+        int source = insert("INSERT INTO rss_sources (name, url) VALUES ('s', 'http://example.invalid/rss') "
+                + "RETURNING source_id");
+        int article = insert("INSERT INTO rss_articles (title) VALUES ('a') RETURNING article_id");
+        int weather = insert("INSERT INTO weather_data (city_name, city_key, date) VALUES ('c', 'k', '2026-10-28') "
+                + "RETURNING id");
+        int todo = insert("INSERT INTO project_todo (title, status) VALUES ('t', 'waiting') RETURNING id");
+
+        String[][] writes = {
+                {"PUT", "/news/batch-recommend-score?newsIds=" + news + "&score=9", null},
+                {"DELETE", "/news/soft-delete/" + news, null},
+                {"POST", "/rss/fetch", null},
+                {"POST", "/rss/source", """
+                        {"name":"evil","url":"http://example.invalid/evil"}"""},
+                {"PUT", "/rss/source/" + source, """
+                        {"name":"hacked","url":"http://example.invalid/evil"}"""},
+                {"PUT", "/rss/source/" + source + "/disable", null},
+                {"POST", "/wxnews/add", """
+                        {"title":"evil"}"""},
+                {"PUT", "/wxnews/update", """
+                        {"article_id":%d,"title":"hacked"}""".formatted(article)},
+                {"DELETE", "/wxnews/delete/" + article, null},
+                {"POST", "/weather/add", """
+                        {"cityName":"evil","cityKey":"evil"}"""},
+                {"POST", "/weather/update?key=101010100", null},
+                {"DELETE", "/weather/delete/" + weather, null},
+                {"POST", "/projectTodo/create", """
+                        {"title":"evil"}"""},
+                {"PUT", "/projectTodo/update", """
+                        {"id":%d,"title":"hacked","status":"finished"}""".formatted(todo)},
+                {"DELETE", "/projectTodo/delete/" + todo, null},
+        };
+        for (String[] w : writes) {
+            MockHttpServletRequestBuilder request = request(HttpMethod.valueOf(w[0]), w[1]);
+            if (w[2] != null) {
+                request = request.contentType(MediaType.APPLICATION_JSON).content(w[2]);
+            }
+            mvc.perform(as(aliceToken, request)).andExpect(status().isForbidden());
+        }
+
+        assertThat(jdbc.queryForObject("SELECT recommend_score FROM news WHERE news_id = ?", BigDecimal.class, news))
+                .isEqualByComparingTo("1");
+        assertThat(jdbc.queryForMap("SELECT name, is_active FROM rss_sources WHERE source_id = ?", source))
+                .containsEntry("name", "s").containsEntry("is_active", true);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_sources WHERE name = 'evil'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT title FROM rss_articles WHERE article_id = ?", String.class, article))
+                .isEqualTo("a");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_articles WHERE title = 'evil'", Integer.class)).isZero();
+        assertThat(count("weather_data", "id", weather)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'evil'", Integer.class)).isZero();
+        assertThat(jdbc.queryForMap("SELECT title, status FROM project_todo WHERE id = ?", todo))
+                .containsEntry("title", "t").containsEntry("status", "waiting");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'evil'", Integer.class)).isZero();
+
+        // 读接口不受影响
+        for (String path : new String[]{"/news/" + news, "/rss/sources", "/wxnews/get/" + article,
+                "/weather/get/" + weather, "/projectTodo/query"}) {
+            mvc.perform(as(aliceToken, get(path))).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void adminsCanWriteSharedContent() throws Exception {
+        int news = insert("INSERT INTO news (title, recommend_score) VALUES ('n', 1) RETURNING news_id");
+        int source = insert("INSERT INTO rss_sources (name, url) VALUES ('s', 'http://example.invalid/rss') "
+                + "RETURNING source_id");
+        int article = insert("INSERT INTO rss_articles (title) VALUES ('a') RETURNING article_id");
+        int weather = insert("INSERT INTO weather_data (city_name, city_key, date) VALUES ('c', 'k', '2026-10-28') "
+                + "RETURNING id");
+        int todo = insert("INSERT INTO project_todo (title, status) VALUES ('t', 'waiting') RETURNING id");
+
+        mvc.perform(as(adminToken, put("/news/batch-recommend-score")
+                .param("newsIds", String.valueOf(news)).param("score", "9"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT recommend_score FROM news WHERE news_id = ?", BigDecimal.class, news))
+                .isEqualByComparingTo("9");
+
+        mvc.perform(as(adminToken, put("/rss/source/" + source + "/disable"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT is_active FROM rss_sources WHERE source_id = ?", Boolean.class, source))
+                .isFalse();
+
+        mvc.perform(json(adminToken, put("/wxnews/update"), """
+                {"article_id":%d,"title":"edited"}""".formatted(article))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT title FROM rss_articles WHERE article_id = ?", String.class, article))
+                .isEqualTo("edited");
+
+        mvc.perform(as(adminToken, delete("/weather/delete/" + weather))).andExpect(status().isOk());
+        assertThat(count("weather_data", "id", weather)).isZero();
+
+        mvc.perform(json(adminToken, put("/projectTodo/update"), """
+                {"id":%d,"title":"t","status":"finished"}""".formatted(todo))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM project_todo WHERE id = ?", String.class, todo))
+                .isEqualTo("finished");
+    }
+
+    @Test
     void chatWindowsAreVisibleToParticipantsOnly() throws Exception {
         int window = jdbc.queryForObject("SELECT coalesce(max(messageWindow), 0) + 1 FROM friend_window_info", Integer.class);
         jdbc.update("INSERT INTO friend_window_info (userId, friendId, messageWindow) VALUES (?, ?, ?), (?, ?, ?)",

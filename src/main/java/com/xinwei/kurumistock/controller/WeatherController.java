@@ -8,6 +8,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.ConfigurableTransactionManager;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestTemplate;
 import org.json.JSONObject;
@@ -34,6 +35,7 @@ public class WeatherController {
         this.restTemplate = restTemplate;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/add")
     public void addWeather(@RequestBody Weather weather) {
         weatherService.insertWeather(weather);
@@ -68,6 +70,7 @@ public class WeatherController {
     }
 
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/update")
     public ResponseEntity<String> updateWeather(String key) throws ParseException {
         Weather weather = new Weather();
@@ -161,6 +164,7 @@ public class WeatherController {
         return null;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/delete/{id}")
     public List<Weather> deleteWeather(@PathVariable Long id,@RequestParam(value = "city", required = false) String city, @RequestParam(value = "date", required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") Date date) throws ParseException {
         if(weatherService.deleteWeather(id)){
