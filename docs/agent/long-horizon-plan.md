@@ -63,7 +63,7 @@
 | D6 | 预算（B4） | **复用现有 `MonthlyBudget`**，不新造月度预算；增加任务级预算和 per-call 准入；Full 再把用户日 token/任务用量持久化 | 现有月度预算已覆盖全站人民币上限；只是文件持久化、单实例锁，多进程前要换共享存储 |
 | D7 | 自动续写（B5） | 只对**纯文本** `finish_reason=length` 续写；工具参数被截断的一律丢弃/重试，绝不执行半截调用；一次逻辑任务只有一个终结事件；`/chat` 的 3 个 stop 值保持不变 | 避免把供应商扩展当通用 OpenAI 行为 |
 | D8 | 取消语义（B6） | 「2 秒内停止」只承诺**本地**停止：取消协程、关闭上游流、不再发起新调用；上游已开始的模型调用是否计费不可保证 | 模型客户端超时 60s，边界轮询无法保证 2 秒 |
-| D9 | 并发与幂等 | 同一会话同时只允许一个活动任务；同用户 queued/running 上限；`POST /v1/tasks` 支持 `Idempotency-Key`；提供任务列表/发现接口 | 否则两个任务会争 `message.seq`，且 202 响应丢失后重试会重复计费 |
+| D9 | 并发与幂等 | 同一会话同时只允许一个活动任务；同用户 queued/running 上限；`POST /v1/tasks` 支持 `Idempotency-Key`，**作用域为 (user_id, endpoint)**：同一 key 不同请求体返回 409，命中缓存前必须校验 userId（不能按全局 key 共享响应）；提供任务列表/发现接口 | 否则两个任务会争 `message.seq`，且 202 响应丢失后重试会重复计费；全局 key 还可能导致跨用户拿到别人的 taskId |
 
 ## 4. 数据模型（仅 Full 阶段，草图）
 
@@ -77,7 +77,8 @@ agent.task(task_id uuid PK, conversation_id uuid, user_id bigint,
            status text, stage text, plan jsonb, partial_answer text, error_code text,
            attempt int, epoch bigint, lease_until timestamptz, worker_id text,
            input_tokens int, output_tokens int, deadline_at timestamptz,
-           created_at, started_at, finished_at)
+           idempotency_key text, created_at, started_at, finished_at,
+           UNIQUE(user_id, idempotency_key))
 agent.task_event(task_id uuid, seq bigint, kind text, payload jsonb, created_at,
                  PRIMARY KEY(task_id, seq))
 agent.usage_daily(user_id bigint, day date, tokens bigint, PRIMARY KEY(user_id, day))
@@ -95,7 +96,7 @@ agent.usage_daily(user_id bigint, day date, tokens bigint, PRIMARY KEY(user_id, 
 
 | 接口 | 行为 |
 |---|---|
-| `POST /v1/tasks` | `{message, conversationId?}` + `Idempotency-Key`；检查频率/月预算/日额度后返回 `202 {taskId, conversationId}`；同会话已有活动任务返回 409 |
+| `POST /v1/tasks` | `{message, conversationId?}` + `Idempotency-Key`（按 userId + 接口隔离；同 key 不同请求体 409）；检查频率/月预算/日额度后返回 `202 {taskId, conversationId}`；同会话已有活动任务返回 409 |
 | `GET /v1/tasks/{taskId}` | 状态、答案、用量、`lastEventSeq`；跨用户 404 |
 | `GET /v1/tasks?status=running\|queued` | 任务发现；刷新页面后找回未完成任务；游标分页 |
 | `GET /v1/tasks/{taskId}/events?after=<seq>` | SSE：先 `snapshot`（status、partialAnswer、`lastEventSeq`），再发 `seq > after` 的事件，最后切实时；支持 `Last-Event-ID` |
