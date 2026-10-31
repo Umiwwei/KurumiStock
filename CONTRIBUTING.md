@@ -33,6 +33,7 @@ PR 描述写清楚：改了什么、为什么改、怎么验证的、有没有�
 ./mvnw verify                                  # 后端
 cd frontend && npm run build-only && npm run check-baseline
 cd agent && uv run ruff check . && uv run python -m evals check && uv run pytest
+python3 -m unittest discover -s tools/marketdata  # 行情转换脚本
 ```
 
 详细说明见 [docs/development.md](docs/development.md)。

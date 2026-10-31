@@ -1,0 +1,164 @@
+"""convert.py 的测试：python3 -m unittest discover -s tools/marketdata"""
+import gzip
+import io
+import tempfile
+import unittest
+import zipfile
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+import convert
+
+
+class ConvertTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, name: str, text: str) -> Path:
+        path = self.dir / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def zipped(self, name: str, text: str) -> Path:
+        path = self.dir / name
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr(name.removesuffix(".zip") + ".csv", text)
+        return path
+
+    def run_cli(self, *args: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = convert.main([str(a) for a in args])
+        return code, out.getvalue(), err.getvalue()
+
+    def lines(self, path: Path) -> list[str]:
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rt", encoding="utf-8") as f:
+            return f.read().splitlines()
+
+    # ------------------------------------------------------------ Binance
+
+    def test_binance_trades_milliseconds_and_microseconds(self):
+        # 2024 年的文件是毫秒，2025 年起是微秒；is_buyer_maker=True 表示卖方主动
+        src = self.zipped("BTCUSDT-trades-2026-10-27.zip",
+                          "1,67321.12000000,0.00100000,67.32,1730000000123,True,True\n"
+                          "2,67321.13000000,0.50000000,33660.56,1730000000123456,False,True\n")
+        out = self.dir / "out.csv.gz"
+        code, stdout, _ = self.run_cli("binance-trades", src, "-o", out)
+
+        self.assertEqual(code, 0, stdout)
+        self.assertEqual(self.lines(out), [
+            "ts,symbol,seq,price,size,side",
+            "2024-10-27T03:33:20.123Z,BTCUSDT,1,67321.12,0.001,S",
+            "2024-10-27T03:33:20.123456Z,BTCUSDT,2,67321.13,0.5,B",
+        ])
+
+    def test_binance_aggtrades_with_header_and_zero_quantity_skipped(self):
+        src = self.write("ETHUSDT-aggTrades-2026-10-27.csv",
+                         "agg_trade_id,price,quantity,first_trade_id,last_trade_id,transact_time,is_buyer_maker,is_best_match\n"
+                         "10,2500.5,1.25,100,102,1761523200000000,false,true\n"
+                         "11,2500.6,0,103,103,1761523200000001,true,true\n")
+        out = self.dir / "out.csv"
+        code, stdout, _ = self.run_cli("binance-aggtrades", src, "-o", out)
+
+        self.assertEqual(code, 0)
+        self.assertIn("跳过 1", stdout)
+        self.assertEqual(self.lines(out)[1:], ["2025-10-27T00:00:00Z,ETHUSDT,10,2500.5,1.25,B"])
+
+    def test_multiple_files_are_merged_by_time(self):
+        a = self.write("AAA-trades-x.csv", "1,1,1,1,1700000000001,true,true\n3,1,1,1,1700000000003,true,true\n")
+        b = self.write("BBB-trades-x.csv", "7,2,1,2,1700000000002,false,true\n")
+        out = self.dir / "merged.csv"
+        self.assertEqual(self.run_cli("binance-trades", a, b, "-o", out)[0], 0)
+
+        self.assertEqual([line.split(",")[1] for line in self.lines(out)[1:]], ["AAA", "BBB", "AAA"])
+
+    def test_unsorted_input_is_rejected(self):
+        src = self.write("AAA-trades-x.csv", "1,1,1,1,1700000000002,true,true\n2,1,1,1,1700000000001,true,true\n")
+        code, _, err = self.run_cli("binance-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("没有按时间排序", err)
+
+    def test_symbol_must_be_given_when_filename_has_none(self):
+        src = self.write("trades.csv", "1,1,1,1,1700000000001,true,true\n")
+        code, _, err = self.run_cli("binance-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("--symbol", err)
+
+        self.assertEqual(self.run_cli("binance-trades", src, "--symbol", "XYZ", "-o", self.dir / "o.csv")[0], 0)
+
+    # ------------------------------------------------------------ Databento
+
+    def test_databento_raw_fixed_point_and_nanosecond_timestamps(self):
+        src = self.write("trades.csv",
+                         "ts_recv,ts_event,rtype,publisher_id,instrument_id,action,side,depth,price,size,flags,ts_in_delta,sequence,symbol\n"
+                         "1761571800000000123,1761571799999999000,0,2,38,T,A,0,227500000000,100,0,0,5001,AAPL\n"
+                         "1761571800000000500,1761571800000000400,0,3,38,T,B,0,227510000000,25,0,0,5001,AAPL\n"
+                         "1761571800000000600,1761571800000000400,0,3,99,T,N,0,9223372036854775807,10,0,0,5002,MSFT\n")
+        out = self.dir / "out.csv"
+        code, stdout, _ = self.run_cli("databento-trades", src, "-o", out)
+
+        self.assertEqual(code, 0)
+        self.assertIn("跳过 1", stdout)  # 没有价格
+        self.assertEqual(self.lines(out)[1:], [
+            f"2025-10-27T13:30:00.000000123Z,AAPL,{(2 << 32) | 5001},227.5,100,S",
+            # 同一个 sequence 在另一个交易所：publisher_id 不同，seq 不冲突
+            f"2025-10-27T13:30:00.0000005Z,AAPL,{(3 << 32) | 5001},227.51,25,B",
+        ])
+
+    def test_databento_pretty_values_and_event_time(self):
+        src = self.write("trades.csv",
+                         "ts_recv,ts_event,publisher_id,side,price,size,sequence,symbol\n"
+                         "2025-10-27T13:30:00.000000900Z,2025-10-27T13:30:00.000000100Z,2,N,227.500000000,100,1,AAPL\n")
+        out = self.dir / "out.csv"
+        self.assertEqual(self.run_cli("databento-trades", src, "--ts", "event", "-o", out)[0], 0)
+        self.assertEqual(self.lines(out)[1:], [f"2025-10-27T13:30:00.0000001Z,AAPL,{(2 << 32) | 1},227.5,100,"])
+
+    def test_databento_requires_symbol_column(self):
+        src = self.write("trades.csv", "ts_recv,ts_event,publisher_id,side,price,size,sequence\n")
+        code, _, err = self.run_cli("databento-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("map_symbols", err)
+
+    def test_price_with_too_many_decimals_is_rejected(self):
+        src = self.write("trades.csv",
+                         "ts_recv,ts_event,publisher_id,side,price,size,sequence,symbol\n"
+                         "2025-10-27T13:30:00Z,2025-10-27T13:30:00Z,2,N,1.123456789,1,1,AAPL\n")
+        code, _, err = self.run_cli("databento-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("trades.csv:2", err)
+        self.assertIn("8 位小数", err)
+
+    # ------------------------------------------------------------ describe
+
+    def test_describe(self):
+        src = self.write("ticks.csv",
+                         "ts,symbol,seq,price,size,side\n"
+                         "2026-10-27T13:30:00.1Z,AAPL,1,1,1,B\n"
+                         "2026-10-27T13:30:00.2Z,AAPL,2,1,1,B\n"
+                         "2026-10-27T13:30:00.3Z,MSFT,3,1,1,\n"
+                         "2026-10-27T13:30:10.1Z,AAPL,4,1,1,S\n")
+        r = convert.describe(convert.read_normalized(src))
+
+        self.assertEqual((r.ticks, r.symbols), (4, 2))
+        self.assertEqual(r.max_per_second, 3)
+        self.assertEqual(r.busiest_second, "2026-10-27T13:30:00Z")
+        self.assertEqual(r.p50_per_second, 3)
+        self.assertEqual(r.top_symbols[0], ("AAPL", 3))
+        self.assertAlmostEqual(r.span_seconds, 10.0)
+
+        code, stdout, _ = self.run_cli("describe", src)
+        self.assertEqual(code, 0)
+        self.assertIn("4 笔，2 个 symbol", stdout)
+
+    def test_format_ts_round_trips(self):
+        for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
+            self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
+
+
+if __name__ == "__main__":
+    unittest.main()
