@@ -30,40 +30,68 @@ class _Conversation:
 
 
 class ConversationStore:
-    def __init__(self, *, max_messages: int = 20, idle_ttl_s: float = 2 * 3600, max_per_user: int = 20,
+    def __init__(self, *, max_turns: int = 10, idle_ttl_s: float = 2 * 3600, max_per_user: int = 20,
                  clock: Callable[[], float] = time.monotonic):
-        self._max_messages = max_messages
+        if max_turns < 1:
+            raise ValueError("max_turns 至少为 1")
+        # 按轮（一问一答）保留，裁剪后历史总是从用户消息开始
+        self._max_messages = 2 * max_turns
         self._idle_ttl_s = idle_ttl_s
         self._max_per_user = max_per_user
         self._clock = clock
         # userId → (conversationId → 会话)，按最近使用排序
         self._data: dict[int, OrderedDict[str, _Conversation]] = {}
+        self._last_sweep = clock()
 
     @staticmethod
     def new_id() -> str:
         return uuid.uuid4().hex
 
-    def _user(self, user_id: int) -> OrderedDict[str, _Conversation]:
-        convs = self._data.setdefault(user_id, OrderedDict())
-        now = self._clock()
+    def _expire(self, user_id: int, now: float) -> OrderedDict[str, _Conversation] | None:
+        """删掉这个用户闲置超时的会话；一个都不剩时连用户条目一起删掉。"""
+        convs = self._data.get(user_id)
+        if convs is None:
+            return None
         for cid in [cid for cid, c in convs.items() if now - c.touched > self._idle_ttl_s]:
             del convs[cid]
+        if not convs:
+            del self._data[user_id]
+            return None
         return convs
 
-    def history(self, user_id: int, conversation_id: str) -> list[Message]:
-        conv = self._user(user_id).get(conversation_id)
-        return list(conv.messages) if conv else []
+    def _sweep(self, now: float) -> None:
+        """定期清理所有用户的闲置会话，不活跃的用户也会被清掉。最多每分钟一次。"""
+        if now - self._last_sweep < 60:
+            return
+        self._last_sweep = now
+        for user_id in list(self._data):
+            self._expire(user_id, now)
+
+    def history(self, user_id: int, conversation_id: str, max_chars: int | None = None) -> list[Message]:
+        """会话历史。给了 max_chars 时，从最早的一轮开始丢，直到总字数不超过它（每轮都会重新发给模型，计入 token）。"""
+        convs = self._expire(user_id, self._clock())
+        conv = convs.get(conversation_id) if convs else None
+        messages = list(conv.messages) if conv else []
+        if max_chars is not None:
+            while messages and sum(len(m.content) for m in messages) > max_chars:
+                del messages[:2]
+        return messages
 
     def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str) -> None:
         """一轮对话正常结束后调用。出错的轮次不写入，免得把半截回答当成上下文。"""
-        convs = self._user(user_id)
+        now = self._clock()
+        self._sweep(now)
+        convs = self._expire(user_id, now)
+        if convs is None:
+            convs = self._data[user_id] = OrderedDict()
         conv = convs.pop(conversation_id, None) or _Conversation()
         conv.messages += [Message("user", user_text), Message("assistant", answer)]
         del conv.messages[:-self._max_messages]
-        conv.touched = self._clock()
+        conv.touched = now
         convs[conversation_id] = conv
         while len(convs) > self._max_per_user:
             convs.popitem(last=False)
 
     def delete(self, user_id: int, conversation_id: str) -> bool:
-        return self._user(user_id).pop(conversation_id, None) is not None
+        convs = self._expire(user_id, self._clock())
+        return convs is not None and convs.pop(conversation_id, None) is not None

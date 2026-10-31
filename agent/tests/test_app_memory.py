@@ -16,8 +16,8 @@ def test_conversations_are_per_user():
     assert store.history(1002, "c1") == []
 
 
-def test_keeps_only_the_latest_messages():
-    store = ConversationStore(max_messages=4)
+def test_keeps_only_the_latest_turns():
+    store = ConversationStore(max_turns=2)
     for i in range(3):
         store.append_turn(1, "c", f"q{i}", f"a{i}")
     assert [m.content for m in store.history(1, "c")] == ["q1", "a1", "q2", "a2"]
@@ -43,3 +43,30 @@ def test_delete():
     store.append_turn(1, "c", "q", "a")
     assert store.delete(1, "c") and store.history(1, "c") == []
     assert not store.delete(2, "c")
+
+
+def test_reads_do_not_create_entries_and_idle_users_are_swept():
+    clock = Clock()
+    store = ConversationStore(idle_ttl_s=60, clock=clock)
+    store.history(7, "x")
+    store.delete(8, "x")
+    assert store._data == {}
+    store.append_turn(1, "c", "q", "a")
+    clock.now = 120
+    store.append_turn(2, "c", "q", "a")  # 用户 1 再也没来过，也会被清理
+    assert list(store._data) == [2]
+
+
+def test_max_turns_must_be_positive():
+    import pytest
+
+    with pytest.raises(ValueError):
+        ConversationStore(max_turns=0)
+
+
+def test_history_char_budget_drops_oldest_turns():
+    store = ConversationStore()
+    store.append_turn(1, "c", "a" * 10, "b" * 10)
+    store.append_turn(1, "c", "c" * 5, "d" * 5)
+    assert [m.content for m in store.history(1, "c", max_chars=15)] == ["c" * 5, "d" * 5]
+    assert len(store.history(1, "c")) == 4

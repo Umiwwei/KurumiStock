@@ -19,14 +19,14 @@ from .chat import ChatService
 from .config import Settings, get_settings
 from .kurumi.client import KurumiClient
 from .memory import ConversationStore
-from .model import ChatModel, OpenAICompatibleModel
+from .model import ChatModel, OpenAICompatibleModel, close_model
 from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
 from .tools.registry import ToolExecutor
 from .tracing import Tracer, create_tracer
 
 
 def _model(s: Settings) -> ChatModel:
-    if s.deepseek_api_key is None:
+    if s.deepseek_api_key is None or not s.deepseek_api_key.get_secret_value().strip():
         raise RuntimeError("没有配置 DEEPSEEK_API_KEY")
     return OpenAICompatibleModel(s.model_base_url, s.deepseek_api_key.get_secret_value(), s.model_name)
 
@@ -46,11 +46,12 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         prompt = prompts.load("system")
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
+            chat_model = model or _model(s)
             app.state.limiter = RateLimiter(q.requests_per_minute)
             app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
             app.state.breaker = CircuitBreaker(q.breaker_cooldown_s)
             app.state.chat = ChatService(
-                model=ResilientModel(model or _model(s), app.state.breaker),
+                model=ResilientModel(chat_model, app.state.breaker),
                 tools=ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value())),
                 memory=ConversationStore(),
                 prompt=prompt,
@@ -60,7 +61,10 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     s.langfuse_host),
                 budget=app.state.budget,
             )
-            yield
+            try:
+                yield
+            finally:
+                await close_model(chat_model)
 
     # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md
     app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan,

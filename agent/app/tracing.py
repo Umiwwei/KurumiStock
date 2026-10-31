@@ -76,6 +76,10 @@ class LangfuseTracer:
 def create_tracer(public_key: str | None, secret_key: str | None, host: str | None) -> Tracer:
     if not (public_key and secret_key and host):
         return NoopTracer()
-    from langfuse import Langfuse
+    try:
+        from langfuse import Langfuse
 
-    return LangfuseTracer(Langfuse(public_key=public_key, secret_key=secret_key, base_url=host))
+        return LangfuseTracer(Langfuse(public_key=public_key, secret_key=secret_key, base_url=host))
+    except Exception:  # noqa: BLE001 — 追踪是辅助功能，初始化失败不能拖垮对话
+        log.warning("Langfuse 初始化失败，不记录追踪", exc_info=True)
+        return NoopTracer()
