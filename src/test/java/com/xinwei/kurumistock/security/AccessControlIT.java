@@ -336,6 +336,18 @@ class AccessControlIT extends IntegrationTest {
                 .isOne();
         mvc.perform(as(adminToken, get("/api/v1/user-role/all"))).andExpect(status().isOk());
         mvc.perform(as(adminToken, get("/api/v1/user-management/export"))).andExpect(status().isOk());
+
+        // 用户管理的写接口：新增、修改、删除
+        mvc.perform(json(adminToken, post("/api/v1/user-management"), """
+                {"username":"created-by-admin","email":"created@example.invalid","password":"secret-123"}"""))
+                .andExpect(status().isOk());
+        int created = jdbc.queryForObject("SELECT user_id FROM users WHERE username = 'created-by-admin'", Integer.class);
+        mvc.perform(json(adminToken, put("/api/v1/user-management/" + created), """
+                {"username":"renamed-by-admin","email":"created@example.invalid"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT username FROM users WHERE user_id = ?", String.class, created))
+                .isEqualTo("renamed-by-admin");
+        mvc.perform(as(adminToken, delete("/api/v1/user-management/" + created))).andExpect(status().isNoContent());
+        assertThat(count("users", "user_id", created)).isZero();
     }
 
     @Test
