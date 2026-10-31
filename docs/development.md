@@ -77,7 +77,7 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 ## CI
 
-`.github/workflows/ci.yml`，每个 PR 都跑：
+GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。三个 Job：
 
 | Job | 内容 |
 |---|---|
