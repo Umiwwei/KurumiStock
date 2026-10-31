@@ -40,6 +40,7 @@ uv run --with 'sentence-transformers>=3.4' --with 'transformers>=4.51' \
 
 - 每块按「文件标题 > 节标题 + 正文」编码，问题按各模型官方的检索用法编码（Qwen3 和 bge-small-zh 给查询加指令，文档不加）。
 - 模型统一以 float32 加载。Qwen3 的 config 写的是 bfloat16，在 CPU 上比 float32 慢 3–4 倍：同一台机器上 bf16 时查询 p50 / p95 是 902 / 1455 ms、建索引 6.3 s/块，float32 时是 159 / 203 ms、217 ms/块。不统一 dtype 就没法比速度和效果。
+  脚本加载后会断言参数确实是 float32（旧版 transformers 用 `torch_dtype` 回退重试一次），仍不是直接报错；报告记录 transformers 版本与模型 revision（取不到标 unknown）。
 - 指标：Recall@1/3/5、MRR（只算可回答的问题）；多跳问题前 5 个里全部命中的比例；拒答拦截率（阈值取「95% 的可回答问题 top1 分数都高于它」，看拒答类问题有多少落在阈值以下）；
   模型加载时间、建索引每块耗时、单条查询 p50 / p95 延迟。还按问题类型分别给出 Recall@5，看错别字、中英混用上谁更稳。
 - 先只看开发集选型；定型前在保留集上再跑一次，结论不变才算数。

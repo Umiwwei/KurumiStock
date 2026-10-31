@@ -246,6 +246,8 @@ uv run --with 'sentence-transformers>=3.4' --with 'transformers>=4.51' \
     python -m evals.retrieval.compare --models bm25,qwen3-0.6b,bge-m3,bge-small-zh --out report.json
 ```
 
+脚本加载模型后会断言参数确实是 float32（旧版 transformers 不认 `dtype` 时用 `torch_dtype` 回退重试一次），仍不是就报错：没按 float32 加载的话，CPU 上的速度和结果都不可比。报告里记录 transformers 版本和模型 revision（取不到标 unknown）。
+
 ## 对真实服务跑评测（端到端）
 
 `app/eval_adapter.py` 把评测框架接到真实运行的 Agent 服务和 Java 后端；`evals/e2e.sh` 负责起停两个服务：

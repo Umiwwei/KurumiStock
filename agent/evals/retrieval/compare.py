@@ -113,13 +113,32 @@ class BM25(Retriever):
 class Dense(Retriever):
     def __init__(self, spec: ModelSpec, batch_size: int = 16):
         import torch  # 只有跑向量模型时才需要
+        import transformers
         from sentence_transformers import SentenceTransformer
 
         self.name, self.spec, self.batch_size = spec.name, spec, batch_size
         started = time.perf_counter()
         # 有些模型的 config 写的是 bfloat16，在 CPU 上会明显变慢；统一按 float32 相比才公平
         self.model = SentenceTransformer(spec.hf_id, device="cpu", model_kwargs={"dtype": torch.float32})
+        # 旧版 transformers 不认 model_kwargs 里的 dtype（只认 torch_dtype）：加载后不是 fp32 就回退重载一次，
+        # 避免「以为指定了 float32、实际按 config 的 bfloat16 跑」，那样 CPU 上的速度和结果都不可比
+        if self._dtype() != torch.float32:
+            self.model = SentenceTransformer(spec.hf_id, device="cpu",
+                                            model_kwargs={"torch_dtype": torch.float32})
+        if self._dtype() != torch.float32:
+            raise RuntimeError(f"{spec.hf_id} 未按 float32 加载（实际 {self._dtype()}），"
+                               "CPU 上的速度和结果都不可比")
+        self.transformers_version = transformers.__version__
+        try:
+            # 模型实际拉取的 HF commit，用来在报告里复现；取不到就是 None
+            self.model_revision = getattr(self.model[0].auto_model.config, "_commit_hash", None)
+        except Exception:
+            self.model_revision = None
         self.load_s = time.perf_counter() - started
+
+    def _dtype(self):
+        first = next(self.model.parameters(), None)
+        return None if first is None else first.dtype
 
     def index(self, docs: list[str]) -> None:
         self._docs = self.model.encode(docs, batch_size=self.batch_size, normalize_embeddings=True,
