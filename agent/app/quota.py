@@ -126,9 +126,11 @@ class CircuitBreaker:
 
 
 class ResilientModel:
-    """给模型加上「失败重试一次，仍失败就熔断」。
+    """给模型加上「暂时性故障重试一次，仍失败就熔断」。
 
-    只有还没向用户输出任何文字时才重试；已经输出了一部分再失败，重试会让用户看到重复的内容，直接算失败。
+    - 只有还没向用户输出任何文字时才重试；已经输出了一部分再失败，重试会让用户看到重复的内容，这一轮直接算失败，
+      但不熔断（一次连接中断不代表模型服务不可用）；
+    - 非暂时性错误（transient=False，例如请求本身导致的 4xx）不重试、不熔断，免得一个用户的请求让所有人都用不了。
     """
 
     def __init__(self, inner: ChatModel, breaker: CircuitBreaker):
@@ -148,8 +150,10 @@ class ResilientModel:
                     yield event
                 self.breaker.reset()
                 return
-            except ModelError:
-                if attempt == 0 and not emitted:
+            except ModelError as e:
+                if not e.transient or emitted:
+                    raise
+                if attempt == 0:
                     continue
                 self.breaker.trip()
                 raise
