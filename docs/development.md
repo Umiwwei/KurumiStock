@@ -107,7 +107,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_STATE_DIR` | 需要跨重启保留的状态（预算记录 `budget.json`）放在这里 | `.agent-state` |
 | `AGENT_MAX_TOOL_CALLS` | 一轮/单任务最多工具调用次数 | `8` |
 | `AGENT_MODEL_MAX_TOKENS` | 单次模型响应的输出 token 上限 | `4096` |
-| `AGENT_TASK_MAX_OUTPUT_TOKENS` | 一轮/单任务输出 token 合计上限；不设表示跟随 `AGENT_MODEL_MAX_TOKENS`（默认 4096，保持 P1 行为），M1-B 续写后再按任务调大 | 不设（跟随单次响应） |
+| `AGENT_TASK_MAX_OUTPUT_TOKENS` | 一轮/单任务输出 token 合计上限（含自动续写）；不设表示跟随 `AGENT_MODEL_MAX_TOKENS`（默认 4096，保持 P1 行为，等于不续写）；设置得比单次响应大时，`finish_reason=length` 的纯文本回答会自动续写，直到用完这个上限 | 不设（跟随单次响应） |
 | `AGENT_TASK_MAX_TOKENS` | 一轮/单任务输入 + 输出 token 合计上限；不设表示不限（M2 任务接口按任务配置） | 不设 |
 | `AGENT_TASK_WALL_CLOCK_S` | 一轮/单任务墙钟上限（秒）；不设表示不限，超时以 SSE error `task_timeout` 结束 | 不设 |
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |

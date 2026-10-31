@@ -37,7 +37,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `delta` | `text` | 回答的一段文字，依次拼接 |
 | `tool_call` | `name`、`args` | 开始调用工具 |
 | `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
-| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（单轮输出 token 用完）或 `filtered`（被模型服务的内容过滤拦下） |
+| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（输出 token 用完被截断）或 `filtered`（被模型服务的内容过滤拦下） |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
 ### 配额与降级
@@ -56,6 +56,12 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 配置后预算用尽以 SSE `error` 结束（`task_budget_exhausted` / `task_timeout`），不会写成 `done.stop`；M2 的任务接口使用这两个 code。
 墙钟预算覆盖整段模型流和单次工具执行（不只是节点边界）；预算只在发起下一步前拦截，已经完整生成的回答按正常结束处理。
 总 token 剩余不足 128 时不再发起新的模型调用，避免发一次注定超预算的请求。
+**自动续写（M1-B）**：`AGENT_TASK_MAX_OUTPUT_TOKENS` 大于 `AGENT_MODEL_MAX_TOKENS` 时，模型因 `finish_reason=length`
+被截断的**纯文本**回答会自动续写，拼接到同一个 `done.answer`；单次响应仍受 `AGENT_MODEL_MAX_TOKENS` 约束，
+续写总量受任务输出上限约束（默认两者都是 4096，等于不续写，`/v1/chat` 成本不变），另有最多 16 轮续写的兜底。
+续写指令只用于构造下一次模型输入，不写进会话记忆；续写段开头与已生成文本结尾的重叠会被去掉；
+工具调用（或参数）被截断时一律丢弃，不会执行半截调用。未知 `finish_reason` 或空流以 SSE `error` `model_error` 结束，
+不会默认成 `answered`；一次逻辑任务仍然只有一个 `done`（或 `error`）终结事件。
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
@@ -95,7 +101,7 @@ app/
   kurumi/client.py  内部接口的类型化客户端：服务令牌 + 转发用户 JWT，读接口 5xx 重试一次，错误转成错误码
   tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java
   model.py          模型客户端（OpenAI 兼容的流式接口）
-  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限
+  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限与纯文本续写
   chat.py           装配提示词、会话记忆和状态图，产出 SSE 事件
   memory.py         会话记忆
   prompts/          提示词和注册表
