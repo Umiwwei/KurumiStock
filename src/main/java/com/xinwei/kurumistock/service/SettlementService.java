@@ -5,6 +5,8 @@ import com.xinwei.kurumistock.mapper.UserPositionMapper;
 import com.xinwei.kurumistock.model.Side;
 import com.xinwei.kurumistock.model.UserPosition;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -20,7 +22,8 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
  * 买卖都先锁资产行、再动持仓，同一用户的结算排队执行，加锁顺序一致，不会互相死锁。
  * 动持仓前先把同一股票的多行持仓合并成一行，扣减和加权成本都按合计数量算。
  * 返回值不是 {@link Result#OK} 时余额和持仓数量都没有变，但多行持仓可能已经合并（总数量和加权成本不变）。
- * 必须在事务里调用；两个调用方拿到非 OK 结果时都会回滚（市价单抛异常，撮合 setRollbackOnly）。
+ * 前置条件：必须在事务里调用（{@code MANDATORY}，没有事务直接报错），拿到非 OK 结果时调用方必须回滚当前事务，
+ * 否则合并会残留。现有两个调用方都这样做：市价单抛异常，撮合在单张挂单的嵌套事务里 setRollbackOnly。
  */
 @Service
 public class SettlementService {
@@ -44,6 +47,7 @@ public class SettlementService {
      * @throws IllegalArgumentException 方向为空、数量或价格不是正数。调用方应在这之前校验；这里再拦一次，
      *                                  因为负数数量会让买入加钱、卖出加持仓
      */
+    @Transactional(propagation = Propagation.MANDATORY)
     public Result settle(int userId, String symbol, Side side, BigDecimal quantity, BigDecimal price) {
         if (side == null || quantity == null || quantity.signum() <= 0 || price == null || price.signum() <= 0) {
             throw new IllegalArgumentException("结算参数不合法：side=" + side + ", quantity=" + quantity + ", price=" + price);

@@ -79,7 +79,7 @@ class PendingOrderExecutionIT extends IntegrationTest {
         assertThat(orderStatus(negativeBuy)).isEqualTo("cancelled");
         assertThat(orderStatus(negativeSell)).isEqualTo("cancelled");
         assertThat(orderStatus(zeroLimit)).isEqualTo("cancelled");
-        assertThat(orderStatus(withoutQuote)).as("没有行情也作废").isEqualTo("cancelled");
+        assertThat(orderStatus(withoutQuote)).as("数量不合法时，即使没有行情也作废（合法挂单没有行情时保持 pending，见 staysPendingWithoutQuote）").isEqualTo("cancelled");
         assertThat(balance()).isEqualByComparingTo("10000.00");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM user_positions WHERE user_id = ?", Integer.class, userId)).isZero();
     }
