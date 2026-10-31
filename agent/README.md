@@ -109,8 +109,9 @@ app/
   tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java；
                     compact.py 是工具结果的结构化压缩（M1-C，有界投影）
   model.py          模型客户端（OpenAI 兼容的流式接口）
-  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限与纯文本续写
-  chat.py           装配提示词、会话记忆和状态图，产出 SSE 事件
+  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限、纯文本续写与取消边界
+  runner.py         一轮/一个任务的执行核心（TurnRunner）：装配提示词、会话记忆和状态图，产出事件
+  chat.py           /v1/chat 的同步接口：ChatService 委托 TurnRunner，产出 SSE 事件
   memory.py         会话记忆
   prompts/          提示词和注册表
   tracing.py        Langfuse 追踪

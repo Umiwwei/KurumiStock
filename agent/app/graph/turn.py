@@ -8,6 +8,9 @@
 - 输出 token 最多 max_output_tokens：每次调模型时 max_tokens 取剩余额度，用完就结束这一轮。
 - 自动续写（M1-B）：`finish_reason=length` 的纯文本响应，只要任务输出预算还有剩余就自动继续生成，拼接到同一个回答里；
   被截断的工具调用一律丢弃，绝不执行半截调用；续写指令不写进会话记忆，一次任务只发一个终结事件。
+- 取消（M2）：配置了 is_cancelled 时，每次发起模型调用/工具调用前检查；已取消则抛 TaskCancelled，
+  由 TurnRunner 转成 error(cancelled) 终结事件。/v1/chat 不配置，行为不变。边界检查只能拦住「下一次
+  调用」，不能中断正在流式返回的模型调用；任务接口（M2-B）另外取消 asyncio 任务来关闭进行中的上游流。
 
 流式输出通过 LangGraph 的 custom stream 发出，事件格式见 app/chat.py。
 """
@@ -17,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
@@ -68,6 +71,10 @@ class TurnContext:
     meter: ModelUsage
     # 本轮任务的单调时钟截止时间（time.monotonic()）；None = 不限
     deadline: float | None = None
+    # M2 后台任务的取消检查：每次发起模型调用/工具调用前调用，已取消则抛 TaskCancelled。
+    # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
+    # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
+    is_cancelled: Callable[[], bool] | None = None
 
 
 # answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
@@ -78,6 +85,8 @@ StopReason = Literal["answered", "output_limit", "filtered"]
 # 配置后以 error 结束（不是 done.stop，保持 /v1/chat 的 answered/output_limit/filtered 三个 stop）。
 TASK_BUDGET_EXHAUSTED = "task_budget_exhausted"
 TASK_TIMEOUT = "task_timeout"
+# 任务被取消（M2 后台任务）时的 SSE error 错误码
+CANCELLED = "cancelled"
 # 剩余总 token 少于这个数时不再发起新的模型调用：新一轮请求的输入本身就不止这么多，发出去也必然超预算
 MIN_MODEL_CALL_TOKENS = 128
 
@@ -100,6 +109,17 @@ class TaskLimitExceeded(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+class TaskCancelled(Exception):
+    """任务已被取消（M2 后台任务）。在模型/工具调用边界抛出，不是模型故障：不重试、不熔断。"""
+
+    code = CANCELLED
+
+
+def _check_cancelled(ctx: TurnContext) -> None:
+    if ctx.is_cancelled is not None and ctx.is_cancelled():
+        raise TaskCancelled()
 
 
 def _check_task_timeout(ctx: TurnContext) -> None:
@@ -237,6 +257,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     continuations = 0
 
     while True:
+        _check_cancelled(ctx)
         _check_task_timeout(ctx)
         _check_task_tokens(ctx, usage)
         remaining = _output_remaining(ctx, usage)
@@ -323,6 +344,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     messages = list(state["messages"])
     calls = list(state.get("tool_calls", []))
     for call in state.get("pending", []):
+        _check_cancelled(ctx)
         _check_task_timeout(ctx)
         name, args = call["name"], call["args"]
         if len(calls) >= ctx.limits.max_tool_calls:
