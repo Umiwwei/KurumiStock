@@ -1,0 +1,45 @@
+from app.memory import ConversationStore, Message
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_conversations_are_per_user():
+    store = ConversationStore()
+    store.append_turn(1001, "c1", "问", "答")
+    assert store.history(1001, "c1") == [Message("user", "问"), Message("assistant", "答")]
+    assert store.history(1002, "c1") == []
+
+
+def test_keeps_only_the_latest_messages():
+    store = ConversationStore(max_messages=4)
+    for i in range(3):
+        store.append_turn(1, "c", f"q{i}", f"a{i}")
+    assert [m.content for m in store.history(1, "c")] == ["q1", "a1", "q2", "a2"]
+
+
+def test_idle_conversations_expire():
+    clock = Clock()
+    store = ConversationStore(idle_ttl_s=60, clock=clock)
+    store.append_turn(1, "c", "q", "a")
+    clock.now = 61
+    assert store.history(1, "c") == []
+
+
+def test_oldest_conversation_is_dropped_beyond_per_user_limit():
+    store = ConversationStore(max_per_user=2)
+    for cid in ("a", "b", "c"):
+        store.append_turn(1, cid, "q", "a")
+    assert store.history(1, "a") == [] and store.history(1, "c")
+
+
+def test_delete():
+    store = ConversationStore()
+    store.append_turn(1, "c", "q", "a")
+    assert store.delete(1, "c") and store.history(1, "c") == []
+    assert not store.delete(2, "c")
