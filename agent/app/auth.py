@@ -24,6 +24,9 @@ class CurrentUser:
     admin: bool
     # 原始 JWT，只用于转发给 Java；不写日志、不交给模型，也不参与比较和哈希
     token: str = field(repr=False, compare=False)
+    # JWT 的 exp（epoch 秒）。M2 后台任务用它推导「身份过期」的单调时钟 deadline；不参与比较和哈希
+    # （同一个用户不同次登录的 token 过期时间不同，比较用户身份时不该受影响）
+    expires_at: float | None = field(default=None, compare=False)
 
 
 class InvalidToken(Exception):
@@ -48,6 +51,7 @@ def verify_token(token: str, settings: Settings) -> CurrentUser:
         username=str(claims.get("username") or ""),
         admin=isinstance(roles, list) and "ADMIN" in roles,
         token=token,
+        expires_at=float(claims["exp"]),
     )
 
 

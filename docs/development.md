@@ -110,6 +110,13 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_TASK_MAX_OUTPUT_TOKENS` | 一轮/单任务输出 token 合计上限（含自动续写）；不设表示跟随 `AGENT_MODEL_MAX_TOKENS`（默认 4096，保持 P1 行为，等于不续写）；设置得比单次响应大时，`finish_reason=length` 的纯文本回答会自动续写，最多 16 轮，续写段没有新内容或空返回时提前以 `output_limit` 收尾 | 不设（跟随单次响应） |
 | `AGENT_TASK_MAX_TOKENS` | 一轮/单任务输入 + 输出 token 合计上限；不设表示不限（M2 任务接口按任务配置） | 不设 |
 | `AGENT_TASK_WALL_CLOCK_S` | 一轮/单任务墙钟上限（秒）；不设表示不限，超时以 SSE error `task_timeout` 结束 | 不设 |
+| `AGENT_TASKS_ENABLED` | M2 任务接口总开关（灰度）；关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled` | `false` |
+| `AGENT_TASK_CONCURRENCY` | 同时执行的后台任务 worker 数（超出的任务排队，状态 `queued`） | `4` |
+| `AGENT_TASK_MAX_PER_USER` | 每个用户同时 queued/running 的任务上限 | `2` |
+| `AGENT_TASK_RETENTION_S` | 终态任务在内存里保留多久（秒），过期后在下一次 create/get/list 时清理 | `3600` |
+| `AGENT_TASK_EVENT_MAX` | 每个任务最多保留多少条事件（超了丢最老的，seq 不回退） | `5000` |
+| `AGENT_HEARTBEAT_S` | 任务事件 SSE 的空闲心跳间隔（秒），发 `: ping` 注释行 | `15` |
+| `AGENT_TASK_SSE_MAX_PER_USER` | 每用户同时打开的任务事件 SSE 连接上限 | `5` |
 | `AGENT_TOOL_RESULT_MAX_CHARS` | 单次工具结果交给模型前的字符上限；不设表示不限制（默认保持 P1 行为），下限 512（低于则启动失败，太小基本只剩压缩元数据）。超限时按字段做有界投影：保留对象键、列表只留前若干条并记录省略条数、截短过长文本，附加 `_compacted` 元数据和重新调用提示，不会硬截断 JSON | 不设 |
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |

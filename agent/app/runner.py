@@ -5,9 +5,10 @@
 
 事件格式见 app/chat.py 的模块注释（meta / delta / tool_call / tool_result / done / error）。
 
-取消（M2）：调用方可以传 is_cancelled；状态图在每次模型调用和每次工具调用前检查，已取消时抛
-TaskCancelled（见 app/graph/turn.py），这里把它转成 error(code=cancelled) 终结事件，并且照常结束
-追踪 span、给已经消耗的 token 记账。/v1/chat 不传取消检查，可观察行为与抽出前完全一致。
+取消与身份过期（M2）：调用方可以传 is_cancelled / auth_deadline；状态图在每次模型调用和每次工具调用前
+检查，已取消或 JWT 到期时分别抛 TaskCancelled / TaskAuthExpired（见 app/graph/turn.py），这里把它们转成
+error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结束追踪 span、给已经消耗的 token 记账。
+/v1/chat 不传这两项，可观察行为与抽出前完全一致。
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from typing import Any
 from .auth import CurrentUser
 from .budget import BudgetExhausted
 from .graph.turn import (
+    AUTH_EXPIRED,
     CANCELLED,
+    TaskAuthExpired,
     TaskCancelled,
     TaskLimitExceeded,
     TurnContext,
@@ -63,7 +66,8 @@ class TurnRunner:
         self._specs = tool_specs()
 
     async def run(self, user: CurrentUser, text: str, conversation_id: str | None, *,
-                  is_cancelled: Callable[[], bool] | None = None) -> AsyncIterator[dict[str, Any]]:
+                  is_cancelled: Callable[[], bool] | None = None,
+                  auth_deadline: float | None = None) -> AsyncIterator[dict[str, Any]]:
         cid = conversation_id or self.memory.new_id()
         yield {"type": "meta", "conversationId": cid, "prompt": self.prompt.ref}
         span = self.tracer.turn(user_id=user.user_id, conversation_id=cid, prompt_ref=self.prompt.ref, input=text)
@@ -78,7 +82,7 @@ class TurnRunner:
             deadline = (time.monotonic() + self.limits.wall_clock_s
                         if self.limits.wall_clock_s is not None else None)
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
-                              deadline=deadline, is_cancelled=is_cancelled)
+                              deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled)
             final: TurnState = {}
             async for mode, chunk in self._graph.astream(
                 {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
@@ -104,6 +108,9 @@ class TurnRunner:
         except TaskCancelled:
             outcome = {"level": "WARNING", "status_message": CANCELLED}
             done = {"type": "error", "code": CANCELLED}
+        except TaskAuthExpired:
+            outcome = {"level": "WARNING", "status_message": AUTH_EXPIRED}
+            done = {"type": "error", "code": AUTH_EXPIRED}
         except TaskLimitExceeded as e:
             outcome = {"level": "WARNING", "status_message": e.code}
             done = {"type": "error", "code": e.code}
