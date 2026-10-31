@@ -1,10 +1,10 @@
 # 长程任务实现计划（v1.1，已按 Codex 审阅修订）
 
-- 状态：v1.1；P-1 文档与 ADR 0013 已提交，M0 评测/故障底座进行中（§3、§10 的 D1–D3 在进入 M1/M2 前再确认，默认按 MVP 推荐值）
+- 状态：v1.2；P-1 文档、ADR 0013 与 M0 已合并；D1–D3 已确认（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)），进入 M1
 - 审阅：Codex（gpt-6.1-sol，read-only）2026-10-31，完整意见见 [Codex 审阅记录](long-horizon-plan-codex-review.md)
 - 基线：**origin/main `2c37967`**（2026-10-31 fetch，含 #33；`feature/agent-long-horizon` 已快进到该提交）
 - 当前工作区：分支 `feature/agent-long-horizon` @ `2c37967`，本地 `main` 已同步；除本计划/审阅文档外没有未提交的代码改动
-- 相关：[设计摘要](design.md)、[ADR 0002](../../docs/adr/0002-python-agent-service.md)、[ADR 0003](../../docs/adr/0003-typed-internal-api-mcp-external-only.md)、[ADR 0013](../../docs/adr/0013-long-horizon-mvp-in-process-tasks.md)、[agent/README.md](../../agent/README.md)
+- 相关：[设计摘要](design.md)、[ADR 0002](../../docs/adr/0002-python-agent-service.md)、[ADR 0003](../../docs/adr/0003-typed-internal-api-mcp-external-only.md)、[ADR 0013](../../docs/adr/0013-long-horizon-mvp-in-process-tasks.md)、[ADR 0014](../../docs/adr/0014-long-horizon-d1-d3-confirmed.md)、[agent/README.md](../../agent/README.md)
 
 ## 0. 结论与分档
 
@@ -55,9 +55,9 @@
 
 | 编号 | 决策 | 建议 | 说明 / 代价 |
 |---|---|---|---|
-| D1 | MVP 还是直接做 Full | **先 MVP**（已记录在 ADR 0013；进入 M1/M2 前维护者复核） | Full 的四个高风险点（身份、状态存储、迁移隔离、恢复协议）不适合和长任务功能一起上 |
-| D2 | 跨重启恢复的身份（B1） | MVP 不做；Full 由 **Java 签发任务级受限令牌**（绑定 user、task、只读、期限） | 不能把登录 JWT 写进 DB/checkpoint；重启后只有 `user_id` 无法调 Java |
-| D3 | 状态存储与迁移入口（B2） | Full 用**独立 Agent schema/库 + 独立迁移入口**；备选：`agent_*` 表放 `biz` 但明确由 Agent 服务拥有、jOOQ 排除 | 现有 `db/migration` 同时被运行时 Flyway 和 jOOQ codegen 的 Flyway 使用；直接加 `CREATE SCHEMA agent` 会污染 codegen 的库，且与 ADR 0007 的隔离承诺冲突 |
+| D1 | MVP 还是直接做 Full | **先 MVP**（已确认，见 [ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)） | Full 的四个高风险点（身份、状态存储、迁移隔离、恢复协议）不适合和长任务功能一起上 |
+| D2 | 跨重启恢复的身份（B1） | MVP 不做；Full 由 **Java 签发任务级受限令牌**（绑定 user、task、只读、期限）。已确认，见 [ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md) | 不能把登录 JWT 写进 DB/checkpoint；重启后只有 `user_id` 无法调 Java |
+| D3 | 状态存储与迁移入口（B2） | Full 用**独立 Agent schema/库 + 独立迁移入口**；备选：`agent_*` 表放 `biz` 但明确由 Agent 服务拥有、jOOQ 排除。已确认，M1/M2 不动存储，见 [ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md) | 现有 `db/migration` 同时被运行时 Flyway 和 jOOQ codegen 的 Flyway 使用；直接加 `CREATE SCHEMA agent` 会污染 codegen 的库，且与 ADR 0007 的隔离承诺冲突 |
 | D4 | checkpoint（D2 细节） | Full 用锁定版本的 `AsyncPostgresSaver`；单一迁移权威；每个连接设置 `search_path`；显式类型允许列表，禁止 pickle；删除会话时清理 thread | 运行角色不能建表；saver 自己维护 `checkpoint_migrations`；不要把 saver 的 DDL（含 `CREATE INDEX CONCURRENTLY`）塞进普通 Flyway 事务脚本 |
 | D5 | 恢复协议（B3） | Full 先写故障窗口表：原始输入、预算、deadline、version 先落库；每次外部调用有 attempt id；租约转移用递增 epoch，旧 epoch 不能再写状态/事件/checkpoint；最终消息幂等收尾 | 「接上 checkpoint」不等于「可安全恢复」；delta 已发出、usage 未落库、checkpoint 完成但任务未收尾都是窗口 |
 | D6 | 预算（B4） | **复用现有 `MonthlyBudget`**，不新造月度预算；增加任务级预算和 per-call 准入；Full 再把用户日 token/任务用量持久化 | 现有月度预算已覆盖全站人民币上限；只是文件持久化、单实例锁，多进程前要换共享存储 |
@@ -202,9 +202,9 @@ SSE 约定：
 
 ## 10. 待维护者确认
 
-1. **D1 范围**：P-1 与 M0 已按 MVP 默认值推进（约 17–23 人日，含 P-1；见 ADR 0013），进入 M1/M2 前复核；是否进入 Full（约 +21–31 人日，MVP+Full 总约 38–54 人日）在 D2–D5/D9 明确后另排。
-2. **D2 身份**：接受「MVP 不跨重启恢复」；Full 是否允许 Java 签发任务级令牌。
-3. **D3 存储**：独立 Agent schema/库，还是 `agent_*` 表放 `biz`；迁移入口归谁。
+1. **D1 范围**：已确认先 MVP（约 17–23 人日，含 P-1；[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)），进入 M1；是否进入 Full（约 +21–31 人日，MVP+Full 总约 38–54 人日）在 M3 验收和 D4/D5/D9 明确后另排。
+2. **D2 身份**：已确认「MVP 不跨重启恢复」、Full 由 Java 签发任务级受限令牌（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；令牌契约在 Full 前另做安全评审。
+3. **D3 存储**：已确认 Full 用独立 Agent schema/库 + 独立迁移入口（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；M1/M2 不动存储。
 4. **D4 checkpoint**：官方 saver 的表由谁建；是否接受 Flyway 规则例外。
 5. **D6 预算**：复用现有 `MonthlyBudget` 并只加任务级预算，还是把用户日额度也持久化（Full）。
 6. **D9**：同会话单活动任务、`Idempotency-Key`、任务列表接口是否进入 MVP。
