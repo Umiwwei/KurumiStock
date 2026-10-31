@@ -28,7 +28,11 @@ export JWT_SECRET=${JWT_SECRET:-$(python3 -c 'import secrets; print(secrets.toke
 export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+cleanup() {
+  # uv run 会再起一个子进程（uvicorn），连子进程一起结束并等它们退出，免得端口被残留的进程占着
+  for p in "${pids[@]}"; do pkill -TERM -P "$p" 2>/dev/null || true; kill "$p" 2>/dev/null || true; done
+  for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
+}
 trap cleanup EXIT
 
 wait_for() {  # wait_for <名称> <URL> <可以接受的 HTTP 状态>
