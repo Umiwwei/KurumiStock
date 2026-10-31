@@ -65,6 +65,7 @@ def test_delete_conversation(settings):
     with client(settings, reply("一"), reply("二")) as c:
         cid = events(c.post("/v1/chat", json={"message": "第一句"}, headers=auth()))[0][1]["conversationId"]
         assert c.delete(f"/v1/conversations/{cid}", headers=auth()).status_code == 204
+        assert c.delete(f"/v1/conversations/{'x' * 300}", headers=auth()).status_code == 422
         c.post("/v1/chat", json={"message": "再来", "conversationId": cid}, headers=auth())
         assert len(c.app.state.chat.model.calls[1][0]) == 2
 
