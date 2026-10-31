@@ -82,7 +82,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 - Databento 默认用 `ts_recv`（文件按它排序）；`--ts event` 改用交易所时间，但可能乱序，乱序时脚本会报错。`seq` 取 `publisher_id << 32 | sequence`，避免不同交易所的序号相撞。没有价格（`INT64_MAX`）或数量为 0 的记录会跳过，并在最后说明跳过了多少条。
 - 输入必须各自按时间排好序，否则报错并给出位置。转换速度约每秒 5 万行，Databento 全市场一天的数据要转十几分钟。
 
-参考数字：本机 PostgreSQL 16，`speed=0` 回放 200 万笔合成数据（500 只股票），写入稳定在每秒约 5 万笔；`speed=1` 时从成交时间到入库的 p99 延迟约 0.23 秒，主要来自 `flush-interval`。
+参考数字：本机 PostgreSQL 16，`speed=0` 回放 200 万笔合成数据（500 只股票），写入稳定在每秒约 5 万笔（加上 K 线聚合后约 3.5 万～4.5 万笔，见 ADR 0010）；`speed=1` 时从成交时间到入库的 p99 延迟约 0.23 秒，主要来自 `flush-interval`。
 
 ### Agent 服务
 
