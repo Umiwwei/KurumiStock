@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.controller;
 import com.xinwei.kurumistock.model.ProjectTodo;
 import com.xinwei.kurumistock.service.ProjectTodoService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -21,6 +22,7 @@ public class ProjectTodoController {
     }
 
     // 创建新的 ProjectTodo
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/create")
     public void createProjectTodo(@RequestBody ProjectTodo projectTodo) {
         projectTodoService.createProjectTodo(projectTodo);
@@ -33,12 +35,14 @@ public class ProjectTodoController {
     }
 
     // 更新 ProjectTodo
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/update")
     public void updateProjectTodo(@RequestBody ProjectTodo projectTodo) {
         projectTodoService.updateProjectTodo(projectTodo);
     }
 
     // 删除 ProjectTodo
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/delete/{id}")
     public void deleteProjectTodo(@PathVariable Long id) {
         projectTodoService.deleteProjectTodo(id);

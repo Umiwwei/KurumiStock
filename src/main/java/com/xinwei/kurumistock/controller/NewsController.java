@@ -7,6 +7,7 @@ import com.xinwei.kurumistock.model.News;
 import com.xinwei.kurumistock.model.Stock;
 import com.xinwei.kurumistock.service.NewsService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -116,6 +117,7 @@ public class NewsController {
     }
 
     // 批量更新推荐分数
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/batch-recommend-score")
     public boolean batchUpdateRecommendScore(
             @RequestParam List<Integer> newsIds,
@@ -125,6 +127,7 @@ public class NewsController {
     }
 
     // 软删除新闻
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/soft-delete/{newsId}")
     public boolean softDeleteNews(@PathVariable Integer newsId) {
         return newsService.softDeleteNews(newsId);
