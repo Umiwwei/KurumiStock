@@ -216,6 +216,9 @@ def generate(contract: Path = CONTRACT) -> str:
             f"    {op_id!r}: Operation({op_id!r}, {method!r}, {path!r}, {op.get('summary', '')!r}, "
             f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}),"
         )
+    # 模型按名字排序输出，前面的可能引用后面的（Watchlist → WatchlistItem）：显式重建，不依赖隐式重建
+    names = sorted(spec["components"]["schemas"])
+    out += ["", f"for _m in ({', '.join(names)},):", "    _m.model_rebuild()"]
     out += ["", "OPERATIONS: dict[str, Operation] = {", *entries, "}", ""]
     return "\n".join(out)
 
