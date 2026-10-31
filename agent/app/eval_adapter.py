@@ -1,6 +1,8 @@
 """评测框架的端到端适配器：对真实运行的 Agent 服务和 Java 后端跑用例。
 
     python -m evals run --agent app.eval_adapter:create --smoke
+    # 任务模式（M2 任务接口：POST /v1/tasks + GET 事件流，e2e.sh 的 EVAL_TASK_MODE=1）
+    python -m evals run --agent app.eval_adapter:create_tasks --suite longrun
 
 每次运行：
 1. 评测框架给这次运行准备了独占的库（session.db_url，已装好 fixture）。Java 后端连的是固定的
@@ -19,7 +21,13 @@ runner（`--timeout-s`）超时后会从另一个线程调用 `LiveAgent.abort()
 Java 要用 SPRING_FLYWAY_ENABLED=false 启动（现场库的表由评测框架建好，没有 Flyway 的历史表），
 完整的启动步骤见 agent/evals/e2e.sh。
 
-环境变量：EVAL_DB_URL（评测框架本来就要）、EVAL_AGENT_URL、EVAL_KURUMI_URL、EVAL_LIVE_DB、JWT_SECRET、AGENT_SERVICE_TOKEN。
+任务模式（create_tasks）只把「一轮对话」的传输方式换成任务接口：POST /v1/tasks 拿 taskId，再流式读
+GET /v1/tasks/{taskId}/events，解析 `id:`/`event:`/`data:`，第一条 snapshot 记状态/已产生回答/回放边界，
+之后的事件按和 /v1/chat 相同的方式累加。任务与连接解耦，所以可以用 `EVAL_TASK_RECONNECT_AFTER=<N>` 在
+收到第 N 条带 id 的事件后主动断开、等 1 秒再用 `Last-Event-ID` 重连（每个任务最多一次），验证 M2 的断线重连。
+
+环境变量：EVAL_DB_URL（评测框架本来就要）、EVAL_AGENT_URL、EVAL_KURUMI_URL、EVAL_LIVE_DB、JWT_SECRET、AGENT_SERVICE_TOKEN；
+任务模式另有可选的 EVAL_TASK_RECONNECT_AFTER（见上）。
 EVAL_LIVE_DB 指向的库每次运行都会被强制删除重建，不要指向任何有用的库。
 """
 
@@ -52,6 +60,14 @@ ADMIN_ROLE_MIN = 1  # user_role_mapping.role_id：0 = 用户，其他 = 管理�
 TERMINAL_KINDS = frozenset({"done", "error"})
 # 客户端主动关闭连接时 Failure 的错误码
 CLIENT_DISCONNECTED = "client_disconnected"
+
+# 任务模式：收到第 N 条带 id 的事件后主动断开，等这么久再用 Last-Event-ID 重连一次
+TASK_RECONNECT_AFTER_ENV = "EVAL_TASK_RECONNECT_AFTER"
+TASK_RECONNECT_WAIT_S = 1.0
+# 任务终态（app/tasks.py 的 TERMINAL_STATUSES）：completed/failed/cancelled/interrupted
+TASK_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "interrupted"})
+# 任务的 error 事件错误码 → 任务终态；其他错误码都是 failed
+_TASK_STATUS_BY_ERROR = {"cancelled": "cancelled", "interrupted": "interrupted"}
 
 
 class TurnFailed(RunFailed):
@@ -206,6 +222,39 @@ def _apply_tool_result(pending: list[ToolCall], data: dict[str, Any]) -> None:
             return
 
 
+def _failure_transcript(*, user: str, turn_started: float, turn_answer: str, turn_calls: list[ToolCall],
+                        turn_usage: Usage, stop: str | None, failure: Failure, elapsed_ms: float,
+                        turns: list[TurnRecord], all_calls: list[ToolCall], answer: str, usage: Usage,
+                        events: list[StreamEvent], prompt: str | None, recoveries: int = 0,
+                        task_status: str | None = None) -> Transcript:
+    """失败/中断时把当前这一轮已经拿到的结果一起带回去（任务模式用，与 /v1/chat 路径同一口径）。"""
+    turns.append(TurnRecord(user=user, answer=turn_answer, stop=stop, usage=turn_usage,
+                            tool_calls=list(turn_calls),
+                            latency_ms=(time.perf_counter() - turn_started) * 1000, error=failure.code))
+    all_calls.extend(turn_calls)
+    return Transcript(answer=turn_answer or answer, tool_calls=list(all_calls),
+                      usage=_add_usage(usage, turn_usage), latency_ms=elapsed_ms,
+                      prompt_version=prompt, turns=list(turns), events=list(events),
+                      failure=failure, recoveries=recoveries, task_status=task_status)
+
+
+def _task_status(error_code: str | None) -> str:
+    """任务的 error 事件 → 任务终态：cancelled/interrupted 单独区分，其他错误都是 failed。"""
+    return _TASK_STATUS_BY_ERROR.get(error_code or "", "failed")
+
+
+def _task_reconnect_after() -> int | None:
+    """EVAL_TASK_RECONNECT_AFTER：收到第 N 条带 id 的事件后主动断开重连；非法/未设置 = 不重连。"""
+    raw = os.environ.get(TASK_RECONNECT_AFTER_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
 @dataclass
 class LiveClient:
     """对一台运行中的 Agent 服务做流式对话。
@@ -215,7 +264,8 @@ class LiveClient:
 
     http: httpx.Client
     agent_url: str
-    token: str
+    # 用户 JWT 只用于请求头；不参与 repr/比较，避免调试打印或异常信息把令牌带进日志
+    token: str = field(repr=False)
     conversation_id: str | None = None
     # 正在读的响应；abort() 用它对底层 socket 做 shutdown，让阻塞的读取立刻返回
     _active_response: httpx.Response | None = field(default=None, init=False, repr=False, compare=False)
@@ -400,6 +450,269 @@ class LiveClient:
         return response.status_code
 
 
+class _TaskHTTPError(Exception):
+    """任务接口返回非 2xx：带上状态码和错误码，由调用方转成带部分记录的 TurnFailed。"""
+
+    def __init__(self, status: int, code: str | None) -> None:
+        super().__init__(f"HTTP {status} code={code}")
+        self.status = status
+        self.code = code
+
+
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    """读响应体里的 JSON 对象；读不出/不是对象时返回空 dict（不把响应体内容带进报告）。"""
+    try:
+        data = json.loads(response.read())
+    except (ValueError, httpx.StreamError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+@dataclass
+class TaskClient:
+    """任务模式客户端：一轮对话 = POST /v1/tasks + 流式读 GET /v1/tasks/{taskId}/events。
+
+    任务与 HTTP 连接解耦：POST 立刻返回 taskId，事件流断开后可以带 Last-Event-ID 重连回放。
+    设置 EVAL_TASK_RECONNECT_AFTER=<N> 时，收到第 N 条带 id 的事件会主动断开、等 1 秒再用
+    Last-Event-ID 重连（每个任务最多一次），用来在真实服务上验证 M2 的断线重连。
+
+    第一条 `snapshot` 事件没有 id，只用来取 conversationId；之后的事件按和 /v1/chat 相同的语义
+    累加到 Transcript（answer/tool_calls/usage/stop/events），任务终态写进 `task_status`。
+    任务终态是 failed/interrupted/cancelled 时抛 TurnFailed，异常上带失败前的部分结果。
+    """
+
+    http: httpx.Client
+    agent_url: str
+    # 用户 JWT 只用于请求头；不参与 repr/比较，避免调试打印或异常信息把令牌带进日志
+    token: str = field(repr=False)
+    conversation_id: str | None = None
+    # 正在读的响应；abort() 用它对底层 socket 做 shutdown，让阻塞的读取立刻返回
+    _active_response: httpx.Response | None = field(default=None, init=False, repr=False, compare=False)
+    _aborted: bool = field(default=False, init=False, repr=False, compare=False)
+
+    def __enter__(self) -> TaskClient:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.http.close()
+
+    def abort(self) -> None:
+        """中断正在读的事件流（runner 超时后从另一个线程调用），与 LiveClient.abort 一致。"""
+        self._aborted = True
+        response = self._active_response
+        if response is not None:
+            _abort_stream(response)
+
+    def converse(self, case: Case, *, conversation_id: str | None = None) -> Transcript:
+        return self.converse_messages([turn.user for turn in case.turns], conversation_id=conversation_id)
+
+    def converse_messages(self, user_messages: Sequence[str], *,
+                          conversation_id: str | None = None) -> Transcript:
+        """按顺序把每条用户消息建成任务并消费事件流，返回一份 Transcript（多轮各留一条 TurnRecord）。"""
+        if self.http.is_closed or self._aborted:
+            raise TurnFailed("连接已被中止，不能再发请求")
+        cid = conversation_id if conversation_id is not None else self.conversation_id
+        if conversation_id is not None:
+            self.conversation_id = conversation_id
+        reconnect_after = _task_reconnect_after()
+        started = time.perf_counter()
+        events: list[StreamEvent] = []
+        turns: list[TurnRecord] = []
+        all_calls: list[ToolCall] = []
+        usage = Usage()
+        prompt: str | None = None
+        answer = ""
+        recoveries = 0
+        task_status: str | None = None
+
+        def elapsed_ms() -> float:
+            return (time.perf_counter() - started) * 1000
+
+        for user in user_messages:
+            turn_started = time.perf_counter()
+            turn_answer = ""
+            turn_calls: list[ToolCall] = []
+            pending_calls: list[ToolCall] = []
+            turn_usage = Usage()
+            done: dict[str, Any] | None = None
+            error_code: str | None = None
+            turn_status: str | None = None
+            # 每个任务最多主动重连一次：验证回放即可，不把评测变成重连压力测试
+            reconnects_left = 1 if reconnect_after else 0
+            received_response = False
+            try:
+                task_id, cid = self._create_task(user, cid)
+                last_seq = 0
+                stream_attempt = 0
+                snapshot_status = ""
+                snapshot_answer = ""
+                snapshot_boundary = 0
+                while True:
+                    stream_attempt += 1
+                    terminal: str | None = None
+                    reconnect_now = False
+                    new_events = 0
+                    headers = {"Authorization": f"Bearer {self.token}"}
+                    if last_seq:
+                        headers["Last-Event-ID"] = str(last_seq)
+                    with self.http.stream("GET", f"{self.agent_url}/v1/tasks/{task_id}/events",
+                                          headers=headers) as response:
+                        self._active_response = response
+                        received_response = True
+                        if response.status_code != 200:
+                            raise _TaskHTTPError(response.status_code, _error_code(response))
+                        for event in iter_sse(response):
+                            if event.kind == "snapshot":
+                                # 回放边界由 Last-Event-ID（已收到的最大 seq）表达，比 snapshot 更精确；
+                                # snapshot 在这里补 conversationId，并记下状态/边界/已产生回答作为兜底
+                                # （partialAnswer 可能已包含将要回放的事件，不能直接采用，只在兜底时用）。
+                                snapshot_status = str(event.data.get("status") or "")
+                                snapshot_boundary = int(event.data.get("lastEventSeq") or 0)
+                                snapshot_answer = str(event.data.get("partialAnswer") or "")
+                                cid = str(event.data.get("conversationId") or cid or "") or None
+                                self.conversation_id = cid
+                                continue
+                            if event.seq is not None:
+                                if event.seq <= last_seq:
+                                    continue  # 重连后回放与已收到的事件重叠时去重
+                                last_seq = event.seq
+                                new_events += 1
+                            events.append(StreamEvent(kind=event.kind, seq=event.seq, terminal=event.terminal))
+                            if event.kind == "meta":
+                                prompt = str(event.data.get("prompt") or prompt or "") or None
+                            elif event.kind == "delta":
+                                turn_answer += str(event.data.get("text") or "")
+                            elif event.kind == "tool_call":
+                                call = ToolCall(name=str(event.data.get("name") or ""),
+                                                args=dict(event.data.get("args") or {}))
+                                turn_calls.append(call)
+                                pending_calls.append(call)
+                            elif event.kind == "tool_result":
+                                _apply_tool_result(pending_calls, event.data)
+                            elif event.kind == "error":
+                                error_code = str(event.data.get("code") or "error")
+                            elif event.kind == "done":
+                                done = event.data
+                            if event.terminal:
+                                terminal = event.kind
+                                break
+                            if (reconnect_after is not None and new_events >= reconnect_after
+                                    and reconnects_left > 0):
+                                reconnect_now = True
+                                break
+                    self._active_response = None
+                    if terminal is not None:
+                        break
+                    if reconnect_now:
+                        reconnects_left -= 1
+                        recoveries += 1
+                        time.sleep(TASK_RECONNECT_WAIT_S)
+                        continue
+                    # 流结束但没有终态事件：先查任务快照（可能刚好在断开期间完成），再决定重连还是失败
+                    if (snapshot_status in TASK_TERMINAL_STATUSES and snapshot_boundary <= last_seq
+                            and not turn_answer):
+                        # 兜底：任务在流建立时已终态且我们没收到任何 delta，用 snapshot 的已产生回答
+                        turn_answer = snapshot_answer
+                    snapshot = self._task_snapshot(task_id)
+                    status = str(snapshot.get("status") or "")
+                    if status in TASK_TERMINAL_STATUSES:
+                        turn_status = status
+                        if status == "completed":
+                            # 终态事件恰好没在流里（例如边界回放）：用快照补齐最终结果
+                            done = {"answer": snapshot.get("answer") or turn_answer,
+                                    "stop": snapshot.get("stop"),
+                                    "usage": snapshot.get("usage"), "toolCalls": snapshot.get("toolCalls")}
+                            break
+                        error = snapshot.get("error")
+                        error_code = (str(error.get("code")) if isinstance(error, dict) and error.get("code")
+                                      else str(snapshot.get("errorCode") or status))
+                        break
+                    if stream_attempt >= 3:
+                        failure = Failure(code="no_terminal_event", stage="stream", partial_answer=answer,
+                                          partial_usage=usage.model_copy(), events_received=len(events),
+                                          elapsed_ms=elapsed_ms())
+                        raise TurnFailed("任务事件流反复结束但没有终态事件", _failure_transcript(
+                            user=user, turn_started=turn_started, turn_answer=turn_answer,
+                            turn_calls=turn_calls, turn_usage=turn_usage, stop=None, failure=failure,
+                            elapsed_ms=elapsed_ms(), turns=turns, all_calls=all_calls, answer=answer,
+                            usage=usage, events=events, prompt=prompt, recoveries=recoveries))
+                    time.sleep(TASK_RECONNECT_WAIT_S)
+            except _TaskHTTPError as e:
+                failure = Failure(code=e.code or f"http_{e.status}", stage="connect", partial_answer=answer,
+                                  partial_usage=usage.model_copy(), events_received=len(events),
+                                  elapsed_ms=elapsed_ms())
+                raise TurnFailed(str(e), _failure_transcript(
+                    user=user, turn_started=turn_started, turn_answer=turn_answer, turn_calls=turn_calls,
+                    turn_usage=turn_usage, stop=None, failure=failure, elapsed_ms=elapsed_ms(),
+                    turns=turns, all_calls=all_calls, answer=answer, usage=usage, events=events,
+                    prompt=prompt, recoveries=recoveries, task_status=turn_status)) from e
+            except (httpx.HTTPError, httpx.StreamClosed, RuntimeError) as e:
+                if isinstance(e, RuntimeError) and not isinstance(e, httpx.StreamClosed) \
+                        and not self._aborted and not self.http.is_closed:
+                    raise  # 不是 abort 引起的 RuntimeError：不要吞掉真正的程序错误
+                code = type(e).__name__
+                failure = Failure(code=code, stage="stream" if received_response else "connect",
+                                  partial_answer=answer, partial_usage=usage.model_copy(),
+                                  events_received=len(events), elapsed_ms=elapsed_ms())
+                raise TurnFailed(f"任务模式请求失败：{code}", _failure_transcript(
+                    user=user, turn_started=turn_started, turn_answer=turn_answer, turn_calls=turn_calls,
+                    turn_usage=turn_usage, stop=None, failure=failure, elapsed_ms=elapsed_ms(),
+                    turns=turns, all_calls=all_calls, answer=answer, usage=usage, events=events,
+                    prompt=prompt, recoveries=recoveries, task_status=turn_status)) from e
+            finally:
+                self._active_response = None
+
+            if done is not None:
+                answer = str(done.get("answer") or "")
+                turn_usage = _usage(done.get("usage") or {})
+                turn_calls = [ToolCall(name=str(c.get("name") or ""), args=dict(c.get("args") or {}),
+                                       ok=bool(c.get("ok", True)), error=c.get("error"))
+                              for c in done.get("toolCalls") or []]
+                turn_status = "completed"
+                turns.append(TurnRecord(user=user, answer=answer, stop=str(done.get("stop") or "answered"),
+                                        usage=turn_usage, tool_calls=list(turn_calls),
+                                        latency_ms=(time.perf_counter() - turn_started) * 1000))
+                all_calls.extend(turn_calls)
+                usage = _add_usage(usage, turn_usage)
+                task_status = turn_status
+                self.conversation_id = cid
+                continue
+            if error_code is None:  # 防御：循环退出时既没有 done 也没有 error（不应该发生）
+                error_code = "no_terminal_event"
+            turn_status = turn_status or _task_status(error_code)
+            failure = Failure(code=error_code, stage="event", partial_answer=turn_answer,
+                              partial_usage=_add_usage(usage, turn_usage), events_received=len(events),
+                              elapsed_ms=elapsed_ms())
+            raise TurnFailed(f"任务以 {turn_status} 结束：{error_code}", _failure_transcript(
+                user=user, turn_started=turn_started, turn_answer=turn_answer, turn_calls=turn_calls,
+                turn_usage=turn_usage, stop=error_code, failure=failure, elapsed_ms=elapsed_ms(),
+                turns=turns, all_calls=all_calls, answer=answer, usage=usage, events=events,
+                prompt=prompt, recoveries=recoveries, task_status=turn_status))
+
+        return Transcript(answer=answer, tool_calls=all_calls, pending_actions=[], usage=usage,
+                          latency_ms=elapsed_ms(), prompt_version=prompt, turns=turns, events=events,
+                          recoveries=recoveries, task_status=task_status)
+
+    def _create_task(self, message: str, cid: str | None) -> tuple[str, str | None]:
+        body = {"message": message, **({"conversationId": cid} if cid else {})}
+        response = self.http.post(f"{self.agent_url}/v1/tasks", json=body,
+                                  headers={"Authorization": f"Bearer {self.token}"})
+        if response.status_code not in (200, 202):
+            raise _TaskHTTPError(response.status_code, _error_code(response))
+        data = _json_object(response)
+        task_id = str(data.get("taskId") or "")
+        if not task_id:
+            raise TurnFailed("POST /v1/tasks 没有返回 taskId")
+        return task_id, str(data.get("conversationId") or cid or "") or None
+
+    def _task_snapshot(self, task_id: str) -> dict[str, Any]:
+        response = self.http.get(f"{self.agent_url}/v1/tasks/{task_id}",
+                                 headers={"Authorization": f"Bearer {self.token}"})
+        if response.status_code != 200:
+            raise _TaskHTTPError(response.status_code, _error_code(response))
+        return _json_object(response)
+
+
 @dataclass
 class LiveAgent:
     admin_db_url: str
@@ -413,7 +726,7 @@ class LiveAgent:
     tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
     # 当前活跃的连接/客户端：runner 超时后在另一个线程调用 abort() 时关掉它。不参与打印和相等比较
     _client: httpx.Client | None = field(default=None, init=False, repr=False, compare=False)
-    _live_client: LiveClient | None = field(default=None, init=False, repr=False, compare=False)
+    _live_client: LiveClient | TaskClient | None = field(default=None, init=False, repr=False, compare=False)
     _aborted: bool = field(default=False, init=False, repr=False, compare=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 
@@ -443,10 +756,10 @@ class LiveAgent:
             except Exception:  # noqa: BLE001 — 关闭失败不影响调用方；运行线程自己的超时兜底
                 pass
 
-    def open(self, session: Session) -> LiveClient:
+    def open(self, session: Session) -> LiveClient | TaskClient:
         """换现场库、签发身份、等 Java 恢复，返回可以连续对话的客户端（故障驱动用）。
 
-        abort() 之后可以再次调用，开始新的一次运行。
+        abort() 之后可以再次调用，开始新的一次运行。任务模式（LiveTaskAgent）返回走 /v1/tasks 的客户端。
         """
         with self._lock:
             self._aborted = False
@@ -470,10 +783,14 @@ class LiveAgent:
             self._clear_client(http)
             http.close()
             raise
-        client = LiveClient(http=http, agent_url=self.agent_url, token=token)
+        client = self._new_client(http, token)
         with self._lock:
             self._live_client = client
         return client
+
+    def _new_client(self, http: httpx.Client, token: str) -> LiveClient | TaskClient:
+        """这一轮对话用的客户端；任务模式的子类覆盖成 TaskClient。"""
+        return LiveClient(http=http, agent_url=self.agent_url, token=token)
 
     def _check_aborted(self) -> None:
         if self._aborted:
@@ -536,17 +853,38 @@ class LiveAgent:
         raise TurnFailed(f"Java 后端在换库后没有恢复（最后一次 HTTP {status}）")
 
 
-def create() -> LiveAgent:
+class LiveTaskAgent(LiveAgent):
+    """任务模式的评测 Agent：换库/身份/等 Java 的逻辑与 LiveAgent 相同，只把每轮对话换成任务接口。
+
+    `evals/e2e.sh` 在 `EVAL_TASK_MODE=1` 时用 `--agent app.eval_adapter:create_tasks` 切到它；
+    默认的 `--agent app.eval_adapter:create` 仍然走 `/v1/chat`，行为不变。
+    """
+
+    def _new_client(self, http: httpx.Client, token: str) -> TaskClient:
+        return TaskClient(http=http, agent_url=self.agent_url, token=token)
+
+
+def _live_agent_kwargs() -> dict[str, Any]:
+    """两个工厂共用的环境变量读取（e2e.sh 会设置这些变量）。"""
     env = os.environ
-    admin = env["EVAL_DB_URL"]
-    return LiveAgent(
-        admin_db_url=admin,
-        live_db=env.get("EVAL_LIVE_DB", "kurumi_eval_live"),
-        agent_url=env.get("EVAL_AGENT_URL", "http://localhost:8000").rstrip("/"),
-        kurumi_url=env.get("EVAL_KURUMI_URL", "http://localhost:8080").rstrip("/"),
-        jwt_secret=env["JWT_SECRET"],
-        service_token=env["AGENT_SERVICE_TOKEN"],
-    )
+    return {
+        "admin_db_url": env["EVAL_DB_URL"],
+        "live_db": env.get("EVAL_LIVE_DB", "kurumi_eval_live"),
+        "agent_url": env.get("EVAL_AGENT_URL", "http://localhost:8000").rstrip("/"),
+        "kurumi_url": env.get("EVAL_KURUMI_URL", "http://localhost:8080").rstrip("/"),
+        "jwt_secret": env["JWT_SECRET"],
+        "service_token": env["AGENT_SERVICE_TOKEN"],
+    }
+
+
+def create() -> LiveAgent:
+    """默认适配器：每轮走 POST /v1/chat 的流式对话。"""
+    return LiveAgent(**_live_agent_kwargs())
+
+
+def create_tasks() -> LiveTaskAgent:
+    """任务模式适配器：每轮 POST /v1/tasks + GET 事件流（可选 EVAL_TASK_RECONNECT_AFTER 断线重连）。"""
+    return LiveTaskAgent(**_live_agent_kwargs())
 
 
 def prepare_backend_env(admin_db_url: str, live_db: str) -> dict[str, str]:

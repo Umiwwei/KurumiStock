@@ -30,28 +30,36 @@
 |---|---|---|---|
 | P0 底座 | 删前端模型调用；JWT + bcrypt；Spring Boot 4.1；PostgreSQL + Flyway；Mapper 集成测试；Langfuse；评测框架与冷启动用例 | 评测框架在 CI 跑通；认证改造上线 | ✅ 完成（[#5](https://github.com/Umiwwei/KurumiStock/pull/5)） |
 | P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 功能完成（[#13](https://github.com/Umiwwei/KurumiStock/pull/13)、[#15](https://github.com/Umiwwei/KurumiStock/pull/15)、[#21](https://github.com/Umiwwei/KurumiStock/pull/21)、[#22](https://github.com/Umiwwei/KurumiStock/pull/22)、[#23](https://github.com/Umiwwei/KurumiStock/pull/23) 和全站月度预算）。退出条件：冒烟用例里能在只读 Agent 上运行的 12 条（含 7 条红队）在真实服务上全部 3/3 通过，3 条写操作用例到 P4 才能运行；CI 门禁已写进 `ci.yml`，但要等 GitHub Actions 恢复、并配置 Actions secret `DEEPSEEK_API_KEY` 后才真正生效，在此之前按 AGENTS.md 在本地跑 |
-| P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话并发被拒绝；M3 验收：MVP 目标全部满足，事件契约有协议测试；Full 待 D4/D5/D6/D9 决策 | M0 代码完成（评测/故障底座；真实服务 e2e 待验证）；D1–D3 已确认（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；M1-A 限额/预算（#38）、M1-B 纯文本续写（#39）、M1-C 工具结果压缩（#40）已完成，M1 验收通过（真实 Key 长任务用例 1/1，估算约 ¥0.006；续写/预算耗尽仍由 FakeModel 用例覆盖，见[计划](long-horizon-plan.md)）。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md) |
+| P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测、任务级观测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收全部满足：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话 409、JWT 过期 `auth_expired`、优雅退出 `interrupted`、`/v1/chat` 行为不变；M3 验收：长程用例（3 条，真实 Key 任务模式跑通）、e2e 任务模式、观测与文档完成 | **MVP 已完成**：M1-A 限额/预算（#38）、M1-B 纯文本续写（#39）、M1-C 工具结果压缩（#40）、M2-A `TurnRunner`（#44）、M2-B 任务 API（#46）、M2-C 前端任务接入（#47）已合并；M3-1 任务级 trace 与 M3-2 长程用例/e2e 任务模式/文档在本分支完成。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md) |
 | P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | |
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | |
 
-## 长程任务（MVP，进行中）
+## 长程任务（MVP，已实现）
 
-目标是让长任务（多步分析、长报告）不再依赖单个 HTTP 连接：断线后能在进程存活期内重连、能取消，
-同时把成本和并发控制在可验证的范围内。**M1-A/B/C 已实现进程内的任务级限额、预算、纯文本续写和工具结果压缩；
-M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通，真实服务 e2e 待验证）；M2 起加进程内任务与事件接口。**
-范围、阶段和待决策项见[长程任务实现计划](long-horizon-plan.md)，边界决策见
-[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md)。
+长任务不再依赖单个 HTTP 连接：`POST /v1/tasks` 创建进程内后台任务，客户端用
+`GET /v1/tasks/{taskId}/events` 消费事件流，断开后可以在进程存活期内用 `Last-Event-ID`（或 `after`）重连回放，
+也可以取消、查询和通过任务列表重新发现。范围、阶段和待决策项见[计划](long-horizon-plan.md)，边界决策见
+[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md)；接口与字段见 [agent/README.md](../../agent/README.md#任务接口m2)。
 
-- **MVP 不落库、不引入 checkpointer、不改表结构**：任务状态在进程内存里；重启后运行中的任务标为
-  `interrupted`（明确失败），不自动恢复。
-- **身份不持久化**：任务期间只在内存里持有本次请求的 JWT；Full 阶段若要跨重启恢复，由 Java 签发
-  绑定 user/task/只读/期限的任务级受限令牌，绝不持久化登录 JWT。
-- **取消只承诺本地停止**：取消协程、关闭上游流、不再发起新调用；上游已开始的模型调用是否计费不保证。
-- **预算复用**现有 `MonthlyBudget`（`agent/app/budget.py`），只增加任务级预算和 per-call 准入，不新建月度预算。
-- **先有评测与故障底座（M0）**：`evals` 增加 `longrun` suite、任务状态/恢复次数/事件一致性/失败用量断言；
-  runner 支持超时和分 suite 门禁；`eval_adapter` 改成真正的流式读取，支持断开、会话级重连、取消；
-  故障场景用 FakeModel + 真实 PostgreSQL，不断言模型质量，只断言运行时行为。质量用例与故障用例分开报告。
+- **生命周期**：`queued`（等并发名额）→ `running` → `completed` / `failed` / `cancelled` / `interrupted`。
+  同一会话同时只允许一个活动任务（409 `conversation_busy`），每用户活动任务数有上限（429 `task_limit_exceeded`），
+  `Idempotency-Key` 按 `(user_id, 接口)` 去重（同 key 不同请求 409 `idempotency_conflict`）。任务总开关
+  `AGENT_TASKS_ENABLED` 默认 `false`，关闭时 `/v1/tasks*` 一律 404 `tasks_disabled`。
+- **事件**：注册表给每条事件分配严格递增的 `seq`，SSE 每条实时/回放事件带 `id: <seq>`；第一条 `snapshot` 带
+  `lastEventSeq` 作为精确回放边界；事件类型 `progress`/`meta`/`delta`/`tool_call`/`tool_result`/`done`/`error`；
+  空闲发 `: ping` 心跳；终态事件（`done`/`error`）一定最后一条。
+- **取消**：`DELETE /v1/tasks/{id}` 只承诺**本地** 2 秒内停止——取消 worker、关闭上游流、模型/工具边界不再发起新调用；
+  上游已开始的模型调用是否停止、是否计费不由 Agent 保证。
+- **身份**：运行期间只在内存里持有本次请求的 JWT（不落盘、不进日志/trace/snapshot/响应），终态或取消后立即丢弃；
+  任务 deadline 不超过 JWT 剩余有效期，过期后以 `failed` + `errorCode=auth_expired` 结束，不重试。
+- **MVP 边界**：不落库、不引入 checkpointer、不改表结构；任务状态在进程内注册表，单实例；进程重启后不恢复
+  （优雅退出时 running/queued 标 `interrupted` 并通知已连接客户端）。`/v1/chat` 的同步语义（断开即取消）不变。
+- **观测（M3-1）**：每个任务一个 Langfuse `agent_task` trace（session=会话），记录排队/执行时长、取消延迟、
+  token/费用、工具调用数和失败原因；`failed` 标 ERROR、`cancelled`/`interrupted` 标 WARNING。字段与已知边界见
+  [agent/README.md](../../agent/README.md#任务观测m3-1)。
+- **评测**：`longrun` suite 3 条真实 Key 用例（`evals/cases/longrun/`）；`evals/e2e.sh` 支持 `EVAL_TASK_MODE=1`
+  走任务模式，`EVAL_TASK_RECONNECT_AFTER` 可在真实服务上验证断线重连；故障场景（断线/取消/预算）继续用 FakeModel + 真实 PG。
 
 ## 写操作的保护（P4）
 
@@ -68,6 +76,7 @@ M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通
 | 每用户每日 token | 普通用户 200k，管理员 1M |
 | 每用户请求频率 | 10 次/分钟，超出返回 429 |
 | 单轮/任务上限 | 8 次工具调用、单次响应 4k 输出 token（`AGENT_*` 可配置）；整轮输出默认 4k，超过单次响应上限时 `finish_reason=length` 的纯文本自动续写（最多 16 轮）；输出被截断时 `done.stop = output_limit`（含续写兜底/无新内容/工具调用截断）；任务级 token/墙钟预算默认不设 |
+| 任务并发 | 同时最多 4 个任务 worker（`AGENT_TASK_CONCURRENCY`），超出的任务排队（`queued`）；每用户同时 queued/running 上限 2（`AGENT_TASK_MAX_PER_USER`）；每用户任务事件 SSE 连接上限 5（`AGENT_TASK_SSE_MAX_PER_USER`） |
 | 工具结果上限 | 默认不限制（保持 P1）；配置后按字段做有界投影（对象键保留、列表只留前若干条、长文本截短），不是硬截断 JSON，`tool_call`/`tool_result` 配对不变 |
 | 模型故障 | 重试一次后熔断 60 秒 |
 

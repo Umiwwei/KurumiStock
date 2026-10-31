@@ -107,6 +107,36 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 > `conversationId` 上仍可能同时有一个同步轮次和一个后台任务在跑，两者共用同一个会话记忆。前端在任务模式下
 > 只走任务接口，不会触发；直接调 API 的客户端应避免这种组合。按会话调度（chat 与 task 互斥）留给 Full 阶段。
 
+### 任务观测（M3-1）
+
+配了 Langfuse（见「链路追踪」）后，每个后台任务（`/v1/tasks`）一个 trace：`app/tracing.py` 的 `Tracer.task()`
+创建名为 `agent_task`、类型 `agent` 的 observation，`input` 是用户消息，metadata 只放 `taskId`；
+`user_id` / `session_id` 用 Langfuse 原生字段（session = `conversationId`）。任务进入终态时在
+`app/tasks.py` 的 `_finish` 里结束 span，`span.end` 的 metadata 固定 12 个键：
+
+| 指标 | 说明 |
+|---|---|
+| `taskId` / `status` / `stop` / `errorCode` | 任务 id、终态（`completed`/`failed`/`cancelled`/`interrupted`）、`done.stop`、错误码 |
+| `toolCalls` | 工具调用次数 |
+| `queueMs` / `runMs` | 排队时长（created→started）与执行时长（started→finished）；排队阶段就终态时 `queueMs` 用 created→finished、`runMs=0` |
+| `cancelLatencyMs` | 用户 `DELETE` 取消到终态的延迟；没有取消（含 shutdown 的 `interrupted`）为 `null` |
+| `inputTokens` / `outputTokens` / `cachedTokens` | 任务用量 |
+| `costCny` | 按 `MODEL_PRICE_*` 估算的费用（字符串，元）；没有注入 `Prices` 时为 `null` |
+
+`output` 是最终/部分回答（最多 2000 字符）；`failed` 的任务 `level=ERROR` 且 `status_message` 是错误码，
+`cancelled`/`interrupted` 用 `WARNING`。追踪是辅助功能：Langfuse 出错只降级为 no-op，不影响任务执行。
+
+**已知边界（M3-1）**：
+
+1. `failed`/`cancelled`/`interrupted` 任务的 token/费用会低估为 0：用量只在 runner 的 `done` 事件回传，
+   `error` 事件不带 usage；真实花费仍由全站月度预算逐次记账（`AGENT_STATE_DIR/budget.json`），不受影响。
+2. 每个任务在 Langfuse 里是 `agent_task` + runner 的 `chat_turn` 两个 root observation（同一 user/session），
+   父子关联需要把父上下文传进 `TurnRunner`，留到 Full/后续。
+3. `cancelLatencyMs` 只在用户 `DELETE` 取消时记录；shutdown 的 `interrupted` 为 `null`。
+
+这个任务 trace 与 SSE 的 `progress` 事件是两条独立的观测路径：`progress.usedTokens` 在 M2 固定为 0，
+真实 token/费用看 Langfuse；接口层仍以 SSE 事件为准。
+
 ### 配额与降级
 
 `app/quota.py`，数值见 [design.md](../docs/agent/design.md#配额与降级p1)：
@@ -164,6 +194,7 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 
 配了 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 才启用（部署见 `deploy/langfuse/`）。每轮对话一个 trace，
 模型调用记为 generation，工具调用记为 tool，都带「名称@版本」。用户和会话分别写入 Langfuse 原生的 `user_id` / `session_id` 字段，不放在 metadata 中。每个 observation 都带这两个字段，方便按用户统计用量和按会话筛选。工具结果不写进追踪。
+后台任务另有每任务一个 `agent_task` trace，指标与已知边界见「任务观测（M3-1）」。
 
 环境变量见 [docs/development.md](../docs/development.md#agent-服务)。
 
@@ -261,6 +292,8 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 ```
 
 `longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
+现有 3 条（`evals/cases/longrun/`，真实 Key 跑、不在 `--smoke` 里）：`portfolio-review-001`（持仓复盘：浮盈合计 + 平安银行 5 日走势）、
+`portfolio-news-review-001`（持仓 + 走势 + 新闻的多步分析）、`position-report-001`（持仓风险/集中度分析，断言平安银行市值占比 43.58%±0.5 个百分点）。
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
@@ -320,8 +353,27 @@ evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m eval
 ```
 
 每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live_<Java 端口>`，会被强制删除重建）换成这次运行独占的库，
-按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
+按 fixture 用户签发 JWT，然后（默认）通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
 Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
+
+**任务模式（M2 任务接口，M3-2 起）**：把 `EVAL_TASK_MODE=1` 传给脚本，Agent 进程会带
+`AGENT_TASKS_ENABLED=true` 启动，适配器换成 `app.eval_adapter:create_tasks`——每轮 `POST /v1/tasks` 建任务，
+再流式读 `GET /v1/tasks/{taskId}/events`，把第一条 `snapshot` 和之后带 `id` 的事件累加成 `Transcript`
+（`task_status`、事件的 `seq`、`recoveries` 都有值）。可选 `EVAL_TASK_RECONNECT_AFTER=<N>`：**本次连接内**
+收到第 N 条带 id 的事件后主动断开、等 1 秒用 `Last-Event-ID` 重连；每个任务最多主动重连一次，用来在真实
+服务上验证 M2 的断线重连。不设 `EVAL_TASK_MODE` 时行为与原来完全一致（`/v1/chat` 路径不变）。
+
+```bash
+cd agent
+export EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres
+export DEEPSEEK_API_KEY=...
+# 任务模式跑长程用例（3 个任务，带断线重连验证；会产生真实费用）
+EVAL_TASK_MODE=1 EVAL_TASK_RECONNECT_AFTER=5 \
+  evals/e2e.sh --suite longrun --require-suite longrun --out report-task.json
+```
+
+实测（2026-11-01，`deepseek-flash`）：任务模式 longrun **3/3 通过**，输入 14773 / 输出 2473 / 缓存命中 12288 token，
+估算约 **¥0.019**；3 个任务各发生一次主动断线重连（每个 taskId 两次事件流请求），回放只补缺失事件、没有重复。
 
 `python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到 Agent 对象，对每个用例的每次运行调用
 `agent.run(case, session) -> Transcript`。`session.db_url` 是这次运行独占的数据库（已装好 fixture），
