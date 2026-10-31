@@ -1,9 +1,9 @@
 name: CI
 
+# GitHub Actions 暂停使用：只保留手动触发。检查步骤照旧写在这里，作为本地验证的依据（见 AGENTS.md）。
+# 恢复自动运行时，把下面换回 push（main）和 pull_request。
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

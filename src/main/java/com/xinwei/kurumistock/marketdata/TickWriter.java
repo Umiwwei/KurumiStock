@@ -1,0 +1,121 @@
+package com.xinwei.kurumistock.marketdata;
+
+import org.postgresql.PGConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.TreeSet;
+
+/**
+ * 批量写入逐笔成交，并在同一事务里更新 latest_quote。
+ * <p>
+ * 先 COPY 进会话级临时表，再 {@code INSERT … ON CONFLICT DO NOTHING} 写入 market_tick：
+ * 直接 COPY 进 market_tick 的话，一条重复就会让整批失败。所以同一批数据重试多少次都只写入一次。
+ * 缺少的日分区在写入前创建。
+ */
+@Component
+public class TickWriter {
+
+    /** 写入结果：inserted 小于 received 的部分是已经存在的重复成交。 */
+    public record Result(int received, int inserted) {
+        public int duplicates() {
+            return received - inserted;
+        }
+    }
+
+    private static final String CREATE_STAGE = """
+            CREATE TEMP TABLE IF NOT EXISTS market_tick_stage (
+                symbol VARCHAR(32), ts TIMESTAMPTZ, seq BIGINT,
+                price NUMERIC(20, 8), size NUMERIC(24, 8), side CHAR(1))""";
+    private static final String COPY_STAGE =
+            "COPY market_tick_stage (symbol, ts, seq, price, size, side) FROM STDIN (FORMAT csv)";
+    private static final String INSERT_TICKS = """
+            INSERT INTO market_tick (symbol, ts, seq, price, size, side, source)
+            SELECT symbol, ts, seq, price, size, side, ? FROM market_tick_stage
+            ON CONFLICT DO NOTHING""";
+    // 从 market_tick 取，不直接用暂存表：同一 (symbol, ts, seq) 在一批里出现多次且价格不同时，
+    // market_tick 只留下其中一行，latest_quote 必须和它一致。本批的 ts 范围作为参数传入，让查询只扫涉及的日分区
+    private static final String UPSERT_LATEST = """
+            INSERT INTO latest_quote (symbol, ts, seq, price, size, source)
+            SELECT DISTINCT ON (t.symbol) t.symbol, t.ts, t.seq, t.price, t.size, t.source
+            FROM market_tick t JOIN market_tick_stage s ON (t.symbol, t.ts, t.seq) = (s.symbol, s.ts, s.seq)
+            WHERE t.ts >= ? AND t.ts <= ?
+            ORDER BY t.symbol, t.ts DESC, t.seq DESC
+            ON CONFLICT (symbol) DO UPDATE
+                SET ts = EXCLUDED.ts, seq = EXCLUDED.seq, price = EXCLUDED.price, size = EXCLUDED.size,
+                    source = EXCLUDED.source, update_time = now()
+                WHERE (latest_quote.ts, latest_quote.seq) < (EXCLUDED.ts, EXCLUDED.seq)""";
+
+    private final DataSource dataSource;
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
+
+    public TickWriter(DataSource dataSource, JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
+        this.dataSource = dataSource;
+        this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(transactionManager);
+    }
+
+    /** 写入一批成交；已经在事务里时加入当前事务。 */
+    public Result write(List<Tick> ticks, String source) {
+        if (ticks.isEmpty()) {
+            return new Result(0, 0);
+        }
+        return tx.execute(status -> {
+            ensurePartitions(ticks);
+            jdbc.execute(CREATE_STAGE);
+            jdbc.execute("TRUNCATE market_tick_stage");
+            copy(ticks);
+            int inserted = jdbc.update(INSERT_TICKS, source);
+            // 边界取暂存表里实际存下的值：Instant 可以带纳秒，TIMESTAMPTZ 只到微秒，用 Java 侧的值可能漏掉最早一笔
+            var range = jdbc.queryForMap("SELECT min(ts) AS lo, max(ts) AS hi FROM market_tick_stage");
+            jdbc.update(UPSERT_LATEST, range.get("lo"), range.get("hi"));
+            return new Result(ticks.size(), inserted);
+        });
+    }
+
+    private void ensurePartitions(List<Tick> ticks) {
+        TreeSet<LocalDate> days = new TreeSet<>();
+        for (Tick tick : ticks) {
+            days.add(LocalDate.ofInstant(tick.ts(), ZoneOffset.UTC));
+        }
+        for (LocalDate day : days) {
+            jdbc.queryForList("SELECT market_tick_ensure_partition(?::date)", day.toString());
+        }
+    }
+
+    private void copy(List<Tick> ticks) {
+        StringBuilder csv = new StringBuilder(ticks.size() * 64);
+        for (Tick t : ticks) {
+            // Tick 已校验过 symbol 不含逗号、引号和换行，可以直接拼接；side 为空时写空字段，COPY 读成 NULL
+            csv.append(t.symbol()).append(',')
+                    .append(t.ts()).append(',')
+                    .append(t.seq()).append(',')
+                    .append(t.price().toPlainString()).append(',')
+                    .append(t.size().toPlainString()).append(',')
+                    .append(t.side() == null ? "" : t.side()).append('\n');
+        }
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try {
+            connection.unwrap(PGConnection.class).getCopyAPI().copyIn(COPY_STAGE, new StringReader(csv.toString()));
+        } catch (SQLException e) {
+            throw new IllegalStateException("COPY market_tick_stage 失败：" + e.getMessage(), e);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+}
