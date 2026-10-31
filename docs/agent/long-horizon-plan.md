@@ -1,9 +1,9 @@
-# 长程任务实现计划（v1.1，已按 Codex 审阅修订）
+# 长程任务实现计划（v1.2，已按 Codex 审阅修订）
 
 - 状态：v1.2；P-1 文档、ADR 0013 与 M0 已合并；D1–D3 已确认（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)），进入 M1
 - 审阅：Codex（gpt-6.1-sol，read-only）2026-10-31，完整意见见 [Codex 审阅记录](long-horizon-plan-codex-review.md)
-- 基线：**origin/main `2c37967`**（2026-10-31 fetch，含 #33；`feature/agent-long-horizon` 已快进到该提交）
-- 当前工作区：分支 `feature/agent-long-horizon` @ `2c37967`，本地 `main` 已同步；除本计划/审阅文档外没有未提交的代码改动
+- 基线：**origin/main `6355652`**（M0 / PR #36 合并后；计划制定时的旧基线是 `2c37967`）
+- 当前工作区：从 `6355652` 新建 `docs/agent-decisions-d1d2d3` 记录 D1–D3 确认；随后从最新 main 新建 M1 分支。除计划/审阅文档外不改代码
 - 相关：[设计摘要](design.md)、[ADR 0002](../../docs/adr/0002-python-agent-service.md)、[ADR 0003](../../docs/adr/0003-typed-internal-api-mcp-external-only.md)、[ADR 0013](../../docs/adr/0013-long-horizon-mvp-in-process-tasks.md)、[ADR 0014](../../docs/adr/0014-long-horizon-d1-d3-confirmed.md)、[agent/README.md](../../agent/README.md)
 
 ## 0. 结论与分档
@@ -144,7 +144,7 @@ SSE 约定：
 
 - `TurnRunner` 从 `ChatService` 中拆出，同步 `/v1/chat` 与后台任务共用同一执行逻辑。
 - 进程内任务注册表 + `asyncio` worker：任务不依赖 HTTP 生命周期；事件带 seq，进程存活期内支持重连；取消；任务发现；同会话单活动任务；`Idempotency-Key`。
-- 身份：任务运行期间在内存里持有本次请求的 JWT，**不落盘**；进程重启后所有 running 任务标 `interrupted`（明确失败），不自动恢复。任务 deadline 不得超过 JWT 剩余有效期；JWT 过期即任务转 `failed`（明确错误码、不重试）；进入终态或取消后立即丢弃该 JWT 引用。
+- 身份：任务运行期间在内存里持有本次请求的 JWT，**不落盘**，也不写入日志、异常、评测记录、Langfuse/追踪或崩溃转储；任务 deadline 不得超过 JWT 剩余有效期，JWT 过期即任务转 `failed`（错误码 `auth_expired`、不重试）；进入终态或取消后立即丢弃该 JWT 引用。进程崩溃后不承诺恢复；优雅关闭时尽力把 running 任务标 `interrupted` 并通知已连接客户端，崩溃后客户端重连按「任务已中断」处理（前端展示 interrupted 文案）。
 - 前端（已合并的 `AgentService`）：任务创建、进度/工具步骤、事件 ID + 重连、取消、刷新后通过任务列表恢复；GET SSE 不能换成不带鉴权头的原生 EventSource。
 - **验收**：断开 3 秒后重连能看到 snapshot 并继续收到后续事件；取消 2 秒内停止发起新调用；跨用户 404；两个同会话任务被拒绝；JWT 过期后任务明确失败且不重试；`/v1/chat` 现有测试全过。
 
@@ -202,14 +202,15 @@ SSE 约定：
 
 ## 10. 待维护者确认
 
-1. **D1 范围**：已确认先 MVP（约 17–23 人日，含 P-1；[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)），进入 M1；是否进入 Full（约 +21–31 人日，MVP+Full 总约 38–54 人日）在 M3 验收和 D4/D5/D9 明确后另排。
+1. **D1 范围**：已确认先 MVP（约 17–23 人日，含 P-1；[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)），进入 M1；是否进入 Full（约 +21–31 人日，MVP+Full 总约 38–54 人日）在 M3 验收和 D4/D5/D6/D9 明确后另排。
 2. **D2 身份**：已确认「MVP 不跨重启恢复」、Full 由 Java 签发任务级受限令牌（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；令牌契约在 Full 前另做安全评审。
 3. **D3 存储**：已确认 Full 用独立 Agent schema/库 + 独立迁移入口（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；M1/M2 不动存储。
 4. **D4 checkpoint**：官方 saver 的表由谁建；是否接受 Flyway 规则例外。
-5. **D6 预算**：复用现有 `MonthlyBudget` 并只加任务级预算，还是把用户日额度也持久化（Full）。
-6. **D9**：同会话单活动任务、`Idempotency-Key`、任务列表接口是否进入 MVP。
-7. ADR/迁移编号：ADR 0011（#28）、0012（#33）已在 main；本工作的 ADR 为 0013，合并前再按 main 复核；迁移编号在合并前按 main 分配（main 已到 V5）。
-8. 长程 e2e 的真实模型费用预算；P4 写操作是否并行立项。
+5. **D5 恢复协议**：故障窗口表、attempt/epoch、幂等收尾、事件回放与保留期，在 Full 前定稿。
+6. **D6 预算**：复用现有 `MonthlyBudget` 并只加任务级预算，还是把用户日额度也持久化（Full）。
+7. **D9**：同会话单活动任务、`Idempotency-Key`、任务列表接口是否进入 MVP。
+8. ADR/迁移编号：ADR 0011（#28）、0012（#33）、0014 已在 main；新 ADR 合并前再按 main 复核；迁移编号在合并前按 main 分配（main 已到 V5）。
+9. 长程 e2e 的真实模型费用预算；P4 写操作是否并行立项。
 
 ## 11. Codex 审阅意见处置
 
