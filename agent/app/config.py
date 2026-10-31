@@ -50,6 +50,16 @@ class Settings(BaseSettings):
     # 需要跨重启保留的状态（目前只有预算记录 budget.json）放在这个目录
     state_dir: Path = Field(default=Path(".agent-state"), alias="AGENT_STATE_DIR")
 
+    # 任务级限额（M1，docs/agent/long-horizon-plan.md §7）。默认值保持 P1 的单轮行为：
+    # 最多 8 次工具调用、单次模型响应 4096 token、整轮输出跟随单次响应（默认 4096）。
+    # AGENT_TASK_MAX_TOKENS / AGENT_TASK_WALL_CLOCK_S 默认不设；M2 的任务接口按任务配置打开。
+    max_tool_calls: int = Field(default=8, ge=1, alias="AGENT_MAX_TOOL_CALLS")
+    model_max_tokens: int = Field(default=4096, ge=1, alias="AGENT_MODEL_MAX_TOKENS")
+    # 不设 = 跟随 AGENT_MODEL_MAX_TOKENS（保持 P1 的整轮输出上限）；显式设置才单独限制整轮输出
+    task_max_output_tokens: int | None = Field(default=None, ge=1, alias="AGENT_TASK_MAX_OUTPUT_TOKENS")
+    task_max_tokens: int | None = Field(default=None, ge=1, alias="AGENT_TASK_MAX_TOKENS")
+    task_wall_clock_s: float | None = Field(default=None, gt=0, alias="AGENT_TASK_WALL_CLOCK_S")
+
     # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
     daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")
     daily_tokens_admin: int = Field(default=1_000_000, gt=0, alias="AGENT_DAILY_TOKENS_ADMIN")
