@@ -23,18 +23,6 @@
     </div>
     <!--end::Theme mode-->
 
-    <div class="d-flex align-items-center ms-3">
-      <!--begin::Menu wrapper-->
-      <div
-        class="btn btn-icon btn-primary w-40px h-40px pulse pulse-white"
-        id="kt_drawer_chat_toggle"
-      >
-        <KTIcon icon-name="message-text-2" icon-class="fs-2" />
-        <span class="pulse-ring"></span>
-      </div>
-      <!--end::Menu wrapper-->
-    </div>
-    <!--end::Chat-->
   </div>
   <!--end::Toolbar wrapper-->
 </template>
