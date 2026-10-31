@@ -56,6 +56,14 @@ class TurnState(TypedDict, total=False):
     pending: list[dict[str, Any]]    # 上一次模型响应里待执行的工具调用
 
 
+TOOL_RESULT_PLACEHOLDER = "[工具结果不写进追踪]"
+
+
+def redact_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """写进追踪前去掉工具结果（持仓、余额等业务数据），只留工具调用的 id。"""
+    return [{**m, "content": TOOL_RESULT_PLACEHOLDER} if m.get("role") == "tool" else m for m in messages]
+
+
 async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:
     ctx = runtime.context
     write = get_stream_writer()
@@ -64,7 +72,8 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     if remaining <= 0:
         return {"stop": "output_limit", "pending": []}
     offer_tools = len(state.get("tool_calls", [])) < ctx.limits.max_tool_calls
-    generation = ctx.span.child("model", "generation", model=ctx.model.name, input=state["messages"],
+    generation = ctx.span.child("model", "generation", model=ctx.model.name,
+                                input=redact_tool_results(state["messages"]),
                                 model_parameters={"max_tokens": remaining})
     response = ModelResponse()
     async for event in ctx.model.stream(state["messages"], ctx.specs if offer_tools else None, remaining):

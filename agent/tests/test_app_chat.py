@@ -130,3 +130,26 @@ async def test_model_failure_ends_with_error_event_and_is_not_remembered(make_se
     events = await collect(make_service(FakeModel(ModelError("boom")), memory=memory))
     assert events[-1] == {"type": "error", "code": "model_error"}
     assert memory.history(USER.user_id, events[0]["conversationId"]) == []
+
+
+async def test_tool_results_are_not_sent_to_tracing(make_service):
+    class Recorder:
+        def __init__(self):
+            self.inputs = []
+
+        def turn(self, **_):
+            return self
+
+        def child(self, name, kind, **fields):
+            self.inputs.append(fields.get("input"))
+            return self
+
+        def end(self, **_):
+            pass
+
+    service = make_service(FakeModel(reply("", ("get_positions", {})), reply("浮盈 700 元。")))
+    service.tracer = Recorder()
+    await collect(service)
+    traced = json.dumps(service.tracer.inputs, ensure_ascii=False)
+    assert "10.5" not in traced and "平安银行\",\"quantity" not in traced
+    assert "[工具结果不写进追踪]" in traced
