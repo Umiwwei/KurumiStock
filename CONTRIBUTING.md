@@ -37,6 +37,8 @@ cd agent && uv run ruff check . && uv run python -m evals check && uv run pytest
 
 详细说明见 [docs/development.md](docs/development.md)。
 
+AI 代理（Claude Code、Codex 等）另外按 [AGENTS.md](AGENTS.md) 的 PR 流程做：DeepSeek 审阅、逐条核实、本地跑完 CI、评论后再合并。
+
 ## 常用 git 操作
 
 ```bash
