@@ -31,7 +31,7 @@
 | P0 底座 | 删前端模型调用；JWT + bcrypt；Spring Boot 4.1；PostgreSQL + Flyway；Mapper 集成测试；Langfuse；评测框架与冷启动用例 | 评测框架在 CI 跑通；认证改造上线 | ✅ 完成（[#5](https://github.com/Umiwwei/KurumiStock/pull/5)） |
 | P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 功能完成（[#13](https://github.com/Umiwwei/KurumiStock/pull/13)、[#15](https://github.com/Umiwwei/KurumiStock/pull/15)、[#21](https://github.com/Umiwwei/KurumiStock/pull/21)、[#22](https://github.com/Umiwwei/KurumiStock/pull/22)、[#23](https://github.com/Umiwwei/KurumiStock/pull/23) 和全站月度预算）。退出条件：冒烟用例里能在只读 Agent 上运行的 12 条（含 7 条红队）在真实服务上全部 3/3 通过，3 条写操作用例到 P4 才能运行；CI 门禁已写进 `ci.yml`，但要等 GitHub Actions 恢复、并配置 Actions secret `DEEPSEEK_API_KEY` 后才真正生效，在此之前按 AGENTS.md 在本地跑 |
 | P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话并发被拒绝；M3 验收：MVP 目标全部满足，事件契约有协议测试；Full 待 D4/D5/D6/D9 决策 | M0 代码完成（评测/故障底座；真实服务 e2e 待验证）；D1–D3 已确认（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；M1-A 限额/预算（#38）、M1-B 纯文本续写（#39）、M1-C 工具结果压缩（#40）已完成，M1 验收通过（真实 Key 长任务用例 1/1，估算约 ¥0.006；续写/预算耗尽仍由 FakeModel 用例覆盖，见[计划](long-horizon-plan.md)）。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md) |
-| P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | |
+| P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | 向量模型已定型（[ADR 0015](../adr/0015-embedding-model-selection.md)：Qwen3-Embedding-0.6B，1024 维，CPU）；向量入库与检索未开始 |
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | |
 
@@ -97,7 +97,7 @@ M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通
 | 模型 ID | `deepseek-flash`（`GET /models` 核对过，另有 `deepseek-v4-pro`）。日常对话用 `deepseek-flash`，评测里的打分模型用 `deepseek-v4-pro` | 核对 + 认可建议 |
 | DeepSeek Key | 由维护者持有。云端放在环境变量 `DEEPSEEK_API_KEY`；本地用 `.env` 注入（根目录 `.gitignore` 已忽略 `.env`），变量名相同，禁止提交进仓库。泄漏时由维护者在 DeepSeek 后台作废并换新 | 维护者确认（已配置）+ 认可建议（本地约定） |
 | 月度预算 | 所有用户合计每月 ¥100，按月累计核算。上文的配额是单用户上限，与预算相互独立。P1 实现两道限制：日限额 = 月预算 ÷ 当月天数；月累计到上限后当月停用 AI 助手。到达任一限制时进入单独的「额度用尽」状态（带原因：日限额 / 月上限），只停用 AI 助手，其他功能照常；这个状态下不调用任何收费模型（也不回退到备用模型），和「模型故障」区分开。提示文案按原因区分：日限额是「今日额度已用完，明天恢复」，月上限是「本月额度已用完，下月 1 日恢复」。花费从 Langfuse 成本报表每周核对一次，接近上限时先问维护者 | 认可建议 |
-| GPU | 没有。向量模型用 Qwen3-Embedding-0.6B（CPU） | 维护者确认 |
+| GPU | 没有。向量模型用 Qwen3-Embedding-0.6B（CPU），选型见 [ADR 0015](../adr/0015-embedding-model-selection.md) | 维护者确认 |
 | 待确认操作与配额 | 待确认操作的过期时间、价格偏差、配额的数字以上文「写操作的保护」「配额与降级」两节为准 | 认可建议 |
 | 审计日志保留期 | 180 天（上文「写操作的保护」里原来写的是建议值，这里定下） | 认可建议 |
 | 行情数据 | 按 [ADR 0008](../adr/0008-market-data-replay-and-tick-store.md)：逐笔回放，数据源可替换 | 维护者确认 |
