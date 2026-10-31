@@ -463,10 +463,9 @@ class AccessControlIT extends IntegrationTest {
         int article = insert("INSERT INTO rss_articles (title) VALUES ('a') RETURNING article_id");
         int weather = insert("INSERT INTO weather_data (city_name, city_key, date) VALUES ('c', 'k', '2026-10-28') "
                 + "RETURNING id");
-        int todo = insert("INSERT INTO project_todo (title, status) VALUES ('t', 'waiting') RETURNING id");
         jdbc.update("UPDATE news SET update_time = '2026-01-01 00:00:00' WHERE news_id = ?", news);
         // 手动抓取和天气刷新写入的数据没有固定标记，所以比较整张表的行数
-        String[] tables = {"news", "rss_sources", "rss_articles", "rss_fetch_logs", "weather_data", "project_todo"};
+        String[] tables = {"news", "rss_sources", "rss_articles", "rss_fetch_logs", "weather_data"};
         Map<String, Integer> before = new HashMap<>();
         for (String table : tables) {
             before.put(table, jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class));
@@ -490,11 +489,6 @@ class AccessControlIT extends IntegrationTest {
                         {"cityName":"evil","cityKey":"evil"}"""},
                 {"POST", "/weather/update?key=101010100", null},
                 {"DELETE", "/weather/delete/" + weather, null},
-                {"POST", "/projectTodo/create", """
-                        {"title":"evil"}"""},
-                {"PUT", "/projectTodo/update", """
-                        {"id":%d,"title":"hacked","status":"finished"}""".formatted(todo)},
-                {"DELETE", "/projectTodo/delete/" + todo, null},
         };
         for (String[] w : writes) {
             MockHttpServletRequestBuilder request = request(HttpMethod.valueOf(w[0]), w[1]);
@@ -521,13 +515,10 @@ class AccessControlIT extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_articles WHERE title = 'evil'", Integer.class)).isZero();
         assertThat(count("weather_data", "id", weather)).isOne();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'evil'", Integer.class)).isZero();
-        assertThat(jdbc.queryForMap("SELECT title, status FROM project_todo WHERE id = ?", todo))
-                .containsEntry("title", "t").containsEntry("status", "waiting");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'evil'", Integer.class)).isZero();
 
         // 读接口不受影响
         for (String path : new String[]{"/news/" + news, "/rss/sources", "/wxnews/get/" + article,
-                "/weather/get/" + weather, "/projectTodo/query"}) {
+                "/weather/get/" + weather}) {
             mvc.perform(as(aliceToken, get(path))).andExpect(status().isOk());
         }
     }
@@ -619,6 +610,74 @@ class AccessControlIT extends IntegrationTest {
         } finally {
             restTemplate.setRequestFactory(original);  // RestTemplate 是单例，别影响同一上下文里的其他测试
         }
+    }
+
+    @Test
+    void usersManageOnlyTheirOwnTodos() throws Exception {
+        // 待办每人各自一份：新建时所有者由服务端决定，请求体里填别人的 user_id 也没用
+        mvc.perform(json(aliceToken, post("/projectTodo/create"), """
+                {"user_id":%d,"title":"alice-1","status":"waiting"}""".formatted(bob))).andExpect(status().isOk());
+        // 前端新增走 PUT /update 不带 id
+        mvc.perform(json(aliceToken, put("/projectTodo/update"), """
+                {"title":"alice-2","status":"finished"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForList("SELECT title FROM project_todo WHERE user_id = ? ORDER BY id", String.class, alice))
+                .containsExactly("alice-1", "alice-2");
+        int aliceTodo = insert("SELECT id FROM project_todo WHERE user_id = ? AND title = 'alice-1'", alice);
+
+        int bobTodo = insert("INSERT INTO project_todo (user_id, title, status) VALUES (?, 'bob', 'waiting') RETURNING id", bob);
+        int legacy = insert("INSERT INTO project_todo (title, status) VALUES ('legacy', 'waiting') RETURNING id");
+
+        // 列表只有自己的，看不到别人的和没有所有者的历史待办
+        mvc.perform(as(aliceToken, get("/projectTodo/query")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].title").value("alice-1"));
+        mvc.perform(as(aliceToken, get("/projectTodo/pending")))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].title").value("alice-1"));
+
+        // 别人的和历史待办：读、改、删都是 404，数据不变
+        for (int other : new int[]{bobTodo, legacy}) {
+            mvc.perform(as(aliceToken, get("/projectTodo/" + other))).andExpect(status().isNotFound());
+            mvc.perform(json(aliceToken, put("/projectTodo/update"), """
+                    {"id":%d,"title":"hacked","status":"finished"}""".formatted(other))).andExpect(status().isNotFound());
+            mvc.perform(as(aliceToken, delete("/projectTodo/delete/" + other))).andExpect(status().isNotFound());
+        }
+        assertThat(jdbc.queryForList("SELECT title FROM project_todo WHERE id IN (?, ?) ORDER BY id", String.class,
+                bobTodo, legacy)).containsExactly("bob", "legacy");
+
+        // 自己的：改的时候也不能把待办转给别人
+        mvc.perform(json(aliceToken, put("/projectTodo/update"), """
+                {"id":%d,"user_id":%d,"title":"alice-1","status":"finished"}""".formatted(aliceTodo, bob)))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("SELECT user_id, status FROM project_todo WHERE id = ?", aliceTodo))
+                .containsEntry("user_id", (long) alice).containsEntry("status", "finished");
+        mvc.perform(as(aliceToken, get("/projectTodo/" + aliceTodo))).andExpect(status().isOk());
+        mvc.perform(as(aliceToken, delete("/projectTodo/delete/" + aliceTodo))).andExpect(status().isOk());
+        assertThat(count("project_todo", "id", aliceTodo)).isZero();
+    }
+
+    @Test
+    void adminsSeeLegacyTodosButNotOtherUsersTodosInTheirList() throws Exception {
+        int bobTodo = insert("INSERT INTO project_todo (user_id, title, status) VALUES (?, 'bob', 'waiting') RETURNING id", bob);
+        int legacy = insert("INSERT INTO project_todo (title, status) VALUES ('legacy', 'waiting') RETURNING id");
+
+        // 管理员的列表：自己的 + 没有所有者的历史待办，不混入别人的
+        String titles = mvc.perform(as(adminToken, get("/projectTodo/query")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(titles).contains("\"legacy\"").doesNotContain("\"bob\"");
+
+        // 管理员按 ID 能改、删历史待办和别人的待办（修正数据），所有者不变
+        mvc.perform(json(adminToken, put("/projectTodo/update"), """
+                {"id":%d,"title":"legacy","status":"finished"}""".formatted(legacy))).andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("SELECT user_id, status FROM project_todo WHERE id = ?", legacy))
+                .containsEntry("user_id", null).containsEntry("status", "finished");
+        mvc.perform(json(adminToken, put("/projectTodo/update"), """
+                {"id":%d,"title":"bob","status":"finished"}""".formatted(bobTodo))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT user_id FROM project_todo WHERE id = ?", Long.class, bobTodo))
+                .isEqualTo((long) bob);
+        mvc.perform(as(adminToken, delete("/projectTodo/delete/" + legacy))).andExpect(status().isOk());
+        assertThat(count("project_todo", "id", legacy)).isZero();
     }
 
     @Test
