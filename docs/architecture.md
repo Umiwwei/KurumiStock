@@ -21,7 +21,7 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus、jOOQ | 运行中 |
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
-| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座已完成 |
+| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座代码完成（e2e 待验证） |
 | Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 MVP 规划中（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)） |
 | 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
 
@@ -56,9 +56,9 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 6. **控制器**：`CurrentUser.requireOwned(...)` 查出这条持仓的所有者，不是本人返回 404。
 7. **Mapper**：`UPDATE ... WHERE position_id = ? AND user_id = ?`，SQL 本身也限定了所有者。
 
-## 长程任务（MVP：M0 评测底座已完成，运行时未实现）
+## 长程任务（MVP：M0 评测底座代码完成，运行时未实现）
 
-运行时的长程任务能力**尚未实现**；M0 评测与故障底座已完成。以下方向由 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)
+运行时的长程任务能力**尚未实现**；M0 评测与故障底座的代码已完成，真实服务 e2e 待验证。以下方向由 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)
 和[长程任务实现计划](agent/long-horizon-plan.md)确定；现有行为仍以本文其余部分和
 [Agent 设计摘要](agent/design.md)为准。
 

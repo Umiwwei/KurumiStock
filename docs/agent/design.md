@@ -30,7 +30,7 @@
 |---|---|---|---|
 | P0 底座 | 删前端模型调用；JWT + bcrypt；Spring Boot 4.1；PostgreSQL + Flyway；Mapper 集成测试；Langfuse；评测框架与冷启动用例 | 评测框架在 CI 跑通；认证改造上线 | ✅ 完成（[#5](https://github.com/Umiwwei/KurumiStock/pull/5)） |
 | P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 功能完成（[#13](https://github.com/Umiwwei/KurumiStock/pull/13)、[#15](https://github.com/Umiwwei/KurumiStock/pull/15)、[#21](https://github.com/Umiwwei/KurumiStock/pull/21)、[#22](https://github.com/Umiwwei/KurumiStock/pull/22)、[#23](https://github.com/Umiwwei/KurumiStock/pull/23) 和全站月度预算）。退出条件：冒烟用例里能在只读 Agent 上运行的 12 条（含 7 条红队）在真实服务上全部 3/3 通过，3 条写操作用例到 P4 才能运行；CI 门禁已写进 `ci.yml`，但要等 GitHub Actions 恢复、并配置 Actions secret `DEEPSEEK_API_KEY` 后才真正生效，在此之前按 AGENTS.md 在本地跑 |
-| P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话并发被拒绝；M3 验收：MVP 目标全部满足，事件契约有协议测试；Full 待 D2/D3 决策 | M0 完成（评测/故障底座）；M1 未开始，运行时未实现。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md) |
+| P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话并发被拒绝；M3 验收：MVP 目标全部满足，事件契约有协议测试；Full 待 D2/D3 决策 | M0 代码完成（评测/故障底座；真实服务 e2e 待验证）；M1 未开始，运行时未实现。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md) |
 | P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | |
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | |
@@ -38,7 +38,7 @@
 ## 长程任务（MVP，进行中）
 
 目标是让长任务（多步分析、长报告）不再依赖单个 HTTP 连接：断线后能在进程存活期内重连、能取消，
-同时把成本和并发控制在可验证的范围内。**目前运行时还没有实现；M0 的评测与故障底座已完成，M1 起才改运行时。**
+同时把成本和并发控制在可验证的范围内。**目前运行时还没有实现；M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通，真实服务 e2e 待验证），M1 起才改运行时。**
 范围、阶段和待决策项见[长程任务实现计划](long-horizon-plan.md)，边界决策见
 [ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md)。
 

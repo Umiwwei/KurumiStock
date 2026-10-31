@@ -239,15 +239,16 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 `session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
 写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
 
-常用参数：`--suite tools|redteam|longrun` 只跑指定套件；`--timeout-s` 给单次运行设墙钟上限（秒，用例里的
-`timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
+常用参数：`--suite tools|redteam|longrun` 只跑指定套件；`--timeout-s` 是单次运行的默认墙钟上限（秒，
+用例里的 `timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
 超时由 runner 记录为 `timed_out`，若 Agent 对象有 `abort()` 会被调用一次。
 
 报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
 `failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
 以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
 
-门禁规则：可运行的红队用例必须全部通过；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id）；
+门禁规则：可运行的红队用例必须全部通过；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id），
+该套件本次没跑（没有可运行用例、被 `--suite` 过滤掉或被跳过）也记为失败，不能当成通过；
 传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败。
 CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
 `DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。

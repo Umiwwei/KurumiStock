@@ -123,7 +123,7 @@ SSE 约定：
 
 ### M0 评测与故障测试底座（3–4 人日）
 
-- 状态：**已完成**（2026-11-01）：schema/runner 扩展（longrun、超时、失败用量、分 suite 汇总/门禁）、流式 `eval_adapter`（断线/会话级重连/取消）、FakeModel + 真实 PostgreSQL 故障驱动（断线/重连/取消/预算耗尽，重启显式跳过）；质量与故障报告分开。
+- 状态：**代码完成，真实服务 e2e 待验证**（2026-11-01）：schema/runner 扩展（longrun、超时、失败用量、分 suite 汇总/门禁）、流式 `eval_adapter`（断线/会话级重连/取消）、FakeModel + 真实 PostgreSQL 故障驱动（断线/重连/取消/预算耗尽，重启显式跳过）；质量与故障报告分开。
 
 - 扩展 [schema.py](../../agent/evals/schema.py)：`suite` 增加 `longrun`（或先用 tag 分组）；`Transcript` 增加 task status、turn 结果、恢复次数、事件一致性、部分费用；`Expect` 增加 stop 原因、任务状态、用量上限等断言。
 - 扩展 [runner.py](../../agent/evals/runner.py)：超时、失败时的用量、分 suite 汇总与门禁。
