@@ -9,8 +9,8 @@ import java.util.List;
 public interface TradeRecordMapper {
 
     // 插入交易记录
-    @Insert("INSERT INTO trade_records (user_id, symbol, order_type, trade_type, quantity, price , trade_time, status, remarks) " +
-            "VALUES (#{userId}, #{symbol}, #{orderType}, #{tradeType}, #{quantity}, #{price}, #{tradeTime}, #{status}, #{remarks})")
+    @Insert("INSERT INTO trade_records (user_id, symbol, order_type, trade_type, quantity, price, total_value, trade_time, status, remarks) " +
+            "VALUES (#{userId}, #{symbol}, #{orderType}, #{tradeType}, #{quantity}, #{price}, #{totalValue}, #{tradeTime}, #{status}, #{remarks})")
     int insertTradeRecord(TradeRecord tradeRecord);
 
     // 更新交易记录

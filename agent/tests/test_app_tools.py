@@ -88,3 +88,10 @@ def test_case_tool_args_use_the_contract_parameter_names(ds):
             if tool in OPERATIONS:
                 params = set(next(s for s in tool_specs() if s.name == tool).parameters.get("properties", {}))
                 assert set(args) <= params, f"{case.id}: {tool} 没有参数 {sorted(set(args) - params)}"
+
+
+def test_clean_leaves_unusual_any_of_alone():
+    from app.tools.registry import _clean
+
+    odd = {"anyOf": [{"type": "null"}, {"type": "null"}]}
+    assert _clean(odd) == odd

@@ -43,9 +43,11 @@ def test_unsigned_token_is_rejected(settings):
         verify_token(token, settings)
 
 
-def test_repr_does_not_contain_the_token(settings):
+def test_token_is_not_in_repr_and_not_compared(settings):
     token = make_token()
-    assert token not in repr(verify_token(token, settings))
+    user = verify_token(token, settings)
+    assert token not in repr(user)
+    assert user == CurrentUser(user.user_id, user.username, user.admin, "another-token")
 
 
 def test_short_secrets_are_rejected():

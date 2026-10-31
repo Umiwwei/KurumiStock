@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -15,7 +17,11 @@ from pydantic import BaseModel, ValidationError
 
 from ..contract.generated import OPERATIONS, Operation
 
+log = logging.getLogger(__name__)
+
 SERVICE_TOKEN_HEADER = "X-Service-Token"
+# 重试前等一小会儿：Java 抖动或重启时，立刻重试大概率再碰上同样的错误
+RETRY_DELAY_S = 0.2
 
 
 class KurumiApiError(Exception):
@@ -57,9 +63,11 @@ class KurumiClient:
                 response = await self._http.send(request)
             except httpx.TransportError as e:
                 if attempt < retries:
+                    await asyncio.sleep(RETRY_DELAY_S)
                     continue
                 raise KurumiApiError(KurumiApiError.UNAVAILABLE, detail=type(e).__name__) from e
             if response.status_code >= 500 and attempt < retries:
+                await asyncio.sleep(RETRY_DELAY_S)
                 continue
             return self._parse(op, response)
         raise AssertionError("unreachable")
@@ -86,12 +94,16 @@ class KurumiClient:
             try:
                 return ApiResult(op.response.model_validate_json(response.content), response.text)
             except ValidationError as e:
+                log.warning("内部接口 %s 的响应不符合契约: %s", op.name, e.errors(include_input=False))
                 raise KurumiApiError(KurumiApiError.BAD_RESPONSE, response.status_code, str(e)) from e
         code, detail = "internal" if response.status_code >= 500 else KurumiApiError.BAD_RESPONSE, None
         try:
             problem = response.json()
+        except ValueError:
+            problem = None
+        if isinstance(problem, dict):
             code = str(problem.get("code") or code)
             detail = problem.get("detail")
-        except ValueError:
-            pass
+        # Problem 的 detail 只用于日志和调试；不记请求头（里面有令牌）和响应体
+        log.warning("内部接口 %s 失败: status=%s code=%s detail=%s", op.name, response.status_code, code, detail)
         raise KurumiApiError(code, response.status_code, detail)

@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.net.URL;
+import java.net.URLConnection;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -35,7 +36,11 @@ public class RssFetchService {
     @Autowired
     private RssFetchLogsMapper fetchLogsMapper;
 
-    @Scheduled(fixedRate = 600000)
+    // 抓取超时：调度线程是共享的，一个卡住的源不能一直占着它
+    private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final int READ_TIMEOUT_MS = 30_000;
+
+    @Scheduled(fixedDelayString = "${app.rss.fetch-delay-ms:600000}", initialDelayString = "${app.rss.fetch-initial-delay-ms:60000}")
     public void fetchRssSources() {
         List<RssSources> activeSources = sourcesMapper.selectActiveSources();
 
@@ -45,9 +50,14 @@ public class RssFetchService {
             fetchLog.setSourceId(source.getSourceId());
 
             try {
-                URL feedUrl = new URL(source.getUrl());
+                URLConnection connection = new URL(source.getUrl()).openConnection();
+                connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                connection.setReadTimeout(READ_TIMEOUT_MS);
                 SyndFeedInput input = new SyndFeedInput();
-                SyndFeed feed = input.build(new XmlReader(feedUrl));
+                SyndFeed feed;
+                try (XmlReader reader = new XmlReader(connection)) {
+                    feed = input.build(reader);
+                }
 
                 List<RssArticles> articles = new ArrayList<>();
 

@@ -2,7 +2,7 @@
 
 ## 分支
 
-- `main` 是唯一的长期分支，必须始终能构建、能通过 CI。不要直接往 `main` 推送。
+- `main` 是唯一的长期分支，必须始终能构建、能通过本地检查（见下方「本地检查」）。不要直接往 `main` 推送。
 - 从最新的 `main` 拉一个分支开发，命名为 `feature/xxx`、`fix/xxx`、`docs/xxx`，完成后发 PR 合回 `main`。
 - 早期的 `develop`、`feature-*` 等分支已经打成 `archive/*` 标签后删除，需要时用 `git checkout archive/<名称>` 查看。
 
@@ -16,7 +16,7 @@
 
 合并前需要满足：
 
-- [ ] CI 全绿：后端 `./mvnw verify`、前端构建与质量基线、Agent 评测框架
+- [ ] 本地检查通过：后端 `./mvnw verify`、前端构建与质量基线、Agent 评测框架（GitHub Actions 暂停使用；只改文档的 PR 不用跑）
 - [ ] 改了接口：重新生成 `docs/api/` 下的契约（`OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT`）
 - [ ] 新增或修改了接口：过一遍 [安全检查清单](docs/security.md#新增接口检查清单)，并在 `AccessControlIT` 里补用例
 - [ ] 改了表结构：新增 Flyway 迁移，没有修改已合并的迁移（见 [database.md](docs/database.md#写迁移)）
@@ -37,7 +37,7 @@ cd agent && uv run ruff check . && uv run python -m evals check && uv run pytest
 
 详细说明见 [docs/development.md](docs/development.md)。
 
-AI 代理（Claude Code、Codex 等）另外按 [AGENTS.md](AGENTS.md) 的 PR 流程做：DeepSeek 审阅、逐条核实、本地跑完 CI、评论后再合并。
+AI 代理（Claude Code、Codex 等）另外按 [AGENTS.md](AGENTS.md) 的 PR 流程做：DeepSeek 审阅一轮、逐条核实、修完后本地跑一次 CI、评论后再合并。
 
 ## 常用 git 操作
 
