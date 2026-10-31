@@ -6,10 +6,12 @@ import com.xinwei.kurumistock.service.UserPositionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -55,6 +57,10 @@ public class UserPositionController {
     // 导出持仓为 TXT 下载，不在服务器上落文件
     @GetMapping(value = "/export/{userId}", produces = MediaType.TEXT_PLAIN_VALUE)
     public ResponseEntity<byte[]> exportPositionsToFile(@PathVariable int userId) {
+        // OwnershipInterceptor 已经按路径校验过 userId，这里再拦一次，不只依赖路径规则
+        if (!CurrentUser.isAdmin() && CurrentUser.id() != userId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "不能导出其他用户的持仓");
+        }
         StringBuilder content = new StringBuilder("Position ID | Symbol | Quantity | Entry Price | Entry Time | Status\n");
         for (UserPosition position : userPositionService.getPositionsByUserId(userId)) {
             content.append(position.getPositionId()).append(" | ").append(position.getSymbol()).append(" | ")
