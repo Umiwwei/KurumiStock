@@ -420,3 +420,24 @@ def test_main_wires_task_registry_from_settings(tmp_path):
         tasks.open_stream(1)
         with pytest.raises(TaskRejected):
             tasks.open_stream(1)
+
+
+async def test_internal_worker_failure_still_emits_a_terminal_error_event():
+    """worker 异常路径也必须补终态 error 事件，否则 SSE 客户端只拿到 None 哨兵、误以为断线。"""
+
+    class BrokenRunner:
+        limits = TurnLimits()
+
+        async def run(self, *args, **kwargs):
+            raise RuntimeError("boom")
+            yield  # pragma: no cover — 让它成为异步生成器
+
+    tasks = TaskRegistry(BrokenRunner(), enabled=True)
+    try:
+        task, _ = await tasks.create(USER, "hi", None)
+        await wait_for(lambda: task.status in ("failed",), message="任务没有进入终态")
+        assert task.status == "failed" and task.error_code == "internal"
+        assert task.events[-1]["type"] == "error" and task.events[-1]["code"] == "internal"
+        assert [event["seq"] for event in task.events] == list(range(1, len(task.events) + 1))
+    finally:
+        await tasks.shutdown()

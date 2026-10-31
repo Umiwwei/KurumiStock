@@ -103,6 +103,10 @@ data: {"text": "..."}
 每用户活动任务数和并发 worker 数由 `AGENT_TASK_*` 控制；事件最多保留 `AGENT_TASK_EVENT_MAX` 条（超了丢最老的，
 seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/v1/chat` 的同步语义不受影响。
 
+> **已知边界（MVP）**：`conversation_busy` 只约束后台任务之间；`/v1/chat` 不检查任务注册表，所以同一个
+> `conversationId` 上仍可能同时有一个同步轮次和一个后台任务在跑，两者共用同一个会话记忆。前端在任务模式下
+> 只走任务接口，不会触发；直接调 API 的客户端应避免这种组合。按会话调度（chat 与 task 互斥）留给 Full 阶段。
+
 ### 配额与降级
 
 `app/quota.py`，数值见 [design.md](../docs/agent/design.md#配额与降级p1)：

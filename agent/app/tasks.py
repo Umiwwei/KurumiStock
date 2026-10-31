@@ -345,13 +345,14 @@ class TaskRegistry:
             # 硬取消（cancel()/shutdown）：补一条终态事件再收尾。这是有意吞掉取消异常：worker 的
             # 结束状态由任务终态表达，shutdown 的等待不应因此抛 CancelledError。
             self._finish_cancelled(task)
-        except Exception:
-            log.exception("任务执行失败 task=%s", task.id)
-            self._finish(task, "failed", INTERNAL)
+        except Exception as exc:  # noqa: BLE001 — 防御路径：任何 worker 异常都要落成 failed 终态
+            # 只记异常类型：异常消息可能带用户输入/请求上下文，和 _on_worker_done 的策略保持一致
+            log.error("任务执行失败 task=%s error=%s", task.id, type(exc).__name__)
+            self._finish_failed(task, INTERNAL)
         else:
             if task.status not in TERMINAL_STATUSES:
                 # 防御：runner 正常结束却没给终结事件，不能把任务永远挂在 running
-                self._finish(task, "failed", INTERNAL)
+                self._finish_failed(task, INTERNAL)
 
     async def _drive(self, task: Task) -> None:
         user = task._user
@@ -402,7 +403,7 @@ class TaskRegistry:
         exception = worker.exception() if not worker.cancelled() else None
         log.error("任务 worker 异常退出 task=%s error=%s", task.id,
                   type(exception).__name__ if exception is not None else "None")
-        self._finish(task, "failed", INTERNAL)
+        self._finish_failed(task, INTERNAL)
 
     # ---- 事件与状态 ----
 
@@ -472,6 +473,17 @@ class TaskRegistry:
             return
         self._append_event(task, {"type": "error", "code": CANCELLED})
         self._finish(task, "cancelled")
+
+    def _finish_failed(self, task: Task, code: str) -> None:
+        """异常路径收尾：先补一条 error(code) 终态事件，再写 failed。
+
+        保证 SSE 契约恒成立：进入终态 ⇒ 最后一条事件是 done/error。直接在异常路径调 `_finish` 会让
+        客户端只拿到 None 哨兵、以为断线，然后反复用 Last-Event-ID 重连。
+        """
+        if task.status in TERMINAL_STATUSES:
+            return
+        self._append_event(task, {"type": "error", "code": code})
+        self._finish(task, "failed", code)
 
     # ---- 保留期与容量 ----
 

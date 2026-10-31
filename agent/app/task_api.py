@@ -16,6 +16,7 @@ SSE 回放/实时衔接；任务状态机、事件 seq、取消和身份过期�
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
@@ -99,10 +100,11 @@ def _valid_cursor(cursor: str) -> bool:
     if TASK_ID.match(task_id) is None:
         return False
     try:
-        float(created_at)
+        created = float(created_at)
     except ValueError:
         return False
-    return True
+    # nan/inf 也能被 float() 接受，但会让比较恒为 False（返回空页而不是 400），必须拒绝
+    return math.isfinite(created)
 
 
 def _cursor_of(task: Task) -> str:

@@ -536,5 +536,9 @@ def test_list_filters_paginates_and_validates_params(app_factory):
         assert client.get("/v1/tasks?status=bogus", headers=auth()).status_code == 400
         assert client.get("/v1/tasks?status=bogus", headers=auth()).json() == {"code": "invalid_status"}
         assert client.get("/v1/tasks?cursor=bogus", headers=auth()).json() == {"code": "invalid_cursor"}
+        # nan/inf 能被 float() 接受，但不是合法游标（否则会返回空页而不是 400）
+        for bad in ("nan", "inf", "-inf", "1e999"):
+            response = client.get("/v1/tasks", headers=auth(), params={"cursor": f"{bad}:{'a' * 32}"})
+            assert response.status_code == 400 and response.json() == {"code": "invalid_cursor"}, bad
         assert client.get("/v1/tasks?limit=0", headers=auth()).status_code == 422
         assert client.get("/v1/tasks?limit=51", headers=auth()).status_code == 422
