@@ -147,7 +147,8 @@ def read_binance(path: Path, symbol: str | None, aggregated: bool, skipped: Skip
     is_buyer_maker 为 true 表示买方挂单、卖方主动成交，所以主动方是 S。
     """
     sym = binance_symbol(path, symbol)
-    time_col, maker_col, columns = (5, 6, 8) if aggregated else (4, 5, 7)
+    time_col, maker_col = (5, 6) if aggregated else (4, 5)
+    columns = maker_col + 1  # 最后一列 is_best_match 用不到，缺了也能转
     with open_text(path) as f:
         for line_no, row in enumerate(csv.reader(f), 1):
             if not row:

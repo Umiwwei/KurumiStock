@@ -155,6 +155,17 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("4 笔，2 个 symbol", stdout)
 
+    def test_binance_without_is_best_match_column(self):
+        src = self.write("AAA-trades-x.csv", "1,1,1,1,1700000000001,true\n")
+        out = self.dir / "o.csv"
+        self.assertEqual(self.run_cli("binance-trades", src, "-o", out)[0], 0)
+        self.assertEqual(self.lines(out)[1:], ["2023-11-14T22:13:20.001Z,AAA,1,1,1,S"])
+
+        short = self.write("BBB-trades-x.csv", "1,1,1,1,1700000000001\n")
+        code, _, err = self.run_cli("binance-trades", short, "-o", out)
+        self.assertEqual(code, 1)
+        self.assertIn("应有 6 列", err)
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
