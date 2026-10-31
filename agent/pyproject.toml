@@ -1,17 +1,23 @@
 [project]
 name = "kurumi-agent"
 version = "0.1.0"
-description = "KurumiStock 智能助手服务（P0 阶段只有评测框架）"
+description = "KurumiStock 智能助手服务（app/）和评测框架（evals/）"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "psycopg[binary]>=3.2",
+    "fastapi>=0.162.0",
+    "uvicorn[standard]>=0.54.0",
+    "httpx>=0.28.1",
+    "pyjwt>=2.15.1",
+    "pydantic-settings>=2.16.2",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "respx>=0.23.1",
     "ruff>=0.8",
 ]
 

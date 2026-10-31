@@ -7,7 +7,7 @@
 | JDK | 21 | 后端 |
 | Docker | 任意较新版本 | 本地 PostgreSQL、集成测试（Testcontainers）、Langfuse |
 | Node.js | 22 | 前端 |
-| Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | 只有评测框架需要 |
+| Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | Agent 服务和评测框架 |
 
 不想装 Docker 的话，也可以用本机 PostgreSQL 16，建库 `kurumi`、账号 `kurumi/kurumi`。
 
@@ -63,6 +63,20 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 运行时每隔 `stats-interval` 打一条日志：已读、已写（新增和重复）、每秒笔数、队列长度、落后于计划的时间、失败次数。队列一直是满的，说明数据库写入跟不上。数据库断开时写入线程会退避重试，恢复后接着写；同一批数据重复写也只入库一次。
 
 参考数字：本机 PostgreSQL 16，`speed=0` 回放 200 万笔合成数据（500 只股票），写入稳定在每秒约 5 万笔；`speed=1` 时从成交时间到入库的 p99 延迟约 0.23 秒，主要来自 `flush-interval`。
+
+### Agent 服务
+
+`agent/` 下的 Python 服务读这些变量，启动方法见 [agent/README.md](../agent/README.md#agent-服务)。
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `KURUMI_API_URL` | Java 后端地址，Agent 调它的 `/internal/agent/v1/*` | `http://localhost:8080` |
+| `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口的超时（秒） | `10` |
+| `AGENT_SERVICE_TOKEN` | 和后端配同一个值，至少 32 字节 | 必填 |
+| `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT，至少 32 字节 | 必填 |
+| `JWT_ISSUER` | JWT 的签发者，和后端 `TokenService` 一致 | `kurumistock` |
+| `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
+| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 无 |
 
 ## 测试
 

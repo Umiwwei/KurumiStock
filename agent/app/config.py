@@ -1,0 +1,43 @@
+"""服务配置，全部来自环境变量（docs/development.md 的「Agent 服务」一节列出了每一项）。
+
+密钥用 SecretStr 保存：打印配置、写日志时显示为 **********，不会泄露。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MIN_SECRET_BYTES = 32
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
+
+    # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）
+    kurumi_api_url: str = Field(default="http://localhost:8080", alias="KURUMI_API_URL")
+    agent_service_token: SecretStr = Field(alias="AGENT_SERVICE_TOKEN")
+    kurumi_api_timeout_s: float = Field(default=10.0, gt=0, alias="KURUMI_API_TIMEOUT_S")
+
+    # 用户身份：校验 Java 签发的 JWT（HS256），和后端的 JWT_SECRET 是同一个值
+    jwt_secret: SecretStr = Field(alias="JWT_SECRET")
+    jwt_issuer: str = Field(default="kurumistock", alias="JWT_ISSUER")
+
+    # 模型：ID 和接口地址走配置，可替换（docs/agent/design.md「设计原则」）
+    model_base_url: str = Field(default="https://api.deepseek.com", alias="MODEL_BASE_URL")
+    model_name: str = Field(default="deepseek-flash", alias="MODEL_NAME")
+    deepseek_api_key: SecretStr | None = Field(default=None, alias="DEEPSEEK_API_KEY")
+
+    @field_validator("agent_service_token", "jwt_secret")
+    @classmethod
+    def _long_enough(cls, v: SecretStr, info) -> SecretStr:
+        if len(v.get_secret_value().encode()) < MIN_SECRET_BYTES:
+            raise ValueError(f"{info.field_name} 至少 {MIN_SECRET_BYTES} 字节")
+        return v
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

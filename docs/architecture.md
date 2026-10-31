@@ -22,7 +22,7 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检） |
-| Agent 服务 | `agent/app/`（未建） | FastAPI、LangGraph | P1 |
+| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 开发中：骨架、JWT 校验、内部接口客户端和工具层 |
 | 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
 
 ## 后端分层

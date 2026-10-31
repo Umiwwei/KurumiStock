@@ -1,13 +1,42 @@
 # kurumi-agent
 
-KurumiStock 的智能助手服务（Python）。P0 阶段只有**评测框架**和第一批冷启动用例，Agent 本身在 P1 实现。
-设计见《KurumiStock Agent 设计方案》的「Agent 评测体系」一节。
+KurumiStock 的智能助手服务（Python）：`app/` 是 Agent 服务（P1 开发中），`evals/` 是评测框架和用例。
+设计摘要见 [docs/agent/design.md](../docs/agent/design.md)，评测体系见《KurumiStock Agent 设计方案》的「Agent 评测体系」一节。
+
+## Agent 服务
+
+FastAPI 服务，通过 Java 的内部接口 `/internal/agent/v1/*` 取数据，不直连业务库（[ADR 0002](../docs/adr/0002-python-agent-service.md)、[ADR 0003](../docs/adr/0003-typed-internal-api-mcp-external-only.md)）。
+
+```bash
+cd agent
+uv sync
+# 后端用 dev profile 启动时，下面两个值和后端的 dev 默认值一致；其他环境和后端配同一个值
+export JWT_SECRET=dev-only-insecure-secret-change-me-0123456789
+export AGENT_SERVICE_TOKEN=dev-only-agent-service-token-0123456789
+uv run uvicorn --factory app.main:create_app --port 8000
+curl localhost:8000/healthz
+```
+
+环境变量见 [docs/development.md](../docs/development.md#agent-服务)。
+
+```
+app/
+  config.py         配置（环境变量）
+  auth.py           校验 Java 签发的 JWT；用户身份只从这里来
+  contract/         gen.py 从 docs/api/agent-internal-v1.yaml 生成 generated.py（响应模型、工具参数模型、接口表）
+  kurumi/client.py  内部接口的类型化客户端：服务令牌 + 转发用户 JWT，读接口 5xx 重试一次，错误转成错误码
+  tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java
+  main.py           FastAPI 入口
+```
+
+**契约改了**（Java 端重新生成了 `docs/api/agent-internal-v1.yaml`）：运行 `uv run python -m app.contract.gen` 重新生成
+`app/contract/generated.py`，一起提交。`tests/test_app_codegen.py` 发现两者不一致会失败。
 
 ```bash
 cd agent
 uv sync
 uv run python -m evals check                 # 检查用例格式和数据集规则
-uv run pytest                                # 评测框架自己的测试
+uv run pytest                                # 评测框架和 Agent 服务的测试
 
 # 需要 PostgreSQL 的部分（账号要有 CREATEDB 权限）
 export EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres
@@ -15,7 +44,7 @@ uv run python -m evals check --db            # 在 Flyway 迁移后的库上装�
 uv run pytest                                # 会多跑数据库相关的测试
 ```
 
-## 目录
+## 评测框架
 
 ```
 evals/
@@ -29,7 +58,7 @@ evals/
   db.py             每次运行从模板库复制一个独立的库
   checks.py         确定性断言
   runner.py         运行、pass^k 汇总、门禁
-tests/              评测框架自己的测试
+tests/              评测框架和 Agent 服务的测试（test_app_* 是服务的）
 ```
 
 ## 用例格式
