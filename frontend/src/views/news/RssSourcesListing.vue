@@ -25,13 +25,15 @@
       <el-table-column label="地址" min-width="260">
         <template #default="{ row }">
           <el-link
-            :href="row.url"
+            v-if="safeExternalUrl(row.url)"
+            :href="safeExternalUrl(row.url)"
             target="_blank"
             rel="noopener noreferrer"
             type="primary"
           >
             {{ row.url }}
           </el-link>
+          <span v-else>{{ row.url }}</span>
         </template>
       </el-table-column>
       <el-table-column prop="category" label="分类" width="120" sortable />
@@ -73,7 +75,7 @@ import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus, Search } from "@element-plus/icons-vue";
 import ApiService from "@/core/services/ApiService";
 import { useAuthStore } from "@/stores/auth";
-import { formatDateTime } from "@/core/helpers/format";
+import { formatDateTime, safeExternalUrl } from "@/core/helpers/format";
 import RssSourceDialog from "@/views/news/RssSourceDialog.vue";
 import type { RssSource } from "@/views/news/types";
 

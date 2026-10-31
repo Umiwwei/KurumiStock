@@ -96,10 +96,10 @@
     <template #footer>
       <el-button @click="current = null">关闭</el-button>
       <el-button
-        v-if="current?.link"
+        v-if="currentLink"
         type="primary"
         tag="a"
-        :href="current.link"
+        :href="currentLink"
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -110,11 +110,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { Search, User } from "@element-plus/icons-vue";
 import ApiService from "@/core/services/ApiService";
-import { formatDateTime, htmlToText } from "@/core/helpers/format";
+import {
+  formatDateTime,
+  htmlToText,
+  safeExternalUrl,
+} from "@/core/helpers/format";
 import type { PageResult, RssArticle } from "@/views/news/types";
 
 // 只保存标题、摘要和链接（见 design.md「已定事项」），详情里也只显示摘要，全文去原网站看
@@ -127,6 +131,8 @@ const pageSize = 12;
 const loading = ref(false);
 const current = ref<RssArticle | null>(null);
 const filters = reactive({ category: "", author: "" });
+// 文章链接来自外部 RSS，只放行 http/https
+const currentLink = computed(() => safeExternalUrl(current.value?.link));
 
 // RSS 摘要来自外部网站，可能带 HTML，转成纯文本再显示
 const summaryCache = new WeakMap<RssArticle, string>();

@@ -14,3 +14,19 @@ export function htmlToText(html?: string | null): string {
   doc.querySelectorAll("script, style, noscript").forEach((el) => el.remove());
   return (doc.body.textContent || "").replace(/\s+/g, " ").trim();
 }
+
+/**
+ * 外部链接（RSS 文章链接、RSS 源地址）只放行 http / https，
+ * javascript:、data: 等其他协议一律当作没有链接，避免绑到 href 上被执行。
+ */
+export function safeExternalUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
