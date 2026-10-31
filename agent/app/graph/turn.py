@@ -27,6 +27,7 @@ from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
 from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
+from ..tools.compact import compact_tool_result
 from ..tools.registry import ToolExecutor, ToolResult, ToolSpec
 from ..tracing import Span
 
@@ -44,6 +45,8 @@ class TurnLimits:
     max_task_output_tokens: int | None = 4096
     max_total_tokens: int | None = None
     wall_clock_s: float | None = None
+    # 单次工具结果交给模型前的字符上限（M1-C）；None = 不限制（默认保持 P1 行为）
+    tool_result_max_chars: int | None = None
 
 
 @dataclass(frozen=True)
@@ -332,8 +335,15 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             except BaseException as e:
                 span.end(level="ERROR", status_message=type(e).__name__)
                 raise
-            span.end(metadata={"ok": result.ok, "error": result.error})
-            content, ok, error = result.content, result.ok, result.error
+            content = result.content
+            # 工具结果只在这里压缩（有界投影，不是硬截断）；tool_message 与 tool_call 的配对不变
+            if ctx.limits.tool_result_max_chars is not None:
+                content = compact_tool_result(content, ctx.limits.tool_result_max_chars, tool=name)
+            metadata: dict[str, Any] = {"ok": result.ok, "error": result.error, "resultChars": len(content)}
+            if len(content) != len(result.content):
+                metadata["originalChars"] = len(result.content)
+            span.end(metadata=metadata)
+            content, ok, error = content, result.ok, result.error
             write({"type": "tool_result", "name": name, "ok": ok, "error": error})
         if error != "tool_limit_reached":
             calls.append({"name": name, "args": args or {}, "ok": ok, "error": error})

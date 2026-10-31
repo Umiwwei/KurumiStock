@@ -70,3 +70,11 @@ def test_history_char_budget_drops_oldest_turns():
     store.append_turn(1, "c", "c" * 5, "d" * 5)
     assert [m.content for m in store.history(1, "c", max_chars=15)] == ["c" * 5, "d" * 5]
     assert len(store.history(1, "c")) == 4
+
+
+def test_history_budget_keeps_the_latest_turn_even_if_it_alone_exceeds():
+    # M1 的长回答可能单轮就超过字符预算；整轮丢掉会让上下文只剩空历史
+    store = ConversationStore()
+    store.append_turn(1, "c", "旧问题", "旧回答")
+    store.append_turn(1, "c", "新问题", "长" * 200)
+    assert [m.content for m in store.history(1, "c", max_chars=50)] == ["新问题", "长" * 200]
