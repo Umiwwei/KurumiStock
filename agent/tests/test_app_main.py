@@ -166,3 +166,12 @@ def test_empty_model_key_fails_at_startup(settings):
     blank = settings.model_copy(update={"deepseek_api_key": SecretStr("  ")})
     with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"), TestClient(create_app(blank)):
         pass
+
+
+def test_cors_allows_only_configured_frontend(settings):
+    with client(settings) as c:
+        ok = c.options("/v1/chat", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST",
+                                            "Access-Control-Request-Headers": "authorization,content-type"})
+        bad = c.options("/v1/chat", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "access-control-allow-origin" not in bad.headers
