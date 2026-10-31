@@ -12,6 +12,7 @@ Java 要用 SPRING_FLYWAY_ENABLED=false 启动（现场库的表由评测框架�
 完整的启动步骤见 agent/evals/e2e.sh。
 
 环境变量：EVAL_DB_URL（评测框架本来就要）、EVAL_AGENT_URL、EVAL_KURUMI_URL、EVAL_LIVE_DB、JWT_SECRET、AGENT_SERVICE_TOKEN。
+EVAL_LIVE_DB 指向的库每次运行都会被强制删除重建，不要指向任何有用的库。
 """
 
 from __future__ import annotations

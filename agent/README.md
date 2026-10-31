@@ -169,7 +169,7 @@ export DEEPSEEK_API_KEY=...                  # 会真实调用模型、产生费
 evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m evals run
 ```
 
-每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live`）换成这次运行独占的库，
+每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live_<Java 端口>`，会被强制删除重建）换成这次运行独占的库，
 按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
 Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
 

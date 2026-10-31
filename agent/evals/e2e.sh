@@ -20,7 +20,9 @@ KURUMI_PORT=${KURUMI_PORT:-18080}
 AGENT_PORT=${AGENT_PORT:-18000}
 LOG_DIR=${E2E_LOG_DIR:-$(mktemp -d)}
 mkdir -p "$LOG_DIR"
-export EVAL_LIVE_DB=${EVAL_LIVE_DB:-kurumi_eval_live}
+# 「现场库」会被反复强制删除重建（DROP DATABASE … WITH (FORCE)），不要指向任何有用的库。
+# 默认名带上端口，同一台机器上用不同端口同时跑两次评测时不会互相删库
+export EVAL_LIVE_DB=${EVAL_LIVE_DB:-kurumi_eval_live_$KURUMI_PORT}
 # 两个服务共用的随机密钥，只在这次运行里有效
 export JWT_SECRET=${JWT_SECRET:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
