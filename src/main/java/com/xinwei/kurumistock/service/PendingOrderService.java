@@ -2,42 +2,66 @@ package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.mapper.PendingOrderMapper;
 import com.xinwei.kurumistock.model.PendingOrder;
-import com.xinwei.kurumistock.model.UserAsset;
-import com.xinwei.kurumistock.model.UserPosition;
+import com.xinwei.kurumistock.model.Side;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Service
+@Slf4j
 public class PendingOrderService {
 
     @Autowired
     private PendingOrderMapper pendingOrderMapper;
 
     @Autowired
-    private UserPositionService userPositionService;
+    private QuoteService quoteService;
 
     @Autowired
-    private StockDataBaseService stockDataBaseService;
+    private SettlementService settlementService;
 
     @Autowired
-    private AssetService assetService;
+    private PlatformTransactionManager transactionManager;
 
+    /** 校验参数后写入挂单；状态、创建时间由服务端决定。参数不合法时 400。 */
     @Transactional
     public void createPendingOrder(PendingOrder pendingOrder) {
+        SettlementService.requireValidOrder(pendingOrder.getStockNumber(), pendingOrder.getQuantity());
+        Side side = SettlementService.parseSide(pendingOrder.getSide());
+        if (pendingOrder.getLimitPrice() == null || pendingOrder.getLimitPrice().signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "限价必须大于 0");
+        }
+        pendingOrder.setSide(side == Side.BUY ? "buy" : "sell");
         pendingOrder.setStatus("pending");
         pendingOrder.setCreateTime(LocalDateTime.now());
         pendingOrderMapper.insertPendingOrder(pendingOrder);
     }
 
-    @Transactional
+    /**
+     * 用户只能把自己仍在挂单中的订单改成 cancelled。成交只能由撮合任务完成：
+     * 如果允许改回 pending 或直接改成 executed，同一张挂单就可能成交两次。
+     * 其他状态 400，已经成交或撤销的 409。单条条件 UPDATE，不需要事务。
+     */
     public void updatePendingOrderStatus(Integer pendingOrderId, Integer ownerId, String status) {
-        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, ownerId, status, LocalDateTime.now());
+        if (!"cancelled".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只能把挂单改为 cancelled");
+        }
+        if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "挂单已成交或已撤销");
+        }
     }
 
     @Transactional
@@ -58,41 +82,72 @@ public class PendingOrderService {
         return pendingOrderMapper.findAllPendingOrders();
     }
 
-    @Scheduled(fixedRate = 10000)
-    @Transactional
-    public void executePendingOrders() {
-        List<PendingOrder> pendingOrders = getAllPendingOrders();
-        for (PendingOrder order : pendingOrders) {
-            double latestPrice = stockDataBaseService.getLatestStockPrice(order.getStockNumber());
-            if (order.getSide().equals("buy") && latestPrice <= order.getLimitPrice().doubleValue()) {
-                // 执行买入挂单
-                updatePendingOrderStatus(order.getPendingOrderId(), order.getUserId(), "executed");
-                // 更新用户持仓
-                userPositionService.addPosition(new UserPosition(
-                        null,
-                        order.getUserId(),
-                        order.getStockNumber(),
-                        order.getQuantity(),
-                        BigDecimal.valueOf(latestPrice),
-                        LocalDateTime.now(),
-                        "open"
-                ));
-                // 更新用户余额和总资产
-                UserAsset userAsset = assetService.getAssetByUserId(order.getUserId());
-                userAsset.setAccountBalance(userAsset.getAccountBalance().subtract(order.getLimitPrice().multiply(order.getQuantity())));
-                userAsset.setTotalAssets(userAsset.getAccountBalance().add(userAsset.getPositionValue()));
-                assetService.updateAsset(userAsset);
-            } else if (order.getSide().equals("sell") && latestPrice >= order.getLimitPrice().doubleValue()) {
-                // 执行卖出挂单
-                updatePendingOrderStatus(order.getPendingOrderId(), order.getUserId(), "executed");
-                // 更新用户持仓
-                userPositionService.updatePositionForSell(order.getUserId(), order.getStockNumber(), order.getQuantity());
-                // 更新用户余额和总资产
-                UserAsset userAsset = assetService.getAssetByUserId(order.getUserId());
-                userAsset.setAccountBalance(userAsset.getAccountBalance().add(order.getLimitPrice().multiply(order.getQuantity())));
-                userAsset.setTotalAssets(userAsset.getAccountBalance().add(userAsset.getPositionValue()));
-                assetService.updateAsset(userAsset);
+    /**
+     * 撮合挂单：最新价穿过限价时按最新价成交（买入：最新价 ≤ 限价；卖出：最新价 ≥ 限价）。
+     * <p>
+     * 每张挂单单独一个事务（已经在事务里时用保存点）。先用 {@code UPDATE … WHERE status = 'pending'} 抢占，
+     * 抢不到说明已经成交或撤单，直接跳过，所以重复执行、多实例同时执行都只会成交一次。
+     * 没有行情、余额或持仓不足的挂单保持 pending，下一轮再试。
+     *
+     * @return 本轮成交的挂单数
+     */
+    @Scheduled(fixedDelayString = "${app.trading.pending-orders.fill-delay-ms:10000}",
+            initialDelayString = "${app.trading.pending-orders.fill-delay-ms:10000}")
+    public int executePendingOrders() {
+        TransactionTemplate perOrder = new TransactionTemplate(transactionManager);
+        perOrder.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+        int filled = 0;
+        for (PendingOrder order : pendingOrderMapper.findOpenPendingOrders()) {
+            try {
+                if (Boolean.TRUE.equals(perOrder.execute(status -> tryFill(order, status)))) {
+                    filled++;
+                }
+            } catch (RuntimeException e) {
+                // 一张挂单出错不影响其他挂单
+                log.error("挂单 {} 撮合失败", order.getPendingOrderId(), e);
             }
         }
+        return filled;
+    }
+
+    private boolean tryFill(PendingOrder order, TransactionStatus status) {
+        Side side = "buy".equalsIgnoreCase(order.getSide()) ? Side.BUY
+                : "sell".equalsIgnoreCase(order.getSide()) ? Side.SELL : null;
+        if (side == null || !isValidQuantity(order.getQuantity())
+                || order.getLimitPrice() == null || order.getLimitPrice().signum() <= 0) {
+            // 新挂单在下单时已经校验过；这里拦住的是历史脏数据（比如负数数量），它们永远不能成交，直接作废
+            log.warn("挂单 {} 数据不合法（side={}, quantity={}, limitPrice={}），作废", order.getPendingOrderId(),
+                    order.getSide(), order.getQuantity(), order.getLimitPrice());
+            pendingOrderMapper.rejectIfPending(order.getPendingOrderId(), LocalDateTime.now());
+            return false;
+        }
+        // 先校验再取价：没有行情的股票上的脏挂单也能及时作废
+        Optional<QuoteService.Quote> quote = quoteService.latest(order.getStockNumber());
+        if (quote.isEmpty()) {
+            return false;
+        }
+        BigDecimal price = quote.get().price();
+        int cmp = price.compareTo(order.getLimitPrice());
+        if (side == Side.BUY ? cmp > 0 : cmp < 0) {
+            return false;
+        }
+        if (pendingOrderMapper.markExecutedIfPending(order.getPendingOrderId(), LocalDateTime.now()) != 1) {
+            return false;
+        }
+        SettlementService.Result result = settlementService.settle(
+                order.getUserId(), order.getStockNumber(), side, order.getQuantity(), price);
+        if (result != SettlementService.Result.OK) {
+            // 撤销上面的抢占，挂单保持 pending
+            status.setRollbackOnly();
+            log.debug("挂单 {} 暂不成交：{}", order.getPendingOrderId(), result);
+            return false;
+        }
+        log.info("挂单 {} 成交：用户 {} {} {} {} @ {}（限价 {}，{}）", order.getPendingOrderId(), order.getUserId(),
+                side, order.getStockNumber(), order.getQuantity(), price, order.getLimitPrice(), quote.get().source());
+        return true;
+    }
+
+    private static boolean isValidQuantity(BigDecimal quantity) {
+        return quantity != null && quantity.signum() > 0 && quantity.stripTrailingZeros().scale() <= 2;
     }
 }

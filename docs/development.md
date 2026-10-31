@@ -30,6 +30,39 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | `CORS_ALLOWED_ORIGINS` | 允许跨域的前端地址，逗号分隔 | `http://localhost:5173` |
 | `AGENT_SERVICE_TOKEN` | Agent 内部接口的服务令牌，至少 32 字节；Agent 服务配同一个值。不配时内部接口拒绝所有请求 | dev 下有一个不安全的固定值 |
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
+| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟）。测试里固定关闭 | `true` |
+
+## 交易与定时任务
+
+- 市价单按服务端最新价立即成交，请求里不带价格；没有行情返回 409，余额或持仓不足返回 422。
+- 限价单写入 `pending_orders`，由撮合任务按最新价成交；没有行情时一直挂着。
+- 价格来源见 [ADR 0009](adr/0009-server-side-pricing-from-latest-quote.md)：读 `latest_quote`；dev 下 `app.trading.legacy-quote-fallback=true`，演示股票会回退到 `stock_data_realtime`。
+- 测试不跑定时任务，需要撮合时直接调用 `PendingOrderService.executePendingOrders()`。
+
+## 行情回放
+
+后端可以在启动时把一个逐笔文件回放进 `market_tick`，用来产生和真实市场同样数据量、同样频率的行情（[ADR 0008](adr/0008-market-data-replay-and-tick-store.md)）。默认关闭。文件格式见 [database.md](database.md#行情tick)；仓库里不放数据文件。
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.marketdata.replay.enabled=true --app.marketdata.replay.file=/data/ticks-2026-10-27.csv.gz --app.marketdata.replay.speed=1"
+```
+
+| 配置 | 说明 | 默认值 |
+|---|---|---|
+| `app.marketdata.replay.enabled` | 是否回放 | `false` |
+| `app.marketdata.replay.file` | 规范化逐笔文件，`.csv` 或 `.csv.gz` | 无，开启时必填 |
+| `app.marketdata.replay.speed` | 倍速。大于 0 时时间平移到「现在」，按原始节奏（乘以倍速）播放；`0` 表示不等待、保留原始时间，用于导入历史数据或测吞吐 | `1.0` |
+| `app.marketdata.replay.loop` | 播完从头再来，每轮时间顺延 | `false` |
+| `app.marketdata.ingest.batch-size` | 每批最多写多少笔 | `5000` |
+| `app.marketdata.ingest.flush-interval` | 一批最多攒多久 | `200ms` |
+| `app.marketdata.ingest.queue-capacity` | 读写之间的队列长度，满了读取端会等待 | `100000` |
+| `app.marketdata.ingest.retention-days` | 除今天外保留几天的分区；`0` 表示不删除。用 `speed=0` 导入很早以前的数据时要设成 `0`，否则会被定时任务删掉 | `7` |
+| `app.marketdata.ingest.maintenance-interval` | 分区维护间隔 | `1h` |
+| `app.marketdata.ingest.stats-interval` | 吞吐日志间隔 | `10s` |
+
+运行时每隔 `stats-interval` 打一条日志：已读、已写（新增和重复）、每秒笔数、队列长度、落后于计划的时间、失败次数。队列一直是满的，说明数据库写入跟不上。数据库断开时写入线程会退避重试，恢复后接着写；同一批数据重复写也只入库一次。
+
+参考数字：本机 PostgreSQL 16，`speed=0` 回放 200 万笔合成数据（500 只股票），写入稳定在每秒约 5 万笔；`speed=1` 时从成交时间到入库的 p99 延迟约 0.23 秒，主要来自 `flush-interval`。
 
 ## 测试
 

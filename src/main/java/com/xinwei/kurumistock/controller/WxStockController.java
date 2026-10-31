@@ -4,6 +4,7 @@ import com.xinwei.kurumistock.model.WxStock;
 import com.xinwei.kurumistock.model.WxStockInfo;
 import com.xinwei.kurumistock.service.WxStockService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -18,6 +19,8 @@ public class WxStockController {
         this.wxStockService = wxStockService;
     }
 
+    // 直接写 stock_data_realtime，dev 下撮合和市价单会读到这张表（QuoteService），只给管理员
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public String addWxStock(@RequestBody WxStock wxStock) {
         int result = wxStockService.addWxStock(wxStock);
@@ -40,6 +43,7 @@ public class WxStockController {
 //        return result > 0 ? "Success" : "Failed";
 //    }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{stockNumber}")
     public String deleteWxStockByNumber(@PathVariable String stockNumber) {
         int result = wxStockService.deleteWxStockByNumber(stockNumber);

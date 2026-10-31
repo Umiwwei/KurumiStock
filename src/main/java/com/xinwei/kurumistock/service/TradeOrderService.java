@@ -1,11 +1,13 @@
 package com.xinwei.kurumistock.service;
 
-import com.xinwei.kurumistock.mapper.PendingOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeOrderMapper;
-import com.xinwei.kurumistock.mapper.TradeRecordMapper;
 import com.xinwei.kurumistock.model.*;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -14,31 +16,48 @@ import java.util.Date;
 import java.util.List;
 
 @Service
+@Slf4j
 public class TradeOrderService {
 
     @Autowired
     private TradeOrderMapper tradeOrderMapper;
 
     @Autowired
-    private StockDataBaseService stockDataBaseService;
-
-    @Autowired
-    private UserPositionService userPositionService;
-
-    @Autowired
-    private TradeRecordMapper tradeRecordMapper;
-
-    @Autowired
     private TradeRecordService tradeRecordService;
 
     @Autowired
-    private PendingOrderMapper pendingOrderMapper;
+    private PendingOrderService pendingOrderService;
 
     @Autowired
-    private AssetService assetService;
+    private QuoteService quoteService;
 
-    public void handleMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal currentPrice) {
-        TradeOrder order = createMarketOrder(userId, symbol, quantity, side, currentPrice);
+    @Autowired
+    private SettlementService settlementService;
+
+    /**
+     * 市价单：按服务端取到的最新价立即成交（{@link QuoteService}），不接受客户端传来的价格。
+     * 没有行情时 409；余额、持仓不足或没有资产账户时 422，此时不写入任何数据。
+     *
+     * @return 成交记录，价格就是结算用的成交价
+     */
+    @Transactional
+    public TradeRecord handleMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side) {
+        SettlementService.requireValidOrder(symbol, quantity);
+        QuoteService.Quote quote = quoteService.latest(symbol)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "暂无 " + symbol + " 的行情，不能按市价成交"));
+        BigDecimal price = quote.price();
+
+        SettlementService.Result result = settlementService.settle(userId, symbol, side, quantity, price);
+        if (result != SettlementService.Result.OK) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, switch (result) {
+                case NO_ACCOUNT -> "没有资产账户";
+                case INSUFFICIENT_BALANCE -> "余额不足";
+                case INSUFFICIENT_POSITION -> "持仓不足";
+                case OK -> throw new IllegalStateException();
+            });
+        }
+
+        TradeOrder order = createMarketOrder(userId, symbol, quantity, side, price);
         // insert 返回的是影响行数，订单 ID 由 useGeneratedKeys 回填到 order 上
         tradeOrderMapper.insert(order);
         executeMarketOrder(order.getOrderId());
@@ -48,8 +67,8 @@ public class TradeOrderService {
         tradeRecord.setUserId(userId);
         tradeRecord.setSymbol(symbol);
         tradeRecord.setQuantity(quantity);
-        tradeRecord.setPrice(currentPrice);
-        tradeRecord.setTotalValue(currentPrice.multiply(quantity));
+        tradeRecord.setPrice(price);
+        tradeRecord.setTotalValue(SettlementService.amount(price, quantity));
         tradeRecord.setTradeType(side == Side.BUY ? "buy" : "sell");
         tradeRecord.setOrderType("market");
 
@@ -60,54 +79,35 @@ public class TradeOrderService {
         tradeRecord.setStatus("EXECUTED");
 
         tradeRecordService.createTradeRecord(tradeRecord);
-
-        // 只有在买入时才添加到持仓管理中
-        if (side == Side.BUY) {
-            UserPosition position = new UserPosition(null, userId, symbol, quantity, currentPrice, LocalDateTime.now(), "open");
-            userPositionService.addPosition(position);
-        } else {
-            // 卖出时减少持仓数量
-            userPositionService.updatePositionForSell(userId, symbol, quantity);
-        }
-
-        // 更新用户余额和总资产
-        UserAsset userAsset = assetService.getAssetByUserId(userId);
-        if (side == Side.BUY) {
-            // 买入股票，减少余额
-            userAsset.setAccountBalance(userAsset.getAccountBalance().subtract(currentPrice.multiply(quantity)));
-        } else {
-            // 卖出股票，增加余额
-            userAsset.setAccountBalance(userAsset.getAccountBalance().add(currentPrice.multiply(quantity)));
-        }
-        // 更新总资产
-        userAsset.setTotalAssets(userAsset.getAccountBalance().add(userAsset.getPositionValue()));
-        assetService.updateAsset(userAsset);
+        log.info("市价单成交：用户 {} {} {} {} @ {}（{}）", userId, side, symbol, quantity, price, quote.source());
+        return tradeRecord;
     }
 
-    public void handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal currentPrice, BigDecimal price) {
-        TradeOrder order = createLimitOrder(userId, symbol, quantity, side, currentPrice, price);
-        tradeOrderMapper.insert(order);
-
-        // 创建挂单记录
+    /**
+     * 限价单：只记录挂单，由 {@link PendingOrderService#executePendingOrders()} 按服务端最新价撮合。
+     * 下单时不取价，也不接受客户端传来的当前价。
+     */
+    @Transactional
+    public void handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal limitPrice) {
+        // 创建挂单记录（含参数校验），写入 pending_orders 表
         PendingOrder pendingOrder = new PendingOrder();
         pendingOrder.setUserId(userId);
         pendingOrder.setStockNumber(symbol);
         pendingOrder.setSide(side == Side.BUY ? "buy" : "sell");
         pendingOrder.setQuantity(quantity);
-        pendingOrder.setLimitPrice(price);
-        pendingOrder.setStatus("pending");
-        pendingOrder.setCreateTime(LocalDateTime.now());
+        pendingOrder.setLimitPrice(limitPrice);
+        pendingOrderService.createPendingOrder(pendingOrder);
 
-        // 将挂单添加到 pending_orders 表
-        pendingOrderMapper.insertPendingOrder(pendingOrder);
+        TradeOrder order = createLimitOrder(userId, symbol, quantity, side, limitPrice);
+        tradeOrderMapper.insert(order);
 
         // 创建交易记录
         TradeRecord tradeRecord = new TradeRecord();
         tradeRecord.setUserId(userId);
         tradeRecord.setSymbol(symbol);
         tradeRecord.setQuantity(quantity);
-        tradeRecord.setPrice(price);
-        tradeRecord.setTotalValue(price.multiply(quantity));
+        tradeRecord.setPrice(limitPrice);
+        tradeRecord.setTotalValue(SettlementService.amount(limitPrice, quantity));
         tradeRecord.setTradeType(side == Side.BUY ? "buy" : "sell");
         tradeRecord.setOrderType("limit");
 
@@ -121,7 +121,7 @@ public class TradeOrderService {
         tradeRecordService.createTradeRecord(tradeRecord);
     }
 
-    private TradeOrder createMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal currentPrice) {
+    private TradeOrder createMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal price) {
         TradeOrder order = new TradeOrder();
         order.setUserId(userId);
         order.setSymbol(symbol);
@@ -129,21 +129,22 @@ public class TradeOrderService {
         order.setSide(side);
         order.setQuantity(quantity);
         order.setStatus(OrderStatus.PENDING);
-        order.setPrice(currentPrice);
+        order.setPrice(price);
         order.setLimitPrice(null);
         return order;
     }
 
-    private TradeOrder createLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal currentPrice, BigDecimal expectedPrice) {
+    private TradeOrder createLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal limitPrice) {
         TradeOrder order = new TradeOrder();
         order.setUserId(userId);
         order.setSymbol(symbol);
         order.setOrderType(OrderType.LIMIT);
         order.setSide(side);
         order.setQuantity(quantity);
-        order.setPrice(currentPrice);
+        // 成交价在撮合时才确定
+        order.setPrice(null);
         order.setStatus(OrderStatus.PENDING);
-        order.setLimitPrice(expectedPrice);
+        order.setLimitPrice(limitPrice);
         return order;
     }
 

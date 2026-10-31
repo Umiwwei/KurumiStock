@@ -45,4 +45,22 @@ public class TestData {
         jdbc.update("INSERT INTO stock_data_realtime (stock_number, get_time, new_price, buy_vol, sell_vol, turnover_rate) "
                 + "VALUES (?, ?::timestamp, ?, 100, 100, 0.1)", stockNumber, getTime, price);
     }
+
+    /** latest_quote 里一只股票的最新价（市价单和撮合的价格来源）。 */
+    public void quote(String symbol, String price) {
+        jdbc.update("INSERT INTO latest_quote (symbol, ts, seq, price, size, source) VALUES (?, now(), 1, ?::numeric, 100, 'test') "
+                + "ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, ts = EXCLUDED.ts", symbol, price);
+    }
+
+    /** 给用户开资产账户。 */
+    public void asset(int userId, String balance) {
+        jdbc.update("INSERT INTO user_assets (user_id, account_balance, total_assets, position_value, create_time) "
+                + "VALUES (?, ?::numeric, ?::numeric, 0, now())", userId, balance, balance);
+    }
+
+    /** 给用户一笔持仓。 */
+    public void position(int userId, String symbol, String quantity, String entryPrice) {
+        jdbc.update("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, entry_time, status) "
+                + "VALUES (?, ?, ?::numeric, ?::numeric, now(), 'open')", userId, symbol, quantity, entryPrice);
+    }
 }

@@ -5246,8 +5246,6 @@ components:
     OrderRequest:
       type: object
       properties:
-        currentPrice:
-          type: number
         expectedPrice:
           type: number
         quantity:

@@ -111,7 +111,7 @@ class SecurityIT extends IntegrationTest {
         mvc.perform(post("/api/orders/market").header("Authorization", "Bearer " + alice.token())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"userId":%d,"symbol":"000001","quantity":100,"side":"buy","currentPrice":10}""".formatted(bob.userId())))
+                                {"userId":%d,"symbol":"000001","quantity":100,"side":"buy"}""".formatted(bob.userId())))
                 .andExpect(status().isForbidden());
     }
 

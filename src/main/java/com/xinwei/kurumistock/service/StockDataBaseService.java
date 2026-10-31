@@ -13,11 +13,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class StockDataBaseService {
@@ -27,6 +29,8 @@ public class StockDataBaseService {
     private RealStockDataMapper realStockDataMapper;
     @Autowired
     private StockInfoMapper stockInfoMapper;
+    @Autowired
+    private QuoteService quoteService;
 
     /*获取所有的历史数据*/
     public List<StockDataHistory> getRecord(){
@@ -82,23 +86,17 @@ public class StockDataBaseService {
         pageResult.setRecords(stockDetailQueries);
         return pageResult;
     }
-        // 获取某个股票的最新价格，用于挂单判断
-        public double getLatestStockPrice (String stockNumber){
-            // 假设获取最近的实时数据并返回最新价格
-            RealStock realStock = realStockDataMapper.findRecentRealStockDataByStockNumber(stockNumber)
-                    .stream()
-                    .findFirst()
-                    .orElse(null);
-            return realStock != null ? realStock.getPrice() : 0.0;
-        }
-
-        // 判断是否满足挂单条件
+        // 判断是否满足挂单条件，价格来源和撮合一致（QuoteService）；没有行情时不可执行
         public boolean isOrderExecutable (String stockNumber,double expectedPrice, String orderType){
-            double latestPrice = getLatestStockPrice(stockNumber);
+            Optional<BigDecimal> latest = quoteService.latest(stockNumber).map(QuoteService.Quote::price);
+            if (latest.isEmpty()) {
+                return false;
+            }
+            int cmp = latest.get().compareTo(BigDecimal.valueOf(expectedPrice));
             if (orderType.equals("buy_limit")) {
-                return latestPrice <= expectedPrice; // 买入条件：当前价格 <= 期望价格
+                return cmp <= 0; // 买入条件：当前价格 <= 期望价格
             } else if (orderType.equals("sell_limit")) {
-                return latestPrice >= expectedPrice; // 卖出条件：当前价格 >= 期望价格
+                return cmp >= 0; // 卖出条件：当前价格 >= 期望价格
             }
             return false;
         }

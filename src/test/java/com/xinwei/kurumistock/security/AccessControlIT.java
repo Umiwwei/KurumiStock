@@ -172,6 +172,17 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
+    void usersCannotWriteMarketData() throws Exception {
+        // stock_data_realtime 在 dev 下是市价单和撮合的价格来源，普通用户写入就能自定成交价
+        String tick = """
+                {"stock_number":"000001","get_time":"2026-10-28 10:00:00","new_price":0.01}""";
+        mvc.perform(json(aliceToken, post("/wxstock"), tick)).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, delete("/wxstock/000001"))).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM stock_data_realtime WHERE new_price = 0.01", Integer.class))
+                .isZero();
+    }
+
+    @Test
     void chatWindowsAreVisibleToParticipantsOnly() throws Exception {
         int window = jdbc.queryForObject("SELECT coalesce(max(messageWindow), 0) + 1 FROM friend_window_info", Integer.class);
         jdbc.update("INSERT INTO friend_window_info (userId, friendId, messageWindow) VALUES (?, ?, ?), (?, ?, ?)",
