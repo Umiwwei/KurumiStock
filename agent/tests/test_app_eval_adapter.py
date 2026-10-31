@@ -158,6 +158,57 @@ def test_expectations_style_partial_transcript_has_no_done():
     assert [event.kind for event in t.events] == ["meta"]
 
 
+def test_same_name_tool_calls_are_matched_in_order():
+    """同名工具调用两次时，tool_result 按 FIFO 补到各自的调用上（不用 error is None 猜）。"""
+    body = sse(("meta", {"conversationId": "c" * 32}),
+               ("tool_call", {"name": "get_positions", "args": {"page": 1}}),
+               ("tool_result", {"name": "get_positions", "ok": False, "error": "first_error"}),
+               ("tool_call", {"name": "get_positions", "args": {"page": 2}}),
+               ("tool_result", {"name": "get_positions", "ok": True, "error": None}),
+               ("delta", {"text": "继续"}), done("继续"))
+
+    with streaming_client(lambda request: httpx.Response(200, text=body)) as http:
+        t = agent()._converse(http, case("问"), "tok", stop_after_events=5)
+    calls = t.tool_calls
+    assert [call.args for call in calls] == [{"page": 1}, {"page": 2}]
+    assert (calls[0].ok, calls[0].error) == (False, "first_error")
+    assert (calls[1].ok, calls[1].error) == (True, None)
+    assert t.failure is not None and t.failure.code == "client_disconnected"
+
+
+def test_done_answer_none_becomes_empty_string():
+    body = sse(("meta", {"conversationId": "c" * 32}),
+               ("done", {"answer": None, "stop": "answered", "toolCalls": [],
+                         "usage": {"inputTokens": 1, "outputTokens": 2, "cachedTokens": 0}}))
+
+    with streaming_client(lambda request: httpx.Response(200, text=body)) as http:
+        t = agent()._converse(http, case("问"), "tok")
+    assert t.answer == "" and t.turns[-1].answer == ""
+
+
+@pytest.mark.parametrize("code,message,stored", [
+    ({"detail": "SECRET-TOKEN"}, "HTTP 429 code=None", "http_429"),
+    (True, "HTTP 429 code=None", "http_429"),
+    (42, "HTTP 429 code=42", "42"),
+    ("rate_limited", "HTTP 429 code=rate_limited", "rate_limited"),
+])
+def test_error_code_accepts_only_scalars_and_never_leaks_body(code, message, stored):
+    response = httpx.Response(429, json={"code": code, "detail": "SECRET-TOKEN"})
+    with streaming_client(lambda request: response) as http, pytest.raises(TurnFailed) as e:
+        agent()._converse(http, case("问"), "tok")
+    assert str(e.value) == message
+    assert e.value.transcript is not None
+    assert e.value.transcript.failure.code == stored
+    assert "SECRET-TOKEN" not in str(e.value)
+
+
+def test_abort_without_running_is_noop_and_idempotent():
+    live = agent()
+    live.abort()
+    live.abort()
+    assert live._aborted is True and live._client is None
+
+
 @pytest.mark.parametrize("response", [
     httpx.Response(429, json={"code": "rate_limited"}),
     httpx.Response(200, text=sse(("meta", {"conversationId": "c", "prompt": "p"}), ("error", {"code": "model_error"}))),

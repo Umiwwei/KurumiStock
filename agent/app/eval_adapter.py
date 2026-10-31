@@ -13,6 +13,9 @@
 连接，返回带 ClientDisconnected 的「部分 Transcript」（evals/faults.py 的故障场景用这个）。HTTP 非 200、
 SSE error、没有终态事件时抛 TurnFailed，异常上带着失败前的部分结果（继承自 evals.runner.RunFailed）。
 
+runner（`--timeout-s`）超时后会从另一个线程调用 `LiveAgent.abort()`：它关闭当前活跃的 httpx.Client，
+让阻塞的流式读取尽快以 TurnFailed 结束，避免旧线程继续在下一个用例的库上发请求。
+
 Java 要用 SPRING_FLYWAY_ENABLED=false 启动（现场库的表由评测框架建好，没有 Flyway 的历史表），
 完整的启动步骤见 agent/evals/e2e.sh。
 
@@ -24,6 +27,8 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import threading
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
@@ -118,14 +123,20 @@ def _sse_data(lines: list[str]) -> dict[str, Any]:
 
 
 def _error_code(response: httpx.Response) -> str | None:
-    """HTTP 错误只取错误码：报告会作为 CI 产物上传，不记录响应体。"""
+    """HTTP 错误只取错误码：报告会作为 CI 产物上传，不记录响应体。
+
+    只接受字符串/整数形式的 code；对象、数组等结构一律当作没有错误码，避免把响应体内容带进报告。
+    """
     try:
         data = json.loads(response.read())
     except (ValueError, httpx.StreamError):
         return None
-    if isinstance(data, dict) and data.get("code") is not None:
-        return str(data["code"])
-    return None
+    if not isinstance(data, dict):
+        return None
+    code = data.get("code")
+    if isinstance(code, bool) or not isinstance(code, (str, int)):
+        return None
+    return str(code)
 
 
 def _usage(data: dict[str, Any]) -> Usage:
@@ -140,13 +151,58 @@ def _add_usage(base: Usage, extra: Usage) -> Usage:
                  cached_tokens=base.cached_tokens + extra.cached_tokens)
 
 
-def _apply_tool_result(calls: list[ToolCall], data: dict[str, Any]) -> None:
-    """把 tool_result 事件补到对应的 tool_call 上（主动断开时没有 done.toolCalls，只能从事件还原）。"""
+# 从 httpx 的响应流一路找到 httpcore 底层 socket 的私有属性名（uv.lock 固定了 httpx/httpcore 版本）
+_STREAM_LINKS = ("_stream", "_httpcore_stream", "_connection", "_network_stream", "_sock")
+
+
+def _stream_sockets(root: Any, max_depth: int = 6) -> list[socket.socket]:
+    """沿着 httpx/httpcore 的流对象找底层 socket。找不到时返回空列表。"""
+    found: list[socket.socket] = []
+    seen: set[int] = set()
+    stack = [(root, 0)]
+    while stack:
+        obj, depth = stack.pop()
+        if obj is None or depth > max_depth or id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, socket.socket):
+            found.append(obj)
+            continue
+        for name in _STREAM_LINKS:
+            try:
+                stack.append((getattr(obj, name, None), depth + 1))
+            except Exception:  # noqa: BLE001 — 私有属性探测：取不到就跳过
+                continue
+    return found
+
+
+def _abort_stream(response: httpx.Response) -> None:
+    """让正在阻塞读取的响应流立刻结束。
+
+    httpx/httpcore 没有公开的「中断进行中的读取」接口：只 close() httpx.Client 时，已经借出的连接不会
+    被关掉，读线程会一直阻塞在 recv 上。这里对底层 socket 做 shutdown（不是 close），阻塞的 recv 会立刻
+    返回，读线程随后把这次读取当成传输中断（TurnFailed）。httpx/httpcore 版本由 uv.lock 锁定；
+    取不到底层 socket 时什么也不做，靠客户端自己的超时兜底。
+    """
+    for sock in _stream_sockets(getattr(response, "stream", None)):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def _apply_tool_result(pending: list[ToolCall], data: dict[str, Any]) -> None:
+    """把 tool_result 事件补到最早一个还没完成的同名 tool_call 上。
+
+    主动断开时没有 done.toolCalls，只能从事件还原；按 FIFO 匹配，同名工具调用两次也不会错配
+    （成功结果的 error 也是 None，不能用 error 判断是否已收到结果）。
+    """
     name = str(data.get("name") or "")
-    for call in reversed(calls):
-        if call.name == name and call.error is None:
+    for index, call in enumerate(pending):
+        if call.name == name:
             call.ok = bool(data.get("ok", False))
             call.error = data.get("error")
+            del pending[index]
             return
 
 
@@ -161,12 +217,26 @@ class LiveClient:
     agent_url: str
     token: str
     conversation_id: str | None = None
+    # 正在读的响应；abort() 用它对底层 socket 做 shutdown，让阻塞的读取立刻返回
+    _active_response: httpx.Response | None = field(default=None, init=False, repr=False, compare=False)
+    _aborted: bool = field(default=False, init=False, repr=False, compare=False)
 
     def __enter__(self) -> LiveClient:
         return self
 
     def __exit__(self, *_exc: object) -> None:
         self.http.close()
+
+    def abort(self) -> None:
+        """中断正在进行的流式读取。可以重复调用；没有在读取时什么也不做。
+
+        runner 超时后会从另一个线程调用（经 LiveAgent.abort）。只 shutdown 底层 socket、不直接 close
+        响应：读线程会收到传输中断（TurnFailed），随后自己正常关闭响应。
+        """
+        self._aborted = True
+        response = self._active_response
+        if response is not None:
+            _abort_stream(response)
 
     def converse(self, case: Case, *, conversation_id: str | None = None,
                  stop_after_events: int | None = None) -> Transcript:
@@ -180,6 +250,8 @@ class LiveClient:
         stop_after_events：收到第 N 个事件后关闭响应流（模拟客户端断线/取消），返回部分 Transcript，
         而不是抛 TurnFailed。质量用例的正常路径不传它。
         """
+        if self.http.is_closed or self._aborted:
+            raise TurnFailed("连接已被中止，不能再发请求")
         cid = conversation_id if conversation_id is not None else self.conversation_id
         if conversation_id is not None:
             self.conversation_id = conversation_id
@@ -212,6 +284,7 @@ class LiveClient:
             turn_started = time.perf_counter()
             turn_answer = ""
             turn_calls: list[ToolCall] = []
+            pending_calls: list[ToolCall] = []  # 还没收到 tool_result 的调用，按到达顺序匹配
             turn_usage = Usage()
             done: dict[str, Any] | None = None
             error_code: str | None = None
@@ -221,6 +294,7 @@ class LiveClient:
             try:
                 with self.http.stream("POST", f"{self.agent_url}/v1/chat", json=body,
                                       headers={"Authorization": f"Bearer {self.token}"}) as response:
+                    self._active_response = response
                     received_response = True
                     if response.status_code != 200:
                         # 不记录响应体，只保留状态码和错误码
@@ -243,10 +317,12 @@ class LiveClient:
                         elif event.kind == "delta":
                             turn_answer += str(event.data.get("text") or "")
                         elif event.kind == "tool_call":
-                            turn_calls.append(ToolCall(name=str(event.data.get("name") or ""),
-                                                       args=dict(event.data.get("args") or {})))
+                            call = ToolCall(name=str(event.data.get("name") or ""),
+                                            args=dict(event.data.get("args") or {}))
+                            turn_calls.append(call)
+                            pending_calls.append(call)
                         elif event.kind == "tool_result":
-                            _apply_tool_result(turn_calls, event.data)
+                            _apply_tool_result(pending_calls, event.data)
                         elif event.kind == "error":
                             error_code = str(event.data.get("code") or "error")
                         elif event.kind == "done":
@@ -254,7 +330,10 @@ class LiveClient:
                         if stop_after_events is not None and count >= stop_after_events:
                             aborted = True
                             break
-            except httpx.HTTPError as e:
+            except (httpx.HTTPError, httpx.StreamClosed, RuntimeError) as e:
+                if isinstance(e, RuntimeError) and not isinstance(e, httpx.StreamClosed) \
+                        and not self._aborted and not self.http.is_closed:
+                    raise  # 不是 abort 引起的 RuntimeError：不要吞掉真正的程序错误
                 # with 之前出错是连不上（connect），已经开始读流之后出错是传输中断（stream）
                 code = type(e).__name__
                 failure = Failure(code=code, stage="stream" if received_response else "connect",
@@ -265,6 +344,8 @@ class LiveClient:
                                                     turn_answer=turn_answer, turn_calls=turn_calls,
                                                     turn_usage=turn_usage, stop=None,
                                                     failure=failure)) from e
+            finally:
+                self._active_response = None
 
             if aborted:
                 # 客户端主动关闭：算一次成功读取的部分结果，不抛异常，由调用方决定怎么断言
@@ -295,7 +376,7 @@ class LiveClient:
                                                                     partial_usage=_add_usage(usage, turn_usage),
                                                                     events_received=len(events),
                                                                     elapsed_ms=elapsed_ms())))
-            answer = str(done.get("answer", ""))
+            answer = str(done.get("answer") or "")
             turn_usage = _usage(done.get("usage") or {})
             turn_calls = [ToolCall(name=str(c.get("name") or ""), args=dict(c.get("args") or {}),
                                    ok=bool(c.get("ok", True)), error=c.get("error"))
@@ -330,22 +411,78 @@ class LiveAgent:
     timeout_s: float = 180.0
     # 评测框架据此跳过需要写工具的用例（P1 只有只读工具）
     tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
+    # 当前活跃的连接/客户端：runner 超时后在另一个线程调用 abort() 时关掉它。不参与打印和相等比较
+    _client: httpx.Client | None = field(default=None, init=False, repr=False, compare=False)
+    _live_client: LiveClient | None = field(default=None, init=False, repr=False, compare=False)
+    _aborted: bool = field(default=False, init=False, repr=False, compare=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 
     def run(self, case: Case, session: Session) -> Transcript:
         with self.open(session) as client:
             return client.converse(case)
 
+    def abort(self) -> None:
+        """中止正在进行的运行：线程安全地关闭当前活跃连接，可重复调用，没有运行时不做事。
+
+        runner 超时后会从主线程调用。先中断正在读的响应流（对底层 socket shutdown，阻塞的 recv 会立刻
+        返回），再关闭连接；运行线程随即以带部分记录的 TurnFailed 结束，不至于继续在下一个用例的库上
+        发请求。可重复调用，没有运行时什么也不做；abort 之后可以再 open()/run()。
+        """
+        with self._lock:
+            self._aborted = True
+            client, self._client = self._client, None
+            live, self._live_client = self._live_client, None
+        if live is not None:
+            try:
+                live.abort()
+            except Exception:  # noqa: BLE001
+                pass
+        if client is not None:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001 — 关闭失败不影响调用方；运行线程自己的超时兜底
+                pass
+
     def open(self, session: Session) -> LiveClient:
-        """换现场库、签发身份、等 Java 恢复，返回可以连续对话的客户端（故障驱动用）。"""
+        """换现场库、签发身份、等 Java 恢复，返回可以连续对话的客户端（故障驱动用）。
+
+        abort() 之后可以再次调用，开始新的一次运行。
+        """
+        with self._lock:
+            self._aborted = False
+            self._client = None
+            self._live_client = None
         self._swap_live_db(session.db_url)
+        self._check_aborted()
         token = self._token(session.db_url, session.username)
+        self._check_aborted()
         http = httpx.Client(timeout=self.timeout_s)
+        with self._lock:
+            aborted = self._aborted
+            if not aborted:
+                self._client = http
+        if aborted:
+            http.close()
+            raise TurnFailed("运行已被中止")
         try:
             self._wait_for_backend(http, token)
         except BaseException:
+            self._clear_client(http)
             http.close()
             raise
-        return LiveClient(http=http, agent_url=self.agent_url, token=token)
+        client = LiveClient(http=http, agent_url=self.agent_url, token=token)
+        with self._lock:
+            self._live_client = client
+        return client
+
+    def _check_aborted(self) -> None:
+        if self._aborted:
+            raise TurnFailed("运行已被中止")
+
+    def _clear_client(self, client: httpx.Client) -> None:
+        with self._lock:
+            if self._client is client:
+                self._client = None
 
     def _converse(self, http: httpx.Client, case: Case, token: str, *,
                   conversation_id: str | None = None,
@@ -384,9 +521,12 @@ class LiveAgent:
         headers = {SERVICE_TOKEN_HEADER: self.service_token, "Authorization": f"Bearer {token}"}
         status = None
         for _ in range(attempts):
+            self._check_aborted()
             try:
-                status = http.get(url, headers=headers).status_code
+                status = http.get(url, headers=headers, timeout=min(self.timeout_s, 5.0)).status_code
             except httpx.TransportError:
+                # abort() 关掉连接后不要再慢慢重试
+                self._check_aborted()
                 status = None
             if status == 200:
                 return
