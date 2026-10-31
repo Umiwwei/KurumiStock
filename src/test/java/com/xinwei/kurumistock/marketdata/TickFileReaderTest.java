@@ -70,6 +70,8 @@ class TickFileReaderTest {
         assertInvalid("2026-10-27T13:30:00Z,AAPL,x,227.5,100,B", "必须是数字");
         assertInvalid("2026-10-27T13:30:00Z,AAPL,1,0,100,B", "price 必须大于 0");
         assertInvalid("2026-10-27T13:30:00Z,AAPL,1,1.123456789,100,B", "最多 8 位小数");
+        assertInvalid("2026-10-27T13:30:00Z,AAPL,1,1234567890123,100,B", "price 整数部分最多 12 位");
+        assertInvalid("2026-10-27T13:30:00Z,AAPL,1,227.5,12345678901234567,B", "size 整数部分最多 16 位");
         assertInvalid("2026-10-27T13:30:00Z,AAPL,1,227.5,100,X", "side");
         assertInvalid("2026-10-27T13:30:00Z,AA\"PL,1,227.5,100,B", "symbol");
         assertInvalid("2026-10-27T13:30:00Z,AAPL,1,227.5", "6 列");

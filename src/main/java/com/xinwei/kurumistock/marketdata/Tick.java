@@ -15,6 +15,9 @@ public record Tick(String symbol, Instant ts, long seq, BigDecimal price, BigDec
     /** 与 market_tick 列定义一致：VARCHAR(32)、NUMERIC(20,8)、NUMERIC(24,8)。 */
     static final int MAX_SYMBOL_LENGTH = 32;
     static final int MAX_SCALE = 8;
+    /** 整数部分最多几位：NUMERIC(20,8) 是 12 位，NUMERIC(24,8) 是 16 位。超过时写库会失败，而且重试也没用。 */
+    static final int MAX_PRICE_INTEGER_DIGITS = 12;
+    static final int MAX_SIZE_INTEGER_DIGITS = 16;
     private static final Pattern SYMBOL = Pattern.compile("[A-Za-z0-9._:/-]+");
 
     public Tick {
@@ -30,9 +33,19 @@ public record Tick(String symbol, Instant ts, long seq, BigDecimal price, BigDec
         if (size == null || size.signum() <= 0 || size.stripTrailingZeros().scale() > MAX_SCALE) {
             throw new IllegalArgumentException("size 必须大于 0，且最多 8 位小数：" + size);
         }
+        if (integerDigits(price) > MAX_PRICE_INTEGER_DIGITS) {
+            throw new IllegalArgumentException("price 整数部分最多 " + MAX_PRICE_INTEGER_DIGITS + " 位：" + price);
+        }
+        if (integerDigits(size) > MAX_SIZE_INTEGER_DIGITS) {
+            throw new IllegalArgumentException("size 整数部分最多 " + MAX_SIZE_INTEGER_DIGITS + " 位：" + size);
+        }
         if (side != null && !side.equals("B") && !side.equals("S")) {
             throw new IllegalArgumentException("side 只能是 B、S 或空：" + side);
         }
+    }
+
+    private static int integerDigits(BigDecimal value) {
+        return Math.max(value.precision() - value.scale(), 0);
     }
 
     public Tick withTs(Instant newTs) {
