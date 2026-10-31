@@ -4,7 +4,6 @@ import com.xinwei.kurumistock.model.WxStock;
 import com.xinwei.kurumistock.model.WxStockInfo;
 import com.xinwei.kurumistock.service.WxStockService;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,35 +18,18 @@ public class WxStockController {
         this.wxStockService = wxStockService;
     }
 
-    // 直接写 stock_data_realtime，dev 下撮合和市价单会读到这张表（QuoteService），只给管理员
-    @PreAuthorize("hasRole('ADMIN')")
-    @PostMapping
-    public String addWxStock(@RequestBody WxStock wxStock) {
-        int result = wxStockService.addWxStock(wxStock);
-        return result > 0 ? "Success" : "Failed";
-    }
+    // 行情只由 marketdata 写入 latest_quote（ADR 0008），原来写 stock_data_realtime 的 POST、DELETE 已删除
 
+    /** 最新价（latest_quote）；没有行情时返回 200 和空响应体，和原来一样。 */
     @GetMapping("/{stockNumber}")
     public ResponseEntity<WxStock> getWxStockByNumber(@PathVariable String stockNumber) {
         return ResponseEntity.ok(wxStockService.getWxStockByNumber(stockNumber));
     }
 
+    /** 所有股票的最新价，按代码排序。 */
     @GetMapping("/all")
     public ResponseEntity<List<WxStock>> getAllWxStocks() {
         return  ResponseEntity.ok(wxStockService.getAllWxStocks());
-    }
-
-//    @PutMapping
-//    public String updateWxStock(@RequestBody WxStock wxStock) {
-//        int result = wxStockService.updateWxStock(wxStock);
-//        return result > 0 ? "Success" : "Failed";
-//    }
-
-    @PreAuthorize("hasRole('ADMIN')")
-    @DeleteMapping("/{stockNumber}")
-    public String deleteWxStockByNumber(@PathVariable String stockNumber) {
-        int result = wxStockService.deleteWxStockByNumber(stockNumber);
-        return result > 0 ? "Success" : "Failed";
     }
 
 

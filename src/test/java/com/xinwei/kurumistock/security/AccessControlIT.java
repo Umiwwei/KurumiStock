@@ -233,14 +233,15 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
-    void usersCannotWriteMarketData() throws Exception {
-        // stock_data_realtime 在 dev 下是市价单和撮合的价格来源，普通用户写入就能自定成交价
+    void marketDataHasNoHttpWriteEndpoint() throws Exception {
+        // 行情只由 marketdata 写入 latest_quote；原来写 stock_data_realtime 的 POST、DELETE /wxstock 已删除，管理员也不能写
         String tick = """
                 {"stock_number":"000001","get_time":"2026-10-28 10:00:00","new_price":0.01}""";
-        mvc.perform(json(aliceToken, post("/wxstock"), tick)).andExpect(status().isForbidden());
-        mvc.perform(as(aliceToken, delete("/wxstock/000001"))).andExpect(status().isForbidden());
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM stock_data_realtime WHERE new_price = 0.01", Integer.class))
-                .isZero();
+        for (String token : new String[]{aliceToken, adminToken}) {
+            mvc.perform(json(token, post("/wxstock"), tick)).andExpect(status().is4xxClientError());
+            mvc.perform(as(token, delete("/wxstock/000001"))).andExpect(status().is4xxClientError());
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM latest_quote WHERE symbol = '000001'", Integer.class)).isZero();
     }
 
     @Test
