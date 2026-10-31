@@ -63,9 +63,9 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 续写请求不再向模型提供工具；续写指令只用于构造下一次模型输入，不写进会话记忆；续写段开头与已生成文本结尾的重叠会被去掉；
 工具调用（或参数）被截断时一律丢弃，不会执行半截调用。未知 `finish_reason` 或空流以 SSE `error` `model_error` 结束，
 不会默认成 `answered`；一次逻辑任务仍然只有一个 `done`（或 `error`）终结事件。
-**工具结果压缩（M1-C）**：`AGENT_TOOL_RESULT_MAX_CHARS` 默认不设（不限制，保持 P1 行为）。配置后，单次工具结果超过上限时
-按字段做有界投影：对象键全保留、列表只留前若干条并记录省略条数、过长文本截短；输出仍是合法 JSON，并带 `_compacted`
-元数据（`originalChars`、`omittedItems`、`shortenedTextFields`、`hint` 等）。`tool_call`/`tool_result` 配对和 SSE 事件不变；
+**工具结果压缩（M1-C）**：`AGENT_TOOL_RESULT_MAX_CHARS` 默认不设（不限制，保持 P1 行为），配置下限 512（低于则启动失败）。
+配置后，单次工具结果超过上限时按字段做有界投影：对象键全保留、列表只留前若干条并记录省略条数、过长文本截短；
+输出仍是合法 JSON，并带 `_compacted` 元数据（`originalChars`、`limitChars`、`omittedItems`、`shortenedTextFields`、`hint` 等）。`tool_call`/`tool_result` 配对和 SSE 事件不变；
 `hint` 让模型用更精确的参数重新调用工具（工具都是只读的，重新查询相当于 resource pointer）。压缩是确定性的，
 不额外调用模型、不产生额外费用；压缩后的内容按正常 input token 计费，压缩前后大小记在追踪的 tool span metadata 里。
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。

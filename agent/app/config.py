@@ -60,8 +60,9 @@ class Settings(BaseSettings):
     task_max_tokens: int | None = Field(default=None, ge=1, alias="AGENT_TASK_MAX_TOKENS")
     task_wall_clock_s: float | None = Field(default=None, gt=0, alias="AGENT_TASK_WALL_CLOCK_S")
     # 工具结果交给模型前的字符上限（M1-C）。不设 = 不限制，保持 P1 行为；M3 再调默认值。
-    # 超限时按字段做有界投影（app/tools/compact.py），不是硬截断 JSON。
-    tool_result_max_chars: int | None = Field(default=None, ge=256, alias="AGENT_TOOL_RESULT_MAX_CHARS")
+    # 超限时按字段做有界投影（app/tools/compact.py），不是硬截断 JSON。下限 512：
+    # 压缩元数据本身约 200 字符，再小就基本只剩元数据了。
+    tool_result_max_chars: int | None = Field(default=None, ge=512, alias="AGENT_TOOL_RESULT_MAX_CHARS")
 
     # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
     daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")
