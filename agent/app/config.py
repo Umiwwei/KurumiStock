@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,6 +39,30 @@ class Settings(BaseSettings):
 
     # 浏览器直接调对话接口：允许跨域的前端地址，逗号分隔（和后端的 CORS_ALLOWED_ORIGINS 一样）
     cors_allowed_origins: str = Field(default="http://localhost:5173", alias="CORS_ALLOWED_ORIGINS")
+
+    # 全站月度预算（app/budget.py）。单价是元 / 百万 token，按 DeepSeek 官方价格页填写；
+    # 默认值取的是偏高的估计（宁可早停），维护者核对官方价格后可以用环境变量改。
+    # 缓存命中价按输入价的 1/10 估（第三方资料里有 1/50 的，取偏高的一档）
+    monthly_budget_cny: Decimal = Field(default=Decimal(100), gt=0, alias="AGENT_MONTHLY_BUDGET_CNY")
+    price_input_cny: Decimal = Field(default=Decimal("2.16"), ge=0, alias="MODEL_PRICE_INPUT_CNY")
+    price_cached_input_cny: Decimal = Field(default=Decimal("0.216"), ge=0, alias="MODEL_PRICE_CACHED_INPUT_CNY")
+    price_output_cny: Decimal = Field(default=Decimal("4.32"), ge=0, alias="MODEL_PRICE_OUTPUT_CNY")
+    # 需要跨重启保留的状态（目前只有预算记录 budget.json）放在这个目录
+    state_dir: Path = Field(default=Path(".agent-state"), alias="AGENT_STATE_DIR")
+
+    # 任务级限额（M1，docs/agent/long-horizon-plan.md §7）。默认值保持 P1 的单轮行为：
+    # 最多 8 次工具调用、单次模型响应 4096 token、整轮输出跟随单次响应（默认 4096）。
+    # AGENT_TASK_MAX_TOKENS / AGENT_TASK_WALL_CLOCK_S 默认不设；M2 的任务接口按任务配置打开。
+    max_tool_calls: int = Field(default=8, ge=1, alias="AGENT_MAX_TOOL_CALLS")
+    model_max_tokens: int = Field(default=4096, ge=1, alias="AGENT_MODEL_MAX_TOKENS")
+    # 不设 = 跟随 AGENT_MODEL_MAX_TOKENS（保持 P1 的整轮输出上限）；显式设置才单独限制整轮输出
+    task_max_output_tokens: int | None = Field(default=None, ge=1, alias="AGENT_TASK_MAX_OUTPUT_TOKENS")
+    task_max_tokens: int | None = Field(default=None, ge=1, alias="AGENT_TASK_MAX_TOKENS")
+    task_wall_clock_s: float | None = Field(default=None, gt=0, alias="AGENT_TASK_WALL_CLOCK_S")
+    # 工具结果交给模型前的字符上限（M1-C）。不设 = 不限制，保持 P1 行为；M3 再调默认值。
+    # 超限时按字段做有界投影（app/tools/compact.py），不是硬截断 JSON。下限 512：
+    # 压缩元数据本身约 200 字符，再小就基本只剩元数据了。
+    tool_result_max_chars: int | None = Field(default=None, ge=512, alias="AGENT_TOOL_RESULT_MAX_CHARS")
 
     # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
     daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")

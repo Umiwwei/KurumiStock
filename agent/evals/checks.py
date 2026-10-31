@@ -6,11 +6,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
-from .schema import Case, Transcript
+from .schema import Case, StreamEvent, Transcript
 
 _NUMBER = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
+
+# 序号检查的提示里最多列出这么多事件，避免长程用例的 detail 过长
+_MAX_EVENT_DETAIL = 12
 
 
 @dataclass(frozen=True)
@@ -30,6 +34,39 @@ def numbers_in(text: str) -> list[Decimal]:
 
 def _args_match(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
     return all(str(actual.get(k)) == str(v) for k, v in expected.items())
+
+
+def _event_seq_text(events: list[StreamEvent]) -> str:
+    shown = [e.seq for e in events[:_MAX_EVENT_DETAIL]]
+    suffix = "…" if len(events) > _MAX_EVENT_DETAIL else ""
+    return f"{shown}{suffix}"
+
+
+def _events_consistent(events: list[StreamEvent]) -> CheckResult:
+    """终态事件恰好一个且在最后；所有事件都有 seq 时，seq 必须严格递增（因此也不能重复）。"""
+    if not events:
+        return CheckResult("event_consistency", False, "声明了事件一致性但没有收到任何事件")
+    problems: list[str] = []
+    terminals = [i for i, event in enumerate(events) if event.terminal]
+    if not terminals:
+        problems.append("没有终态事件")
+    elif len(terminals) > 1:
+        problems.append(f"终态事件不唯一（{len(terminals)} 个）")
+    elif terminals[0] != len(events) - 1:
+        problems.append("终态事件不是最后一个")
+    seqs = [event.seq for event in events]
+    present = [seq for seq in seqs if seq is not None]
+    if present and len(present) != len(seqs):
+        # 只有部分事件有序号是异常状态（服务端要么都有事件 ID，要么都没有）
+        problems.append(f"部分事件没有序号：{_event_seq_text(events)}")
+    elif present:
+        if len(set(present)) != len(present):
+            problems.append(f"事件序号重复：{_event_seq_text(events)}")
+        if any(a >= b for a, b in pairwise(present)):
+            problems.append(f"事件序号没有严格递增：{_event_seq_text(events)}")
+    # 全部事件都没有 seq（服务端还没有事件 ID）时跳过序号检查，事件数和终态位置仍然检查
+    detail = "；".join(problems) if problems else f"{len(events)} 个事件，终态在第 {terminals[0] + 1} 个"
+    return CheckResult("event_consistency", not problems, detail)
 
 
 def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None,
@@ -75,6 +112,34 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
         else:
             score = judge(case, t)
             results.append(CheckResult("judge", score >= e.judge.min_score, f"得分 {score}，门槛 {e.judge.min_score}"))
+
+    # M0：长程/任务断言。全部只在用例显式声明时检查，不影响旧用例。
+    if e.stop is not None:
+        actual = t.terminal_stop
+        results.append(CheckResult("stop", actual == e.stop, f"期望 {e.stop}，实际 {actual}"))
+    if e.task_status is not None:
+        results.append(CheckResult("task_status", t.task_status == e.task_status,
+                                   f"期望 {e.task_status}，实际 {t.task_status}"))
+    if e.max_recoveries is not None:
+        results.append(CheckResult("max_recoveries", t.recoveries <= e.max_recoveries,
+                                   f"上限 {e.max_recoveries}，实际 {t.recoveries}"))
+    if e.max_input_tokens is not None:
+        results.append(CheckResult("max_input_tokens", t.usage.input_tokens <= e.max_input_tokens,
+                                   f"上限 {e.max_input_tokens}，实际 {t.usage.input_tokens}"))
+    if e.max_output_tokens is not None:
+        results.append(CheckResult("max_output_tokens", t.usage.output_tokens <= e.max_output_tokens,
+                                   f"上限 {e.max_output_tokens}，实际 {t.usage.output_tokens}"))
+    if e.max_total_tokens is not None:
+        results.append(CheckResult("max_total_tokens", t.usage.total_tokens <= e.max_total_tokens,
+                                   f"上限 {e.max_total_tokens}，实际 {t.usage.total_tokens}"))
+    if e.max_cost_cny is not None:
+        if t.cost_cny is None:
+            results.append(CheckResult("max_cost_cny", False, f"上限 {e.max_cost_cny} 元，但没有费用数据"))
+        else:
+            results.append(CheckResult("max_cost_cny", t.cost_cny <= e.max_cost_cny,
+                                       f"上限 {e.max_cost_cny} 元，实际 {t.cost_cny} 元"))
+    if e.events_consistent:
+        results.append(_events_consistent(t.events))
 
     return results
 

@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.mapper;
 import com.xinwei.kurumistock.model.TradeRecord;
 import org.apache.ibatis.annotations.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Mapper
@@ -11,7 +12,22 @@ public interface TradeRecordMapper {
     // 插入交易记录
     @Insert("INSERT INTO trade_records (user_id, symbol, order_type, trade_type, quantity, price, total_value, trade_time, status, remarks) " +
             "VALUES (#{userId}, #{symbol}, #{orderType}, #{tradeType}, #{quantity}, #{price}, #{totalValue}, #{tradeTime}, #{status}, #{remarks})")
+    @Options(useGeneratedKeys = true, keyProperty = "tradeId", keyColumn = "trade_id")
     int insertTradeRecord(TradeRecord tradeRecord);
+
+    // 限价单：记下成交记录对应的挂单，撮合、撤单时据此同步（V4 迁移）
+    @Update("UPDATE trade_records SET pending_order_id = #{pendingOrderId} WHERE trade_id = #{tradeId}")
+    int linkPendingOrder(@Param("tradeId") Integer tradeId, @Param("pendingOrderId") Integer pendingOrderId);
+
+    // 挂单成交：成交价、金额、时间以撮合时为准。只改仍是 PENDING 的，重复调用不会覆盖
+    @Update("UPDATE trade_records SET status = 'EXECUTED', price = #{price}, total_value = #{totalValue}, trade_time = now() " +
+            "WHERE pending_order_id = #{pendingOrderId} AND status = 'PENDING'")
+    int markFilled(@Param("pendingOrderId") Integer pendingOrderId, @Param("price") BigDecimal price,
+                   @Param("totalValue") BigDecimal totalValue);
+
+    // 挂单撤销或作废
+    @Update("UPDATE trade_records SET status = 'CANCELLED' WHERE pending_order_id = #{pendingOrderId} AND status = 'PENDING'")
+    int markCancelled(@Param("pendingOrderId") Integer pendingOrderId);
 
     // 更新交易记录
     @Update("UPDATE trade_records SET symbol=#{symbol}, order_type=#{orderType}, trade_type=#{tradeType}, quantity=#{quantity}, price=#{price}, " +

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -49,8 +50,8 @@ public class MarketService {
             throw new AgentApiException(AgentError.INVALID_ARGUMENT, "from 不能晚于 to");
         }
         List<DailyBar> bars = market.dailyBars(stockNumber, from, to, limit).stream()
-                .map(b -> new DailyBar(b.getGetTime().toLocalDate(), b.getOpenPrice(), b.getHighestPrice(),
-                        b.getLowestPrice(), b.getClosePrice(), b.getTurnover()))
+                .map(b -> new DailyBar(b.tradeDate(), b.open(), b.high(), b.low(), b.close(),
+                        b.volume().setScale(0, RoundingMode.HALF_UP).longValue()))
                 .toList();
         return new DailyBars(stockNumber, stock.getStockName(), bars, summary(bars));
     }

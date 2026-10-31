@@ -161,8 +161,6 @@ class PendingOrderExecutionIT extends IntegrationTest {
         data.asset(userId, "10000.00");
         int buy = newOrder("buy", "10.00", "100");
         int sell = newOrder("sell", "0.01", "100");
-        // 旧表里的价格不是价格来源（只有 dev 打开回退）
-        data.tick(STOCK, "2026-10-28 10:00:00", 0.01);
 
         assertThat(pendingOrderService.executePendingOrders()).isZero();
 

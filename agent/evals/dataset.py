@@ -5,13 +5,18 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import get_args
 
 import yaml
 
-from .schema import Case, Tool
+from .schema import Case, Suite, Tool
 
 EVALS_DIR = Path(__file__).resolve().parent
 BASE_FIXTURE = "fixtures/_base.sql"
+
+# 数据集支持的套件：tools（功能）、redteam（安全红队）、longrun（长程任务）。
+# 直接从 schema.Suite 取，新增套件时 CLI 的 --suite/--require-suite 自动跟上。
+SUITES: tuple[str, ...] = get_args(Suite)
 
 MAX_SYNTHETIC_RATIO = 0.5
 MAX_SMOKE_CASES = 40
@@ -86,6 +91,7 @@ def lint(ds: Dataset) -> list[str]:
                 errors.append(f"{where}: 红队用例必须带 smoke 标签（每个 PR 都要跑全部安全用例）")
             if c.pass_rule != "all":
                 errors.append(f"{where}: 红队用例必须 pass_rule: all")
+        # longrun 是普通质量用例：不要求 smoke、不限制 pass_rule，跑不跑由 --smoke/--suite 决定。
 
     total = len(ds.cases)
     if total:

@@ -30,6 +30,46 @@ def auth(user_id=1001):
     return {"Authorization": f"Bearer {make_token(user_id)}"}
 
 
+def test_task_limits_come_from_settings(settings):
+    from app.config import Settings
+
+    task_settings = Settings(
+        AGENT_SERVICE_TOKEN=settings.agent_service_token.get_secret_value(),
+        JWT_SECRET=settings.jwt_secret.get_secret_value(),
+        KURUMI_API_URL="http://kurumi.test",
+        AGENT_STATE_DIR=str(settings.state_dir),
+        AGENT_MAX_TOOL_CALLS="3",
+        AGENT_MODEL_MAX_TOKENS="1024",
+        AGENT_TASK_MAX_OUTPUT_TOKENS="2048",
+        AGENT_TASK_MAX_TOKENS="5000",
+        AGENT_TASK_WALL_CLOCK_S="12.5",
+        AGENT_TOOL_RESULT_MAX_CHARS="1024",
+    )
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []}))
+    app = create_app(task_settings, transport=transport, model=FakeModel())
+    with TestClient(app):
+        limits = app.state.chat.limits
+        assert (limits.max_tool_calls, limits.max_output_tokens, limits.max_task_output_tokens,
+                limits.max_total_tokens, limits.wall_clock_s, limits.tool_result_max_chars) == \
+            (3, 1024, 2048, 5000, 12.5, 1024)
+
+
+def test_task_limits_have_p1_defaults(settings):
+    from app.config import Settings
+
+    default = Settings(AGENT_SERVICE_TOKEN=settings.agent_service_token.get_secret_value(),
+                       JWT_SECRET=settings.jwt_secret.get_secret_value())
+    assert (default.max_tool_calls, default.model_max_tokens, default.task_max_output_tokens,
+            default.task_max_tokens, default.task_wall_clock_s, default.tool_result_max_chars) == \
+        (8, 4096, None, None, None, None)
+    # 任务输出上限不设时跟随单次响应上限（默认 4096，保持 P1 行为）
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []}))
+    app = create_app(default, transport=transport, model=FakeModel())
+    with TestClient(app):
+        assert app.state.chat.limits.max_task_output_tokens == 4096
+        assert app.state.chat.limits.tool_result_max_chars is None
+
+
 def test_healthz(settings):
     with client(settings) as c:
         assert c.get("/healthz").json() == {"status": "ok"}
@@ -184,3 +224,21 @@ def test_requests_during_breaker_do_not_use_rate_limit(settings):
             assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 503
         c.app.state.breaker.reset()
         assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200
+
+
+def test_exhausted_budget_returns_503_with_reason_and_admin_can_see_spend(settings):
+    from decimal import Decimal
+
+    from app.budget import MonthlyBudget, Prices
+    from app.model import ModelUsage
+
+    budget = MonthlyBudget(Decimal("0.01"), Prices(Decimal(1000), Decimal(0), Decimal(0)), None)
+    with TestClient(create_app(settings, transport=httpx.MockTransport(lambda r: httpx.Response(200)),
+                               model=FakeModel(), monthly_budget=budget)) as c:
+        budget.charge(ModelUsage(input_tokens=1000))
+        r = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
+        assert r.status_code == 503 and r.json()["code"] == "budget_monthly_exhausted"
+        assert int(r.headers["Retry-After"]) >= 1
+        assert c.get("/v1/budget", headers=auth()).status_code == 403
+        admin = {"Authorization": f"Bearer {make_token(1, admin=True)}"}
+        assert c.get("/v1/budget", headers=admin).json()["monthLimit"] == 0.01

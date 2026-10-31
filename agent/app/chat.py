@@ -11,18 +11,25 @@
 | done | answer, stop, usage, toolCalls | 最后一条事件。stop: answered / output_limit / filtered |
 | error | code | 出错时代替 done 作为最后一条事件。给用户看的文案由前端按 code 映射 |
 
-error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、internal。
+error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、
+budget_daily_exhausted / budget_monthly_exhausted（全站额度用尽，见 app/budget.py）、
+task_budget_exhausted / task_timeout（配置了任务级 token/墙钟预算且用尽，M2 任务接口用）、internal。
+
+模型因 finish_reason=length 被截断、且任务输出预算还有剩余时，会在状态图里自动续写同一回答
+（见 app/graph/turn.py）；对前端仍然只有一个 done/error 终结事件，delta 依次拼接就是完整回答。
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
 from .auth import CurrentUser
-from .graph.turn import TurnContext, TurnLimits, TurnState, build_graph, recursion_limit
+from .budget import BudgetExhausted
+from .graph.turn import TaskLimitExceeded, TurnContext, TurnLimits, TurnState, build_graph, recursion_limit
 from .memory import ConversationStore
 from .model import ChatModel, ModelError, ModelUsage
 from .prompts import Prompt
@@ -65,7 +72,10 @@ class ChatService:
             messages = [{"role": "system", "content": self.prompt.text},
                         *({"role": m.role, "content": m.content} for m in history),
                         {"role": "user", "content": text}]
-            ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter)
+            deadline = (time.monotonic() + self.limits.wall_clock_s
+                        if self.limits.wall_clock_s is not None else None)
+            ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
+                              deadline=deadline)
             final: TurnState = {}
             async for mode, chunk in self._graph.astream(
                 {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
@@ -88,6 +98,12 @@ class ChatService:
                           "cachedTokens": usage.cached_tokens},
                 "toolCalls": final.get("tool_calls", []),
             }
+        except TaskLimitExceeded as e:
+            outcome = {"level": "WARNING", "status_message": e.code}
+            done = {"type": "error", "code": e.code}
+        except BudgetExhausted as e:
+            outcome = {"level": "WARNING", "status_message": e.code}
+            done = {"type": "error", "code": e.code}
         except ModelUnavailable:
             outcome = {"level": "WARNING", "status_message": AGENT_UNAVAILABLE}
             done = {"type": "error", "code": AGENT_UNAVAILABLE}

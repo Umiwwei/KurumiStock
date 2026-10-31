@@ -5,10 +5,16 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.ZoneId;
 
-/** {@code app.marketdata.*}，说明见 docs/development.md「行情回放」。 */
+/**
+ * {@code app.marketdata.*}，说明见 docs/development.md「行情回放」。
+ *
+ * @param zone 读接口把 UTC 时间换算成本地时间（不带时区）时用的时区；演示数据是 A 股，默认 Asia/Shanghai
+ */
 @ConfigurationProperties("app.marketdata")
-public record MarketDataProperties(@DefaultValue Replay replay, @DefaultValue Ingest ingest) {
+public record MarketDataProperties(@DefaultValue Replay replay, @DefaultValue Ingest ingest,
+                                   @DefaultValue("Asia/Shanghai") ZoneId zone) {
 
     /**
      * @param file  规范化逐笔文件，.csv 或 .csv.gz

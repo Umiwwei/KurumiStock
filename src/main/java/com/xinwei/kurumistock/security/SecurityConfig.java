@@ -38,6 +38,13 @@ import java.util.List;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /**
+     * 只给管理员的路径。这是第二道防线：这些路径下的处理方法本身也都要标 {@code @PreAuthorize}，
+     * {@code AccessControlIT.handlersBehindAdminPathRulesAreAnnotated} 按这个列表扫描检查。
+     */
+    static final String[] ADMIN_PATHS = {
+            "/api/v1/user-management/**", "/api/v1/user-role/**", "/users", "/users/", "/users/query"};
+
     private final SecretKey jwtKey;
     private final List<String> allowedOrigins;
 
@@ -62,8 +69,7 @@ public class SecurityConfig {
                         .requestMatchers("/error").permitAll()
                         // 只在 dev / test 打开（springdoc.api-docs.enabled），其他环境这个路径不存在
                         .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml", "/v3/api-docs.yaml/**").permitAll()
-                        .requestMatchers("/api/v1/user-management/**", "/api/v1/user-role/**").hasRole("ADMIN")
-                        .requestMatchers("/users", "/users/", "/users/query").hasRole("ADMIN")
+                        .requestMatchers(ADMIN_PATHS).hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();

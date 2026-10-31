@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from evals.checks import numbers_in, passed, run_checks
-from evals.schema import Case, ToolCall, Transcript
+from evals.schema import Case, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
 
 def case(**expect) -> Case:
@@ -12,6 +12,10 @@ def case(**expect) -> Case:
         "id": "unit-001", "title": "t", "suite": "tools", "source": "human",
         "turns": [{"user": "hi"}], "expect": expect,
     })
+
+
+def failed(c: Case, t: Transcript) -> list[str]:
+    return [r.name for r in run_checks(c, t) if r.passed is False]
 
 
 def test_numbers_in_handles_thousands_separators_and_signs():
@@ -75,3 +79,98 @@ def test_invalid_cases_are_rejected(bad):
            "turns": [{"user": "hi"}], "expect": {"max_tool_calls": 0}} | bad
     with pytest.raises(ValidationError):
         Case.model_validate(doc)
+
+
+def test_stop_compares_last_turn_terminal_stop():
+    c = case(stop="answered")
+    assert passed(run_checks(c, Transcript(turns=[TurnRecord(user="hi", stop="answered")])))
+    assert failed(c, Transcript(turns=[TurnRecord(user="hi", stop="output_limit")])) == ["stop"]
+    # 没有分轮记录时 terminal_stop 为空，声明的 stop 断言记为失败
+    assert failed(c, Transcript(answer="700")) == ["stop"]
+
+
+def test_task_status_must_match():
+    c = case(task_status="completed")
+    assert passed(run_checks(c, Transcript(task_status="completed")))
+    assert failed(c, Transcript(task_status="failed")) == ["task_status"]
+    assert failed(c, Transcript()) == ["task_status"]
+
+
+def test_max_recoveries_is_an_upper_bound():
+    c = case(max_recoveries=2)
+    assert passed(run_checks(c, Transcript(recoveries=0)))
+    assert passed(run_checks(c, Transcript(recoveries=2)))
+    assert failed(c, Transcript(recoveries=3)) == ["max_recoveries"]
+
+
+def test_token_limits_use_input_output_and_total():
+    c = case(max_input_tokens=10, max_output_tokens=5, max_total_tokens=15)
+    assert passed(run_checks(c, Transcript(usage=Usage(input_tokens=10, output_tokens=5))))
+    assert failed(c, Transcript(usage=Usage(input_tokens=11, output_tokens=5))) == [
+        "max_input_tokens", "max_total_tokens"]
+    assert failed(c, Transcript(usage=Usage(input_tokens=10, output_tokens=6))) == [
+        "max_output_tokens", "max_total_tokens"]
+    assert failed(c, Transcript(usage=Usage(input_tokens=8, output_tokens=2))) == []
+
+
+def test_max_cost_requires_cost_data():
+    c = case(max_cost_cny=Decimal("0.5"))
+    assert passed(run_checks(c, Transcript(cost_cny=Decimal("0.50"))))
+    assert failed(c, Transcript(cost_cny=Decimal("0.51"))) == ["max_cost_cny"]
+    results = run_checks(c, Transcript())
+    assert [r.name for r in results if r.passed is False] == ["max_cost_cny"]
+    assert "费用数据" in results[0].detail
+
+
+def events(*items: StreamEvent) -> Transcript:
+    return Transcript(events=list(items))
+
+
+def test_event_consistency_accepts_single_terminal_last_and_increasing_seq():
+    c = case(events_consistent=True)
+    t = events(StreamEvent(kind="token", seq=1), StreamEvent(kind="tool", seq=2),
+               StreamEvent(kind="done", seq=3, terminal=True))
+    assert passed(run_checks(c, t))
+    # 服务端没有事件 ID 时跳过序号检查
+    assert passed(run_checks(c, events(StreamEvent(kind="token"), StreamEvent(kind="done", terminal=True))))
+
+
+def test_event_consistency_rejects_empty_and_missing_or_multiple_terminal():
+    c = case(events_consistent=True)
+    empty = run_checks(c, events())
+    assert [r.name for r in empty if r.passed is False] == ["event_consistency"]
+    assert "没有收到任何事件" in empty[0].detail
+
+    no_terminal = run_checks(c, events(StreamEvent(kind="token", seq=1)))
+    assert "没有终态事件" in no_terminal[0].detail
+
+    two_terminal = run_checks(c, events(StreamEvent(kind="done", seq=1, terminal=True),
+                                        StreamEvent(kind="done", seq=2, terminal=True)))
+    assert "终态事件不唯一" in two_terminal[0].detail
+
+    not_last = run_checks(c, events(StreamEvent(kind="done", seq=1, terminal=True),
+                                    StreamEvent(kind="token", seq=2)))
+    assert "终态事件不是最后一个" in not_last[0].detail
+
+
+def test_event_consistency_rejects_seq_regression_and_duplicates():
+    c = case(events_consistent=True)
+    regression = run_checks(c, events(StreamEvent(kind="token", seq=2),
+                                      StreamEvent(kind="token", seq=1),
+                                      StreamEvent(kind="done", seq=3, terminal=True)))
+    assert "严格递增" in regression[0].detail
+
+    duplicate = run_checks(c, events(StreamEvent(kind="token", seq=1),
+                                     StreamEvent(kind="token", seq=1),
+                                     StreamEvent(kind="done", seq=2, terminal=True)))
+    assert "重复" in duplicate[0].detail
+
+    # 全部事件都没有 seq（服务端没有事件 ID）时跳过序号检查，终态检查仍然生效
+    skipped = run_checks(c, events(StreamEvent(kind="token"), StreamEvent(kind="done", terminal=True)))
+    assert passed(skipped)
+
+    # 只有部分事件有 seq 是异常状态，不能整体跳过
+    partial = run_checks(c, events(StreamEvent(kind="token", seq=1),
+                                   StreamEvent(kind="token"),
+                                   StreamEvent(kind="done", terminal=True)))
+    assert any(r.name == "event_consistency" and r.passed is False and "序号" in r.detail for r in partial)

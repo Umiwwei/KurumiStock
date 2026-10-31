@@ -1,6 +1,6 @@
 # 0009. 成交价由服务端从 latest_quote 取，演示行情只在 dev 回退到旧表
 
-- 状态：已接受
+- 状态：已接受；dev 回退到旧表的部分已被 [ADR 0011](0011-market-readers-on-new-tables.md) 取代
 - 日期：2026-10-30
 
 ## 背景
@@ -37,5 +37,5 @@
 - 挂单在余额或持仓不足时一直保持 pending，不会自动作废；下单时也不冻结资金。
 - 后续：
   - 把行情页、Agent 取价、`gen_demo_data.py` 切到新表后，删掉回退开关。
-  - 限价单成交后，`trade_orders` 和下单时写的 `PENDING` 成交记录不会更新，需要把挂单和订单、成交记录关联起来。
+  - ~~限价单成交后，`trade_orders` 和下单时写的 `PENDING` 成交记录不会更新，需要把挂单和订单、成交记录关联起来。~~ 见 [ADR 0012](0012-live-asset-valuation-and-linked-limit-orders.md)。
   - 是否需要拒绝过旧的报价（例如收盘后、回放停止后）。
