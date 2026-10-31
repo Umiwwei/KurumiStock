@@ -105,6 +105,12 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_MONTHLY_BUDGET_CNY` | 全站每月预算（元），日限额 = 月预算 ÷ 当月天数 | `100` |
 | `MODEL_PRICE_INPUT_CNY` / `MODEL_PRICE_CACHED_INPUT_CNY` / `MODEL_PRICE_OUTPUT_CNY` | 模型单价（元 / 百万 token），用来估算花费。默认值是偏高的估计，按 DeepSeek 官方价格页核对后修改 | `2.16` / `0.216` / `4.32` |
 | `AGENT_STATE_DIR` | 需要跨重启保留的状态（预算记录 `budget.json`）放在这里 | `.agent-state` |
+| `AGENT_MAX_TOOL_CALLS` | 一轮/单任务最多工具调用次数 | `8` |
+| `AGENT_MODEL_MAX_TOKENS` | 单次模型响应的输出 token 上限 | `4096` |
+| `AGENT_TASK_MAX_OUTPUT_TOKENS` | 一轮/单任务输出 token 合计上限（含自动续写）；不设表示跟随 `AGENT_MODEL_MAX_TOKENS`（默认 4096，保持 P1 行为，等于不续写）；设置得比单次响应大时，`finish_reason=length` 的纯文本回答会自动续写，最多 16 轮，续写段没有新内容或空返回时提前以 `output_limit` 收尾 | 不设（跟随单次响应） |
+| `AGENT_TASK_MAX_TOKENS` | 一轮/单任务输入 + 输出 token 合计上限；不设表示不限（M2 任务接口按任务配置） | 不设 |
+| `AGENT_TASK_WALL_CLOCK_S` | 一轮/单任务墙钟上限（秒）；不设表示不限，超时以 SSE error `task_timeout` 结束 | 不设 |
+| `AGENT_TOOL_RESULT_MAX_CHARS` | 单次工具结果交给模型前的字符上限；不设表示不限制（默认保持 P1 行为），下限 512（低于则启动失败，太小基本只剩压缩元数据）。超限时按字段做有界投影：保留对象键、列表只留前若干条并记录省略条数、截短过长文本，附加 `_compacted` 元数据和重新调用提示，不会硬截断 JSON | 不设 |
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |

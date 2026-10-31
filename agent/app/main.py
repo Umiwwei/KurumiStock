@@ -19,6 +19,7 @@ from .api import router
 from .budget import BudgetedModel, MonthlyBudget, Prices
 from .chat import ChatService
 from .config import Settings, get_settings
+from .graph.turn import TurnLimits
 from .kurumi.client import KurumiClient
 from .memory import ConversationStore
 from .model import ChatModel, OpenAICompatibleModel, close_model
@@ -65,6 +66,14 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     s.langfuse_public_key,
                     s.langfuse_secret_key.get_secret_value() if s.langfuse_secret_key else None,
                     s.langfuse_host),
+                limits=TurnLimits(max_tool_calls=s.max_tool_calls,
+                                  max_output_tokens=s.model_max_tokens,
+                                  max_task_output_tokens=(s.task_max_output_tokens
+                                                          if s.task_max_output_tokens is not None
+                                                          else s.model_max_tokens),
+                                  max_total_tokens=s.task_max_tokens,
+                                  wall_clock_s=s.task_wall_clock_s,
+                                  tool_result_max_chars=s.tool_result_max_chars),
                 budget=app.state.budget,
             )
             try:

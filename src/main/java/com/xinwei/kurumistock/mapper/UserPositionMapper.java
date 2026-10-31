@@ -44,6 +44,20 @@ public interface UserPositionMapper {
     int deletePosition(@Param("positionId") int positionId, @Param("userId") int userId);
 
     // 获取用户的某个股票的持仓
+    /** 一只股票上的未平仓持仓合计：持股数和持仓成本（数量 × 成本价之和）。 */
+    record OpenHolding(String symbol, BigDecimal quantity, BigDecimal costValue) {
+    }
+
+    // 资产估值用：按股票合并本人的未平仓持仓。条件和 Agent 的持仓查询一致（status 不区分大小写为 open、数量大于 0）
+    @Select("SELECT symbol, sum(quantity) AS quantity, sum(quantity * entry_price) AS cost_value FROM user_positions " +
+            "WHERE user_id = #{userId} AND lower(status) = 'open' AND quantity > 0 GROUP BY symbol ORDER BY symbol")
+    @ConstructorArgs({
+            @Arg(column = "symbol", javaType = String.class),
+            @Arg(column = "quantity", javaType = BigDecimal.class),
+            @Arg(column = "cost_value", javaType = BigDecimal.class)
+    })
+    List<OpenHolding> openHoldings(@Param("userId") int userId);
+
     @Select("SELECT * FROM user_positions WHERE user_id = #{userId} AND symbol = #{stockNumber}")
     List<UserPosition> getPositionsByUserIdAndStockNumber(@Param("userId") int userId, @Param("stockNumber") String stockNumber);
 

@@ -79,6 +79,22 @@ class EvalDatabase:
             with self._admin() as admin:
                 self._drop(admin, name)
 
+    @contextmanager
+    def scratch_db(self) -> Iterator[str]:
+        """建一个只装了迁移和公共 fixture 的一次性库，返回连接串；退出时删除。
+
+        故障场景（evals/faults.py）不需要用例 fixture，用这个代替 case_db。
+        """
+        name = f"{self.prefix}_{uuid.uuid4().hex[:12]}"
+        with self._admin() as admin:
+            admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                sql.Identifier(name), sql.Identifier(self.template)))
+        try:
+            yield self.url(name)
+        finally:
+            with self._admin() as admin:
+                self._drop(admin, name)
+
     def scalar(self, url: str, sql_file: str) -> Decimal:
         """执行期望值 SQL，必须恰好返回一行一列的数值。"""
         with psycopg.connect(url) as conn:

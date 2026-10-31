@@ -52,6 +52,7 @@ class ToolsMappersIT extends IntegrationTest {
     @Test
     void projectTodo() {
         ProjectTodo todo = new ProjectTodo();
+        todo.setUser_id(7L);
         todo.setParent_Id("p1");
         todo.setTitle("写周报");
         todo.setType("task");
@@ -68,11 +69,17 @@ class ToolsMappersIT extends IntegrationTest {
         assertThat(saved.getCreator_Id()).isEqualTo("42");
         assertThat(saved.getCreate_Time()).isNotNull();
 
+        assertThat(saved.getUser_id()).isEqualTo(7L);
+
         saved.setStatus("done");
         projectTodoMapper.updateProjectTodo(saved);
-        assertThat(projectTodoMapper.getAllProjectTodos()).extracting(ProjectTodo::getStatus).contains("done");
+        assertThat(projectTodoMapper.findVisibleTodos(7, false)).extracting(ProjectTodo::getStatus).containsExactly("done");
+        assertThat(projectTodoMapper.findVisibleTodos(8, false)).isEmpty();
 
-        projectTodoMapper.deleteProjectTodo(todo.getId());
+        // 更新、删除都带所有者条件：所有者对不上时不影响
+        projectTodoMapper.deleteProjectTodo(todo.getId(), 8L);
+        assertThat(projectTodoMapper.getProjectTodoById(todo.getId())).isNotNull();
+        projectTodoMapper.deleteProjectTodo(todo.getId(), 7L);
         assertThat(projectTodoMapper.getProjectTodoById(todo.getId())).isNull();
     }
 }

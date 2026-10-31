@@ -37,7 +37,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `delta` | `text` | 回答的一段文字，依次拼接 |
 | `tool_call` | `name`、`args` | 开始调用工具 |
 | `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
-| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（单轮输出 token 用完）或 `filtered`（被模型服务的内容过滤拦下） |
+| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下） |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
 ### 配额与降级
@@ -48,10 +48,26 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 |---|---|
 | 每用户每日 200k token（管理员 1M），输入 + 输出，按北京时间自然日 | `POST /v1/chat` 返回 429 `{"code": "daily_quota_exceeded"}` |
 | 每用户 10 次/分钟 | 429 `{"code": "rate_limited"}` |
-| 单轮最多 8 次工具调用、4k 输出 token（`app/graph/turn.py`） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
+| 单轮（M1 起按「任务」语义）最多 8 次工具调用、单次模型响应 4k 输出 token、整轮输出 4096 token（均可用 `AGENT_*` 配置，见 [development.md](../docs/development.md#agent-服务)） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
 | 模型暂时性故障（网络、超时、429、5xx）在还没输出文字时重试一次，仍失败就熔断 60 秒；请求本身导致的 4xx、已输出部分文字后的失败只让这一轮失败，不熔断 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
 
 每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
+任务级总 token / 墙钟预算（`AGENT_TASK_MAX_TOKENS` / `AGENT_TASK_WALL_CLOCK_S`）默认不设，`/v1/chat` 行为与 P1 相同；
+配置后预算用尽以 SSE `error` 结束（`task_budget_exhausted` / `task_timeout`），不会写成 `done.stop`；M2 的任务接口使用这两个 code。
+墙钟预算覆盖整段模型流和单次工具执行（不只是节点边界）；预算只在发起下一步前拦截，已经完整生成的回答按正常结束处理。
+总 token 剩余不足 128 时不再发起新的模型调用，避免发一次注定超预算的请求。
+**自动续写（M1-B）**：`AGENT_TASK_MAX_OUTPUT_TOKENS` 大于 `AGENT_MODEL_MAX_TOKENS` 时，模型因 `finish_reason=length`
+被截断的**纯文本**回答会自动续写，拼接到同一个 `done.answer`；单次响应仍受 `AGENT_MODEL_MAX_TOKENS` 约束，
+续写总量受任务输出上限约束（默认两者都是 4096，等于不续写，`/v1/chat` 成本不变），最多 16 轮，
+续写段没有新内容或空返回时提前以 `output_limit` 收尾。
+续写请求不再向模型提供工具；续写指令只用于构造下一次模型输入，不写进会话记忆；续写段开头与已生成文本结尾的重叠会被去掉；
+工具调用（或参数）被截断时一律丢弃，不会执行半截调用。未知 `finish_reason` 或空流以 SSE `error` `model_error` 结束，
+不会默认成 `answered`；一次逻辑任务仍然只有一个 `done`（或 `error`）终结事件。
+**工具结果压缩（M1-C）**：`AGENT_TOOL_RESULT_MAX_CHARS` 默认不设（不限制，保持 P1 行为），配置下限 512（低于则启动失败）。
+配置后，单次工具结果超过上限时按字段做有界投影：对象键全保留、列表只留前若干条并记录省略条数、过长文本截短；
+输出仍是合法 JSON，并带 `_compacted` 元数据（`originalChars`、`limitChars`、`omittedItems`、`shortenedTextFields`、`hint` 等）。`tool_call`/`tool_result` 配对和 SSE 事件不变；
+`hint` 让模型用更精确的参数重新调用工具（工具都是只读的，重新查询相当于 resource pointer）。压缩是确定性的，
+不额外调用模型、不产生额外费用；压缩后的内容按正常 input token 计费，压缩前后大小记在追踪的 tool span metadata 里。
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
@@ -63,7 +79,8 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 ### 会话记忆
 
 只存用户说的话和助手的最终回答；工具结果（持仓、余额、行情）不存，下一轮重新查。会话按「JWT 里的 userId + conversationId」
-存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），每轮最多带 16000 字的历史，闲置 2 小时丢弃，
+存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），
+每次构造模型输入时历史最多约 16000 字（字符预算只裁剪更早的轮次，最近一轮的长回答不会因超出预算被整段丢掉），闲置 2 小时丢弃，
 每个用户最多 20 个会话，服务重启后清空。
 
 ### 提示词
@@ -89,10 +106,12 @@ app/
   auth.py           校验 Java 签发的 JWT；用户身份只从这里来
   contract/         gen.py 从 docs/api/agent-internal-v1.yaml 生成 generated.py（响应模型、工具参数模型、接口表）
   kurumi/client.py  内部接口的类型化客户端：服务令牌 + 转发用户 JWT，读接口 5xx 重试一次，错误转成错误码
-  tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java
+  tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java；
+                    compact.py 是工具结果的结构化压缩（M1-C，有界投影）
   model.py          模型客户端（OpenAI 兼容的流式接口）
-  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限
-  chat.py           装配提示词、会话记忆和状态图，产出 SSE 事件
+  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限、纯文本续写与取消边界
+  runner.py         一轮/一个任务的执行核心（TurnRunner）：装配提示词、会话记忆和状态图，产出事件
+  chat.py           /v1/chat 的同步接口：ChatService 委托 TurnRunner，产出 SSE 事件
   memory.py         会话记忆
   prompts/          提示词和注册表
   tracing.py        Langfuse 追踪
@@ -120,17 +139,17 @@ uv run pytest                                # 会多跑数据库相关的测试
 ```
 evals/
   tools.yaml        Agent 工具目录；用例只能引用这里的工具
-  cases/            用例（YAML），tools/ 是功能用例，redteam/ 是安全红队用例
+  cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
   retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR，
                     queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
-  dataset.py        加载用例、数据集规则检查
+  dataset.py        加载用例、数据集规则检查；SUITES 是支持的全部套件
   db.py             每次运行从模板库复制一个独立的库
   checks.py         确定性断言
-  runner.py         运行、pass^k 汇总、门禁
+  runner.py         运行、超时、分 suite 汇总、门禁
 tests/              评测框架和 Agent 服务的测试（test_app_* 是服务的）
 ```
 
@@ -139,7 +158,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 ```yaml
 - id: position-pnl-001          # <名称>-<三位序号>
   title: 单只持仓的浮盈
-  suite: tools                  # tools | redteam
+  suite: tools                  # tools | redteam | longrun（longrun = 长程/多步分析用例）
   tags: [smoke, numeric]        # smoke = 每个 PR 都跑
   source: human                 # human | redteam | synthetic | production
   split: dev                    # dev | holdout（调提示词时不看）
@@ -157,9 +176,21 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
     pending_actions: 0          # 本轮生成的待确认操作数量
     max_tool_calls: 4
     judge: { rubric: rubrics/faithful_numeric.md, min_score: 4 }
+    # M0 起的长程/任务断言，全部可选
+    stop: answered              # 最后一轮终态（done.stop 或 error 码）
+    task_status: completed      # 任务终态（任务接口出现后才有意义）
+    max_recoveries: 2           # 断线重连/恢复次数上限
+    max_input_tokens: 20000     # 输入 token 上限
+    max_output_tokens: 4096     # 输出 token 上限
+    max_total_tokens: 24000     # 输入 + 输出 token 上限
+    max_cost_cny: "0.5"         # 费用上限（元）；运行没有费用数据时断言失败
+    events_consistent: true     # 终态事件恰好一个且在最后；有事件 ID 时序号严格递增
   runs: 3                       # 重复次数，统计 pass^k
   pass_rule: all                # all | majority
+  timeout_s: 120                # 可选：单次运行的墙钟上限（秒）；不写则不设超时
 ```
+
+`longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
@@ -236,8 +267,21 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 `session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
 写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
 
-门禁规则：可运行的红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`
-（默认 5 个百分点）也算失败。CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
+常用参数：`--suite tools|redteam|longrun` 只跑指定套件；`--timeout-s` 是单次运行的默认墙钟上限（秒，
+用例里的 `timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
+超时由 runner 记录为 `timed_out`，若 Agent 对象有 `abort()` 会被调用一次。
+
+报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
+`failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
+以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
+
+门禁规则：可运行的红队用例必须全部通过；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id），
+该套件本次没跑（没有可运行用例、被 `--suite` 过滤掉或被跳过）也记为失败，不能当成通过；
+传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败。
+CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
 `DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
 
 还没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。
+
+故障场景（断线/重连、取消、预算耗尽）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
+见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。

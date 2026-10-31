@@ -31,7 +31,6 @@ public interface TradeOrderMapper {
     @Update("UPDATE trade_orders SET status = #{status} WHERE order_id = #{orderId}")
     void updateStatus(Integer orderId, String status);
 
-    // 删除订单
     // 限价单：记下订单对应的挂单，撮合、撤单时据此同步（V4 迁移）
     @Update("UPDATE trade_orders SET pending_order_id = #{pendingOrderId} WHERE order_id = #{orderId}")
     int linkPendingOrder(@Param("orderId") Integer orderId, @Param("pendingOrderId") Integer pendingOrderId);
@@ -45,6 +44,7 @@ public interface TradeOrderMapper {
     @Update("UPDATE trade_orders SET status = 'CANCELLED' WHERE pending_order_id = #{pendingOrderId} AND status = 'PENDING'")
     int markCancelled(@Param("pendingOrderId") Integer pendingOrderId);
 
+    // 删除订单
     @Delete("DELETE FROM trade_orders WHERE order_id = #{orderId}")
     void deleteByOrderId(Integer orderId);
 }
