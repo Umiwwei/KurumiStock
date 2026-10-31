@@ -42,6 +42,8 @@ html.dark {
   --kc-text-faint: #6d6f80;
   --kc-shadow: none;
 
+  // Element Plus 的暗色变量文件在 html.dark 上把主色设回了蓝色，这里要再覆盖一次
+  --el-color-primary: var(--kc-brand);
   --el-color-primary-light-3: #13a245;
   --el-color-primary-light-5: #117d37;
   --el-color-primary-light-7: #0f5a29;
