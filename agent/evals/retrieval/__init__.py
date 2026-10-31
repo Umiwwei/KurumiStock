@@ -58,6 +58,10 @@ def load_chunks(help_dir: Path = HELP_DIR) -> dict[str, Chunk]:
         if not title_match:
             raise ValueError(f"{f.name} 缺少 # 标题")
         parts = SECTION_RE.split(text)
+        if len(parts) == 1:
+            raise ValueError(f"{f.name} 没有 <!-- section: id --> 注释，整篇不会入库")
+        if not re.match(r"^[a-z0-9]+(?:-[a-z0-9]+)*$", f.stem):
+            raise ValueError(f"文件名 {f.name} 只能用小写字母、数字和连字符")
         for sid, body in zip(parts[1::2], parts[2::2], strict=True):
             body = body.strip()
             head, _, rest = body.partition("\n")

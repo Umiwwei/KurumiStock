@@ -44,6 +44,12 @@ def test_load_chunks_rejects_duplicate_section_ids(tmp_path: Path):
         retrieval.load_chunks(tmp_path)
 
 
+def test_load_chunks_rejects_file_without_sections(tmp_path: Path):
+    (tmp_path / "x.md").write_text("# 标题\n\n## 问题\n答\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="section"):
+        retrieval.load_chunks(tmp_path)
+
+
 def _q(**kw) -> dict:
     return {"id": "rq-999", "query": "怎么撤单", "relevant": ["trading#cancel-order"], "tags": ["direct"]} | kw
 
