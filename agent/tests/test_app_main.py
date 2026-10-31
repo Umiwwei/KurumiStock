@@ -21,7 +21,7 @@ def test_unauthenticated_body_is_a_top_level_code(settings):
     def me(user: Annotated[CurrentUser, Depends(current_user)]):
         return {}
 
-    with TestClient(app) as client:
-        r = client.get("/me")
+    client = TestClient(app)  # 不进入 lifespan 也能正确返回 401
+    r = client.get("/me")
     assert r.status_code == 401 and r.json() == {"code": "unauthenticated"}
     assert r.headers["WWW-Authenticate"] == "Bearer"

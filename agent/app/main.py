@@ -23,16 +23,18 @@ from .tools.registry import ToolExecutor
 def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     """transport 只给测试用，用来替换到 Java 的网络请求。"""
 
+    # 创建应用时就读配置：缺少必填项时直接启动失败；认证依赖读 app.state.settings，不依赖 lifespan 是否执行
+    s = settings or get_settings()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        s = settings or get_settings()
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
-            app.state.settings = s
             app.state.tools = ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value()))
             yield
 
     app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan)
+    app.state.settings = s
 
     @app.exception_handler(HTTPException)
     async def code_errors(request: Request, exc: HTTPException) -> Response:
