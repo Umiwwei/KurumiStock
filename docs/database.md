@@ -38,6 +38,28 @@ DB_PASSWORD=kurumi
 ## 持久层
 
 现有代码用 MyBatis-Plus 加注解 SQL。新代码用 jOOQ，旧代码逐步迁移（[ADR 0004](adr/0004-jooq-for-new-code.md)）。
+同一个模块里不混用两种写法：Agent 内部接口（`agent` 包）只用 jOOQ。
+
+### jOOQ
+
+代码在构建时生成，不提交进仓库（[ADR 0007](adr/0007-jooq-codegen-from-flyway-schema.md)）：
+
+1. `generate-sources` 阶段，`flyway-maven-plugin` 把 `db/migration` 跑进专用 schema `jooq_codegen`（每次先 clean，只动这个 schema）。
+2. `jooq-codegen-maven` 从这个 schema 生成 `com.xinwei.kurumistock.jooq` 包，在 `target/generated-sources/jooq`。
+3. 生成的代码不带 schema 名，运行时按连接串的 `currentSchema=biz` 查 `biz` 里的表。
+
+所以**编译需要一个能连上的 PostgreSQL**，默认是 `docker compose up -d` 起的库（`localhost:5432/kurumi`，kurumi/kurumi）。连别的库：
+
+```bash
+./mvnw verify -Djooq.codegen.url=jdbc:postgresql://host:5432/db -Djooq.codegen.user=u -Djooq.codegen.password=p
+```
+
+改了迁移之后重新编译一次，生成代码就跟着更新；IDE 里找不到 `com.xinwei.kurumistock.jooq` 时先跑 `./mvnw generate-sources`。
+
+写 jOOQ 时注意：
+
+- 模糊查询用 `contains` / `containsIgnoreCase` / `startsWith`，jOOQ 会转义 `%` 和 `_`；不要自己拼 `like("%" + q + "%")`。
+- 旧表的时间列是 `TIMESTAMP`，生成的类型是 `LocalDateTime`。
 
 写 MyBatis SQL 时注意：
 
@@ -48,7 +70,7 @@ DB_PASSWORD=kurumi
 
 ## 行情（tick）
 
-逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，设计见 [ADR 0007](adr/0007-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和撮合还在读它们。
+逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和撮合还在读它们。
 
 | 表 | 内容 | 注意 |
 |---|---|---|
@@ -57,7 +79,7 @@ DB_PASSWORD=kurumi
 
 - 分区由 `market_tick_ensure_partition(date)` 创建，写入时缺哪天建哪天；`market_tick_drop_partitions_before(date)` 删除旧分区。不要手工 `CREATE TABLE … PARTITION OF`。
 - 实测 200 万笔约占 300 MB（含主键索引），约 150 字节/笔。按 A 股全市场每天 2400 万笔算，大约每天 3.6 GB，默认保留 7 天。
-- 只有 `MarketDataReplayRunner` 写这两张表（写入路径用 JDBC `COPY`，见 ADR 0007），没有对外的写接口。
+- 只有 `MarketDataReplayRunner` 写这两张表（写入路径用 JDBC `COPY`，见 ADR 0008），没有对外的写接口。
 
 回放文件的格式（规范化之后的格式，与厂商无关；各家数据先转换成这个格式）：
 

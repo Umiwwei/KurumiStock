@@ -28,11 +28,12 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | 数据库连接 | `localhost:5432/kurumi`，kurumi / kurumi |
 | `JWT_SECRET` | 令牌签名密钥，至少 32 字节；非 dev 环境必填 | dev 下有一个不安全的固定值 |
 | `CORS_ALLOWED_ORIGINS` | 允许跨域的前端地址，逗号分隔 | `http://localhost:5173` |
+| `AGENT_SERVICE_TOKEN` | Agent 内部接口的服务令牌，至少 32 字节；Agent 服务配同一个值。不配时内部接口拒绝所有请求 | dev 下有一个不安全的固定值 |
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
 
 ## 行情回放
 
-后端可以在启动时把一个逐笔文件回放进 `market_tick`，用来产生和真实市场同样数据量、同样频率的行情（[ADR 0007](adr/0007-market-data-replay-and-tick-store.md)）。默认关闭。文件格式见 [database.md](database.md#行情tick)；仓库里不放数据文件。
+后端可以在启动时把一个逐笔文件回放进 `market_tick`，用来产生和真实市场同样数据量、同样频率的行情（[ADR 0008](adr/0008-market-data-replay-and-tick-store.md)）。默认关闭。文件格式见 [database.md](database.md#行情tick)；仓库里不放数据文件。
 
 ```bash
 ./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.marketdata.replay.enabled=true --app.marketdata.replay.file=/data/ticks-2026-10-27.csv.gz --app.marketdata.replay.speed=1"
@@ -61,6 +62,9 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 ./mvnw verify                         # 后端：单元测试 + 集成测试（*IT）
 ```
 
+- 编译前要先有 PostgreSQL：jOOQ 代码从迁移后的表结构生成，默认连 `docker compose` 起的库。
+  连别的库用 `-Djooq.codegen.url=… -Djooq.codegen.user=… -Djooq.codegen.password=…`，见 [database.md](database.md#jooq)。
+
 - 集成测试默认用 Testcontainers 启动 PostgreSQL。没有 Docker 时，指向一个**空库**：
   `TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw verify`
 - 每个测试方法都在事务里执行，结束后回滚，不会留下数据。
@@ -80,9 +84,14 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 ## 接口文档
 
-接口文档由 springdoc 从代码生成，提交在 [api/openapi.yaml](api/openapi.yaml)，不要手改。
+接口文档由 springdoc 从代码生成，不要手改。分两组：
 
-- 本地查看：启动后端，打开 `http://localhost:8080/v3/api-docs.yaml`（只在 dev profile 开放）。也可以把这个文件导入 Postman、Apifox 等工具。
+| 文件 | 内容 | 本地查看（只在 dev profile 开放） |
+|---|---|---|
+| [api/openapi.yaml](api/openapi.yaml) | 给前端用的接口 | `http://localhost:8080/v3/api-docs.yaml/public` |
+| [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml) | Agent 内部接口（`/internal/agent/v1/*`），Python 端的契约 | `http://localhost:8080/v3/api-docs.yaml/agent-internal` |
+
+- 可以把这两个文件导入 Postman、Apifox 等工具。
 - 改了接口之后重新生成，并和代码一起提交：
 
   ```bash
@@ -97,9 +106,9 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 | Job | 内容 |
 |---|---|
-| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查 |
+| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 PostgreSQL 服务容器给 jOOQ 代码生成用 |
 | 前端 | 构建 + 质量基线 |
-| Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest |
+| Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
 
 ## 链路追踪（Langfuse）
 
@@ -114,6 +123,8 @@ P1 接入 Agent 后使用。部署方法见 `deploy/langfuse/docker-compose.yml`
 ```bash
 npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
 ```
+
+**编译报 `Connection to localhost:5432 refused`**：jOOQ 代码生成连不上数据库。先 `docker compose up -d`，或用 `-Djooq.codegen.url` 指向别的库。
 
 **实体字段查出来是 null**：多半是 snake_case 字段没有映射，见 [database.md](database.md#持久层)。
 

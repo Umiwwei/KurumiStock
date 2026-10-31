@@ -1,7 +1,9 @@
 package com.xinwei.kurumistock;
 
+import com.xinwei.kurumistock.config.OpenApiConfig;
 import com.xinwei.kurumistock.support.IntegrationTest;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -17,28 +19,30 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * docs/api/openapi.yaml 必须和代码一致。改了接口后运行
+ * docs/api/ 下的接口文档必须和代码一致。改了接口后运行
  * {@code OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT} 重新生成，并把文件一起提交。
  */
 class OpenApiSpecIT extends IntegrationTest {
 
-    private static final Path SPEC = Path.of("docs/api/openapi.yaml");
-
     @Autowired WebApplicationContext context;
 
-    @Test
-    void committedSpecMatchesCode() throws Exception {
+    @ParameterizedTest
+    @CsvSource({
+            OpenApiConfig.PUBLIC_GROUP + ", docs/api/openapi.yaml",
+            OpenApiConfig.AGENT_INTERNAL_GROUP + ", docs/api/agent-internal-v1.yaml",
+    })
+    void committedSpecMatchesCode(String group, Path spec) throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        String generated = mvc.perform(get("/v3/api-docs.yaml"))
+        String generated = mvc.perform(get("/v3/api-docs.yaml/" + group))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         if (System.getenv("OPENAPI_UPDATE") != null) {
-            Files.writeString(SPEC, generated);
+            Files.writeString(spec, generated);
         }
-        assertThat(Files.exists(SPEC)).as("缺少 %s，用 OPENAPI_UPDATE=1 生成", SPEC).isTrue();
-        assertThat(Files.readString(SPEC))
-                .as("%s 已过期：改了接口后用 OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT 重新生成", SPEC)
+        assertThat(Files.exists(spec)).as("缺少 %s，用 OPENAPI_UPDATE=1 生成", spec).isTrue();
+        assertThat(Files.readString(spec))
+                .as("%s 已过期：改了接口后用 OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT 重新生成", spec)
                 .isEqualTo(generated);
     }
 }

@@ -16,6 +16,21 @@ jobs:
   backend:
     name: 后端（单元 + 集成测试）
     runs-on: ubuntu-latest
+    # jOOQ 代码生成要先把 Flyway 迁移跑进一个真实的 PostgreSQL（pom.xml 里 jooq.codegen.* 的默认值就是这个库）
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kurumi
+          POSTGRES_PASSWORD: kurumi
+          POSTGRES_DB: kurumi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kurumi"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,7 +38,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      # 集成测试用 Testcontainers 启动 PostgreSQL，GitHub 的 Ubuntu runner 自带 Docker
+      # 集成测试仍用 Testcontainers 另起 PostgreSQL（GitHub 的 Ubuntu runner 自带 Docker），和代码生成的库互不影响
       - run: ./mvnw -B verify
       - if: failure()
         uses: actions/upload-artifact@v4

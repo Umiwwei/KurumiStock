@@ -17,6 +17,11 @@
 		<java.version>21</java.version>
 		<mybatis-plus.version>3.5.18</mybatis-plus.version>
 		<springdoc.version>3.1.1</springdoc.version>
+		<!-- jOOQ 代码生成用的库：先把 Flyway 迁移跑进这个 schema，再从它生成代码（见 docs/database.md#jooq） -->
+		<jooq.codegen.url>jdbc:postgresql://localhost:5432/kurumi</jooq.codegen.url>
+		<jooq.codegen.user>kurumi</jooq.codegen.user>
+		<jooq.codegen.password>kurumi</jooq.codegen.password>
+		<jooq.codegen.schema>jooq_codegen</jooq.codegen.schema>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -28,6 +33,11 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 		<dependency>
+			<!-- 参数校验：注解同时进入 OpenAPI 契约 -->
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
@@ -35,6 +45,11 @@
 			<!-- JWT 的签发与校验（Nimbus） -->
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+		</dependency>
+		<dependency>
+			<!-- 新代码的持久层（ADR 0004），代码由下面的 jooq-codegen-maven 生成 -->
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-jooq</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -112,6 +127,88 @@
 
 	<build>
 		<plugins>
+			<plugin>
+				<!-- jOOQ 代码生成第 1 步：把迁移跑进一个专用 schema。先 clean，保证和迁移文件完全一致 -->
+				<groupId>org.flywaydb</groupId>
+				<artifactId>flyway-maven-plugin</artifactId>
+				<version>${flyway.version}</version>
+				<executions>
+					<execution>
+						<id>jooq-codegen-schema</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>clean</goal>
+							<goal>migrate</goal>
+						</goals>
+					</execution>
+				</executions>
+				<configuration>
+					<url>${jooq.codegen.url}</url>
+					<user>${jooq.codegen.user}</user>
+					<password>${jooq.codegen.password}</password>
+					<schemas>
+						<schema>${jooq.codegen.schema}</schema>
+					</schemas>
+					<locations>
+						<location>filesystem:src/main/resources/db/migration</location>
+					</locations>
+					<!-- clean 只作用于上面这个专用 schema -->
+					<cleanDisabled>false</cleanDisabled>
+				</configuration>
+				<dependencies>
+					<dependency>
+						<groupId>org.flywaydb</groupId>
+						<artifactId>flyway-database-postgresql</artifactId>
+						<version>${flyway.version}</version>
+					</dependency>
+					<dependency>
+						<groupId>org.postgresql</groupId>
+						<artifactId>postgresql</artifactId>
+						<version>${postgresql.version}</version>
+					</dependency>
+				</dependencies>
+			</plugin>
+			<plugin>
+				<!-- jOOQ 代码生成第 2 步：从迁移后的表结构生成代码到 target/generated-sources/jooq，不提交进仓库 -->
+				<groupId>org.jooq</groupId>
+				<artifactId>jooq-codegen-maven</artifactId>
+				<version>${jooq.version}</version>
+				<executions>
+					<execution>
+						<id>jooq-codegen</id>
+						<phase>generate-sources</phase>
+						<goals>
+							<goal>generate</goal>
+						</goals>
+					</execution>
+				</executions>
+				<configuration>
+					<jdbc>
+						<url>${jooq.codegen.url}</url>
+						<user>${jooq.codegen.user}</user>
+						<password>${jooq.codegen.password}</password>
+					</jdbc>
+					<generator>
+						<database>
+							<name>org.jooq.meta.postgres.PostgresDatabase</name>
+							<inputSchema>${jooq.codegen.schema}</inputSchema>
+							<!-- 生成的代码不带 schema 名，运行时由连接串的 currentSchema=biz 决定 -->
+							<outputSchemaToDefault>true</outputSchemaToDefault>
+							<excludes>flyway_schema_history</excludes>
+							<includeRoutines>false</includeRoutines>
+						</database>
+						<generate>
+							<pojos>false</pojos>
+							<daos>false</daos>
+							<javaTimeTypes>true</javaTimeTypes>
+						</generate>
+						<target>
+							<packageName>com.xinwei.kurumistock.jooq</packageName>
+							<directory>target/generated-sources/jooq</directory>
+						</target>
+					</generator>
+				</configuration>
+			</plugin>
 			<plugin>
 				<!-- *IT 集成测试（需要 PostgreSQL）在 mvn verify 阶段运行 -->
 				<groupId>org.apache.maven.plugins</groupId>

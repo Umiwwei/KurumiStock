@@ -52,6 +52,16 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 `/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。`User.password` 是只写字段，不会出现在任何响应里。
 
+## Agent 内部接口
+
+`/internal/agent/v1/*` 只给 Python Agent 服务调用（[ADR 0003](adr/0003-typed-internal-api-mcp-external-only.md)），走单独的安全链 `AgentSecurityConfig`，排在普通接口前面：
+
+1. **服务令牌**：请求头 `X-Service-Token` 必须等于 `AGENT_SERVICE_TOKEN`（常量时间比较）。没配置时整组接口拒绝所有请求。前端只有用户 JWT，进不来。
+2. **用户 JWT**：Agent 转发用户登录拿到的令牌，userId 只从 `sub` 取。接口没有 userId 参数，管理员也只能看到自己的数据。
+3. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
+
+在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
+
 ## 新增接口检查清单
 
 - [ ] 需要登录吗？默认需要；匿名接口要在 `SecurityConfig` 里明确放行。
@@ -60,11 +70,11 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - [ ] 请求体带 `userId`？类型加 `@UserOwned`。
 - [ ] 会返回别人的数据？只返回公开字段，或者限制为管理员。
 - [ ] 在 `AccessControlIT` 里加一条用例：别人访问被拒绝，并且数据没变。
-- [ ] 重新生成 `docs/api/openapi.yaml`（见 [development.md](development.md#接口文档)）。
+- [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
 
 ## 密钥
 
-- 密钥只放在后端的环境变量里：`JWT_SECRET`，以及 P1 起 Agent 服务用的 `DEEPSEEK_API_KEY`。
+- 密钥只放在后端的环境变量里：`JWT_SECRET`、`AGENT_SERVICE_TOKEN`（Java 和 Agent 两边配同一个值），以及 Agent 服务用的 `DEEPSEEK_API_KEY`。
 - 永远不要放进 `frontend/.env` 的 `VITE_` 变量：它们会被打包进浏览器代码。
 - 本地 `.env` 文件已在 `.gitignore` 里；不要把密钥贴到 issue、PR 或聊天里。
 - 曾经泄露过的 Key（早期前端代码里的 OpenAI Key，仍在 git 历史中）必须在服务商处作废，删代码不等于失效。
