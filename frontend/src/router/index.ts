@@ -4,13 +4,12 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
-import { useConfigStore } from "@/stores/config";
 
 const routes: Array<RouteRecordRaw> = [
   {
     path: "/",
     redirect: "/dashboard",
-    component: () => import("@/layouts/default-layout/DefaultLayout.vue"),
+    component: () => import("@/layouts/AppLayout.vue"),
     meta: { middleware: "auth" },
     children: [
       // 仪表盘
@@ -299,13 +298,9 @@ const router = createRouter({
 // 全局路由守卫
 router.beforeEach((to, from, next) => {
   const authStore = useAuthStore();
-  const configStore = useConfigStore();
 
   // 更新页面标题
   document.title = `${to.meta.pageTitle || '页面'} - ${import.meta.env.VITE_APP_NAME}`;
-
-  // 重置布局配置
-  configStore.resetLayoutConfig();
 
   // 验证认证状态
   authStore.verifyAuth();
