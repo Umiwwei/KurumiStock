@@ -86,3 +86,30 @@ async def test_budgeted_model_charges_and_then_refuses_without_calling():
     with pytest.raises(BudgetExhausted) as e:
         [e async for e in model.stream([], None, 10)]
     assert e.value.code == BUDGET_DAILY_EXHAUSTED and not e.value.transient and inner.calls == 1
+
+
+@pytest.mark.parametrize("content", [
+    '{"month": "2026-10", "day": "2026-10-31", "month_spent": "n/a", "day_spent": "0"}',
+    '{"month": "2026-10", "day": "2026-10-31", "month_spent": "NaN", "day_spent": "0"}',
+    '{"month": "2026-10", "day": "2026-10-31", "month_spent": "-5", "day_spent": "0"}',
+    '[]',
+])
+def test_bad_values_fail_closed_instead_of_crashing(tmp_path, content):
+    path = tmp_path / "budget.json"
+    path.write_text(content)
+    budget = MonthlyBudget(Decimal(100), PRICES, path, now=Clock(2026, 10, 31, 12))
+    assert budget.check().code == BUDGET_MONTHLY_EXHAUSTED
+
+
+def test_unreadable_file_fails_closed(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    path = tmp_path / "budget.json"
+    path.write_text("{}")
+
+    def boom(self, *a, **k):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_text", boom)
+    budget = MonthlyBudget(Decimal(100), PRICES, path, now=Clock(2026, 10, 31, 12))
+    assert budget.check().code == BUDGET_MONTHLY_EXHAUSTED

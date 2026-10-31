@@ -80,9 +80,13 @@ class MonthlyBudget:
             return
         try:
             data = json.loads(self._file.read_text(encoding="utf-8"))
-            self._month, self._day = data["month"], data["day"]
-            self._month_spent, self._day_spent = Decimal(data["month_spent"]), Decimal(data["day_spent"])
-        except (ValueError, KeyError, TypeError):
+            month, day = str(data["month"]), str(data["day"])
+            month_spent, day_spent = Decimal(data["month_spent"]), Decimal(data["day_spent"])
+            if not (month_spent.is_finite() and day_spent.is_finite()) or month_spent < 0 or day_spent < 0:
+                raise ValueError("花费不是有限的非负数")
+            self._month, self._day, self._month_spent, self._day_spent = month, day, month_spent, day_spent
+        # ArithmeticError：Decimal 解析非数字字符串；OSError：读不了文件。都不能让服务起不来
+        except (ValueError, KeyError, TypeError, ArithmeticError, OSError):
             # 文件坏了不能当成「没花过钱」悄悄放开：按本月已用完处理，等人检查
             log.error("预算记录 %s 无法解析，按本月额度已用完处理", self._file)
             now = self._now()
