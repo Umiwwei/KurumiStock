@@ -70,6 +70,7 @@ import { reactive, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { useAuthStore } from "@/stores/auth";
+import { safeRedirect } from "@/core/helpers/redirect";
 
 const store = useAuthStore();
 const router = useRouter();
@@ -94,14 +95,6 @@ function fillDemo() {
   form.password = "demo123";
 }
 
-/** 只接受站内路径，防止 redirect 参数把人带到别的网站 */
-function redirectTarget(): string {
-  const r = route.query.redirect;
-  return typeof r === "string" && r.startsWith("/") && !r.startsWith("//")
-    ? r
-    : "/dashboard";
-}
-
 async function submit() {
   if (!(await formRef.value?.validate().catch(() => false))) return;
   submitting.value = true;
@@ -116,7 +109,7 @@ async function submit() {
     return;
   }
   ElMessage.success("登录成功");
-  router.push(redirectTarget());
+  router.push(safeRedirect(route.query.redirect));
 }
 </script>
 
