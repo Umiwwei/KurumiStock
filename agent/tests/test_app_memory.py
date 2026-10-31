@@ -43,3 +43,15 @@ def test_delete():
     store.append_turn(1, "c", "q", "a")
     assert store.delete(1, "c") and store.history(1, "c") == []
     assert not store.delete(2, "c")
+
+
+def test_reads_do_not_create_entries_and_idle_users_are_swept():
+    clock = Clock()
+    store = ConversationStore(idle_ttl_s=60, clock=clock)
+    store.history(7, "x")
+    store.delete(8, "x")
+    assert store._data == {}
+    store.append_turn(1, "c", "q", "a")
+    clock.now = 120
+    store.append_turn(2, "c", "q", "a")  # 用户 1 再也没来过，也会被清理
+    assert list(store._data) == [2]

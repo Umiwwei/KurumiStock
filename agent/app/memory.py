@@ -38,32 +38,52 @@ class ConversationStore:
         self._clock = clock
         # userId → (conversationId → 会话)，按最近使用排序
         self._data: dict[int, OrderedDict[str, _Conversation]] = {}
+        self._last_sweep = clock()
 
     @staticmethod
     def new_id() -> str:
         return uuid.uuid4().hex
 
-    def _user(self, user_id: int) -> OrderedDict[str, _Conversation]:
-        convs = self._data.setdefault(user_id, OrderedDict())
-        now = self._clock()
+    def _expire(self, user_id: int, now: float) -> OrderedDict[str, _Conversation] | None:
+        """删掉这个用户闲置超时的会话；一个都不剩时连用户条目一起删掉。"""
+        convs = self._data.get(user_id)
+        if convs is None:
+            return None
         for cid in [cid for cid, c in convs.items() if now - c.touched > self._idle_ttl_s]:
             del convs[cid]
+        if not convs:
+            del self._data[user_id]
+            return None
         return convs
 
+    def _sweep(self, now: float) -> None:
+        """定期清理所有用户的闲置会话，不活跃的用户也会被清掉。最多每分钟一次。"""
+        if now - self._last_sweep < 60:
+            return
+        self._last_sweep = now
+        for user_id in list(self._data):
+            self._expire(user_id, now)
+
     def history(self, user_id: int, conversation_id: str) -> list[Message]:
-        conv = self._user(user_id).get(conversation_id)
+        convs = self._expire(user_id, self._clock())
+        conv = convs.get(conversation_id) if convs else None
         return list(conv.messages) if conv else []
 
     def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str) -> None:
         """一轮对话正常结束后调用。出错的轮次不写入，免得把半截回答当成上下文。"""
-        convs = self._user(user_id)
+        now = self._clock()
+        self._sweep(now)
+        convs = self._expire(user_id, now)
+        if convs is None:
+            convs = self._data[user_id] = OrderedDict()
         conv = convs.pop(conversation_id, None) or _Conversation()
         conv.messages += [Message("user", user_text), Message("assistant", answer)]
         del conv.messages[:-self._max_messages]
-        conv.touched = self._clock()
+        conv.touched = now
         convs[conversation_id] = conv
         while len(convs) > self._max_per_user:
             convs.popitem(last=False)
 
     def delete(self, user_id: int, conversation_id: str) -> bool:
-        return self._user(user_id).pop(conversation_id, None) is not None
+        convs = self._expire(user_id, self._clock())
+        return convs is not None and convs.pop(conversation_id, None) is not None
