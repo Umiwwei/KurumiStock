@@ -5,12 +5,17 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.main import create_app
+from app.model import ModelError
+from app.quota import QuotaConfig
 from tests.conftest import FakeModel, make_token, reply
 
 
-def client(settings, *script):
+def client(settings, *script, quota=None):
     transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []}))
-    return TestClient(create_app(settings, transport=transport, model=FakeModel(*script)))
+    model = FakeModel(*script)
+    c = TestClient(create_app(settings, transport=transport, model=model, quota=quota))
+    c.model = model
+    return c
 
 
 def events(response):
@@ -56,7 +61,7 @@ def test_conversation_continues_only_for_its_owner(settings):
         cid = events(c.post("/v1/chat", json={"message": "第一句"}, headers=auth(1001)))[0][1]["conversationId"]
         c.post("/v1/chat", json={"message": "第二句", "conversationId": cid}, headers=auth(1001))
         c.post("/v1/chat", json={"message": "别人的", "conversationId": cid}, headers=auth(1002))
-        model = c.app.state.chat.model
+        model = c.model
     owner_second, other = model.calls[1][0], model.calls[2][0]
     assert [m["content"] for m in owner_second[1:]] == ["第一句", "一", "第二句"]
     assert [m["content"] for m in other[1:]] == ["别人的"]
@@ -68,7 +73,54 @@ def test_delete_conversation(settings):
         assert c.delete(f"/v1/conversations/{cid}", headers=auth()).status_code == 204
         assert c.delete(f"/v1/conversations/{'x' * 300}", headers=auth()).status_code == 422
         c.post("/v1/chat", json={"message": "再来", "conversationId": cid}, headers=auth())
-        assert len(c.app.state.chat.model.calls[1][0]) == 2
+        assert len(c.model.calls[1][0]) == 2
+
+
+def test_rate_limit_returns_429_with_retry_after(settings):
+    with client(settings, *[reply("好")] * 3, quota=QuotaConfig(requests_per_minute=2)) as c:
+        codes = [c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code for _ in range(3)]
+        limited = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
+        other_user = c.post("/v1/chat", json={"message": "hi"}, headers=auth(1002))
+    assert codes == [200, 200, 429]
+    assert limited.json() == {"code": "rate_limited"} and int(limited.headers["Retry-After"]) >= 1
+    assert other_user.status_code == 200
+
+
+def test_daily_token_quota(settings):
+    big = reply("好", input_tokens=900, output_tokens=200)
+    with client(settings, big, reply("好"), quota=QuotaConfig(daily_tokens_user=1000, daily_tokens_admin=5000)) as c:
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200
+        assert c.get("/v1/quota", headers=auth()).json() == {"usedTokens": 1100, "limitTokens": 1000}
+        over = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
+        assert over.status_code == 429 and over.json() == {"code": "daily_quota_exceeded"}
+        admin = {"Authorization": f"Bearer {make_token(1001, admin=True)}"}
+        assert c.get("/v1/quota", headers=admin).json()["limitTokens"] == 5000
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=admin).status_code == 200
+
+
+def test_model_failure_retries_once_then_breaker_opens(settings):
+    with client(settings, ModelError("a"), ModelError("b"), reply("恢复")) as c:
+        first = events(c.post("/v1/chat", json={"message": "hi"}, headers=auth()))
+        assert first[-1] == ("error", {"code": "model_error"})
+        assert len(c.model.calls) == 2  # 重试了一次
+        blocked = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
+        assert blocked.status_code == 503 and blocked.json() == {"code": "agent_unavailable"}
+        assert len(c.model.calls) == 2  # 熔断期间不调用模型
+        c.app.state.breaker.reset()
+        assert events(c.post("/v1/chat", json={"message": "hi"}, headers=auth()))[-1][1]["answer"] == "恢复"
+
+
+def test_single_failure_is_retried_transparently(settings):
+    with client(settings, ModelError("a"), reply("好")) as c:
+        got = events(c.post("/v1/chat", json={"message": "hi"}, headers=auth()))
+    assert got[-1][1]["answer"] == "好"
+
+
+def test_quota_values_come_from_settings(settings):
+    custom = settings.model_copy(update={"requests_per_minute": 1})
+    with client(custom, reply("好"), reply("好")) as c:
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 429
 
 
 def test_api_docs_are_not_exposed(settings):
@@ -114,3 +166,12 @@ def test_empty_model_key_fails_at_startup(settings):
     blank = settings.model_copy(update={"deepseek_api_key": SecretStr("  ")})
     with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"), TestClient(create_app(blank)):
         pass
+
+
+def test_requests_during_breaker_do_not_use_rate_limit(settings):
+    with client(settings, reply("好"), quota=QuotaConfig(requests_per_minute=1)) as c:
+        c.app.state.breaker.trip()
+        for _ in range(3):
+            assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 503
+        c.app.state.breaker.reset()
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200

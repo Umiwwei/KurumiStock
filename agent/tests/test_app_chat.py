@@ -214,3 +214,13 @@ async def test_turn_span_ends_when_the_client_disconnects(make_service):
 async def test_content_filter_is_reported(make_service):
     done = (await collect(make_service(FakeModel(reply("", finish_reason="content_filter")))))[-1]
     assert done["stop"] == "filtered"
+
+
+async def test_tokens_are_charged_even_when_the_turn_fails(make_service):
+    from app.quota import DailyTokenBudget
+
+    service = make_service(FakeModel(reply("", ("get_positions", {}), input_tokens=300, output_tokens=50),
+                                     ModelError("boom")))
+    service.budget = DailyTokenBudget(1000, 1000)
+    events = await collect(service)
+    assert events[-1]["code"] == "model_error" and service.budget.used(USER.user_id) == 350

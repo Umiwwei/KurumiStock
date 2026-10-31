@@ -42,6 +42,8 @@ class TurnContext:
     user: CurrentUser
     limits: TurnLimits
     span: Span
+    # 本轮所有模型调用的 token 累计。出错时状态图拿不到最终状态，靠它给每日额度记账
+    meter: ModelUsage
 
 
 # answered：正常答完；output_limit：输出 token 用完被截断；filtered：被模型服务的内容过滤拦下
@@ -87,6 +89,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     except BaseException as e:
         generation.end(level="ERROR", status_message=type(e).__name__)
         raise
+    ctx.meter.add(response.usage)
     generation.end(output=response.text or None,
                    usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
     total = ModelUsage()
