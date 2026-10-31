@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.StringUtils;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +45,7 @@ public class RssController {
     /**
      * 手动触发RSS抓取
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/fetch")
     public ResponseEntity<String> manualFetch() {
         try {
@@ -59,6 +61,7 @@ public class RssController {
     /**
      * 添加RSS源
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/source")
     public ResponseEntity<RssSources> addRssSource(@RequestBody RssSources source) {
         source.setCreateTime(LocalDateTime.now());
@@ -71,6 +74,7 @@ public class RssController {
     /**
      * 更新RSS源
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/source/{sourceId}")
     public ResponseEntity<RssSources> updateRssSource(
             @PathVariable Integer sourceId,
@@ -84,6 +88,7 @@ public class RssController {
     /**
      * 禁用RSS源
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/source/{sourceId}/disable")
     public ResponseEntity<String> disableRssSource(@PathVariable Integer sourceId) {
         RssSources source = sourcesMapper.selectById(sourceId);

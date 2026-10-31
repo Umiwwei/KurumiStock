@@ -6,17 +6,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -34,6 +42,7 @@ class AccessControlIT extends IntegrationTest {
     @Autowired TokenService tokenService;
     @Autowired TestData data;
     @Autowired JdbcTemplate jdbc;
+    @Autowired RestTemplate restTemplate;
 
     MockMvc mvc;
     int alice;
@@ -241,6 +250,172 @@ class AccessControlIT extends IntegrationTest {
         mvc.perform(as(aliceToken, delete("/wxstock/000001"))).andExpect(status().isForbidden());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM stock_data_realtime WHERE new_price = 0.01", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    void usersCannotWriteSharedContent() throws Exception {
+        int news = insert("INSERT INTO news (title, recommend_score) VALUES ('n', 1) RETURNING news_id");
+        int source = insert("INSERT INTO rss_sources (name, url) VALUES ('s', 'http://example.invalid/rss') "
+                + "RETURNING source_id");
+        int article = insert("INSERT INTO rss_articles (title) VALUES ('a') RETURNING article_id");
+        int weather = insert("INSERT INTO weather_data (city_name, city_key, date) VALUES ('c', 'k', '2026-10-28') "
+                + "RETURNING id");
+        int todo = insert("INSERT INTO project_todo (title, status) VALUES ('t', 'waiting') RETURNING id");
+        jdbc.update("UPDATE news SET update_time = '2026-01-01 00:00:00' WHERE news_id = ?", news);
+        // 手动抓取和天气刷新写入的数据没有固定标记，所以比较整张表的行数
+        String[] tables = {"news", "rss_sources", "rss_articles", "rss_fetch_logs", "weather_data", "project_todo"};
+        Map<String, Integer> before = new HashMap<>();
+        for (String table : tables) {
+            before.put(table, jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class));
+        }
+
+        String[][] writes = {
+                {"PUT", "/news/batch-recommend-score?newsIds=" + news + "&score=9", null},
+                {"DELETE", "/news/soft-delete/" + news, null},
+                {"POST", "/rss/fetch", null},
+                {"POST", "/rss/source", """
+                        {"name":"evil","url":"http://example.invalid/evil"}"""},
+                {"PUT", "/rss/source/" + source, """
+                        {"name":"hacked","url":"http://example.invalid/evil"}"""},
+                {"PUT", "/rss/source/" + source + "/disable", null},
+                {"POST", "/wxnews/add", """
+                        {"title":"evil"}"""},
+                {"PUT", "/wxnews/update", """
+                        {"article_id":%d,"title":"hacked"}""".formatted(article)},
+                {"DELETE", "/wxnews/delete/" + article, null},
+                {"POST", "/weather/add", """
+                        {"cityName":"evil","cityKey":"evil"}"""},
+                {"POST", "/weather/update?key=101010100", null},
+                {"DELETE", "/weather/delete/" + weather, null},
+                {"POST", "/projectTodo/create", """
+                        {"title":"evil"}"""},
+                {"PUT", "/projectTodo/update", """
+                        {"id":%d,"title":"hacked","status":"finished"}""".formatted(todo)},
+                {"DELETE", "/projectTodo/delete/" + todo, null},
+        };
+        for (String[] w : writes) {
+            MockHttpServletRequestBuilder request = request(HttpMethod.valueOf(w[0]), w[1]);
+            if (w[2] != null) {
+                request = request.contentType(MediaType.APPLICATION_JSON).content(w[2]);
+            }
+            mvc.perform(as(aliceToken, request)).andExpect(status().isForbidden());
+        }
+
+        for (String table : tables) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table)
+                    .isEqualTo(before.get(table));
+        }
+        // 软删除目前只更新 update_time
+        assertThat(jdbc.queryForMap("SELECT recommend_score, update_time FROM news WHERE news_id = ?", news))
+                .containsEntry("recommend_score", new BigDecimal("1.000"))
+                .containsEntry("update_time", Timestamp.valueOf("2026-01-01 00:00:00"));
+        assertThat(jdbc.queryForMap("SELECT name, is_active, last_fetch_time, error_count FROM rss_sources WHERE source_id = ?", source))
+                .containsEntry("name", "s").containsEntry("is_active", true)
+                .containsEntry("last_fetch_time", null).containsEntry("error_count", 0);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_sources WHERE name = 'evil'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT title FROM rss_articles WHERE article_id = ?", String.class, article))
+                .isEqualTo("a");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_articles WHERE title = 'evil'", Integer.class)).isZero();
+        assertThat(count("weather_data", "id", weather)).isOne();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'evil'", Integer.class)).isZero();
+        assertThat(jdbc.queryForMap("SELECT title, status FROM project_todo WHERE id = ?", todo))
+                .containsEntry("title", "t").containsEntry("status", "waiting");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'evil'", Integer.class)).isZero();
+
+        // 读接口不受影响
+        for (String path : new String[]{"/news/" + news, "/rss/sources", "/wxnews/get/" + article,
+                "/weather/get/" + weather, "/projectTodo/query"}) {
+            mvc.perform(as(aliceToken, get(path))).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void adminsCanWriteSharedContent() throws Exception {
+        int news = insert("INSERT INTO news (title, recommend_score) VALUES ('n', 1) RETURNING news_id");
+        int source = insert("INSERT INTO rss_sources (name, url) VALUES ('s', 'http://example.invalid/rss') "
+                + "RETURNING source_id");
+        int article = insert("INSERT INTO rss_articles (title) VALUES ('a') RETURNING article_id");
+        int weather = insert("INSERT INTO weather_data (city_name, city_key, date) VALUES ('c', 'k', '2026-10-28') "
+                + "RETURNING id");
+        int todo = insert("INSERT INTO project_todo (title, status) VALUES ('t', 'waiting') RETURNING id");
+
+        mvc.perform(as(adminToken, put("/news/batch-recommend-score")
+                .param("newsIds", String.valueOf(news)).param("score", "9"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT recommend_score FROM news WHERE news_id = ?", BigDecimal.class, news))
+                .isEqualByComparingTo("9");
+
+        mvc.perform(as(adminToken, put("/rss/source/" + source + "/disable"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT is_active FROM rss_sources WHERE source_id = ?", Boolean.class, source))
+                .isFalse();
+
+        mvc.perform(json(adminToken, put("/wxnews/update"), """
+                {"article_id":%d,"title":"edited"}""".formatted(article))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT title FROM rss_articles WHERE article_id = ?", String.class, article))
+                .isEqualTo("edited");
+
+        mvc.perform(as(adminToken, delete("/weather/delete/" + weather))).andExpect(status().isOk());
+        assertThat(count("weather_data", "id", weather)).isZero();
+
+        mvc.perform(json(adminToken, put("/projectTodo/update"), """
+                {"id":%d,"title":"t","status":"finished"}""".formatted(todo))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT status FROM project_todo WHERE id = ?", String.class, todo))
+                .isEqualTo("finished");
+
+        // 其余写接口：管理员调用成功（手动抓取和天气刷新会请求外部服务，这里不调）
+        jdbc.update("UPDATE news SET update_time = '2026-01-01 00:00:00' WHERE news_id = ?", news);
+        mvc.perform(as(adminToken, delete("/news/soft-delete/" + news))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT update_time > '2026-01-01' FROM news WHERE news_id = ?", Boolean.class, news))
+                .isTrue();
+
+        mvc.perform(json(adminToken, post("/rss/source"), """
+                {"name":"added","url":"http://example.invalid/added"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_sources WHERE name = 'added'", Integer.class)).isOne();
+        mvc.perform(json(adminToken, put("/rss/source/" + source), """
+                {"name":"renamed","url":"http://example.invalid/rss"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT name FROM rss_sources WHERE source_id = ?", String.class, source))
+                .isEqualTo("renamed");
+
+        mvc.perform(json(adminToken, post("/wxnews/add"), """
+                {"title":"added"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_articles WHERE title = 'added'", Integer.class)).isOne();
+        mvc.perform(as(adminToken, delete("/wxnews/delete/" + article))).andExpect(status().isOk());
+        assertThat(count("rss_articles", "article_id", article)).isZero();
+
+        mvc.perform(json(adminToken, post("/weather/add"), """
+                {"cityName":"added","cityKey":"added","date":"2026-10-28"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'added'", Integer.class)).isOne();
+
+        mvc.perform(json(adminToken, post("/projectTodo/create"), """
+                {"title":"added"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'added'", Integer.class)).isOne();
+        mvc.perform(as(adminToken, delete("/projectTodo/delete/" + todo))).andExpect(status().isOk());
+        assertThat(count("project_todo", "id", todo)).isZero();
+    }
+
+    @Test
+    void usersCanStillQueryWeather() throws Exception {
+        // GET /weather/query 会在控制器内部调用 updateWeather 刷新缓存；这是自调用，不经过方法级权限
+        jdbc.update("INSERT INTO city_info (city_name, city_key) VALUES ('testcity', 'testkey')");
+        ClientHttpRequestFactory original = restTemplate.getRequestFactory();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        try {
+            server.expect(requestTo("http://t.weather.sojson.com/api/weather/city/testkey"))
+                    .andRespond(withSuccess("""
+                            {"cityInfo":{"city":"testcity","citykey":"testkey","parent":"p"},
+                             "data":{"pm10":1,"pm25":2,"shidu":"50%","quality":"优","forecast":[
+                               {"ymd":"2026-10-28","high":"高温 20℃","low":"低温 10℃","fx":"北风","fl":"2级",
+                                "type":"晴","notice":"n","sunrise":"06:30","sunset":"17:30","aqi":30}]}}""",
+                            MediaType.APPLICATION_JSON));
+
+            mvc.perform(as(aliceToken, get("/weather/query").param("city", "testcity")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].weatherType").value("晴"));
+            server.verify();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'testkey'", Integer.class))
+                    .isOne();
+        } finally {
+            restTemplate.setRequestFactory(original);  // RestTemplate 是单例，别影响同一上下文里的其他测试
+        }
     }
 
     @Test
