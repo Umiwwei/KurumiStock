@@ -71,7 +71,10 @@ class MonthlyBudget:
         self._lock = threading.Lock()
         self._month, self._day = "", ""
         self._month_spent = self._day_spent = Decimal(0)
+        # 记账写不进文件时置位：重启会丢掉这段花费，所以按已用完处理，直到修好并重启
+        self._persist_failed = False
         self._load()
+        self._probe()
 
     # ---- 状态 ----
 
@@ -93,6 +96,15 @@ class MonthlyBudget:
             self._month, self._day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
             self._month_spent = self._day_spent = self.monthly
 
+    def _probe(self) -> None:
+        """启动时确认状态目录可写：写不了就启动失败，不要等到第一次记账才发现、重启后花费「回血」。"""
+        if self._file is None:
+            return
+        self._file.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self._file.parent, prefix=".probe-")
+        os.close(fd)
+        os.unlink(tmp)
+
     def _save(self) -> None:
         if self._file is None:
             return
@@ -100,9 +112,13 @@ class MonthlyBudget:
         data = {"month": self._month, "day": self._day,
                 "month_spent": str(self._month_spent), "day_spent": str(self._day_spent)}
         fd, tmp = tempfile.mkstemp(dir=self._file.parent, prefix=".budget-")
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f)
-        os.replace(tmp, self._file)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp, self._file)
+        finally:
+            # replace 成功后临时文件已经不在了；失败时（磁盘满等）把它删掉，免得残留
+            Path(tmp).unlink(missing_ok=True)
 
     def _roll(self) -> datetime:
         now = self._now()
@@ -123,7 +139,7 @@ class MonthlyBudget:
         """额度用尽时返回原因和距离恢复的秒数，否则返回 None。"""
         with self._lock:
             now = self._roll()
-            if self._month_spent >= self.monthly:
+            if self._month_spent >= self.monthly or self._persist_failed:
                 first = (now.replace(day=1) + timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0,
                                                                            microsecond=0)
                 return Rejection(BUDGET_MONTHLY_EXHAUSTED, max(1, int((first - now).total_seconds())))
@@ -140,10 +156,12 @@ class MonthlyBudget:
             self._roll()
             self._month_spent += cost
             self._day_spent += cost
+            # P1 单实例、量小：在锁里同步写文件（每次模型调用一次，文件很小）。并发多时再改成锁外异步落盘
             try:
                 self._save()
             except OSError:
-                log.exception("预算记录写入失败")
+                self._persist_failed = True
+                log.exception("预算记录写入失败，AI 助手按本月额度已用完停用，修好状态目录后重启")
         return cost
 
     def snapshot(self) -> dict[str, Any]:

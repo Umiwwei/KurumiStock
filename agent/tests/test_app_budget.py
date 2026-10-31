@@ -113,3 +113,25 @@ def test_unreadable_file_fails_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "read_text", boom)
     budget = MonthlyBudget(Decimal(100), PRICES, path, now=Clock(2026, 10, 31, 12))
     assert budget.check().code == BUDGET_MONTHLY_EXHAUSTED
+
+
+def test_unwritable_state_dir_fails_at_startup(tmp_path):
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    with pytest.raises(OSError):
+        MonthlyBudget(Decimal(100), PRICES, blocker / "budget.json")
+
+
+def test_save_failure_fails_closed_and_leaves_no_temp_files(tmp_path, monkeypatch):
+    import json as json_module
+
+    path = tmp_path / "budget.json"
+    budget = MonthlyBudget(Decimal(100), PRICES, path, now=Clock(2026, 10, 31, 12))
+
+    def disk_full(*a, **k):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(json_module, "dump", disk_full)
+    budget.charge(ModelUsage(input_tokens=1000))
+    assert budget.check().code == BUDGET_MONTHLY_EXHAUSTED
+    assert [p.name for p in tmp_path.iterdir()] == []
