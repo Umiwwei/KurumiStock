@@ -55,6 +55,13 @@ def test_load_chunks_accepts_crlf(tmp_path: Path):
     assert retrieval.load_chunks(tmp_path)["x#a"].text == "答"
 
 
+def test_load_queries_requires_top_level_list(tmp_path: Path):
+    f = tmp_path / "queries.yaml"
+    f.write_text("id: rq-001\nquery: 怎么撤单\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="顶层必须是列表"):
+        retrieval.load_queries(f)
+
+
 def _q(**kw) -> dict:
     return {"id": "rq-999", "query": "怎么撤单", "relevant": ["trading#cancel-order"], "tags": ["direct"]} | kw
 

@@ -106,6 +106,8 @@ class RetrievalQuery(BaseModel):
 
 def load_queries(path: Path = QUERIES_FILE) -> list[RetrievalQuery]:
     docs = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    if not isinstance(docs, list):
+        raise ValueError(f"{path.name} 顶层必须是列表")
     out: list[RetrievalQuery] = []
     for i, doc in enumerate(docs):
         try:
