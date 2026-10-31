@@ -5,11 +5,20 @@ import com.xinwei.kurumistock.model.User;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
 /** 测试数据构造：每次生成不冲突的用户名和邮箱。 */
 @Component
 public class TestData {
+
+    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter LOCAL = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final UserManagementMapper userManagementMapper;
     private final JdbcTemplate jdbc;
@@ -35,15 +44,37 @@ public class TestData {
                 stockNumber, name, exchange);
     }
 
-    public void dailyBar(String stockNumber, String getTime, double open, double close) {
-        jdbc.update("INSERT INTO stock_data_history (stock_number, get_time, open_price, close_price, highest_price, "
-                        + "lowest_price, turnover) VALUES (?, ?::timestamp, ?, ?, ?, ?, 1000)",
-                stockNumber, getTime, open, close, Math.max(open, close), Math.min(open, close));
+    /**
+     * market_bar_1d 里的一根日线。time 是 Asia/Shanghai 本地时间（{@code app.marketdata.zone} 的默认值），
+     * 只写日期时按 15:00 收盘；交易日期取 UTC 日期，A 股的收盘时间和本地日期是同一天。
+     */
+    public void dailyBar(String stockNumber, String time, double open, double close) {
+        Instant closeTs = local(time.length() == 10 ? time + " 15:00:00" : time);
+        jdbc.update("INSERT INTO market_bar_1d (symbol, trade_date, open, high, low, close, volume, turnover, trade_count, "
+                        + "open_ts, open_seq, close_ts, close_seq) VALUES (?, ?::date, ?, ?, ?, ?, 1000, ? * 1000, 1, "
+                        + "?::timestamptz - interval '5 hours', 1, ?::timestamptz, 2)",
+                stockNumber, LocalDate.ofInstant(closeTs, ZoneOffset.UTC).toString(), open, Math.max(open, close),
+                Math.min(open, close), close, close, closeTs.toString(), closeTs.toString());
     }
 
-    public void tick(String stockNumber, String getTime, double price) {
-        jdbc.update("INSERT INTO stock_data_realtime (stock_number, get_time, new_price, buy_vol, sell_vol, turnover_rate) "
-                + "VALUES (?, ?::timestamp, ?, 100, 100, 0.1)", stockNumber, getTime, price);
+    /**
+     * 一笔成交：写进 market_bar_1m（这一分钟的收盘价）和 latest_quote（只往前走）。time 是 Asia/Shanghai 本地时间。
+     */
+    public void tick(String stockNumber, String time, double price) {
+        Instant ts = local(time);
+        jdbc.update("INSERT INTO market_bar_1m AS b (symbol, bucket, open, high, low, close, volume, turnover, trade_count, "
+                        + "open_ts, open_seq, close_ts, close_seq) "
+                        + "VALUES (?, date_trunc('minute', ?::timestamptz, 'UTC'), ?, ?, ?, ?, 100, ? * 100, 1, ?::timestamptz, 1, ?::timestamptz, 1) "
+                        + "ON CONFLICT (symbol, bucket) DO UPDATE SET close = EXCLUDED.close, "
+                        + "high = GREATEST(b.high, EXCLUDED.high), low = LEAST(b.low, EXCLUDED.low)",
+                stockNumber, ts.toString(), price, price, price, price, price, ts.toString(), ts.toString());
+        jdbc.update("INSERT INTO latest_quote (symbol, ts, seq, price, size, source) VALUES (?, ?::timestamptz, 1, ?, 100, 'test') "
+                + "ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, ts = EXCLUDED.ts "
+                + "WHERE latest_quote.ts < EXCLUDED.ts", stockNumber, ts.toString(), price);
+    }
+
+    private static Instant local(String time) {
+        return LocalDateTime.parse(time.length() == 16 ? time + ":00" : time, LOCAL).atZone(SHANGHAI).toInstant();
     }
 
     /** latest_quote 里一只股票的最新价（市价单和撮合的价格来源）。 */

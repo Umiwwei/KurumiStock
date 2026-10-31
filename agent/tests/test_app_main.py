@@ -184,3 +184,21 @@ def test_requests_during_breaker_do_not_use_rate_limit(settings):
             assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 503
         c.app.state.breaker.reset()
         assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200
+
+
+def test_exhausted_budget_returns_503_with_reason_and_admin_can_see_spend(settings):
+    from decimal import Decimal
+
+    from app.budget import MonthlyBudget, Prices
+    from app.model import ModelUsage
+
+    budget = MonthlyBudget(Decimal("0.01"), Prices(Decimal(1000), Decimal(0), Decimal(0)), None)
+    with TestClient(create_app(settings, transport=httpx.MockTransport(lambda r: httpx.Response(200)),
+                               model=FakeModel(), monthly_budget=budget)) as c:
+        budget.charge(ModelUsage(input_tokens=1000))
+        r = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
+        assert r.status_code == 503 and r.json()["code"] == "budget_monthly_exhausted"
+        assert int(r.headers["Retry-After"]) >= 1
+        assert c.get("/v1/budget", headers=auth()).status_code == 403
+        admin = {"Authorization": f"Bearer {make_token(1, admin=True)}"}
+        assert c.get("/v1/budget", headers=admin).json()["monthLimit"] == 0.01

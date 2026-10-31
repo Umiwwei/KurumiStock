@@ -24,7 +24,7 @@ public class AssetService {
     private QuoteService quoteService;
 
     /**
-     * 根据用户ID查询资产信息。持仓市值和总资产在读取时按最新价实时计算（见 ADR 0011），
+     * 根据用户ID查询资产信息。持仓市值和总资产在读取时按最新价实时计算（见 ADR 0012），
      * 不用表里存的 position_value / total_assets：那两列只在结算时顺带写入，行情变了不会更新。
      * <ul>
      *   <li>持仓市值 = Σ 每只股票的持股数 × 最新价。最新价和成交用的是同一个来源（{@link QuoteService}）。</li>

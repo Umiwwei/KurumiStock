@@ -8,6 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
@@ -25,11 +26,13 @@ public class UserRoleController {
         this.userRoleService = userRoleService;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/user/{userId}")
     public ResponseEntity<UserRoleMapping> getUserRole(@PathVariable Integer userId) {
         return ResponseEntity.ok(userRoleService.getUserRole(userId));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/user/{userId}")
     public ResponseEntity<UserRoleMapping> updateUserRole(
             @PathVariable Integer userId,
@@ -37,6 +40,7 @@ public class UserRoleController {
         return ResponseEntity.ok(userRoleService.updateUserRole(userId, roleId));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/add")
     public ResponseEntity<?> addUserRole(
             @RequestParam Integer userId,
@@ -48,6 +52,8 @@ public class UserRoleController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
+
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/export")
     public ResponseEntity<Resource> exportUserRoles() {
         try {
@@ -67,6 +73,7 @@ public class UserRoleController {
         }
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/all")
     public ResponseEntity<List<UserRoleMapping>> getAllUserRoles() {
         return ResponseEntity.ok(userRoleService.getAllUserRoles());

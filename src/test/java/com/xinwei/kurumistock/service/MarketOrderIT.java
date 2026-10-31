@@ -113,18 +113,6 @@ class MarketOrderIT extends IntegrationTest {
     }
 
     @Test
-    void legacyRealtimeTableIsNotAPriceSourceOutsideDev() throws Exception {
-        // test profile 和生产一样没有打开 app.trading.legacy-quote-fallback
-        data.tick(STOCK, "2026-10-28 10:00:00", 0.01);
-
-        order("market", """
-                {"symbol":"%s","quantity":100,"side":"buy"}""".formatted(STOCK))
-                .andExpect(status().isConflict());
-
-        assertNothingWritten();
-    }
-
-    @Test
     void marketBuyWithInsufficientBalanceIsRejected() throws Exception {
         data.quote(STOCK, "200.00");
 

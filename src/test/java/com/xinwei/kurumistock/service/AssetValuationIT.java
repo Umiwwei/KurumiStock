@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 持仓市值和总资产在读取时按最新价计算，随行情变化（ADR 0011）。 */
+/** 持仓市值和总资产在读取时按最新价计算，随行情变化（ADR 0012）。 */
 class AssetValuationIT extends IntegrationTest {
 
     private static final String STOCK = "TEST06";

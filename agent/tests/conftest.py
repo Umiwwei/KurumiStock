@@ -33,11 +33,11 @@ def anyio_backend() -> str:
 
 
 @pytest.fixture
-def settings():
+def settings(tmp_path):
     from app.config import Settings
 
     return Settings(AGENT_SERVICE_TOKEN=TEST_SERVICE_TOKEN, JWT_SECRET=TEST_JWT_SECRET,
-                    KURUMI_API_URL="http://kurumi.test")
+                    KURUMI_API_URL="http://kurumi.test", AGENT_STATE_DIR=str(tmp_path / "state"))
 
 
 def make_token(user_id: int = 1001, username: str = "eval_alice", admin: bool = False, *,

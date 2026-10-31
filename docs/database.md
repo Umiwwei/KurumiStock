@@ -33,7 +33,7 @@ DB_PASSWORD=kurumi
 - dev profile 每次启动执行 `afterMigrate.sql`，所以里面的语句必须幂等（`ON CONFLICT DO NOTHING` 等）。
 - 不要手改 `afterMigrate.sql`：改 `db/gen_demo_data.py`，然后运行 `python3 db/gen_demo_data.py` 重新生成（需要 `pip install bcrypt`）。
 - 演示账号：`admin@kurumi.local / admin123`（管理员），`demo@kurumi.local / demo123`。
-- 行情是随机生成的假数据，只有 000001、600519、000858、601318、300750、600036、002594、688018 有行情。
+- 行情是随机生成的假数据，直接写进 `market_bar_1d`（最近 180 天）、`market_bar_1m`（最近两个工作日的 A 股交易时段，每分钟一根）和 `latest_quote`，不经过 `market_tick`，只有工作日。只有 000001、600519、000858、601318、300750、600036、002594、688018 有行情；分时是一天多以前生成的，下次启动时重新生成。
 
 ## 持久层
 
@@ -70,9 +70,11 @@ DB_PASSWORD=kurumi
 
 ## 行情（tick）
 
-逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，1 分钟线和日线写入 `market_bar_1m`、`market_bar_1d`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和 Agent 还在读它们。
+逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，1 分钟线和日线写入 `market_bar_1m`、`market_bar_1d`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。行情页的旧接口和 Agent 内部接口都读这些表（`MarketDataReader`，ADR 0011）；旧表 `stock_data_realtime`、`stock_data_history` 已经没有读写方，等删表的迁移。
 
-市价单和挂单撮合的价格只读 `latest_quote`（`QuoteService`）；dev 下 `latest_quote` 里没有的股票回退到 `stock_data_realtime` 的最新一行，因为演示行情只写在旧表里。见 [ADR 0009](adr/0009-server-side-pricing-from-latest-quote.md)。
+市价单和挂单撮合的价格只读 `latest_quote`（`QuoteService`，[ADR 0009](adr/0009-server-side-pricing-from-latest-quote.md)），dev 和生产一样。
+
+读接口对外的时间按 `app.marketdata.zone`（默认 `Asia/Shanghai`）换算成不带时区的本地时间；表里存的都是 UTC。
 
 | 表 | 内容 | 注意 |
 |---|---|---|

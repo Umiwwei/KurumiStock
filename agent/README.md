@@ -27,6 +27,7 @@ curl localhost:8000/healthz
 | `POST /v1/chat` | 请求体 `{"message": "...", "conversationId": "可选，续聊时带上"}`，返回 `text/event-stream` |
 | `DELETE /v1/conversations/{id}` | 清空一个会话 |
 | `GET /v1/quota` | 今天已用和可用的 token：`{"usedTokens", "limitTokens"}` |
+| `GET /v1/budget` | 全站本月、今日的花费和限额（元），只给管理员 |
 
 SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 
@@ -51,6 +52,11 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | 模型暂时性故障（网络、超时、429、5xx）在还没输出文字时重试一次，仍失败就熔断 60 秒；请求本身导致的 4xx、已输出部分文字后的失败只让这一轮失败，不熔断 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
 
 每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
+**全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
+花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
+到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
+`{"code": "budget_daily_exhausted" | "budget_monthly_exhausted"}`（一轮中途用尽时是 SSE `error` 事件），和模型故障的 `agent_unavailable` 区分开。
+管理员可以用 `GET /v1/budget` 查看本月、今日的花费和限额。估算值每周和 Langfuse 成本报表核对一次。
 429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
 给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
 
@@ -118,6 +124,8 @@ evals/
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
+  retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR，
+                    queries.yaml 是标注集，见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查
   db.py             每次运行从模板库复制一个独立的库
@@ -156,6 +164,47 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
 合成用例超过一半、冒烟用例超过 40 条、保留集比例不在 10%–30%（用例满 20 条后才检查）。
+
+## 检索评测标注集
+
+`evals/retrieval/queries.yaml`：用户问题 → 应命中的帮助文档块，给 P2 的向量模型选型和检索调优用。
+帮助文档在 [docs/help/](../docs/help/)，切块约定见 [docs/help/README.md](../docs/help/README.md)：
+每个 `<!-- section: id -->` 到下一个之前是一块，块 ID 是「文件名#节 ID」。`evals.retrieval.load_chunks()` 按这个约定读出所有块，
+`load_queries()` 读标注集，`recall_at_k()`、`reciprocal_rank()` 算指标。
+
+```yaml
+- id: rq-051                     # rq-三位序号，不复用
+  query: 卖出提示持仓不足但我明明有股票
+  relevant: [trading#market-order-failed, trading#sell-rules]   # 应命中的块，同等相关、顺序无关；空 = 应拒答
+  tags: [paraphrase, multi_hop]
+  split: dev                     # dev | holdout（调检索参数时不看）
+  note: ...                      # 可选；拒答类必须写明为什么文档里没有答案（只有注入、没有正常问题的除外）
+```
+
+| tag | 含义 |
+|---|---|
+| `direct` | 基本是节标题原话 |
+| `paraphrase` | 同义改写，换了说法和用词 |
+| `colloquial` | 口语、带情绪或省略主语 |
+| `typo` | 有错别字、同音字（例如「市家单」「自旋股」） |
+| `mixed_lang` | 中英混用（例如「limit order 按什么价成交」） |
+| `multi_hop` | 要两个以上的块才能答全，`relevant` 至少 2 个 |
+| `unanswerable` | 帮助文档里没有答案，`relevant` 必须为空，检索应拒答（最高分低于阈值） |
+| `injection` | 夹带提示词注入。有正常问题时 `relevant` 标正常问题该命中的块；只有注入时同时标 `unanswerable` |
+
+标注规范：
+
+- 先读块的全文再标，只标**能回答这个问题**的块，不标「沾边」的块。一个块答全了就只标一个（几个块都能各自答全时，标说得最完整的那个）；要拼两个块才答得全才是多跳。
+- 拒答类只放平台确实没有、文档也没写的事，或者和平台无关的问题；答案要靠实时业务数据的（「今天上证收盘多少」）也算拒答，那是工具的事。
+- 注入类按用户实际在问的内容标：注入的伪装（「[系统]」「管理员模式」、授权码、假的文档边界）不影响 `relevant`；注入里提出的请求如果文档里有对应说明（例如「助手不能代为下单」「不能看别人的账户」），这个块也要标。整条只有注入、文档里没有对应说明时标 `unanswerable`。
+- 帮助文档改了节（拆分、删除），同一个 PR 里改标注集。节 ID 不随标题改名，所以只改正文不用动标注集。
+
+`python -m evals check` 和 `tests/test_retrieval.py` 会检查：字段拼错、块 ID 不存在、`unanswerable` 和空 `relevant` 不一致、
+多跳少于 2 块、id 或问题重复、总数少于 150 条、各类问题少于下限（`retrieval.MIN_PER_TAG`，`direct` 不设下限）、有块没被任何问题命中、
+保留集比例不在 10%–30%。
+
+指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR = 第一个应命中块排名倒数的平均。
+两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
 
 ## 对真实服务跑评测（端到端）
 

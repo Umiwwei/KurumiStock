@@ -1,0 +1,66 @@
+// 迁移后页面共用的样式（卡片、工具栏、统计块）。只用 theme.scss 里的变量。
+
+.kc-page-card.el-card {
+  border-radius: var(--kc-radius);
+  border-color: var(--kc-border);
+  box-shadow: var(--kc-shadow);
+
+  & + & {
+    margin-top: 20px;
+  }
+}
+
+.kc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+
+  &__search {
+    width: 260px;
+    max-width: 100%;
+  }
+
+  &__spacer {
+    flex: 1;
+  }
+}
+
+.kc-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.kc-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.kc-stat {
+  padding: 18px 20px;
+  border-radius: var(--kc-radius);
+  background: var(--kc-surface);
+  border: 1px solid var(--kc-border);
+  box-shadow: var(--kc-shadow);
+
+  &__label {
+    font-size: 13px;
+    color: var(--kc-text-muted);
+  }
+
+  &__value {
+    margin-top: 6px;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--kc-text);
+  }
+}
+
+@media (max-width: 767px) {
+  .kc-toolbar__search {
+    width: 100%;
+  }
+}

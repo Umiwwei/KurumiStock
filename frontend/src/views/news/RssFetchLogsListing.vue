@@ -1,265 +1,220 @@
 <template>
-  <div class="card">
-    <div class="card-header border-0 pt-6">
-      <div class="card-title">
-        <div class="d-flex align-items-center position-relative my-1">
-          <KTIcon icon-name="magnifier" icon-class="fs-1 position-absolute ms-6" />
-          <input
-              type="text"
-              v-model="search"
-              @input="searchRecords"
-              class="form-control form-control-solid w-250px ps-15"
-              placeholder="搜索获取记录"
-          />
-        </div>
-      </div>
-      <div class="card-toolbar">
-        <div class="d-flex justify-content-end">
-          <button
-              type="button"
-              class="btn btn-primary me-3"
-              @click="triggerRssFetch"
-          >
-            <KTIcon icon-name="plus" icon-class="fs-2" />
-            手动抓取
-          </button>
-          <select
-              v-model="selectedStatus"
-              @change="filterRecords"
-              class="form-select form-select-solid w-150px"
-          >
-            <option value="">所有状态</option>
-            <option value="SUCCESS">成功</option>
-            <option value="ERROR">失败</option>
-          </select>
-        </div>
-      </div>
+  <div class="kc-stats">
+    <div class="kc-stat">
+      <div class="kc-stat__label">累计抓取次数</div>
+      <div class="kc-stat__value">{{ stats.totalFetches }}</div>
     </div>
-    <div class="card-body pt-0">
-      <Datatable
-          :data="tableData"
-          :header="tableHeader"
-          :pagination="pagination"
-          @page-change="loadFetchRecords"
-      >
-        <template v-slot:sourceName="{ row: record }">
-          {{ getSourceName(record.sourceId) }}
-        </template>
-        <template v-slot:status="{ row: record }">
-          <span
-              :class="record.status === 'SUCCESS' ? 'badge-success' : 'badge-danger'"
-              class="badge"
-          >
-            {{ record.status === 'SUCCESS' ? '成功' : '失败' }}
-          </span>
-        </template>
-        <template v-slot:articleCount="{ row: record }">
-          {{ record.articlesFetched || 0 }}
-        </template>
-        <template v-slot:fetchTime="{ row: record }">
-          {{record.fetchTime}}
-        </template>
-        <template v-slot:actions="{ row: record }">
-          <button
-              v-if="record.status === 'ERROR'"
-              class="btn btn-sm btn-light btn-active-danger"
-              @click="showErrorDetails(record)"
-          >
-            查看错误
-          </button>
-        </template>
-      </Datatable>
+    <div class="kc-stat">
+      <div class="kc-stat__label">成功率</div>
+      <div class="kc-stat__value">{{ stats.successRate }}%</div>
     </div>
   </div>
 
-  <!-- 错误详情模态框 -->
-  <div class="modal fade" id="errorDetailsModal" tabindex="-1">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title">错误详情</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-        </div>
-        <div class="modal-body">
-          <pre>{{ selectedErrorDetails }}</pre>
-        </div>
+  <el-card shadow="never" class="kc-page-card">
+    <template #header>
+      <div class="kc-toolbar">
+        <el-select
+          v-model="status"
+          placeholder="全部状态"
+          clearable
+          style="width: 160px"
+          @change="load(1)"
+        >
+          <el-option label="成功" value="SUCCESS" />
+          <el-option label="失败" value="ERROR" />
+        </el-select>
+        <div class="kc-toolbar__spacer" />
+        <el-button :icon="Refresh" @click="load(page)">刷新</el-button>
+        <el-button
+          v-if="isAdmin"
+          type="primary"
+          :icon="Download"
+          :loading="fetching"
+          @click="triggerFetch"
+        >
+          立即抓取
+        </el-button>
       </div>
-    </div>
-  </div>
+    </template>
+
+    <el-table v-loading="loading" :data="records" empty-text="暂无抓取记录">
+      <el-table-column label="RSS 源" min-width="160">
+        <template #default="{ row }">{{ sourceName(row.sourceId) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">
+          <el-tag
+            :type="isSuccess(row) ? 'success' : 'danger'"
+            disable-transitions
+          >
+            {{ isSuccess(row) ? "成功" : "失败" }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="文章数" width="90" align="right">
+        <template #default="{ row }">{{ row.articlesFetched ?? 0 }}</template>
+      </el-table-column>
+      <el-table-column label="耗时" width="100" align="right">
+        <template #default="{ row }">
+          {{ row.executionTimeMs != null ? `${row.executionTimeMs} ms` : "—" }}
+        </template>
+      </el-table-column>
+      <el-table-column label="抓取时间" width="170">
+        <template #default="{ row }">{{
+          formatDateTime(row.fetchTime) || "—"
+        }}</template>
+      </el-table-column>
+      <el-table-column label="错误信息" min-width="240">
+        <template #default="{ row }">
+          <div v-if="row.errorMessage" class="kc-error-cell">
+            <span class="kc-error-cell__text">{{ row.errorMessage }}</span>
+            <el-button link type="danger" @click="detail = row">详情</el-button>
+          </div>
+          <span v-else class="kc-muted">—</span>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-pagination
+      v-model:current-page="page"
+      :page-size="pageSize"
+      :total="total"
+      layout="total, prev, pager, next"
+      class="kc-pagination"
+      @current-change="load"
+    />
+  </el-card>
+
+  <el-dialog
+    :model-value="!!detail"
+    title="抓取失败详情"
+    width="560px"
+    @close="detail = null"
+  >
+    <el-descriptions v-if="detail" :column="1" border label-width="96px">
+      <el-descriptions-item label="RSS 源">{{
+        sourceName(detail.sourceId)
+      }}</el-descriptions-item>
+      <el-descriptions-item label="抓取时间">{{
+        formatDateTime(detail.fetchTime) || "—"
+      }}</el-descriptions-item>
+      <el-descriptions-item label="错误信息">
+        <pre class="kc-error-text">{{ detail.errorMessage }}</pre>
+      </el-descriptions-item>
+    </el-descriptions>
+  </el-dialog>
 </template>
 
-<script lang="ts">
-import { defineComponent, ref, onMounted } from 'vue'
-import Datatable from "@/components/kt-datatable/KTDataTable.vue"
-import ApiService from '@/core/services/ApiService'
-import { Modal } from 'bootstrap'
-import { ElMessage, ElLoading } from 'element-plus'
-import KTIcon from "@/core/helpers/kt-icon/KTIcon.vue";
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { ElMessage } from "element-plus";
+import { Download, Refresh } from "@element-plus/icons-vue";
+import ApiService from "@/core/services/ApiService";
+import { useAuthStore } from "@/stores/auth";
+import { formatDateTime } from "@/core/helpers/format";
+import type { PageResult, RssFetchLog, RssSource } from "@/views/news/types";
 
-interface FetchRecord {
-  logId: number
-  sourceId: number
-  fetchTime: string
-  status: 'SUCCESS' | 'ERROR'
-  articlesFetched?: number
-  errorMessage?: string
-  executionTimeMs?: number
+const isAdmin = computed(() => !!useAuthStore().user.admin);
+
+const records = ref<RssFetchLog[]>([]);
+const total = ref(0);
+const page = ref(1);
+const pageSize = 10;
+const status = ref("");
+const loading = ref(false);
+const fetching = ref(false);
+const detail = ref<RssFetchLog | null>(null);
+const sources = ref(new Map<number, string>());
+const stats = ref({ totalFetches: 0, successRate: "0.00" });
+
+const isSuccess = (r: RssFetchLog) => r.status?.toUpperCase() === "SUCCESS";
+const sourceName = (id: number) => sources.value.get(id) ?? `源 #${id}`;
+
+async function load(p = 1) {
+  loading.value = true;
+  try {
+    const { data } = await ApiService.query("/rss/fetch-records", {
+      params: { page: p, size: pageSize, status: status.value || undefined },
+    });
+    const result = data as PageResult<RssFetchLog>;
+    records.value = result.records ?? [];
+    total.value = result.total ?? 0;
+    page.value = p;
+  } catch {
+    ElMessage.error("加载抓取记录失败");
+  } finally {
+    loading.value = false;
+  }
 }
 
-export default defineComponent({
-  name: 'RssFetchRecords',
-  components: {
-    KTIcon,
-    ElLoading,
-    Datatable
-  },
-  setup() {
-    const tableData = ref<FetchRecord[]>([])
-    const search = ref('')
-    const selectedStatus = ref('')
-    const selectedErrorDetails = ref('')
-    const sourcesMap = ref<Map<number, string>>(new Map())
-
-    const pagination = ref({
-      page: 1,
-      pageSize: 10,
-      total: 0
-    })
-
-    const tableHeader = ref([
-      {columnName: "源名称", columnLabel: "sourceName", sortEnabled: true},
-      {columnName: "状态", columnLabel: "status", sortEnabled: true},
-      {columnName: "抓取文章数", columnLabel: "articleCount", sortEnabled: true},
-      {columnName: "抓取时间", columnLabel: "fetchTime", sortEnabled: true},
-      {columnName: "操作", columnLabel: "actions", sortEnabled: false}
-    ])
-
-    // 加载RSS源名称映射
-    const loadSourcesMap = async () => {
-      try {
-        const response = await ApiService.query('/rss/sources', {})
-        response.data.forEach((source: any) => {
-          sourcesMap.value.set(source.sourceId, source.name)
-        })
-      } catch (error) {
-        console.error('加载RSS源失败', error)
-      }
-    }
-
-    const getSourceName = (sourceId: number) => {
-      return sourcesMap.value.get(sourceId) || '未知源'
-    }
-
-    const loadFetchRecords = async (page = 1) => {
-      try {
-        const params = {
-          page,
-          size: pagination.value.pageSize,
-          status: selectedStatus.value || undefined
-        }
-        const response = await ApiService.query('/rss/fetch-records', { params })
-
-        // 注意这里的数据获取
-        tableData.value = response.data.records  // 使用 records 获取数据列表
-        pagination.value.total = response.data.total  // 总记录数
-        pagination.value.page = page
-      } catch (error) {
-        console.error('加载抓取记录失败', error)
-      }
-    }
-
-
-    const triggerRssFetch = async () => {
-      try {
-        // 显示加载提示
-        const loading = ElLoading.service({
-          lock: true,
-          text: '正在执行RSS抓取...',
-          background: 'rgba(0, 0, 0, 0.7)'
-        })
-
-        const response = await ApiService.post('/rss/fetch',{})
-
-        // 关闭加载提示
-        loading.close()
-
-        // 显示成功消息
-        ElMessage.success({
-          message: response.data,
-          type: 'success'
-        })
-
-        // 刷新列表
-        loadFetchRecords()
-      }  catch (error) {
-        // 显示错误消息
-        ElMessage.error({
-          message: '抓取失败：',
-          type: 'error'
-        })
-      }
-    }
-
-    const showErrorDetails = (record: FetchRecord) => {
-      selectedErrorDetails.value = record.errorMessage || '无详细错误信息'
-      const modal = new Modal(document.getElementById('errorDetailsModal')!)
-      modal.show()
-    }
-
-    const filterRecords = () => {
-      loadFetchRecords(1)
-    }
-
-    const searchRecords = () => {
-      // TODO: 实现搜索逻辑，可以根据源名称或错误信息搜索
-      if (search.value) {
-        tableData.value = tableData.value.filter(record =>
-            getSourceName(record.sourceId).includes(search.value) ||
-            (record.errorMessage && record.errorMessage.includes(search.value))
-        )
-      } else {
-        loadFetchRecords()
-      }
-    }
-
-// 统计信息
-    const fetchStats = ref({
-      totalFetches: 0,
-      successRate: 0,
-      totalArticlesFetched: 0
-    })
-
-    const loadFetchStats = async () => {
-      try {
-        const response = await ApiService.query('/rss/fetch-stats', {})
-        fetchStats.value = response.data
-      } catch (error) {
-        console.error('获取抓取统计信息失败', error)
-      }
-    }
-
-    onMounted(() => {
-      loadSourcesMap()
-      loadFetchRecords()
-      loadFetchStats()
-    })
-
-    return {
-      tableData,
-      tableHeader,
-      pagination,
-      search,
-      selectedStatus,
-      selectedErrorDetails,
-      fetchStats,
-      loadFetchRecords,
-      triggerRssFetch,
-      showErrorDetails,
-      filterRecords,
-      searchRecords,
-      getSourceName,
-    }
-
+async function loadSources() {
+  try {
+    const { data } = await ApiService.query("/rss/sources", {});
+    sources.value = new Map(
+      (data as RssSource[]).map((s) => [s.sourceId!, s.name])
+    );
+  } catch {
+    // 拿不到源名称时显示编号
   }
-})
+}
+
+async function loadStats() {
+  try {
+    const { data } = await ApiService.query("/rss/fetch-stats", {});
+    stats.value = {
+      totalFetches: data.totalFetches ?? 0,
+      successRate: data.successRate ?? "0.00",
+    };
+  } catch {
+    // 统计失败不影响列表
+  }
+}
+
+async function triggerFetch() {
+  fetching.value = true;
+  try {
+    const { data } = await ApiService.post("/rss/fetch", {});
+    ElMessage.success(typeof data === "string" ? data : "抓取完成");
+    await Promise.all([load(1), loadStats(), loadSources()]);
+  } catch {
+    ElMessage.error("抓取失败，请查看失败记录");
+  } finally {
+    fetching.value = false;
+  }
+}
+
+onMounted(() => {
+  loadSources();
+  loadStats();
+  load(1);
+});
 </script>
+
+<style scoped>
+.kc-muted {
+  color: var(--kc-text-faint);
+}
+
+.kc-error-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kc-error-cell__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--el-color-danger);
+}
+
+.kc-error-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: inherit;
+}
+</style>
