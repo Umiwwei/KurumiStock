@@ -74,7 +74,11 @@ class RateLimiter:
 
 
 class DailyTokenBudget:
-    """每用户每日 token 额度。开始一轮前检查是否已用完，结束后记账；一轮内的超出由单轮上限兜住。"""
+    """每用户每日 token 额度。开始一轮前检查是否已用完，结束后记账，不预占。
+
+    所以额度只是软上限：同一用户同时进行的几轮都能通过检查，最多超出「并发轮数 × 单轮消耗」。
+    并发轮数受频率限制（10 次/分钟）约束，单轮输出受 4k token 上限约束，超出量有界。
+    """
 
     def __init__(self, user_limit: int, admin_limit: int, now: Callable[[], datetime] = lambda: datetime.now(TZ)):
         self._limits = (user_limit, admin_limit)
