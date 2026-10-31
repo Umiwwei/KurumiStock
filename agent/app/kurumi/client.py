@@ -90,8 +90,9 @@ class KurumiClient:
         code, detail = "internal" if response.status_code >= 500 else KurumiApiError.BAD_RESPONSE, None
         try:
             problem = response.json()
+        except ValueError:
+            problem = None
+        if isinstance(problem, dict):
             code = str(problem.get("code") or code)
             detail = problem.get("detail")
-        except ValueError:
-            pass
         raise KurumiApiError(code, response.status_code, detail)

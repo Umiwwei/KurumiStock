@@ -93,3 +93,11 @@ async def test_path_parameter_is_escaped(client):
     route = respx.get(f"{BASE}/internal/agent/v1/stocks/..%2Faccount/quote").respond(json=QUOTE)
     await client.call("get_realtime_quote", bad, "t")
     assert route.called
+
+
+@respx.mock
+async def test_error_body_that_is_not_an_object(client):
+    respx.get(f"{BASE}/internal/agent/v1/account").respond(400, json=["oops"])
+    with pytest.raises(KurumiApiError) as e:
+        await client.call("get_account", args("get_account"), "t")
+    assert (e.value.code, e.value.status) == (KurumiApiError.BAD_RESPONSE, 400)
