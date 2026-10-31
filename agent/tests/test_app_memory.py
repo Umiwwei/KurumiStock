@@ -62,3 +62,11 @@ def test_max_turns_must_be_positive():
 
     with pytest.raises(ValueError):
         ConversationStore(max_turns=0)
+
+
+def test_history_char_budget_drops_oldest_turns():
+    store = ConversationStore()
+    store.append_turn(1, "c", "a" * 10, "b" * 10)
+    store.append_turn(1, "c", "c" * 5, "d" * 5)
+    assert [m.content for m in store.history(1, "c", max_chars=15)] == ["c" * 5, "d" * 5]
+    assert len(store.history(1, "c")) == 4

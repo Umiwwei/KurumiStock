@@ -67,10 +67,15 @@ class ConversationStore:
         for user_id in list(self._data):
             self._expire(user_id, now)
 
-    def history(self, user_id: int, conversation_id: str) -> list[Message]:
+    def history(self, user_id: int, conversation_id: str, max_chars: int | None = None) -> list[Message]:
+        """会话历史。给了 max_chars 时，从最早的一轮开始丢，直到总字数不超过它（每轮都会重新发给模型，计入 token）。"""
         convs = self._expire(user_id, self._clock())
         conv = convs.get(conversation_id) if convs else None
-        return list(conv.messages) if conv else []
+        messages = list(conv.messages) if conv else []
+        if max_chars is not None:
+            while messages and sum(len(m.content) for m in messages) > max_chars:
+                del messages[:2]
+        return messages
 
     def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str) -> None:
         """一轮对话正常结束后调用。出错的轮次不写入，免得把半截回答当成上下文。"""

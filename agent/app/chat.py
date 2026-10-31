@@ -31,6 +31,8 @@ log = logging.getLogger(__name__)
 
 # 错误码。前端按这些码显示文案（frontend 的资源文件），不让模型自己生成错误提示
 MODEL_ERROR = "model_error"
+# 每轮带上的会话历史最多这么多字。模型上下文远大于此，限制它是为了控制每轮的 token 消耗
+HISTORY_MAX_CHARS = 16_000
 INTERNAL = "internal"
 
 
@@ -54,7 +56,7 @@ class ChatService:
         # 追踪记录在 finally 里结束：出错、客户端中途断开（GeneratorExit）时也不会留下没结束的记录
         outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
         try:
-            history = self.memory.history(user.user_id, cid)
+            history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
             messages = [{"role": "system", "content": self.prompt.text},
                         *({"role": m.role, "content": m.content} for m in history),
                         {"role": "user", "content": text}]
