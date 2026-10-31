@@ -175,3 +175,12 @@ def test_cors_allows_only_configured_frontend(settings):
         bad = c.options("/v1/chat", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
     assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "access-control-allow-origin" not in bad.headers
+
+
+def test_requests_during_breaker_do_not_use_rate_limit(settings):
+    with client(settings, reply("好"), quota=QuotaConfig(requests_per_minute=1)) as c:
+        c.app.state.breaker.trip()
+        for _ in range(3):
+            assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 503
+        c.app.state.breaker.reset()
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200

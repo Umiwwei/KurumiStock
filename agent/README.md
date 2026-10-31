@@ -48,8 +48,9 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | 每用户每日 200k token（管理员 1M），输入 + 输出，按北京时间自然日 | `POST /v1/chat` 返回 429 `{"code": "daily_quota_exceeded"}` |
 | 每用户 10 次/分钟 | 429 `{"code": "rate_limited"}` |
 | 单轮最多 8 次工具调用、4k 输出 token（`app/graph/turn.py`） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
-| 模型调用失败重试一次（还没输出文字时），仍失败就熔断 60 秒 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
+| 模型暂时性故障（网络、超时、429、5xx）在还没输出文字时重试一次，仍失败就熔断 60 秒；请求本身导致的 4xx、已输出部分文字后的失败只让这一轮失败，不熔断 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
 
+每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
 429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
 给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
 
@@ -168,7 +169,7 @@ export DEEPSEEK_API_KEY=...                  # 会真实调用模型、产生费
 evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m evals run
 ```
 
-每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live`）换成这次运行独占的库，
+每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live_<Java 端口>`，会被强制删除重建）换成这次运行独占的库，
 按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
 Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
 

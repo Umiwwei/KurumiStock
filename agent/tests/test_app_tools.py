@@ -83,10 +83,12 @@ def test_case_tool_args_use_the_contract_parameter_names(ds):
     """用例里 tool_args 的参数名必须是契约里的名字（例如 stockNumber），否则断言永远不会匹配。"""
     from app.contract.generated import OPERATIONS
 
+    specs = {s.name: s for s in tool_specs()}
     for case in ds.cases:
         for tool, args in case.expect.tool_args.items():
             if tool in OPERATIONS:
-                params = set(next(s for s in tool_specs() if s.name == tool).parameters.get("properties", {}))
+                assert tool in specs, f"{case.id}: 工具 {tool} 在契约里，但不在工具表里"
+                params = set(specs[tool].parameters.get("properties", {}))
                 assert set(args) <= params, f"{case.id}: {tool} 没有参数 {sorted(set(args) - params)}"
 
 

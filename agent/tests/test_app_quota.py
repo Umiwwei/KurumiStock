@@ -23,6 +23,7 @@ def test_rate_limiter_sliding_window():
     assert limiter.acquire(2) is None
     clock.now = 60
     assert limiter.acquire(1) is None
+    assert set(limiter._hits) == {1}  # 用户 2 的记录已过期，被清掉
 
 
 def test_daily_budget_resets_at_beijing_midnight():
@@ -57,6 +58,8 @@ class Script:
         outcome = self.outcomes.pop(0)
         if outcome == "fail":
             raise ModelError("x")
+        if outcome == "bad_request":
+            raise ModelError("x status=400", transient=False)
         if outcome == "partial":
             yield TextDelta("半")
             raise ModelError("x")
@@ -79,11 +82,19 @@ async def test_retries_once_then_trips():
 
 
 @pytest.mark.anyio
-async def test_no_retry_after_text_was_streamed():
+async def test_no_retry_and_no_breaker_after_text_was_streamed():
     inner, breaker = Script("partial", "ok"), CircuitBreaker(60)
     with pytest.raises(ModelError):
         await drain(ResilientModel(inner, breaker))
-    assert inner.calls == 1 and breaker.is_open
+    assert inner.calls == 1 and not breaker.is_open
+
+
+@pytest.mark.anyio
+async def test_request_errors_are_not_retried_and_do_not_trip():
+    inner, breaker = Script("bad_request", "ok"), CircuitBreaker(60)
+    with pytest.raises(ModelError):
+        await drain(ResilientModel(inner, breaker))
+    assert inner.calls == 1 and not breaker.is_open
 
 
 @pytest.mark.anyio

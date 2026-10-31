@@ -17,14 +17,15 @@ import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from datetime import time as dtime
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from .model import ChatModel, ModelError, ModelResponse, TextDelta
 from .tools.registry import ToolSpec
 
-TZ = ZoneInfo("Asia/Shanghai")
+# 北京时间。用固定的 +08:00（中国没有夏令时），不依赖运行环境里有没有时区数据库
+TZ = timezone(timedelta(hours=8), "Asia/Shanghai")
 
 # 错误码（前端按码显示文案）
 RATE_LIMITED = "rate_limited"
@@ -54,9 +55,15 @@ class RateLimiter:
         self._window = window_s
         self._clock = clock
         self._hits: dict[int, deque[float]] = {}
+        self._last_sweep = clock()
 
     def acquire(self, user_id: int) -> Rejection | None:
         now = self._clock()
+        # 每个窗口清理一次已经过期的用户，免得条目随用户数一直增长
+        if now - self._last_sweep >= self._window:
+            self._last_sweep = now
+            for uid in [u for u, h in self._hits.items() if not h or now - h[-1] >= self._window]:
+                del self._hits[uid]
         hits = self._hits.setdefault(user_id, deque())
         while hits and now - hits[0] >= self._window:
             hits.popleft()
@@ -67,7 +74,11 @@ class RateLimiter:
 
 
 class DailyTokenBudget:
-    """每用户每日 token 额度。开始一轮前检查是否已用完，结束后记账；一轮内的超出由单轮上限兜住。"""
+    """每用户每日 token 额度。开始一轮前检查是否已用完，结束后记账，不预占。
+
+    所以额度只是软上限：同一用户同时进行的几轮都能通过检查，最多超出「并发轮数 × 单轮消耗」。
+    并发轮数受频率限制（10 次/分钟）约束，单轮输出受 4k token 上限约束，超出量有界。
+    """
 
     def __init__(self, user_limit: int, admin_limit: int, now: Callable[[], datetime] = lambda: datetime.now(TZ)):
         self._limits = (user_limit, admin_limit)
@@ -91,8 +102,8 @@ class DailyTokenBudget:
     def check(self, user_id: int, admin: bool) -> Rejection | None:
         now = self._roll()
         if self._used.get(user_id, 0) >= self.limit(admin):
-            midnight = datetime.combine(now.date(), datetime.min.time(), TZ).timestamp() + 86400
-            return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int(midnight - now.timestamp())))
+            midnight = datetime.combine(now.date() + timedelta(days=1), dtime.min, TZ)
+            return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int((midnight - now).total_seconds())))
         return None
 
     def charge(self, user_id: int, tokens: int) -> None:
@@ -126,9 +137,11 @@ class CircuitBreaker:
 
 
 class ResilientModel:
-    """给模型加上「失败重试一次，仍失败就熔断」。
+    """给模型加上「暂时性故障重试一次，仍失败就熔断」。
 
-    只有还没向用户输出任何文字时才重试；已经输出了一部分再失败，重试会让用户看到重复的内容，直接算失败。
+    - 只有还没向用户输出任何文字时才重试；已经输出了一部分再失败，重试会让用户看到重复的内容，这一轮直接算失败，
+      但不熔断（一次连接中断不代表模型服务不可用）；
+    - 非暂时性错误（transient=False，例如请求本身导致的 4xx）不重试、不熔断，免得一个用户的请求让所有人都用不了。
     """
 
     def __init__(self, inner: ChatModel, breaker: CircuitBreaker):
@@ -148,8 +161,10 @@ class ResilientModel:
                     yield event
                 self.breaker.reset()
                 return
-            except ModelError:
-                if attempt == 0 and not emitted:
+            except ModelError as e:
+                if not e.transient or emitted:
+                    raise
+                if attempt == 0:
                     continue
                 self.breaker.trip()
                 raise

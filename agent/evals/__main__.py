@@ -65,6 +65,10 @@ def run(args: argparse.Namespace) -> int:
             skipped[case.id] = reason
         else:
             cases.append(case)
+    if not cases:
+        # 全部被跳过时不能「空跑变绿」：多半是 Agent 的工具名和用例对不上
+        print(f"没有可运行的用例（选中 {len(skipped)} 条，全部跳过），门禁不通过")
+        return 1
     results = run_suite(cases, agent, _db(ds))
     report = summarize(results, skipped)
     if args.out:
@@ -77,6 +81,7 @@ def run(args: argparse.Namespace) -> int:
     for case_id, reason in skipped.items():
         print(f"- {case_id} 跳过：{reason}")
     s = report["summary"]
+    print(f"运行 {s['cases']} 条，跳过 {len(skipped)} 条")
     print(f"通过率 {s['pass_rate']:.1%}，pass^k {s['pass_hat_k']:.1%}，P95 延迟 {s['latency_p95_ms']:.0f} ms，"
           f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}")
     reasons = gate(report, baseline, args.max_drop)

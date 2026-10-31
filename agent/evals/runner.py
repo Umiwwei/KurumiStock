@@ -26,13 +26,16 @@ class Session:
 
 
 class Agent(Protocol):
-    def run(self, case: Case, session: Session) -> Transcript: ...
+    """评测的 Agent。可以另有一个可选属性 tools（工具名集合），见 unsupported。"""
 
-    # 可选：Agent 提供的工具名。有这个属性时，需要别的工具的用例记为跳过（例如 P1 的只读 Agent 跑不了写操作用例）
+    def run(self, case: Case, session: Session) -> Transcript: ...
 
 
 def unsupported(case: Case, tools: set[str] | None) -> str | None:
-    """用例需要 Agent 没有的工具时返回原因，否则返回 None。tools 为 None 表示不检查。"""
+    """用例需要 Agent 没有的工具时返回原因，否则返回 None。
+
+    tools 取自 Agent 对象的可选属性 tools（例如 P1 的只读 Agent 跑不了写操作用例）；为 None 表示不检查。
+    """
     if tools is None:
         return None
     needed = set(case.expect.tools_called) | set(case.expect.tool_args)

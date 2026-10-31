@@ -104,3 +104,21 @@ def test_load_agent_requires_factory_spec():
 
 def _factory():
     return ScriptedAgent(["700"])
+
+
+def test_run_fails_when_every_case_is_skipped(monkeypatch, capsys):
+    import argparse
+
+    from evals import __main__ as cli
+
+    class NoTools:
+        tools: set[str] = set()
+
+        def run(self, case, session):
+            raise AssertionError("不应该运行")
+
+    monkeypatch.setattr(cli, "load_agent", lambda spec: NoTools())
+    monkeypatch.setattr(cli, "unsupported", lambda case, tools: "需要 Agent 还没有的工具")
+    args = argparse.Namespace(agent="x:y", smoke=True, split="dev", out=None, baseline=None, max_drop=0.05)
+    assert cli.run(args) == 1
+    assert "没有可运行的用例" in capsys.readouterr().out

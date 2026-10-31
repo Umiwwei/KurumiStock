@@ -20,13 +20,19 @@ KURUMI_PORT=${KURUMI_PORT:-18080}
 AGENT_PORT=${AGENT_PORT:-18000}
 LOG_DIR=${E2E_LOG_DIR:-$(mktemp -d)}
 mkdir -p "$LOG_DIR"
-export EVAL_LIVE_DB=${EVAL_LIVE_DB:-kurumi_eval_live}
+# 「现场库」会被反复强制删除重建（DROP DATABASE … WITH (FORCE)），不要指向任何有用的库。
+# 默认名带上端口，同一台机器上用不同端口同时跑两次评测时不会互相删库
+export EVAL_LIVE_DB=${EVAL_LIVE_DB:-kurumi_eval_live_$KURUMI_PORT}
 # 两个服务共用的随机密钥，只在这次运行里有效
 export JWT_SECRET=${JWT_SECRET:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+cleanup() {
+  # uv run 会再起一个子进程（uvicorn），连子进程一起结束并等它们退出，免得端口被残留的进程占着
+  for p in "${pids[@]}"; do pkill -TERM -P "$p" 2>/dev/null || true; kill "$p" 2>/dev/null || true; done
+  for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
+}
 trap cleanup EXIT
 
 wait_for() {  # wait_for <名称> <URL> <可以接受的 HTTP 状态>
