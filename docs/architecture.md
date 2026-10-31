@@ -56,10 +56,10 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 6. **控制器**：`CurrentUser.requireOwned(...)` 查出这条持仓的所有者，不是本人返回 404。
 7. **Mapper**：`UPDATE ... WHERE position_id = ? AND user_id = ?`，SQL 本身也限定了所有者。
 
-## 长程任务（MVP，规划中）
+## 长程任务（MVP：M0 评测底座进行中，运行时未实现）
 
-以下**尚未实现**，是 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md) 和
-[长程任务实现计划](agent/long-horizon-plan.md)确定的方向；现有行为仍以本文其余部分和
+运行时的长程任务能力**尚未实现**；当前只在进行 M0 评测与故障底座。以下方向由 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)
+和[长程任务实现计划](agent/long-horizon-plan.md)确定；现有行为仍以本文其余部分和
 [Agent 设计摘要](agent/design.md)为准。
 
 - 现在 `POST /v1/chat` 的一轮对话和 HTTP 连接绑定，断开即取消；长程任务 MVP 要在 Agent 进程内加
