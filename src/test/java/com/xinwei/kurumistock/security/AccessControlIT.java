@@ -6,11 +6,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
@@ -20,6 +23,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -37,6 +42,7 @@ class AccessControlIT extends IntegrationTest {
     @Autowired TokenService tokenService;
     @Autowired TestData data;
     @Autowired JdbcTemplate jdbc;
+    @Autowired RestTemplate restTemplate;
 
     MockMvc mvc;
     int alice;
@@ -384,6 +390,32 @@ class AccessControlIT extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'added'", Integer.class)).isOne();
         mvc.perform(as(adminToken, delete("/projectTodo/delete/" + todo))).andExpect(status().isOk());
         assertThat(count("project_todo", "id", todo)).isZero();
+    }
+
+    @Test
+    void usersCanStillQueryWeather() throws Exception {
+        // GET /weather/query 会在控制器内部调用 updateWeather 刷新缓存；这是自调用，不经过方法级权限
+        jdbc.update("INSERT INTO city_info (city_name, city_key) VALUES ('testcity', 'testkey')");
+        ClientHttpRequestFactory original = restTemplate.getRequestFactory();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        try {
+            server.expect(requestTo("http://t.weather.sojson.com/api/weather/city/testkey"))
+                    .andRespond(withSuccess("""
+                            {"cityInfo":{"city":"testcity","citykey":"testkey","parent":"p"},
+                             "data":{"pm10":1,"pm25":2,"shidu":"50%","quality":"优","forecast":[
+                               {"ymd":"2026-10-28","high":"高温 20℃","low":"低温 10℃","fx":"北风","fl":"2级",
+                                "type":"晴","notice":"n","sunrise":"06:30","sunset":"17:30","aqi":30}]}}""",
+                            MediaType.APPLICATION_JSON));
+
+            mvc.perform(as(aliceToken, get("/weather/query").param("city", "testcity")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].weatherType").value("晴"));
+            server.verify();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'testkey'", Integer.class))
+                    .isOne();
+        } finally {
+            restTemplate.setRequestFactory(original);  // RestTemplate 是单例，别影响同一上下文里的其他测试
+        }
     }
 
     @Test
