@@ -39,24 +39,23 @@ KEEP_ANSWERABLE = 0.95
 class ModelSpec:
     name: str
     hf_id: str
-    params: str
     # sentence-transformers 的 encode 参数：查询和文档各自要加的指令前缀
     query_prompt: str | None = None
-    note: str = ""
 
 
 # 主选 + 两个挑战者，理由见 docs/adr/0015-embedding-model-selection.md
 MODELS: dict[str, ModelSpec] = {
+    # 主选；查询要带任务指令，文档不带
     "qwen3-0.6b": ModelSpec(
-        "qwen3-0.6b", "Qwen/Qwen3-Embedding-0.6B", "0.6B",
+        "qwen3-0.6b", "Qwen/Qwen3-Embedding-0.6B",
         query_prompt="Instruct: 根据用户的问题，检索能回答它的帮助文档章节\nQuery:",
-        note="主选；查询要带任务指令，文档不带",
     ),
-    "bge-m3": ModelSpec("bge-m3", "BAAI/bge-m3", "0.57B", note="同量级挑战者；多语言，查询文档都不加指令"),
+    # 同量级挑战者；多语言，查询文档都不加指令
+    "bge-m3": ModelSpec("bge-m3", "BAAI/bge-m3"),
+    # 小模型挑战者；查询加官方检索指令
     "bge-small-zh": ModelSpec(
-        "bge-small-zh", "BAAI/bge-small-zh-v1.5", "24M",
+        "bge-small-zh", "BAAI/bge-small-zh-v1.5",
         query_prompt="为这个句子生成表示以用于检索相关文章：",
-        note="小模型挑战者；查询加官方检索指令",
     ),
 }
 
@@ -170,6 +169,9 @@ class Report:
     query_ms_p50: float
     query_ms_p95: float
     load_s: float | None = None
+    hf_id: str | None = None
+    model_revision: str | None = None
+    transformers_version: str | None = None
     misses_at_5: list[str] = field(default_factory=list)
 
 
@@ -221,6 +223,7 @@ def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[Retri
         threshold = _percentile(threshold_scores, 1 - KEEP_ANSWERABLE)
         rejected = sum(top1[q.id] < threshold for q in unanswerable) / len(unanswerable)
 
+    spec = getattr(retriever, "spec", None)
     return Report(
         model=retriever.name, split=split, queries=len(selected), answerable=len(answerable),
         recall=recall, mrr_at_10=mrr_at_10,
@@ -231,6 +234,9 @@ def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[Retri
         index_s=index_s, index_ms_per_chunk=index_s * 1000 / len(ids),
         query_ms_p50=_percentile(latencies, 0.5), query_ms_p95=_percentile(latencies, 0.95),
         load_s=getattr(retriever, "load_s", None),
+        hf_id=spec.hf_id if spec is not None else None,
+        model_revision=getattr(retriever, "model_revision", None),
+        transformers_version=getattr(retriever, "transformers_version", None),
         misses_at_5=[q.id for q in answerable if not set(ranked[q.id][:5]) & set(q.relevant)],
     )
 
@@ -246,6 +252,16 @@ def build(name: str) -> Retriever:
 _THRESHOLD_SOURCE_LABEL = {"same": "被评估集合自身（样本内）", "dev": "开发集（样本外）"}
 
 
+def _runtime_line(reports: list[Report]) -> str:
+    """表下注一行运行环境：transformers 版本和每个向量模型的 HF id @ revision。"""
+    dense = [r for r in reports if r.hf_id]
+    if not dense:
+        return "运行环境：未加载向量模型（BM25 基线，不需要 transformers）"
+    version = next((r.transformers_version for r in dense if r.transformers_version), "unknown")
+    models = "；".join(f"{r.model}={r.hf_id}@{r.model_revision or 'unknown'}" for r in dense)
+    return f"运行环境：transformers {version}；{models}"
+
+
 def markdown(reports: list[Report]) -> str:
     head = ("| 模型 | 加载 s | R@1 | R@3 | R@5 | MRR@10 | 多跳全中@5 | 拒答拦截 | 建索引 ms/块 | 查询 p50 / p95 ms |\n"
             "|---|---|---|---|---|---|---|---|---|---|")
@@ -258,9 +274,12 @@ def markdown(reports: list[Report]) -> str:
                     f"| {r.mrr_at_10:.3f} | {pct(r.multi_hop_full_recall_at_5)} | {pct(r.unanswerable_rejected)} "
                     f"| {r.index_ms_per_chunk:.1f} | {r.query_ms_p50:.1f} / {r.query_ms_p95:.1f} |")
     table = "\n".join([head, *rows])
+    notes = [_runtime_line(reports)]
     sources = sorted({_THRESHOLD_SOURCE_LABEL[r.reject_threshold_source] for r in reports
                       if r.reject_threshold_source in _THRESHOLD_SOURCE_LABEL})
-    return table if not sources else table + "\n\n拒答阈值来源：" + "、".join(sources) + "。"
+    if sources:
+        notes.append("拒答阈值来源：" + "、".join(sources) + "。")
+    return table + "\n\n" + "\n".join(notes)
 
 
 def main(argv: list[str] | None = None) -> int:
