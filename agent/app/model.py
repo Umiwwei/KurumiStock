@@ -114,6 +114,8 @@ class OpenAICompatibleModel:
                     if choice.finish_reason:
                         result.finish_reason = choice.finish_reason
         except Exception as e:  # noqa: BLE001 — SDK 的各种异常统一成 ModelError，由上层决定重试和熔断
-            raise ModelError(type(e).__name__) from e
+            # 只记异常类型和 HTTP 状态码（区分限流、鉴权、5xx、超时），不记响应体和请求头
+            status = getattr(e, "status_code", None)
+            raise ModelError(f"{type(e).__name__}{f' status={status}' if status else ''}") from e
         result.tool_calls = [calls[i] for i in sorted(calls)]
         yield result
