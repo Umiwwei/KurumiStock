@@ -36,7 +36,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `delta` | `text` | 回答的一段文字，依次拼接 |
 | `tool_call` | `name`、`args` | 开始调用工具 |
 | `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
-| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered` 或 `output_limit`（单轮输出 token 用完） |
+| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（单轮输出 token 用完）或 `filtered`（被模型服务的内容过滤拦下） |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
 ### 配额与降级
@@ -56,7 +56,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 ### 会话记忆
 
 只存用户说的话和助手的最终回答；工具结果（持仓、余额、行情）不存，下一轮重新查。会话按「JWT 里的 userId + conversationId」
-存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 20 条消息，闲置 2 小时丢弃，
+存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），每轮最多带 16000 字的历史，闲置 2 小时丢弃，
 每个用户最多 20 个会话，服务重启后清空。
 
 ### 提示词

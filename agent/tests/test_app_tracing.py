@@ -48,3 +48,13 @@ def test_tracing_failures_do_not_break_the_turn():
 def test_disabled_without_full_configuration():
     assert isinstance(create_tracer(None, "s", "h"), NoopTracer)
     assert isinstance(create_tracer("p", None, "h"), NoopTracer)
+
+
+def test_langfuse_init_failure_falls_back_to_noop(monkeypatch):
+    import langfuse
+
+    def boom(**_):
+        raise RuntimeError("bad config")
+
+    monkeypatch.setattr(langfuse, "Langfuse", boom)
+    assert isinstance(create_tracer("p", "s", "h"), NoopTracer)

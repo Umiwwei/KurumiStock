@@ -78,6 +78,8 @@ async def test_tool_calls_are_capped_per_turn(make_service):
     done = events[-1]
     assert len(done["toolCalls"]) == 8
     assert sum(e["type"] == "tool_call" for e in events) == 8
+    limited = [e for e in events if e["type"] == "tool_result" and e["error"] == "tool_limit_reached"]
+    assert len(limited) == 2
     # 超出的两次返回 tool_limit_reached，之后不再给模型工具
     tool_messages = [m for m in model.calls[1][0] if m["role"] == "tool"]
     assert [json.loads(m["content"]).get("error") for m in tool_messages[-2:]] == ["tool_limit_reached"] * 2
@@ -130,6 +132,88 @@ async def test_model_failure_ends_with_error_event_and_is_not_remembered(make_se
     events = await collect(make_service(FakeModel(ModelError("boom")), memory=memory))
     assert events[-1] == {"type": "error", "code": "model_error"}
     assert memory.history(USER.user_id, events[0]["conversationId"]) == []
+
+
+async def test_tool_results_are_not_sent_to_tracing(make_service):
+    class Recorder:
+        def __init__(self):
+            self.inputs = []
+
+        def turn(self, **_):
+            return self
+
+        def child(self, name, kind, **fields):
+            self.inputs.append(fields.get("input"))
+            return self
+
+        def end(self, **_):
+            pass
+
+    service = make_service(FakeModel(reply("", ("get_positions", {})), reply("浮盈 700 元。")))
+    service.tracer = Recorder()
+    await collect(service)
+    traced = json.dumps(service.tracer.inputs, ensure_ascii=False)
+    assert "10.5" not in traced and "平安银行\",\"quantity" not in traced
+    assert "[工具结果不写进追踪]" in traced
+
+
+class SpanRecorder:
+    """记录追踪的开始和结束。"""
+
+    def __init__(self):
+        self.started, self.ended = [], []
+
+    def turn(self, **_):
+        self.started.append("turn")
+        return _Span(self, "turn")
+
+
+class _Span:
+    def __init__(self, rec, name):
+        self.rec, self.name = rec, name
+
+    def child(self, name, kind, **_):
+        self.rec.started.append(name)
+        return _Span(self.rec, name)
+
+    def end(self, **fields):
+        self.rec.ended.append((self.name, fields.get("level")))
+
+
+async def test_every_span_is_ended_when_the_model_fails(make_service):
+    service = make_service(FakeModel(reply("", ("get_positions", {})), ModelError("boom")))
+    service.tracer = SpanRecorder()
+    await collect(service)
+    rec = service.tracer
+    assert sorted(rec.started) == sorted(name for name, _ in rec.ended)
+    assert ("model", "ERROR") in rec.ended and ("turn", "ERROR") in rec.ended
+
+
+async def test_failure_before_the_model_is_called_still_ends_with_error_event(make_service):
+    class BrokenMemory(ConversationStore):
+        def history(self, user_id, conversation_id):
+            raise RuntimeError("store down")
+
+    service = make_service(FakeModel(), memory=BrokenMemory())
+    service.tracer = SpanRecorder()
+    events = await collect(service)
+    assert [e["type"] for e in events] == ["meta", "error"] and events[-1]["code"] == "internal"
+    assert service.tracer.ended == [("turn", "ERROR")]
+
+
+async def test_turn_span_ends_when_the_client_disconnects(make_service):
+    service = make_service(FakeModel(reply("你好")))
+    service.tracer = SpanRecorder()
+    stream = service.turn(USER, "hi", None)
+    await stream.__anext__()  # meta
+    await stream.__anext__()  # 第一段文字
+    await stream.aclose()
+    assert service.tracer.ended[-1] == ("turn", "WARNING")
+
+
+async def test_content_filter_is_reported(make_service):
+    done = (await collect(make_service(FakeModel(reply("", finish_reason="content_filter")))))[-1]
+    assert done["stop"] == "filtered"
 
 
 async def test_tokens_are_charged_even_when_the_turn_fails(make_service):

@@ -72,6 +72,13 @@ class ChatModel(Protocol):
                max_tokens: int) -> AsyncIterator[TextDelta | ModelResponse]: ...
 
 
+async def close_model(model: Any) -> None:
+    """模型有 aclose 时关闭它（释放连接）。"""
+    aclose = getattr(model, "aclose", None)
+    if aclose is not None:
+        await aclose()
+
+
 def tools_param(tools: list[ToolSpec]) -> list[dict[str, Any]]:
     return [{"type": "function", "function": {"name": t.name, "description": t.description,
                                               "parameters": t.parameters}} for t in tools]
@@ -82,6 +89,9 @@ class OpenAICompatibleModel:
         # 重试由调用方控制（重试一次后熔断），这里关掉 SDK 自带的重试
         self._client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=timeout_s, max_retries=0)
         self.name = name
+
+    async def aclose(self) -> None:
+        await self._client.close()
 
     async def stream(self, messages: list[dict[str, Any]], tools: list[ToolSpec] | None,
                      max_tokens: int) -> AsyncIterator[TextDelta | ModelResponse]:
@@ -114,6 +124,8 @@ class OpenAICompatibleModel:
                     if choice.finish_reason:
                         result.finish_reason = choice.finish_reason
         except Exception as e:  # noqa: BLE001 — SDK 的各种异常统一成 ModelError，由上层决定重试和熔断
-            raise ModelError(type(e).__name__) from e
+            # 只记异常类型和 HTTP 状态码（区分限流、鉴权、5xx、超时），不记响应体和请求头
+            status = getattr(e, "status_code", None)
+            raise ModelError(f"{type(e).__name__}{f' status={status}' if status else ''}") from e
         result.tool_calls = [calls[i] for i in sorted(calls)]
         yield result

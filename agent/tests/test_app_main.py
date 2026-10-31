@@ -2,6 +2,7 @@ import json
 
 import httpx
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.main import create_app
 from app.model import ModelError
@@ -70,6 +71,7 @@ def test_delete_conversation(settings):
     with client(settings, reply("一"), reply("二")) as c:
         cid = events(c.post("/v1/chat", json={"message": "第一句"}, headers=auth()))[0][1]["conversationId"]
         assert c.delete(f"/v1/conversations/{cid}", headers=auth()).status_code == 204
+        assert c.delete(f"/v1/conversations/{'x' * 300}", headers=auth()).status_code == 422
         c.post("/v1/chat", json={"message": "再来", "conversationId": cid}, headers=auth())
         assert len(c.model.calls[1][0]) == 2
 
@@ -143,3 +145,24 @@ def test_unauthenticated_body_is_a_top_level_code(settings):
     r = client.get("/me")
     assert r.status_code == 401 and r.json() == {"code": "unauthenticated"}
     assert r.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_model_is_closed_on_shutdown(settings):
+    closed = []
+
+    class Closable(FakeModel):
+        async def aclose(self):
+            closed.append(True)
+
+    transport = httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []}))
+    with TestClient(create_app(settings, transport=transport, model=Closable())):
+        pass
+    assert closed == [True]
+
+
+def test_empty_model_key_fails_at_startup(settings):
+    import pytest
+
+    blank = settings.model_copy(update={"deepseek_api_key": SecretStr("  ")})
+    with pytest.raises(RuntimeError, match="DEEPSEEK_API_KEY"), TestClient(create_app(blank)):
+        pass
