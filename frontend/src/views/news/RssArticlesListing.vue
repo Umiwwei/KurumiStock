@@ -1,325 +1,244 @@
-<script setup lang="ts">
-import { ref, onMounted, reactive } from 'vue'
-import { ElMessage, ElMessageBox, ElDialog } from 'element-plus'
-import ApiService from "@/core/services/ApiService"
-
-
-// RSS文章接口定义
-interface RssArticle {
-  articleId: number
-  sourceId: number
-  title: string
-  link: string
-  description: string
-  publishDate: string
-  author: string
-  category: string
-  language: string
-}
-
-
-// 弹窗状态
-const dialogVisible = ref(false)
-const currentArticle = ref<RssArticle | null>(null)
-
-
-// 搜索和过滤状态
-const searchState = reactive({
-  keyword: '',
-  category: '',
-  sourceId: null as number | null
-})
-
-// 响应式数据
-const articleList = ref<RssArticle[]>([])
-const loading = ref(false)
-const pagination = reactive({
-  currentPage: 1,
-  pageSize: 10,
-  total: 0
-})
-
-// 查看原文
-const viewFullContent = async (article: RssArticle) => {
-    currentArticle.value = article
-    dialogVisible.value = true
-    return
-
-}
-
-// 通用错误处理函数
-const handleError = (error: unknown, defaultMessage: string = '操作失败') => {
-  if (error instanceof Error) {
-    ElMessage.error(`${defaultMessage}：${error.message}`)
-  } else if (typeof error === 'string') {
-    ElMessage.error(`${defaultMessage}：${error}`)
-  } else {
-    ElMessage.error(defaultMessage)
-  }
-}
-
-// 获取RSS文章
-const fetchRssArticles = async () => {
-  loading.value = true
-  try {
-    const response = await ApiService.query('/rss/articles', {
-      params: {
-        pageNum: pagination.currentPage,
-        pageSize: pagination.pageSize,
-        keyword: searchState.keyword,
-        category: searchState.category,
-        sourceId: searchState.sourceId
-      }
-    })
-
-    articleList.value = response.data.records
-    pagination.total = response.data.total
-  } catch (error: unknown) {
-    handleError(error, '获取文章失败')
-  } finally {
-    loading.value = false
-  }
-}
-
-// 删除文章
-const deleteArticle = (articleId: number) => {
-  ElMessageBox.confirm('确定要删除这篇文章吗？', '删除确认', {
-    confirmButtonText: '确定',
-    cancelButtonText: '取消',
-    type: 'warning'
-  }).then(async () => {
-    try {
-      await ApiService.delete(`/rss/articles/${articleId}`)
-      ElMessage.success('删除成功')
-      // 重新加载列表
-      fetchRssArticles()
-    } catch (error: unknown) {
-      handleError(error, '删除失败')
-    }
-  }).catch(() => {
-    // 取消操作
-  })
-}
-
-// 打开外部链接
-const openExternalLink = (article: RssArticle) => {
-  window.open(article.link, '_blank')
-}
-
-// 重置搜索
-const resetSearch = () => {
-  searchState.keyword = ''
-  searchState.category = ''
-  searchState.sourceId = null
-  fetchRssArticles()
-}
-
-// 分页变化
-const handlePageChange = (page: number) => {
-  pagination.currentPage = page
-  fetchRssArticles()
-}
-
-// 初始化
-onMounted(() => {
-  fetchRssArticles()
-})
-</script>
-
 <template>
-  <div class="card">
-    <!-- 搜索区域 -->
-    <div class="card-header">
-      <div class="row g-3 align-items-center">
-        <div class="col-md-3">
-          <input
-              v-model="searchState.keyword"
-              placeholder="输入关键词"
-              class="form-control"
-          />
-        </div>
-        <div class="col-md-3">
-          <select
-              v-model="searchState.category"
-              class="form-select"
-          >
-            <option value="">全部分类</option>
-            <option value="tech">技术</option>
-            <option value="finance">财经</option>
-          </select>
-        </div>
-        <div class="col-md-3">
-          <div class="btn-group">
-            <button
-                class="btn btn-primary"
-                @click="fetchRssArticles"
-            >
-              搜索
-            </button>
-            <button
-                class="btn btn-outline-secondary"
-                @click="resetSearch"
-            >
-              重置
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 文章列表 -->
-    <div class="card-body">
-      <div
-          v-if="loading"
-          class="text-center"
-      >
-        加载中...
-      </div>
-      <div
-          v-else-if="articleList.length === 0"
-          class="text-center text-muted"
-      >
-        暂无文章
-      </div>
-      <div
-          v-else
-          class="row g-4"
-      >
-        <div
-            v-for="article in articleList"
-            :key="article.articleId"
-            class="col-md-4"
+  <el-card shadow="never" class="kc-page-card">
+    <template #header>
+      <div class="kc-toolbar">
+        <el-select
+          v-model="filters.category"
+          placeholder="全部分类"
+          clearable
+          style="width: 180px"
+          @change="load(1)"
         >
-          <div class="card h-100 shadow-sm">
-            <div class="card-body">
-              <h5 class="card-title">{{ article.title }}</h5>
-              <p class="card-text text-muted small mb-2">
-                <span class="me-2">
-                  <i class="bi bi-person"></i> {{ article.author }}
-                </span>
-                <span>
-                  <i class="bi bi-clock"></i> {{ article.publishDate }}
-                </span>
-              </p>
-              <p class="card-text text-truncate">
-                {{ article.description }}
-              </p>
-            </div>
-            <div class="card-footer d-flex justify-content-between">
-              <div>
-                <button
-                    class="btn btn-sm btn-primary me-2"
-                    @click="viewFullContent(article)"
-                >
-                  查看原文
-                </button>
-                <button
-                    class="btn btn-sm btn-outline-secondary me-2"
-                    @click="openExternalLink(article)"
-                >
-                  原始链接
-                </button>
-                <button
-                    class="btn btn-sm btn-danger"
-                    @click="deleteArticle(article.articleId)"
-                >
-                  删除
-                </button>
-              </div>
-              <span class="text-muted small">
-                {{ article.category }}
-              </span>
-            </div>
-          </div>
-        </div>
+          <el-option
+            v-for="c in categories"
+            :key="c.category"
+            :label="`${c.category}（${c.count}）`"
+            :value="c.category"
+          />
+        </el-select>
+        <el-input
+          v-model="filters.author"
+          :prefix-icon="User"
+          clearable
+          placeholder="按作者筛选"
+          class="kc-toolbar__search"
+          @keyup.enter="load(1)"
+          @clear="load(1)"
+        />
+        <el-button type="primary" :icon="Search" @click="load(1)"
+          >筛选</el-button
+        >
+        <el-button @click="reset">重置</el-button>
       </div>
+    </template>
+
+    <div v-loading="loading" class="kc-articles">
+      <el-empty
+        v-if="!loading && articles.length === 0"
+        description="暂无文章"
+      />
+      <article
+        v-for="a in articles"
+        :key="a.articleId"
+        class="kc-article"
+        tabindex="0"
+        @click="current = a"
+        @keyup.enter="current = a"
+      >
+        <h3 class="kc-article__title">{{ a.title }}</h3>
+        <div class="kc-article__meta">
+          <el-tag
+            v-if="a.category"
+            size="small"
+            effect="plain"
+            disable-transitions
+          >
+            {{ a.category }}
+          </el-tag>
+          <span v-if="a.author">{{ a.author }}</span>
+          <span>{{ formatDateTime(a.publishDate) }}</span>
+        </div>
+        <p class="kc-article__summary">{{ summary(a) || "（无摘要）" }}</p>
+      </article>
     </div>
 
-    <!-- 模态框 -->
-    <el-dialog
-        v-model="dialogVisible"
-        :before-close="() => dialogVisible = false"
-    >
-      <div v-if="currentArticle" class="article-detail">
-        <div class="article-header mb-4">
-          <h2>{{ currentArticle.title }}</h2>
-          <div class="article-meta text-muted">
-            <span class="me-3">
-              <i class="bi bi-person"></i> 作者：{{ currentArticle.author || '未知' }}
-            </span>
-            <span class="me-3">
-              <i class="bi bi-clock"></i> 发布时间：{{ currentArticle.publishDate }}
-            </span>
-            <span>
-              <i class="bi bi-link-45deg"></i>
-              <a
-                  :href="currentArticle.link"
-                  target="_blank"
-                  class="text-primary"
-              >
-                原始链接
-              </a>
-            </span>
-          </div>
-        </div>
+    <el-pagination
+      v-model:current-page="page"
+      :page-size="pageSize"
+      :total="total"
+      layout="total, prev, pager, next"
+      class="kc-pagination"
+      @current-change="load"
+    />
+  </el-card>
 
-        <div class="article-content">
-          <!-- 显示原文内容，使用 v-html 来渲染 HTML 内容 -->
-          <div
-              v-if="currentArticle.description"
-              v-html="currentArticle.description"
-              class="rich-text-content"
-          ></div>
-          <div v-else class="text-muted text-center">
-            暂无详细内容
-          </div>
-        </div>
-        <!-- 文章分析（摘要、情感、相关股票）改由后端 Agent 在入库时生成，P2 上线 -->
-        <el-alert class="mt-4" type="info" :closable="false" show-icon
-                  title="AI 文章分析正在升级，暂时不可用。" />
-
-
+  <el-dialog
+    :model-value="!!current"
+    :title="current?.title"
+    width="640px"
+    @close="current = null"
+  >
+    <template v-if="current">
+      <div class="kc-article__meta">
+        <el-tag
+          v-if="current.category"
+          size="small"
+          effect="plain"
+          disable-transitions
+        >
+          {{ current.category }}
+        </el-tag>
+        <span v-if="current.author">{{ current.author }}</span>
+        <span>{{ formatDateTime(current.publishDate) }}</span>
       </div>
-
-      <template #footer>
-        <div class="dialog-footer">
-          <el-button @click="dialogVisible = false">关闭</el-button>
-          <el-button
-              type="primary"
-              @click="openExternalLink(currentArticle!)"
-          >
-            浏览器打开
-          </el-button>
-        </div>
-      </template>
-    </el-dialog>
-  </div>
+      <p class="kc-article__full">{{ summary(current) || "（无摘要）" }}</p>
+    </template>
+    <template #footer>
+      <el-button @click="current = null">关闭</el-button>
+      <el-button
+        v-if="current?.link"
+        type="primary"
+        tag="a"
+        :href="current.link"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        阅读原文
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
 
-<style scoped>
-.rich-text-content {
-  line-height: 1.6;
-  max-height: 500px;
-  overflow-y: auto;
-  padding: 15px;
-  background-color: #f9f9f9;
-  border-radius: 4px;
+<script setup lang="ts">
+import { onMounted, reactive, ref } from "vue";
+import { ElMessage } from "element-plus";
+import { Search, User } from "@element-plus/icons-vue";
+import ApiService from "@/core/services/ApiService";
+import { formatDateTime, htmlToText } from "@/core/helpers/format";
+import type { PageResult, RssArticle } from "@/views/news/types";
+
+// 只保存标题、摘要和链接（见 design.md「已定事项」），详情里也只显示摘要，全文去原网站看
+
+const articles = ref<RssArticle[]>([]);
+const categories = ref<{ category: string; count: number }[]>([]);
+const total = ref(0);
+const page = ref(1);
+const pageSize = 12;
+const loading = ref(false);
+const current = ref<RssArticle | null>(null);
+const filters = reactive({ category: "", author: "" });
+
+// RSS 摘要来自外部网站，可能带 HTML，转成纯文本再显示
+const summaryCache = new WeakMap<RssArticle, string>();
+function summary(a: RssArticle): string {
+  if (!summaryCache.has(a)) summaryCache.set(a, htmlToText(a.description));
+  return summaryCache.get(a)!;
 }
 
-.rich-text-content img {
-  max-width: 100%;
-  height: auto;
+async function load(p = 1) {
+  loading.value = true;
+  try {
+    const { data } = await ApiService.query("/rss/articles", {
+      params: {
+        page: p,
+        size: pageSize,
+        category: filters.category || undefined,
+        author: filters.author.trim() || undefined,
+      },
+    });
+    const result = data as PageResult<RssArticle>;
+    articles.value = result.records ?? [];
+    total.value = result.total ?? 0;
+    page.value = p;
+  } catch {
+    ElMessage.error("加载文章失败");
+  } finally {
+    loading.value = false;
+  }
 }
 
-.article-meta {
+async function loadCategories() {
+  try {
+    const { data } = await ApiService.query("/rss/stats", {});
+    categories.value = (data.categoryStats ?? []).filter(
+      (c: { category?: string }) => !!c.category
+    );
+  } catch {
+    // 拿不到分类时只是少了下拉选项
+  }
+}
+
+function reset() {
+  filters.category = "";
+  filters.author = "";
+  load(1);
+}
+
+onMounted(() => {
+  loadCategories();
+  load(1);
+});
+</script>
+
+<style scoped lang="scss">
+.kc-articles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  min-height: 120px;
+}
+
+.kc-article {
   display: flex;
-  align-items: center;
-  font-size: 0.9rem;
-}
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--kc-border);
+  border-radius: var(--kc-radius);
+  background: var(--kc-surface);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
 
-.article-meta i {
-  margin-right: 5px;
+  &:hover,
+  &:focus-visible {
+    border-color: var(--el-color-primary-light-5);
+    box-shadow: var(--kc-shadow);
+    outline: none;
+  }
+
+  &__title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--kc-text);
+  }
+
+  &__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--kc-text-muted);
+  }
+
+  &__summary {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--kc-text-muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  &__full {
+    margin: 16px 0 0;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    color: var(--kc-text);
+  }
 }
 </style>
-
-

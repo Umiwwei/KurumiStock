@@ -60,7 +60,7 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面：`auth/`（登录注册）、`errors/`、`forum/`、`chat/`、`news/`、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
+| `src/views/` | 页面：`auth/`（登录注册）、`errors/`、`forum/`、`chat/`、`news/`（RSS 源、抓取记录、文章）、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
 | `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料） |
 | `src/stores/` | Pinia：`auth`（登录状态）、`theme`（浅色 / 深色 / 跟随系统） |
 | `src/layouts/` | 布局外壳（Element Plus）：`AppLayout`（侧栏 + 顶栏）、`AuthLayout`（登录注册）、`SystemLayout`（错误页）；侧栏菜单在 `menu.ts` |
