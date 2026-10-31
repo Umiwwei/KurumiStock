@@ -180,6 +180,16 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(out.read_text(encoding="utf-8"), "old\n")
         self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["AAA-trades-x.csv", "o.csv"])
 
+    def test_describe_p99_is_nearest_rank(self):
+        # 100 个有成交的秒：99 秒各 1 笔，1 秒 9 笔。p99 是第 99 个值，不是最大值
+        rows = [[convert.format_ts(i * 1_000_000_000), "AAA", str(i), "1", "1", ""] for i in range(99)]
+        rows += [[convert.format_ts(500 * 1_000_000_000 + j), "AAA", str(1000 + j), "1", "1", ""] for j in range(9)]
+        r = convert.describe(rows)
+        self.assertEqual((r.p99_per_second, r.max_per_second), (1, 9))
+
+        one = convert.describe([["2026-10-27T13:30:00Z", "AAA", "1", "1", "1", ""]])
+        self.assertEqual(one.p99_per_second, 1)
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
