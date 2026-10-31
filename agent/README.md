@@ -178,7 +178,7 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
 
 门禁规则：可运行的红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`
-（默认 5 个百分点）也算失败。CI 的「Agent 端到端冒烟评测」job 每个 PR 跑冒烟用例，需要仓库配置 Actions secret
+（默认 5 个百分点）也算失败。CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
 `DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
 
 还没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。
