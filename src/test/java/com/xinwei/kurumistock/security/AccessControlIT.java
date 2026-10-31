@@ -14,6 +14,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -252,6 +255,13 @@ class AccessControlIT extends IntegrationTest {
         int weather = insert("INSERT INTO weather_data (city_name, city_key, date) VALUES ('c', 'k', '2026-10-28') "
                 + "RETURNING id");
         int todo = insert("INSERT INTO project_todo (title, status) VALUES ('t', 'waiting') RETURNING id");
+        jdbc.update("UPDATE news SET update_time = '2026-01-01 00:00:00' WHERE news_id = ?", news);
+        // 手动抓取和天气刷新写入的数据没有固定标记，所以比较整张表的行数
+        String[] tables = {"news", "rss_sources", "rss_articles", "rss_fetch_logs", "weather_data", "project_todo"};
+        Map<String, Integer> before = new HashMap<>();
+        for (String table : tables) {
+            before.put(table, jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class));
+        }
 
         String[][] writes = {
                 {"PUT", "/news/batch-recommend-score?newsIds=" + news + "&score=9", null},
@@ -285,10 +295,17 @@ class AccessControlIT extends IntegrationTest {
             mvc.perform(as(aliceToken, request)).andExpect(status().isForbidden());
         }
 
-        assertThat(jdbc.queryForObject("SELECT recommend_score FROM news WHERE news_id = ?", BigDecimal.class, news))
-                .isEqualByComparingTo("1");
-        assertThat(jdbc.queryForMap("SELECT name, is_active FROM rss_sources WHERE source_id = ?", source))
-                .containsEntry("name", "s").containsEntry("is_active", true);
+        for (String table : tables) {
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table)
+                    .isEqualTo(before.get(table));
+        }
+        // 软删除目前只更新 update_time
+        assertThat(jdbc.queryForMap("SELECT recommend_score, update_time FROM news WHERE news_id = ?", news))
+                .containsEntry("recommend_score", new BigDecimal("1.000"))
+                .containsEntry("update_time", Timestamp.valueOf("2026-01-01 00:00:00"));
+        assertThat(jdbc.queryForMap("SELECT name, is_active, last_fetch_time, error_count FROM rss_sources WHERE source_id = ?", source))
+                .containsEntry("name", "s").containsEntry("is_active", true)
+                .containsEntry("last_fetch_time", null).containsEntry("error_count", 0);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_sources WHERE name = 'evil'", Integer.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT title FROM rss_articles WHERE article_id = ?", String.class, article))
                 .isEqualTo("a");
@@ -337,6 +354,7 @@ class AccessControlIT extends IntegrationTest {
                 {"id":%d,"title":"t","status":"finished"}""".formatted(todo))).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT status FROM project_todo WHERE id = ?", String.class, todo))
                 .isEqualTo("finished");
+
     }
 
     @Test
