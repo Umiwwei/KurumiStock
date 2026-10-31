@@ -63,6 +63,11 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 续写请求不再向模型提供工具；续写指令只用于构造下一次模型输入，不写进会话记忆；续写段开头与已生成文本结尾的重叠会被去掉；
 工具调用（或参数）被截断时一律丢弃，不会执行半截调用。未知 `finish_reason` 或空流以 SSE `error` `model_error` 结束，
 不会默认成 `answered`；一次逻辑任务仍然只有一个 `done`（或 `error`）终结事件。
+**工具结果压缩（M1-C）**：`AGENT_TOOL_RESULT_MAX_CHARS` 默认不设（不限制，保持 P1 行为），配置下限 512（低于则启动失败）。
+配置后，单次工具结果超过上限时按字段做有界投影：对象键全保留、列表只留前若干条并记录省略条数、过长文本截短；
+输出仍是合法 JSON，并带 `_compacted` 元数据（`originalChars`、`limitChars`、`omittedItems`、`shortenedTextFields`、`hint` 等）。`tool_call`/`tool_result` 配对和 SSE 事件不变；
+`hint` 让模型用更精确的参数重新调用工具（工具都是只读的，重新查询相当于 resource pointer）。压缩是确定性的，
+不额外调用模型、不产生额外费用；压缩后的内容按正常 input token 计费，压缩前后大小记在追踪的 tool span metadata 里。
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
@@ -74,7 +79,8 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 ### 会话记忆
 
 只存用户说的话和助手的最终回答；工具结果（持仓、余额、行情）不存，下一轮重新查。会话按「JWT 里的 userId + conversationId」
-存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），每轮最多带 16000 字的历史，闲置 2 小时丢弃，
+存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），
+每次构造模型输入时历史最多约 16000 字（字符预算只裁剪更早的轮次，最近一轮的长回答不会因超出预算被整段丢掉），闲置 2 小时丢弃，
 每个用户最多 20 个会话，服务重启后清空。
 
 ### 提示词
@@ -100,7 +106,8 @@ app/
   auth.py           校验 Java 签发的 JWT；用户身份只从这里来
   contract/         gen.py 从 docs/api/agent-internal-v1.yaml 生成 generated.py（响应模型、工具参数模型、接口表）
   kurumi/client.py  内部接口的类型化客户端：服务令牌 + 转发用户 JWT，读接口 5xx 重试一次，错误转成错误码
-  tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java
+  tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java；
+                    compact.py 是工具结果的结构化压缩（M1-C，有界投影）
   model.py          模型客户端（OpenAI 兼容的流式接口）
   graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限与纯文本续写
   chat.py           装配提示词、会话记忆和状态图，产出 SSE 事件

@@ -455,3 +455,95 @@ def test_continuation_dedup_helpers():
     assert _strip_repeated_prefix("一二三四五六七八", "一二三四五六七八九十") == "九十"
     # 重叠太短更像正常衔接，不删
     assert _strip_repeated_prefix("一二三四五六七八", "八九十") == "八九十"
+
+
+# ---- M1-C：工具结果结构化压缩 ----
+
+
+def _big_positions(count=200):
+    return {"items": [{"stockNumber": f"{i:06d}", "stockName": f"股票{i}", "quantity": 1,
+                       "costPrice": 10, "costValue": 10, "lastPrice": 10, "marketValue": 10,
+                       "priceTime": None, "unrealizedPnl": 0, "unrealizedPnlPct": 0} for i in range(count)]}
+
+
+async def test_large_tool_result_is_compacted_before_the_model():
+    async with httpx.AsyncClient(
+            base_url="http://kurumi.test",
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_big_positions()))) as http:
+        model = FakeModel(reply("", ("get_positions", {})), reply("共 200 只"))
+        service = ChatService(model, ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN)), ConversationStore(),
+                              Prompt("system", 7, "系统提示"), NoopTracer(),
+                              limits=TurnLimits(tool_result_max_chars=1500))
+        events = await collect(service)
+    tool_message = model.calls[1][0][-1]
+    content = tool_message["content"]
+    assert len(content) <= 1500
+    parsed = json.loads(content)
+    assert parsed["_compacted"]["omittedItems"]["items"] > 0
+    # tool_call / tool_result 仍然配对，SSE 事件顺序不变
+    assert (tool_message["role"], tool_message["tool_call_id"]) == ("tool", "call_0")
+    assert events[-1]["answer"] == "共 200 只"
+    assert [e["type"] for e in events] == ["meta", "tool_call", "tool_result", "delta", "done"]
+
+
+class _ToolMetaSpan:
+    def __init__(self, records, name):
+        self._records, self._name = records, name
+
+    def child(self, name, kind, **_):
+        return _ToolMetaSpan(self._records, name)
+
+    def end(self, **fields):
+        if "metadata" in fields:
+            self._records.append((self._name, fields["metadata"]))
+
+
+class ToolMetaRecorder:
+    def __init__(self):
+        self.records = []
+
+    def turn(self, **_):
+        return _ToolMetaSpan(self.records, "turn")
+
+
+async def test_compaction_reports_original_and_kept_sizes_to_tracing():
+    recorder = ToolMetaRecorder()
+    async with httpx.AsyncClient(
+            base_url="http://kurumi.test",
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_big_positions()))) as http:
+        service = ChatService(FakeModel(reply("", ("get_positions", {})), reply("答")),
+                              ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN)), ConversationStore(),
+                              Prompt("system", 7, "系统提示"), recorder,
+                              limits=TurnLimits(tool_result_max_chars=1500))
+        await collect(service)
+    meta = [fields for name, fields in recorder.records if name == "get_positions"]
+    assert meta and meta[0]["originalChars"] > meta[0]["resultChars"]
+
+
+async def test_twenty_tool_calls_with_compaction():
+    # M1 验收：20 次工具调用 + 压缩同时生效，每次结果 ≤ 上限且 tool_call/tool_result 配对
+    async with httpx.AsyncClient(
+            base_url="http://kurumi.test",
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=_big_positions()))) as http:
+        model = FakeModel(reply("", *[("get_positions", {})] * 20), reply("够了"))
+        service = ChatService(model, ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN)), ConversationStore(),
+                              Prompt("system", 7, "系统提示"), NoopTracer(),
+                              limits=TurnLimits(max_tool_calls=20, tool_result_max_chars=2000))
+        events = await collect(service)
+    done = events[-1]
+    assert done["stop"] == "answered" and done["answer"] == "够了"
+    assert sum(e["type"] == "tool_call" for e in events) == 20
+    assert sum(e["type"] == "tool_result" for e in events) == 20
+    assert len(done["toolCalls"]) == 20
+    # 每个工具结果都压缩到上限内，tool_call_id 一一对应（配对不变）
+    tool_messages = [m for m in model.calls[-1][0] if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in tool_messages] == [f"call_{i}" for i in range(20)]
+    for message in tool_messages:
+        assert len(message["content"]) <= 2000
+        assert json.loads(message["content"])["_compacted"]["originalChars"] > 2000
+    assert model.calls[-1][1] is None
+
+
+def test_tool_result_limit_has_a_validated_minimum():
+    with pytest.raises(ValueError):
+        TurnLimits(tool_result_max_chars=500)

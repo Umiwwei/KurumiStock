@@ -72,7 +72,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                                                           if s.task_max_output_tokens is not None
                                                           else s.model_max_tokens),
                                   max_total_tokens=s.task_max_tokens,
-                                  wall_clock_s=s.task_wall_clock_s),
+                                  wall_clock_s=s.task_wall_clock_s,
+                                  tool_result_max_chars=s.tool_result_max_chars),
                 budget=app.state.budget,
             )
             try:
