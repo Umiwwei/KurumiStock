@@ -30,9 +30,27 @@
 |---|---|---|---|
 | P0 底座 | 删前端模型调用；JWT + bcrypt；Spring Boot 4.1；PostgreSQL + Flyway；Mapper 集成测试；Langfuse；评测框架与冷启动用例 | 评测框架在 CI 跑通；认证改造上线 | ✅ 完成（[#5](https://github.com/Umiwwei/KurumiStock/pull/5)） |
 | P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 功能完成（[#13](https://github.com/Umiwwei/KurumiStock/pull/13)、[#15](https://github.com/Umiwwei/KurumiStock/pull/15)、[#21](https://github.com/Umiwwei/KurumiStock/pull/21)、[#22](https://github.com/Umiwwei/KurumiStock/pull/22)、[#23](https://github.com/Umiwwei/KurumiStock/pull/23) 和全站月度预算）。退出条件：冒烟用例里能在只读 Agent 上运行的 12 条（含 7 条红队）在真实服务上全部 3/3 通过，3 条写操作用例到 P4 才能运行；CI 门禁已写进 `ci.yml`，但要等 GitHub Actions 恢复、并配置 Actions secret `DEEPSEEK_API_KEY` 后才真正生效，在此之前按 AGENTS.md 在本地跑 |
+| P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话并发被拒绝；M3 验收：MVP 目标全部满足，事件契约有协议测试；Full 待 D2/D3 决策 | M0 进行中（仅评测/故障底座；运行时未实现。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md)） |
 | P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | |
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | |
+
+## 长程任务（MVP，进行中）
+
+目标是让长任务（多步分析、长报告）不再依赖单个 HTTP 连接：断线后能在进程存活期内重连、能取消，
+同时把成本和并发控制在可验证的范围内。**目前运行时还没有实现，M0 先建评测与故障底座。**
+范围、阶段和待决策项见[长程任务实现计划](long-horizon-plan.md)，边界决策见
+[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md)。
+
+- **MVP 不落库、不引入 checkpointer、不改表结构**：任务状态在进程内存里；重启后运行中的任务标为
+  `interrupted`（明确失败），不自动恢复。
+- **身份不持久化**：任务期间只在内存里持有本次请求的 JWT；Full 阶段若要跨重启恢复，由 Java 签发
+  绑定 user/task/只读/期限的任务级受限令牌，绝不持久化登录 JWT。
+- **取消只承诺本地停止**：取消协程、关闭上游流、不再发起新调用；上游已开始的模型调用是否计费不保证。
+- **预算复用**现有 `MonthlyBudget`（`agent/app/budget.py`），只增加任务级预算和 per-call 准入，不新建月度预算。
+- **先有评测与故障底座（M0）**：`evals` 增加 `longrun` suite、任务状态/恢复次数/事件一致性/失败用量断言；
+  runner 支持超时和分 suite 门禁；`eval_adapter` 改成真正的流式读取，支持断开、会话级重连、取消；
+  故障场景用 FakeModel + 真实 PostgreSQL，不断言模型质量，只断言运行时行为。质量用例与故障用例分开报告。
 
 ## 写操作的保护（P4）
 

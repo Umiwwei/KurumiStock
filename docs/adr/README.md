@@ -16,5 +16,6 @@
 | [0010](0010-incremental-bars-in-tick-write.md) | K 线在写入逐笔的同一事务里增量聚合 | 已接受 |
 | [0011](0011-market-readers-on-new-tables.md) | 行情读取方切到新表，删掉旧表回退和行情写接口 | 已接受 |
 | [0012](0012-live-asset-valuation-and-linked-limit-orders.md) | 持仓市值读取时实时计算，限价单的订单和成交记录随挂单同步 | 已接受 |
+| [0013](0013-long-horizon-mvp-in-process-tasks.md) | 长程任务先做进程内 MVP：不落库、不跨重启恢复 | 已接受（仅 MVP 范围） |
 
 新增时复制 [template.md](template.md)，编号顺延。
