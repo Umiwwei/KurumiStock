@@ -118,13 +118,13 @@ evals/
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
-  retrieval/        检索评测标注集（P2 RAG），见下文「检索评测标注集」
+  retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR，
+                    queries.yaml 是标注集，见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查
   db.py             每次运行从模板库复制一个独立的库
   checks.py         确定性断言
   runner.py         运行、pass^k 汇总、门禁
-  retrieval.py      帮助文档切块、标注集加载与检查、Recall@k / MRR
 tests/              评测框架和 Agent 服务的测试（test_app_* 是服务的）
 ```
 

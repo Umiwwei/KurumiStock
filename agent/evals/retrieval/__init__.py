@@ -15,8 +15,9 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-EVALS_DIR = Path(__file__).resolve().parent
-QUERIES_FILE = EVALS_DIR / "retrieval" / "queries.yaml"
+RETRIEVAL_DIR = Path(__file__).resolve().parent
+EVALS_DIR = RETRIEVAL_DIR.parent
+QUERIES_FILE = RETRIEVAL_DIR / "queries.yaml"
 HELP_DIR = EVALS_DIR.parents[1] / "docs" / "help"
 
 SECTION_RE = re.compile(r"^<!-- section: ([a-z0-9]+(?:-[a-z0-9]+)*) -->$", re.M)
