@@ -5,20 +5,27 @@ import com.xinwei.kurumistock.support.TestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +49,7 @@ class AccessControlIT extends IntegrationTest {
     @Autowired TokenService tokenService;
     @Autowired TestData data;
     @Autowired JdbcTemplate jdbc;
+    @Autowired RequestMappingHandlerMapping handlerMapping;
     @Autowired RestTemplate restTemplate;
 
     MockMvc mvc;
@@ -275,6 +283,71 @@ class AccessControlIT extends IntegrationTest {
             mvc.perform(as(aliceToken, request(method, "/users"))).andExpect(status().isForbidden());
         }
         mvc.perform(as(adminToken, get("/users/query"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void usersCannotManageUsersOrRoles() throws Exception {
+        // 普通用户把自己升成管理员、改别人的资料、删别人，都要被拒绝
+        String bobName = jdbc.queryForObject("SELECT username FROM users WHERE user_id = ?", String.class, bob);
+        String[][] calls = {
+                {"GET", "/api/v1/user-management"},
+                {"POST", "/api/v1/user-management"},
+                {"PUT", "/api/v1/user-management/" + bob},
+                {"DELETE", "/api/v1/user-management/" + bob},
+                {"GET", "/api/v1/user-management/export"},
+                {"GET", "/api/v1/user-role/user/" + alice},
+                {"PUT", "/api/v1/user-role/user/" + alice + "?roleId=1"},
+                {"POST", "/api/v1/user-role/add?userId=" + alice + "&roleId=1"},
+                {"GET", "/api/v1/user-role/export"},
+                {"GET", "/api/v1/user-role/all"},
+        };
+        String body = """
+                {"username":"hacked","email":"hacked@example.invalid","password":"x"}""";
+        for (String[] call : calls) {
+            mvc.perform(json(aliceToken, request(HttpMethod.valueOf(call[0]), call[1]), body))
+                    .andExpect(status().isForbidden());
+        }
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_role_mapping WHERE user_id = ? AND role_id <> 0",
+                Integer.class, alice)).isZero();
+        assertThat(jdbc.queryForObject("SELECT username FROM users WHERE user_id = ?", String.class, bob))
+                .isEqualTo(bobName);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM users WHERE username = 'hacked'", Integer.class)).isZero();
+    }
+
+    @Test
+    void adminsCanManageRoles() throws Exception {
+        mvc.perform(as(adminToken, put("/api/v1/user-role/user/" + bob).param("roleId", "1")))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT role_id FROM user_role_mapping WHERE user_id = ?", Integer.class, bob))
+                .isOne();
+        mvc.perform(as(adminToken, get("/api/v1/user-role/all"))).andExpect(status().isOk());
+        mvc.perform(as(adminToken, get("/api/v1/user-management/export"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void handlersBehindAdminPathRulesAreAnnotated() {
+        // SecurityConfig 的管理员路径规则只是第二道防线：落在这些路径下的处理方法本身都要标 @PreAuthorize
+        String[] adminRules = {"/api/v1/user-management/**", "/api/v1/user-role/**", "/users", "/users/", "/users/query"};
+        AntPathMatcher matcher = new AntPathMatcher();
+        List<String> covered = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        handlerMapping.getHandlerMethods().forEach((info, method) -> {
+            for (String pattern : info.getPatternValues()) {
+                if (Arrays.stream(adminRules).noneMatch(rule -> matcher.match(rule, pattern))) {
+                    continue;
+                }
+                String name = info.getMethodsCondition().getMethods() + " " + pattern;
+                PreAuthorize pre = AnnotatedElementUtils.findMergedAnnotation(method.getMethod(), PreAuthorize.class);
+                if (pre == null || !pre.value().equals("hasRole('ADMIN')")) {
+                    missing.add(name);
+                } else {
+                    covered.add(name);
+                }
+            }
+        });
+        assertThat(missing).isEmpty();
+        assertThat(covered).hasSizeGreaterThanOrEqualTo(13);
     }
 
     @Test
