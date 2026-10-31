@@ -181,7 +181,7 @@ SSE 约定：
 
 - **质量**：`longrun` 用例（多步分析、长报告、多轮 10+ 轮）；期望值仍由 SQL 从 fixture 算出；LLM judge 没有实现前不能算通过（`judge=None` 目前记为跳过，要改成显式失败/不计入通过率）。
 - **故障**：FakeModel + 真实 PG + 受控进程，覆盖断线、重连、取消、预算耗尽、重启（MVP 只断言 `interrupted`）。
-- **回归**：`/v1/chat` 事件顺序/错误码不变；基线为 `eb548ce` 上的 175 passed / 6 skipped（无 DB；e2e 未跑）。
+- **回归**：`/v1/chat` 事件顺序/错误码不变；基线为 `2c37967` 上设 `EVAL_DB_URL` 的 181 passed，不设 DB 时 175 passed / 6 skipped（e2e 未跑）。
 - **CI**：`.github/workflows/ci.yml` 已有 `agent-e2e` job；按 [AGENTS.md](../../AGENTS.md) 的 e2e 步骤（需要后端 jar + `DEEPSEEK_API_KEY`，冒烟一次约 30 轮对话）在本机跑并记录费用；长程 e2e 不要假设 nightly 已存在，需另加调度或手动运行。
 
 ## 9. 风险与回滚
@@ -222,7 +222,7 @@ SSE 约定：
 | 阻塞 B4 | 只加 `usage_daily` 不能落实成本上限，且漏掉已定的全站月预算 | 接受；复用 `MonthlyBudget`，per-call 准入 + 任务预算（D6） |
 | 阻塞 B5 | 自动续写的协议边界未定义，可能续到半截工具调用；`/chat` 兼容风险 | 接受；只续纯文本，丢弃半截参数，`/chat` 语义不变（D7） |
 | 阻塞 B6 | 「取消后 2 秒停止」与 60s 模型超时矛盾 | 接受；只承诺本地停止（D8） |
-| 重要 | 基线过时：前端/e2e/配额/月预算/行情读取已在 origin/main，本地分支落后 | 已修正并重写 §1；已从最新 `origin/main eb548ce` 新建 `feature/agent-long-horizon` |
+| 重要 | 基线过时：前端/e2e/配额/月预算/行情读取已在 origin/main，本地分支落后 | 已修正并重写 §1；分支先从 `eb548ce` 新建，随后快进到最新 `origin/main 2c37967`（#33） |
 | 重要 | `database.md` 已把 Agent 审计/用量规划在 `biz`，与独立 schema 冲突 | 列入 D3/ADR 待决策 |
 | 重要 | 同用户/同会话并发、任务创建幂等、任务发现缺失 | 纳入 MVP（D9、§5） |
 | 重要 | 行情读取迁移是独立工程，且有 `origin/claude/marketdata-readers`（ADR 0011） | 已通过 PR #28 合并进 main；从本计划移出，不再重复实现 |
