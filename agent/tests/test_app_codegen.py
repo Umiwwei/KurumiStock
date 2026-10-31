@@ -53,3 +53,9 @@ def test_generator_rejects_unsupported_contracts_with_a_readable_error(tmp_path)
     empty = _spec(components={"schemas": {"X": {"type": "object"}}})
     with pytest.raises(ValueError, match="空对象"):
         gen.generate(_contract(tmp_path, empty))
+
+
+def test_response_field_constraints_are_kept(tmp_path):
+    spec = _spec(components={"schemas": {"X": {"type": "object", "properties": {
+        "a": {"type": "string", "maxLength": 3, "description": "说明"}}}}})
+    assert "a: str = Field(max_length=3, description='说明')" in gen.generate(_contract(tmp_path, spec))

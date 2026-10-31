@@ -112,14 +112,14 @@ def _model(name: str, schema: dict[str, Any]) -> list[str]:
         raise ValueError(f"{name} 没有字段，生成器不支持空对象")
     for field, prop in sorted(schema.get("properties", {}).items()):
         py, nullable = _type(prop)
-        args = _field_args({"description": prop.get("description")} if prop.get("description") else {})
-        name = _check_name(field)
+        args = _field_args(prop)
+        attr = _check_name(field)
         if nullable or (schema.get("required") is not None and field not in required):
             # 可以为 null，或者契约写明了 required 而这个字段不在其中
-            lines.append(f"    {name}: {py} | None = Field({', '.join(['default=None', *args])})")
+            lines.append(f"    {attr}: {py} | None = Field({', '.join(['default=None', *args])})")
         else:
             # 契约没写 required 时（springdoc 的默认），非 null 字段按必有处理：Java 序列化时总是输出所有字段
-            lines.append(f"    {name}: {py} = Field({', '.join(args)})")
+            lines.append(f"    {attr}: {py} = Field({', '.join(args)})")
     return lines
 
 
