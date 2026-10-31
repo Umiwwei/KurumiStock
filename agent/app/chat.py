@@ -14,36 +14,30 @@
 error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、
 budget_daily_exhausted / budget_monthly_exhausted（全站额度用尽，见 app/budget.py）、
 task_budget_exhausted / task_timeout（配置了任务级 token/墙钟预算且用尽，M2 任务接口用）、internal。
+M2 后台任务被取消时还会以 error(cancelled) 结束；/v1/chat 不配置取消检查，不会出现这个码。
 
 模型因 finish_reason=length 被截断、且任务输出预算还有剩余时，会在状态图里自动续写同一回答
 （见 app/graph/turn.py）；对前端仍然只有一个 done/error 终结事件，delta 依次拼接就是完整回答。
+
+执行核心在 app/runner.py 的 TurnRunner（M2 起 /v1/chat 与后台任务共用）。ChatService 只做依赖装配和
+同步接口，/v1/chat 的可观察行为（事件类型/顺序/字段、错误码、限额、追踪、计费）与抽出前一致。
 """
 
 from __future__ import annotations
 
-import logging
-import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
 from .auth import CurrentUser
-from .budget import BudgetExhausted
-from .graph.turn import TaskLimitExceeded, TurnContext, TurnLimits, TurnState, build_graph, recursion_limit
+from .graph.turn import TurnLimits
 from .memory import ConversationStore
-from .model import ChatModel, ModelError, ModelUsage
+from .model import ChatModel
 from .prompts import Prompt
-from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
-from .tools.registry import ToolExecutor, tool_specs
+from .quota import DailyTokenBudget
+from .runner import TurnRunner
+from .tools.registry import ToolExecutor
 from .tracing import Tracer
-
-log = logging.getLogger(__name__)
-
-# 错误码。前端按这些码显示文案（frontend 的资源文件），不让模型自己生成错误提示
-MODEL_ERROR = "model_error"
-# 每轮带上的会话历史最多这么多字。模型上下文远大于此，限制它是为了控制每轮的 token 消耗
-HISTORY_MAX_CHARS = 16_000
-INTERNAL = "internal"
 
 
 @dataclass
@@ -57,67 +51,22 @@ class ChatService:
     budget: DailyTokenBudget | None = None
 
     def __post_init__(self) -> None:
-        self._graph = build_graph()
-        self._specs = tool_specs()
+        self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
+                                  prompt=self.prompt, tracer=self.tracer, limits=self.limits,
+                                  budget=self.budget)
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:
-        cid = conversation_id or self.memory.new_id()
-        yield {"type": "meta", "conversationId": cid, "prompt": self.prompt.ref}
-        span = self.tracer.turn(user_id=user.user_id, conversation_id=cid, prompt_ref=self.prompt.ref, input=text)
-        # 追踪记录在 finally 里结束：出错、客户端中途断开（GeneratorExit）时也不会留下没结束的记录
-        outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
-        meter = ModelUsage()
+        # 执行核心在 TurnRunner。依赖字段在构造后仍可替换（测试换 tracer/tools/budget，main.py 按关键字
+        # 构造），所以每次执行前把最新对象同步给 runner，两边始终指向同一批对象。
+        runner = self._runner
+        runner.model, runner.tools, runner.memory = self.model, self.tools, self.memory
+        runner.prompt, runner.tracer = self.prompt, self.tracer
+        runner.limits, runner.budget = self.limits, self.budget
+        stream = runner.run(user, text, conversation_id)
         try:
-            history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
-            messages = [{"role": "system", "content": self.prompt.text},
-                        *({"role": m.role, "content": m.content} for m in history),
-                        {"role": "user", "content": text}]
-            deadline = (time.monotonic() + self.limits.wall_clock_s
-                        if self.limits.wall_clock_s is not None else None)
-            ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
-                              deadline=deadline)
-            final: TurnState = {}
-            async for mode, chunk in self._graph.astream(
-                {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
-                config={"recursion_limit": recursion_limit(self.limits)},
-            ):
-                if mode == "custom":
-                    yield chunk
-                else:
-                    final = chunk
-            answer = final.get("answer", "")
-            usage = final.get("usage") or ModelUsage()
-            if answer:
-                self.memory.append_turn(user.user_id, cid, text, answer)
-            outcome = {"output": answer}
-            done = {
-                "type": "done",
-                "answer": answer,
-                "stop": final.get("stop", "answered"),
-                "usage": {"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens,
-                          "cachedTokens": usage.cached_tokens},
-                "toolCalls": final.get("tool_calls", []),
-            }
-        except TaskLimitExceeded as e:
-            outcome = {"level": "WARNING", "status_message": e.code}
-            done = {"type": "error", "code": e.code}
-        except BudgetExhausted as e:
-            outcome = {"level": "WARNING", "status_message": e.code}
-            done = {"type": "error", "code": e.code}
-        except ModelUnavailable:
-            outcome = {"level": "WARNING", "status_message": AGENT_UNAVAILABLE}
-            done = {"type": "error", "code": AGENT_UNAVAILABLE}
-        except ModelError as e:
-            log.warning("模型调用失败: %s", e)
-            outcome = {"level": "ERROR", "status_message": MODEL_ERROR}
-            done = {"type": "error", "code": MODEL_ERROR}
-        except Exception:
-            log.exception("对话处理失败")
-            outcome = {"level": "ERROR", "status_message": INTERNAL}
-            done = {"type": "error", "code": INTERNAL}
+            async for event in stream:
+                yield event
         finally:
-            span.end(**outcome)
-            # 出错的轮次也要记账：失败前的模型调用已经消耗了 token
-            if self.budget is not None:
-                self.budget.charge(user.user_id, meter.total)
-        yield done
+            # 客户端中途断开（GeneratorExit）时必须立即关闭内层生成器，让 runner 的 finally（span.end、
+            # budget.charge）在本次 aclose 里执行完；否则要等事件循环回收异步生成器，断线收尾会延后。
+            await stream.aclose()
