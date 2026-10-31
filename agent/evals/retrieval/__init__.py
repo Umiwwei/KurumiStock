@@ -53,7 +53,8 @@ def load_chunks(help_dir: Path = HELP_DIR) -> dict[str, Chunk]:
     for f in sorted(help_dir.glob("*.md")):
         if f.name == "README.md":
             continue
-        text = f.read_text(encoding="utf-8")
+        # Windows 上 autocrlf 检出的是 CRLF，$ 不匹配 \r 前的位置
+        text = f.read_text(encoding="utf-8").replace("\r\n", "\n")
         title_match = re.search(r"^# (.+)$", text, re.M)
         if not title_match:
             raise ValueError(f"{f.name} 缺少 # 标题")
