@@ -5,9 +5,7 @@
         <p class="kc-error-card__desc">
           你访问的地址不存在，可能已经被移动或删除。
         </p>
-        <router-link to="/"
-          ><el-button type="primary">返回首页</el-button></router-link
-        >
+        <el-button type="primary" @click="router.push('/')">返回首页</el-button>
       </template>
     </el-result>
   </el-card>
@@ -15,6 +13,12 @@
 
 <script lang="ts">
 export default { name: "error-404" };
+</script>
+
+<script setup lang="ts">
+import { useRouter } from "vue-router";
+
+const router = useRouter();
 </script>
 
 <style scoped>
