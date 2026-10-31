@@ -3,18 +3,30 @@ import { defineStore } from "pinia";
 import ApiService from "@/core/services/ApiService";
 import JwtService from "@/core/services/JwtService";
 
+/** 登录、注册、校验令牌接口返回的当前用户（后端 LoginResponse） */
 export interface User {
   name: string;
   surname: string;
   email: string;
-  password: string;
   api_token: string;
   user_id: number;
+  admin?: boolean;
+}
+
+export interface LoginCredentials {
+  email: string;
+  password: string;
+}
+
+export interface RegisterPayload {
+  username: string;
+  email: string;
+  password: string;
 }
 
 export const useAuthStore = defineStore("auth", () => {
   const errors = ref({});
-  const user = ref<User>(loadUser() || {} as User);
+  const user = ref<User>(loadUser() || ({} as User));
   const isAuthenticated = ref(!!JwtService.getToken());
 
   function setAuth(authUser: User) {
@@ -30,7 +42,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   function saveUser(user: object) {
-    localStorage.setItem("user", JSON.stringify(user))
+    localStorage.setItem("user", JSON.stringify(user));
   }
 
   function loadUser(): User {
@@ -45,7 +57,7 @@ export const useAuthStore = defineStore("auth", () => {
     JwtService.destroyToken();
   }
 
-  function login(credentials: User) {
+  function login(credentials: LoginCredentials) {
     return ApiService.post("/login", credentials)
       .then(({ data }) => {
         setAuth(data);
@@ -59,23 +71,13 @@ export const useAuthStore = defineStore("auth", () => {
     purgeAuth();
   }
 
-  function register(credentials: User) {
+  function register(credentials: RegisterPayload) {
     return ApiService.post("/register", credentials)
       .then(({ data }) => {
         setAuth(data);
       })
       .catch(({ response }) => {
         setError({ register: response?.data?.message || "注册失败" });
-      });
-  }
-
-  function forgotPassword(email: string) {
-    return ApiService.post("forgot_password", email)
-      .then(() => {
-        setError({});
-      })
-      .catch(({ response }) => {
-        setError(response.data.errors);
       });
   }
 
@@ -103,7 +105,6 @@ export const useAuthStore = defineStore("auth", () => {
     login,
     logout,
     register,
-    forgotPassword,
     verifyAuth,
   };
 });
