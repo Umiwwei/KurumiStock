@@ -211,6 +211,8 @@ def read_databento(path: Path, ts_field: str, skipped: Skipped) -> Iterator[Tick
         for row in reader:
             line_no = reader.line_num
             try:
+                if any(row[k] is None for k in required):
+                    raise ConvertError(f"列数不足，应有 {len(reader.fieldnames)} 列")
                 price = databento_price(row["price"])
                 size_value = Decimal(row["size"])
                 if price is None or size_value <= 0:

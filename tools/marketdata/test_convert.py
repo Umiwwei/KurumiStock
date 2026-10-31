@@ -190,6 +190,14 @@ class ConvertTest(unittest.TestCase):
         one = convert.describe([["2026-10-27T13:30:00Z", "AAA", "1", "1", "1", ""]])
         self.assertEqual(one.p99_per_second, 1)
 
+    def test_databento_short_row_reports_line(self):
+        src = self.write("trades.csv",
+                         "ts_recv,ts_event,publisher_id,side,price,size,sequence,symbol\n"
+                         "2025-10-27T13:30:00Z,2025-10-27T13:30:00Z,2,N,1.5\n")
+        code, _, err = self.run_cli("databento-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("trades.csv:2: 列数不足", err)
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
