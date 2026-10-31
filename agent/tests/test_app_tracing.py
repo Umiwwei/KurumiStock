@@ -35,6 +35,40 @@ def test_every_observation_carries_prompt_ref():
     assert client.log[1]["as_type"] == "generation" and client.log[1]["ended"]
 
 
+def test_native_user_and_session_fields_on_real_sdk_observations():
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    client = Langfuse(public_key="pk-test-native-fields", secret_key="sk-test", tracer_provider=TracerProvider(),
+                      span_exporter=exporter)
+    try:
+        tracer = LangfuseTracer(client)
+        alice = tracer.turn(user_id=1, conversation_id="alice-chat", prompt_ref="system@1", input="hi")
+        bob = tracer.turn(user_id=2, conversation_id="bob-chat", prompt_ref="system@1", input="hi")
+        alice.child("alice-model", "generation").end()
+        bob.child("bob-tool", "tool").end()
+        alice.end()
+        bob.end()
+        client.flush()
+        spans = exporter.get_finished_spans()
+        assert len(spans) == 4
+        for span in spans:
+            attrs = span.attributes
+            assert attrs["user.id"] in ("1", "2")
+            expected_session = "alice-chat" if attrs["user.id"] == "1" else "bob-chat"
+            assert attrs["session.id"] == expected_session
+            assert not any(key.endswith((".user_id", ".conversation_id")) for key in attrs)
+        # 创建 observation 后上下文已退出，其他请求不会继承上一个用户的字段。
+        client.start_observation(name="unrelated").end()
+        client.flush()
+        attrs = exporter.get_finished_spans()[-1].attributes
+        assert "user.id" not in attrs and "session.id" not in attrs
+    finally:
+        client.shutdown()
+
+
 def test_tracing_failures_do_not_break_the_turn():
     class Broken:
         def start_observation(self, **_):

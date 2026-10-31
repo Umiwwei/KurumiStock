@@ -59,7 +59,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 ### 链路追踪
 
 配了 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 才启用（部署见 `deploy/langfuse/`）。每轮对话一个 trace，
-模型调用记为 generation，工具调用记为 tool，都带「名称@版本」。工具结果不写进追踪。
+模型调用记为 generation，工具调用记为 tool，都带「名称@版本」。用户和会话分别写入 Langfuse 原生的 `user_id` / `session_id` 字段，不放在 metadata 中。每个 observation 都带这两个字段，方便按用户统计用量和按会话筛选。工具结果不写进追踪。
 
 环境变量见 [docs/development.md](../docs/development.md#agent-服务)。
 
