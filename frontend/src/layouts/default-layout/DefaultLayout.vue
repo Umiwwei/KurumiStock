@@ -32,14 +32,6 @@
   </div>
   <!-- end:: Body -->
   <KTScrollTop />
-  <KTMessengerDrawer />
-  <KTActivityDrawer />
-  <KTCreateApp />
-  <KTInviteFriendsModal />
-  <KTUpgradePlanModal />
-
-  <KTToolbarButtons />
-  <KTHelpDrawer />
 </template>
 
 <script lang="ts">
@@ -55,13 +47,6 @@ import KTAside from "@/layouts/default-layout/components/aside/Aside.vue";
 import KTHeader from "@/layouts/default-layout/components/header/Header.vue";
 import KTFooter from "@/layouts/default-layout/components/footer/Footer.vue";
 import KTScrollTop from "@/layouts/default-layout/components/extras/ScrollTop.vue";
-import KTActivityDrawer from "@/layouts/default-layout/components/drawers/ActivityDrawer.vue";
-import KTCreateApp from "@/components/modals/wizards/CreateAppModal.vue";
-import KTInviteFriendsModal from "@/components/modals/general/InviteFriendsModal.vue";
-import KTUpgradePlanModal from "@/components/modals/general/UpgradePlanModal.vue";
-import KTToolbarButtons from "@/layouts/default-layout/components/extras/ToolbarButtons.vue";
-import KTHelpDrawer from "@/layouts/default-layout/components/extras/HelpDrawer.vue";
-import KTMessengerDrawer from "@/layouts/default-layout/components/extras/MessengerDrawer.vue";
 import { reinitializeComponents } from "@/core/plugins/keenthemes";
 import {
   asideEnabled,
@@ -82,13 +67,6 @@ export default defineComponent({
     KTHeader,
     KTFooter,
     KTScrollTop,
-    KTCreateApp,
-    KTInviteFriendsModal,
-    KTUpgradePlanModal,
-    KTActivityDrawer,
-    KTToolbarButtons,
-    KTHelpDrawer,
-    KTMessengerDrawer,
   },
   setup() {
     const route = useRoute();

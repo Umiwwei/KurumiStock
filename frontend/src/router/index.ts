@@ -219,42 +219,6 @@ const routes: Array<RouteRecordRaw> = [
           }
         ]
       },
-
-      // 认证与账户相关
-      {
-        path: "/account",
-        name: "account",
-        redirect: "/account/profile",
-        meta: { pageTitle: "账户", breadcrumbs: ["账户"] },
-        children: [
-          {
-            path: "profile",
-            name: "account-profile",
-            component: () => import("@/components/page-layouts/Profile.vue"),
-            meta: { pageTitle: "个人资料", breadcrumbs: ["账户", "资料"] },
-            children: [
-              {
-                path: "overview",
-                name: "profile-overview",
-                component: () => import("@/views/crafted/pages/profile/Overview.vue"),
-                meta: { pageTitle: "概览", breadcrumbs: ["账户", "资料", "概览"] },
-              },
-              {
-                path: "projects",
-                name: "profile-projects",
-                component: () => import("@/views/crafted/pages/profile/Projects.vue"),
-                meta: { pageTitle: "项目", breadcrumbs: ["账户", "资料", "项目"] },
-              },
-            ],
-          },
-          {
-            path: "settings",
-            name: "account-settings",
-            component: () => import("@/views/crafted/account/Settings.vue"),
-            meta: { pageTitle: "设置", breadcrumbs: ["账户", "设置"] },
-          },
-        ],
-      },
     ],
   },
 
