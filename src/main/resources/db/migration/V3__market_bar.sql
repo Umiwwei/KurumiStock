@@ -5,6 +5,7 @@
 -- ---------------------------------------------------------------- 1 分钟线
 -- open/close 取 (ts, seq) 最早/最晚的那笔；open_ts/open_seq/close_ts/close_seq 记下它们，
 -- 乱序到达的成交（比如两路数据源、或者回补）也能正确合并。
+-- CHECK 约束兜底：聚合写错（开盘收盘落在高低之外、量为 0）时整批写入失败，而不是悄悄存下错数据。
 CREATE TABLE market_bar_1m (
     symbol      VARCHAR(32)    NOT NULL,
     bucket      TIMESTAMPTZ    NOT NULL,          -- 这一分钟的开始（UTC）
@@ -20,6 +21,8 @@ CREATE TABLE market_bar_1m (
     close_ts    TIMESTAMPTZ    NOT NULL,
     close_seq   BIGINT         NOT NULL,
     update_time TIMESTAMPTZ    NOT NULL DEFAULT now(),
+    CHECK (low <= high AND open BETWEEN low AND high AND close BETWEEN low AND high),
+    CHECK (volume > 0 AND turnover > 0 AND trade_count > 0),
     PRIMARY KEY (symbol, bucket)
 );
 
@@ -39,6 +42,8 @@ CREATE TABLE market_bar_1d (
     close_ts    TIMESTAMPTZ    NOT NULL,
     close_seq   BIGINT         NOT NULL,
     update_time TIMESTAMPTZ    NOT NULL DEFAULT now(),
+    CHECK (low <= high AND open BETWEEN low AND high AND close BETWEEN low AND high),
+    CHECK (volume > 0 AND turnover > 0 AND trade_count > 0),
     PRIMARY KEY (symbol, trade_date)
 );
 
