@@ -14,7 +14,7 @@
     </el-button>
 
     <div class="kc-header__title">
-      <h1>{{ title }}</h1>
+      <h1 v-if="title">{{ title }}</h1>
       <el-breadcrumb v-if="breadcrumbs.length" separator="/">
         <el-breadcrumb-item :to="{ path: '/dashboard' }"
           >首页</el-breadcrumb-item
