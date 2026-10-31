@@ -52,8 +52,8 @@ SPRING_PROFILES_ACTIVE=eval SPRING_FLYWAY_ENABLED=false SERVER_PORT=$KURUMI_PORT
 pids+=($!)
 
 # Agent：评测时放宽配额，所有用例都用同一个 fixture 用户，不放宽会互相触发限流
-# 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用
-KURUMI_API_URL=http://localhost:$KURUMI_PORT AGENT_REQUESTS_PER_MINUTE=1000 AGENT_STATE_DIR="$LOG_DIR/state" \
+# 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用；全站预算也放宽，评测的花费由月度预算的总账另算
+KURUMI_API_URL=http://localhost:$KURUMI_PORT AGENT_REQUESTS_PER_MINUTE=1000 AGENT_STATE_DIR="$LOG_DIR/state" AGENT_MONTHLY_BUDGET_CNY=100000 \
 AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 \
   uv run uvicorn --factory app.main:create_app --port "$AGENT_PORT" > "$LOG_DIR/agent.log" 2>&1 &
 pids+=($!)
