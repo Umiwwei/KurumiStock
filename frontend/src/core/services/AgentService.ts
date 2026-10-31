@@ -109,6 +109,30 @@ const parseBlock = (
 };
 
 /**
+ * SSE 文本缓冲：只对新读到的分块做 `\r\n` 归一化（`\r` 可能被切在两个分块之间，
+ * 用 pendingCR 记住上一块末尾的 `\r`），避免每次读都对累计缓冲整体做 replace。
+ */
+const createSseBuffer = () => {
+  let text = "";
+  let pendingCR = false;
+  return {
+    get value(): string {
+      return text;
+    },
+    set value(next: string) {
+      text = next;
+    },
+    append(chunk: string): void {
+      if (!chunk) return;
+      let piece = pendingCR ? `\r${chunk}` : chunk;
+      pendingCR = piece.endsWith("\r");
+      if (pendingCR) piece = piece.slice(0, -1);
+      text += piece.replace(/\r\n/g, "\n");
+    },
+  };
+};
+
+/**
  * 发一条消息，按 SSE 事件回调。最后一定会调用 onDone 或 onError 之一（被 signal 取消时除外）。
  * EventSource 不支持 POST 和自定义请求头，所以用 fetch 读流。
  */
@@ -454,68 +478,75 @@ export async function streamTaskEvents(
   // snapshot 的回放边界：seq <= 它的事件已经包含在 snapshot 里，不再分发（重连去重）
   let snapshotSeq = -1;
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const buffer = createSseBuffer();
+
+  const handleBlock = (block: string): void => {
+    const parsed = parseBlock(block);
+    if (!parsed) return; // 心跳 `: ping` 注释行
+    if (parsed.event === "snapshot") {
+      const snapshot = parsed.data as AgentTaskSnapshot;
+      result.snapshot = snapshot;
+      snapshotSeq =
+        typeof snapshot.lastEventSeq === "number" ? snapshot.lastEventSeq : -1;
+      result.lastEventSeq = Math.max(result.lastEventSeq, snapshotSeq);
+      options.onSnapshot?.(snapshot);
+      return;
+    }
+    if (parsed.id !== null) {
+      result.lastEventSeq = Math.max(result.lastEventSeq, parsed.id);
+      // 重连去重：snapshot.partialAnswer 已包含这些回放事件渲染出的内容，重复分发会重复追加
+      if (snapshotSeq >= 0 && parsed.id <= snapshotSeq) return;
+    }
+    options.onEvent?.(parsed.event, parsed.data);
+    if (dispatch(parsed.event, parsed.data, handlers)) {
+      finished = true;
+      result.terminal = true;
+      result.terminalEvent = parsed.event;
+      if (parsed.event === "error") {
+        result.errorCode =
+          parsed.data && typeof parsed.data.code === "string" ? parsed.data.code : "internal";
+      }
+    }
+  };
+
+  const drain = (final: boolean): void => {
+    let index: number;
+    while (!finished && (index = buffer.value.indexOf("\n\n")) >= 0) {
+      const block = buffer.value.slice(0, index);
+      buffer.value = buffer.value.slice(index + 2);
+      handleBlock(block);
+    }
+    // 流结束时最后一块可能没有以空行结尾
+    if (final && !finished && buffer.value.trim()) {
+      const block = buffer.value;
+      buffer.value = "";
+      handleBlock(block);
+    }
+  };
+
   try {
     reader = response.body.getReader();
     const decoder = new TextDecoder();
-    let buffer = "";
-
-    const handleBlock = (block: string): void => {
-      const parsed = parseBlock(block);
-      if (!parsed) return; // 心跳 `: ping` 注释行
-      if (parsed.event === "snapshot") {
-        const snapshot = parsed.data as AgentTaskSnapshot;
-        result.snapshot = snapshot;
-        snapshotSeq =
-          typeof snapshot.lastEventSeq === "number" ? snapshot.lastEventSeq : -1;
-        result.lastEventSeq = Math.max(result.lastEventSeq, snapshotSeq);
-        options.onSnapshot?.(snapshot);
-        return;
-      }
-      if (parsed.id !== null) {
-        result.lastEventSeq = Math.max(result.lastEventSeq, parsed.id);
-        // 重连去重：snapshot.partialAnswer 已包含这些回放事件渲染出的内容，重复分发会重复追加
-        if (snapshotSeq >= 0 && parsed.id <= snapshotSeq) return;
-      }
-      options.onEvent?.(parsed.event, parsed.data);
-      if (dispatch(parsed.event, parsed.data, handlers)) {
-        finished = true;
-        result.terminal = true;
-        result.terminalEvent = parsed.event;
-        if (parsed.event === "error") {
-          result.errorCode =
-            parsed.data && typeof parsed.data.code === "string" ? parsed.data.code : "internal";
+    for (;;) {
+      let chunk = "";
+      let done = false;
+      try {
+        const read = await reader.read();
+        done = read.done;
+        chunk = done ? decoder.decode() : decoder.decode(read.value, { stream: true });
+      } catch {
+        if (signal?.aborted) {
+          result.aborted = true;
+          return result;
         }
+        // 读流出错 = 网络断：任务在服务端还在执行，不是终态，交给上层带上 seq 重连
+        throw new AgentServiceError("network", 0, result.lastEventSeq);
       }
-    };
-
-    const drain = (final: boolean): void => {
-      let index: number;
-      while (!finished && (index = buffer.indexOf("\n\n")) >= 0) {
-        const block = buffer.slice(0, index);
-        buffer = buffer.slice(index + 2);
-        handleBlock(block);
-      }
-      // 流结束时最后一块可能没有以空行结尾
-      if (final && !finished && buffer.trim()) {
-        const block = buffer;
-        buffer = "";
-        handleBlock(block);
-      }
-    };
-
-    while (!finished) {
-      const { value, done } = await reader.read();
-      // 先拼接再统一换行符：\r\n 可能被切在两个分块之间
-      buffer = (buffer + (done ? decoder.decode() : decoder.decode(value, { stream: true }))).replace(/\r\n/g, "\n");
+      buffer.append(chunk);
+      // 注意：drain 里 handlers/onSnapshot/onEvent 抛出的异常不在这里捕获，原样向上抛：
+      // 渲染回调抛错不是网络问题，不能被误判成断线而触发重连
       drain(done);
-      if (done) break;
-    }
-  } catch {
-    if (signal?.aborted) {
-      result.aborted = true;
-    } else {
-      // 读到一半连接断了：任务在服务端还在执行，不是终态，交给上层带上 seq 重连
-      throw new AgentServiceError("network", 0, result.lastEventSeq);
+      if (finished || done) break;
     }
   } finally {
     // 收到终态后不再等服务端关连接
@@ -528,6 +559,8 @@ export async function streamTaskEvents(
     result.terminal = true;
     result.errorCode = result.snapshot.error?.code ?? null;
   }
+  // 没有终态就关闭连接（也不是已终态任务）：按网络断线处理，交给上层用 Last-Event-ID 重连。
+  // 有这条保证，调用方不需要再处理「流正常结束但没有终态」的情况。
   if (!finished && !result.terminal) {
     throw new AgentServiceError("network", 0, result.lastEventSeq);
   }
