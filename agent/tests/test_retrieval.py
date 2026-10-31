@@ -18,7 +18,8 @@ def queries():
 
 
 def test_repository_query_set_passes_lint(queries, chunks):
-    assert retrieval.lint(queries, chunks) == []
+    errors = retrieval.lint(queries, chunks)
+    assert not errors, errors
 
 
 def test_help_docs_are_chunked_by_section_comments(chunks):
