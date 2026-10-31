@@ -13,9 +13,66 @@ uv sync
 # 后端用 dev profile 启动时，下面两个值和后端的 dev 默认值一致；其他环境和后端配同一个值
 export JWT_SECRET=dev-only-insecure-secret-change-me-0123456789
 export AGENT_SERVICE_TOKEN=dev-only-agent-service-token-0123456789
+export DEEPSEEK_API_KEY=...            # 不要写进文件或提交
 uv run uvicorn --factory app.main:create_app --port 8000
 curl localhost:8000/healthz
 ```
+
+### 对话接口
+
+用户身份只来自 `Authorization: Bearer <Java 登录接口签发的 JWT>`，请求体里不能带 userId。
+
+| 接口 | 说明 |
+|---|---|
+| `POST /v1/chat` | 请求体 `{"message": "...", "conversationId": "可选，续聊时带上"}`，返回 `text/event-stream` |
+| `DELETE /v1/conversations/{id}` | 清空一个会话 |
+| `GET /v1/quota` | 今天已用和可用的 token：`{"usedTokens", "limitTokens"}` |
+
+SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
+
+| 事件 | 字段 | 说明 |
+|---|---|---|
+| `meta` | `conversationId`、`prompt` | 第一条。`prompt` 是「名称@版本」 |
+| `delta` | `text` | 回答的一段文字，依次拼接 |
+| `tool_call` | `name`、`args` | 开始调用工具 |
+| `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
+| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（单轮输出 token 用完）或 `filtered`（被模型服务的内容过滤拦下） |
+| `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
+
+### 配额与降级
+
+`app/quota.py`，数值见 [design.md](../docs/agent/design.md#配额与降级p1)：
+
+| 限制 | 超出时 |
+|---|---|
+| 每用户每日 200k token（管理员 1M），输入 + 输出，按北京时间自然日 | `POST /v1/chat` 返回 429 `{"code": "daily_quota_exceeded"}` |
+| 每用户 10 次/分钟 | 429 `{"code": "rate_limited"}` |
+| 单轮最多 8 次工具调用、4k 输出 token（`app/graph/turn.py`） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
+| 模型调用失败重试一次（还没输出文字时），仍失败就熔断 60 秒 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
+
+429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
+给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
+
+### 会话记忆
+
+只存用户说的话和助手的最终回答；工具结果（持仓、余额、行情）不存，下一轮重新查。会话按「JWT 里的 userId + conversationId」
+存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），每轮最多带 16000 字的历史，闲置 2 小时丢弃，
+每个用户最多 20 个会话，服务重启后清空。
+
+### 提示词
+
+`app/prompts/<名称>/v<版本>.md`，`app/prompts/registry.yaml` 决定线上版本。
+
+- 已发布的版本只增不改：改提示词就新建下一个版本文件，并在 `released.sha256` 追加一行校验和
+  （`sha256sum system/v2.md >> released.sha256`，在 `app/prompts/` 下执行）。`tests/test_app_prompts.py` 会检查。
+- 把 `registry.yaml` 切到新版本的 PR 必须附带评测结果，且不低于当前基线。
+- 紧急回滚：设 `PROMPT_OVERRIDE_<名称大写>=<版本>`（例如 `PROMPT_OVERRIDE_SYSTEM=1`）后重启服务。版本不存在时服务启动失败，不会悄悄换版本。
+- 每次模型调用都把「名称@版本」写进 Langfuse 追踪和 SSE 的 `meta` 事件。
+
+### 链路追踪
+
+配了 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 才启用（部署见 `deploy/langfuse/`）。每轮对话一个 trace，
+模型调用记为 generation，工具调用记为 tool，都带「名称@版本」。工具结果不写进追踪。
 
 环境变量见 [docs/development.md](../docs/development.md#agent-服务)。
 
@@ -26,6 +83,13 @@ app/
   contract/         gen.py 从 docs/api/agent-internal-v1.yaml 生成 generated.py（响应模型、工具参数模型、接口表）
   kurumi/client.py  内部接口的类型化客户端：服务令牌 + 转发用户 JWT，读接口 5xx 重试一次，错误转成错误码
   tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java
+  model.py          模型客户端（OpenAI 兼容的流式接口）
+  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限
+  chat.py           装配提示词、会话记忆和状态图，产出 SSE 事件
+  memory.py         会话记忆
+  prompts/          提示词和注册表
+  tracing.py        Langfuse 追踪
+  api.py            对话接口
   main.py           FastAPI 入口
 ```
 
@@ -92,11 +156,29 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
 合成用例超过一半、冒烟用例超过 40 条、保留集比例不在 10%–30%（用例满 20 条后才检查）。
 
-## 接入 Agent（P1）
+## 对真实服务跑评测（端到端）
 
-`python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到一个 Agent 对象，对每个用例的每次运行调用
+`app/eval_adapter.py` 把评测框架接到真实运行的 Agent 服务和 Java 后端；`evals/e2e.sh` 负责起停两个服务：
+
+```bash
+mvn -DskipTests package                      # 在仓库根目录，得到 target/*.jar
+cd agent
+export EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres
+export DEEPSEEK_API_KEY=...                  # 会真实调用模型、产生费用
+evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m evals run
+```
+
+每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live`）换成这次运行独占的库，
+按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
+Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
+
+`python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到 Agent 对象，对每个用例的每次运行调用
 `agent.run(case, session) -> Transcript`。`session.db_url` 是这次运行独占的数据库（已装好 fixture），
-`session.username` 是对话用户。门禁规则：红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，
-通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败。
+`session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
+写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
 
-P0 没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。
+门禁规则：可运行的红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`
+（默认 5 个百分点）也算失败。CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
+`DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
+
+还没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。

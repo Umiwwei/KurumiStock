@@ -76,7 +76,11 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT，至少 32 字节 | 必填 |
 | `JWT_ISSUER` | JWT 的签发者，和后端 `TokenService` 一致 | `kurumistock` |
 | `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
-| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 无 |
+| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
+| `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
+| `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
+| `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
 
 ## 测试
 
@@ -124,17 +128,18 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 ## CI
 
-GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。三个 Job：
+GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。四个 Job：
 
 | Job | 内容 |
 |---|---|
 | 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 PostgreSQL 服务容器给 jOOQ 代码生成用 |
 | 前端 | 构建 + 质量基线 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
+| Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `DEEPSEEK_API_KEY`，没配时跳过 |
 
 ## 链路追踪（Langfuse）
 
-P1 接入 Agent 后使用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
+Agent 服务配了 `LANGFUSE_*` 三个变量后启用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
 
 ## 常见问题
 

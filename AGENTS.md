@@ -63,6 +63,13 @@ uv run python -m evals check --db
 uv run pytest
 ```
 
+```bash
+# Agent 端到端冒烟评测：真实调用 deepseek-flash（冒烟一次约 30 轮对话），需要后端的 jar
+./mvnw -B -DskipTests package
+cd agent
+EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out <结果文件>
+```
+
 - 改了接口要重新生成契约，见 [development.md](docs/development.md#接口文档)。
 - Maven Central 返回 429 时，等一会儿再重试，不要换镜像源。
 

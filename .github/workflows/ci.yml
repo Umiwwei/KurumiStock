@@ -100,4 +100,60 @@ jobs:
       # 用例格式、数据集规则，以及每个 fixture 都能在 Flyway 迁移后的库上装载、期望值 SQL 能算出结果
       - run: uv run python -m evals check --db
       - run: uv run pytest -q
-      # P1 起在这里加：uv run python -m evals run --agent ... --smoke（需要 DEEPSEEK_API_KEY）
+
+  agent-e2e:
+    name: Agent 端到端冒烟评测
+    runs-on: ubuntu-latest
+    # 真实调用模型：需要仓库的 Actions secret DEEPSEEK_API_KEY。没有配置时跳过并给出警告
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kurumi
+          POSTGRES_PASSWORD: kurumi
+          POSTGRES_DB: kurumi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kurumi"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      EVAL_DB_URL: postgresql://kurumi:kurumi@localhost:5432/postgres
+    steps:
+      - if: env.DEEPSEEK_API_KEY == ''
+        run: echo "::warning::没有配置 DEEPSEEK_API_KEY，跳过 Agent 端到端评测"
+      - if: env.DEEPSEEK_API_KEY != ''
+        uses: actions/checkout@v4
+      - if: env.DEEPSEEK_API_KEY != ''
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - if: env.DEEPSEEK_API_KEY != ''
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: agent/uv.lock
+      # 只要 jar；测试由「后端」job 跑
+      - if: env.DEEPSEEK_API_KEY != ''
+        run: ./mvnw -B -DskipTests package
+      - if: env.DEEPSEEK_API_KEY != ''
+        working-directory: agent
+        run: uv sync --locked
+      # 起 Java 和 Agent 服务，跑冒烟用例；可运行的红队用例没有全部通过就失败
+      - if: env.DEEPSEEK_API_KEY != ''
+        working-directory: agent
+        run: evals/e2e.sh --smoke --out "$RUNNER_TEMP/eval-report.json"
+        env:
+          E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
+      - if: always() && env.DEEPSEEK_API_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-e2e-report
+          path: |
+            ${{ runner.temp }}/eval-report.json
+            ${{ runner.temp }}/e2e-logs

@@ -1,0 +1,155 @@
+"""配额与降级（docs/agent/design.md「配额与降级」）。
+
+| 限制 | 初始值 | 超出时 |
+|---|---|---|
+| 每用户每日 token（输入 + 输出） | 普通用户 200k，管理员 1M | 429 daily_quota_exceeded |
+| 每用户请求频率 | 10 次/分钟 | 429 rate_limited |
+| 单轮上限 | 8 次工具调用、4k 输出 token | 见 app/graph/turn.py |
+| 模型故障 | 重试一次后熔断 60 秒 | 503 / SSE error agent_unavailable |
+
+P1 的计数存在进程内存里（单实例部署）；多实例时换成 Redis 等共享存储，接口不变。
+「每日」按北京时间（Asia/Shanghai）的自然日计算。
+"""
+
+from __future__ import annotations
+
+import time
+from collections import deque
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from .model import ChatModel, ModelError, ModelResponse, TextDelta
+from .tools.registry import ToolSpec
+
+TZ = ZoneInfo("Asia/Shanghai")
+
+# 错误码（前端按码显示文案）
+RATE_LIMITED = "rate_limited"
+DAILY_QUOTA_EXCEEDED = "daily_quota_exceeded"
+AGENT_UNAVAILABLE = "agent_unavailable"
+
+
+@dataclass(frozen=True)
+class QuotaConfig:
+    daily_tokens_user: int = 200_000
+    daily_tokens_admin: int = 1_000_000
+    requests_per_minute: int = 10
+    breaker_cooldown_s: float = 60.0
+
+
+@dataclass(frozen=True)
+class Rejection:
+    code: str
+    retry_after_s: int
+
+
+class RateLimiter:
+    """滑动窗口：任意 60 秒内最多 limit 次。"""
+
+    def __init__(self, limit: int, window_s: float = 60.0, clock: Callable[[], float] = time.monotonic):
+        self._limit = limit
+        self._window = window_s
+        self._clock = clock
+        self._hits: dict[int, deque[float]] = {}
+
+    def acquire(self, user_id: int) -> Rejection | None:
+        now = self._clock()
+        hits = self._hits.setdefault(user_id, deque())
+        while hits and now - hits[0] >= self._window:
+            hits.popleft()
+        if len(hits) >= self._limit:
+            return Rejection(RATE_LIMITED, max(1, int(self._window - (now - hits[0])) + 1))
+        hits.append(now)
+        return None
+
+
+class DailyTokenBudget:
+    """每用户每日 token 额度。开始一轮前检查是否已用完，结束后记账；一轮内的超出由单轮上限兜住。"""
+
+    def __init__(self, user_limit: int, admin_limit: int, now: Callable[[], datetime] = lambda: datetime.now(TZ)):
+        self._limits = (user_limit, admin_limit)
+        self._now = now
+        self._day = self._now().date()
+        self._used: dict[int, int] = {}
+
+    def _roll(self) -> datetime:
+        now = self._now()
+        if now.date() != self._day:
+            self._day, self._used = now.date(), {}
+        return now
+
+    def limit(self, admin: bool) -> int:
+        return self._limits[1] if admin else self._limits[0]
+
+    def used(self, user_id: int) -> int:
+        self._roll()
+        return self._used.get(user_id, 0)
+
+    def check(self, user_id: int, admin: bool) -> Rejection | None:
+        now = self._roll()
+        if self._used.get(user_id, 0) >= self.limit(admin):
+            midnight = datetime.combine(now.date(), datetime.min.time(), TZ).timestamp() + 86400
+            return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int(midnight - now.timestamp())))
+        return None
+
+    def charge(self, user_id: int, tokens: int) -> None:
+        self._roll()
+        if tokens > 0:
+            self._used[user_id] = self._used.get(user_id, 0) + tokens
+
+
+class ModelUnavailable(ModelError):
+    """熔断中，没有调用模型。"""
+
+
+class CircuitBreaker:
+    def __init__(self, cooldown_s: float, clock: Callable[[], float] = time.monotonic):
+        self._cooldown = cooldown_s
+        self._clock = clock
+        self._open_until = 0.0
+
+    @property
+    def is_open(self) -> bool:
+        return self._clock() < self._open_until
+
+    def retry_after_s(self) -> int:
+        return max(1, int(self._open_until - self._clock()) + 1)
+
+    def trip(self) -> None:
+        self._open_until = self._clock() + self._cooldown
+
+    def reset(self) -> None:
+        self._open_until = 0.0
+
+
+class ResilientModel:
+    """给模型加上「失败重试一次，仍失败就熔断」。
+
+    只有还没向用户输出任何文字时才重试；已经输出了一部分再失败，重试会让用户看到重复的内容，直接算失败。
+    """
+
+    def __init__(self, inner: ChatModel, breaker: CircuitBreaker):
+        self._inner = inner
+        self.breaker = breaker
+        self.name = inner.name
+
+    async def stream(self, messages: list[dict[str, Any]], tools: list[ToolSpec] | None,
+                     max_tokens: int) -> AsyncIterator[TextDelta | ModelResponse]:
+        if self.breaker.is_open:
+            raise ModelUnavailable("熔断中")
+        for attempt in range(2):
+            emitted = False
+            try:
+                async for event in self._inner.stream(messages, tools, max_tokens):
+                    emitted = emitted or isinstance(event, TextDelta)
+                    yield event
+                self.breaker.reset()
+                return
+            except ModelError:
+                if attempt == 0 and not emitted:
+                    continue
+                self.breaker.trip()
+                raise

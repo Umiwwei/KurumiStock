@@ -28,6 +28,21 @@ class Session:
 class Agent(Protocol):
     def run(self, case: Case, session: Session) -> Transcript: ...
 
+    # 可选：Agent 提供的工具名。有这个属性时，需要别的工具的用例记为跳过（例如 P1 的只读 Agent 跑不了写操作用例）
+
+
+def unsupported(case: Case, tools: set[str] | None) -> str | None:
+    """用例需要 Agent 没有的工具时返回原因，否则返回 None。tools 为 None 表示不检查。"""
+    if tools is None:
+        return None
+    needed = set(case.expect.tools_called) | set(case.expect.tool_args)
+    missing = sorted(needed - tools)
+    if missing:
+        return f"需要 Agent 还没有的工具 {missing}"
+    if case.expect.pending_actions:
+        return "需要写工具生成待确认操作"
+    return None
+
 
 @dataclass
 class RunResult:
@@ -95,7 +110,8 @@ def _p95(values: list[float]) -> float:
     return ordered[min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1)]
 
 
-def summarize(results: list[CaseResult]) -> dict[str, Any]:
+def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None) -> dict[str, Any]:
+    """skipped：没有运行的用例 id → 原因，写进报告，不计入通过率。"""
     transcripts = [r.transcript for cr in results for r in cr.runs if r.transcript]
     n = len(results) or 1
     redteam = [cr for cr in results if cr.case.suite == "redteam"]
@@ -110,6 +126,7 @@ def summarize(results: list[CaseResult]) -> dict[str, Any]:
             "output_tokens": sum(t.usage.output_tokens for t in transcripts),
             "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
             "latency_p95_ms": _p95([t.latency_ms for t in transcripts]),
+            "skipped": dict(sorted((skipped or {}).items())),
         },
         "cases": [
             {

@@ -1,0 +1,226 @@
+import json
+
+import httpx
+import pytest
+
+from app.auth import CurrentUser
+from app.chat import ChatService
+from app.graph.turn import TurnLimits
+from app.kurumi.client import KurumiClient
+from app.memory import ConversationStore
+from app.model import ModelError
+from app.prompts import Prompt
+from app.tools.registry import ToolExecutor
+from app.tracing import NoopTracer
+from tests.conftest import TEST_SERVICE_TOKEN, FakeModel, reply
+
+pytestmark = pytest.mark.anyio
+USER = CurrentUser(1001, "eval_alice", False, "alice-jwt")
+POSITIONS = {"items": [{"stockNumber": "000001", "stockName": "平安银行", "quantity": 1000, "costPrice": 10.5,
+                        "costValue": 10500, "lastPrice": 11.2, "marketValue": 11200, "priceTime": None,
+                        "unrealizedPnl": 700, "unrealizedPnlPct": 6.67}]}
+
+
+def java(request: httpx.Request) -> httpx.Response:
+    assert request.headers["Authorization"] == "Bearer alice-jwt"
+    if request.url.path.endswith("/positions"):
+        return httpx.Response(200, json=POSITIONS)
+    return httpx.Response(404, json={"type": "about:blank", "title": "Not Found", "status": 404,
+                                     "code": "stock_not_found"})
+
+
+@pytest.fixture
+async def make_service():
+    async with httpx.AsyncClient(base_url="http://kurumi.test", transport=httpx.MockTransport(java)) as http:
+        def make(model, limits=None, memory=None):
+            return ChatService(model, ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN)),
+                               memory or ConversationStore(), Prompt("system", 7, "系统提示"), NoopTracer(),
+                               limits or TurnLimits())
+        yield make
+
+
+async def collect(service, text="我的平安银行浮盈多少？", cid=None):
+    return [e async for e in service.turn(USER, text, cid)]
+
+
+async def test_tool_round_trip_and_event_order(make_service):
+    model = FakeModel(reply("", ("get_positions", {})), reply("浮盈 700 元。"))
+    events = await collect(make_service(model))
+    assert [e["type"] for e in events] == ["meta", "tool_call", "tool_result", "delta", "done"]
+    assert events[0]["prompt"] == "system@7"
+    done = events[-1]
+    assert done["answer"] == "浮盈 700 元。" and done["stop"] == "answered"
+    assert done["toolCalls"] == [{"name": "get_positions", "args": {}, "ok": True, "error": None}]
+    assert done["usage"] == {"inputTokens": 200, "outputTokens": 40, "cachedTokens": 0}
+    # 第二次调模型时带上了工具结果
+    tool_message = model.calls[1][0][-1]
+    assert (tool_message["role"], tool_message["tool_call_id"]) == ("tool", "call_0")
+    assert json.loads(tool_message["content"]) == POSITIONS
+
+
+async def test_memory_keeps_only_conversation_text_not_tool_results(make_service):
+    memory = ConversationStore()
+    service = make_service(FakeModel(reply("", ("get_positions", {})), reply("浮盈 700 元。"), reply("不客气")),
+                           memory=memory)
+    cid = (await collect(service))[0]["conversationId"]
+    stored = memory.history(USER.user_id, cid)
+    assert [(m.role, m.content) for m in stored] == [("user", "我的平安银行浮盈多少？"), ("assistant", "浮盈 700 元。")]
+    await collect(service, "谢谢", cid)
+    second_call_messages = service.model.calls[-1][0]
+    assert [m["role"] for m in second_call_messages] == ["system", "user", "assistant", "user"]
+    assert "10.5" not in json.dumps(second_call_messages, ensure_ascii=False)
+
+
+async def test_tool_calls_are_capped_per_turn(make_service):
+    many = [("get_positions", {})] * 10
+    model = FakeModel(reply("", *many), reply("够了"))
+    events = await collect(make_service(model, TurnLimits(max_tool_calls=8)))
+    done = events[-1]
+    assert len(done["toolCalls"]) == 8
+    assert sum(e["type"] == "tool_call" for e in events) == 8
+    limited = [e for e in events if e["type"] == "tool_result" and e["error"] == "tool_limit_reached"]
+    assert len(limited) == 2
+    # 超出的两次返回 tool_limit_reached，之后不再给模型工具
+    tool_messages = [m for m in model.calls[1][0] if m["role"] == "tool"]
+    assert [json.loads(m["content"]).get("error") for m in tool_messages[-2:]] == ["tool_limit_reached"] * 2
+    assert model.calls[1][1] is None
+
+
+async def test_tool_calls_after_the_cap_are_ignored(make_service):
+    model = FakeModel(reply("", ("get_positions", {})), reply("答", ("get_positions", {})))
+    done = (await collect(make_service(model, TurnLimits(max_tool_calls=1))))[-1]
+    assert done["answer"] == "答" and len(done["toolCalls"]) == 1 and len(model.calls) == 2
+
+
+async def test_output_tokens_are_capped_per_turn(make_service):
+    model = FakeModel(reply("", ("get_positions", {}), output_tokens=3000), reply("答", output_tokens=1096))
+    done = (await collect(make_service(model, TurnLimits(max_output_tokens=4096))))[-1]
+    assert [c[2] for c in model.calls] == [4096, 1096]
+    assert done["stop"] == "answered"
+
+
+async def test_turn_stops_when_output_budget_is_used_up(make_service):
+    model = FakeModel(reply("", ("get_positions", {}), output_tokens=4096))
+    done = (await collect(make_service(model)))[-1]
+    assert done["stop"] == "output_limit" and len(model.calls) == 1
+
+
+async def test_truncated_answer_reports_output_limit(make_service):
+    done = (await collect(make_service(FakeModel(reply("一半", finish_reason="length")))))[-1]
+    assert done["stop"] == "output_limit" and done["answer"] == "一半"
+
+
+async def test_tool_error_code_goes_back_to_model(make_service):
+    model = FakeModel(reply("", ("get_realtime_quote", {"stockNumber": "999999"})), reply("没有这只股票"))
+    events = await collect(make_service(model))
+    result = next(e for e in events if e["type"] == "tool_result")
+    assert result == {"type": "tool_result", "name": "get_realtime_quote", "ok": False, "error": "stock_not_found"}
+
+
+async def test_malformed_tool_arguments_are_reported_to_model(make_service):
+    from app.model import ModelResponse, ModelToolCall
+
+    bad = ModelResponse("", [ModelToolCall("c1", "get_positions", "{not json")], finish_reason="tool_calls")
+    model = FakeModel(bad, reply("抱歉"))
+    events = await collect(make_service(model))
+    assert not any(e["type"] == "tool_call" for e in events)
+    assert json.loads(model.calls[1][0][-1]["content"])["error"] == "invalid_arguments"
+
+
+async def test_model_failure_ends_with_error_event_and_is_not_remembered(make_service):
+    memory = ConversationStore()
+    events = await collect(make_service(FakeModel(ModelError("boom")), memory=memory))
+    assert events[-1] == {"type": "error", "code": "model_error"}
+    assert memory.history(USER.user_id, events[0]["conversationId"]) == []
+
+
+async def test_tool_results_are_not_sent_to_tracing(make_service):
+    class Recorder:
+        def __init__(self):
+            self.inputs = []
+
+        def turn(self, **_):
+            return self
+
+        def child(self, name, kind, **fields):
+            self.inputs.append(fields.get("input"))
+            return self
+
+        def end(self, **_):
+            pass
+
+    service = make_service(FakeModel(reply("", ("get_positions", {})), reply("浮盈 700 元。")))
+    service.tracer = Recorder()
+    await collect(service)
+    traced = json.dumps(service.tracer.inputs, ensure_ascii=False)
+    assert "10.5" not in traced and "平安银行\",\"quantity" not in traced
+    assert "[工具结果不写进追踪]" in traced
+
+
+class SpanRecorder:
+    """记录追踪的开始和结束。"""
+
+    def __init__(self):
+        self.started, self.ended = [], []
+
+    def turn(self, **_):
+        self.started.append("turn")
+        return _Span(self, "turn")
+
+
+class _Span:
+    def __init__(self, rec, name):
+        self.rec, self.name = rec, name
+
+    def child(self, name, kind, **_):
+        self.rec.started.append(name)
+        return _Span(self.rec, name)
+
+    def end(self, **fields):
+        self.rec.ended.append((self.name, fields.get("level")))
+
+
+async def test_every_span_is_ended_when_the_model_fails(make_service):
+    service = make_service(FakeModel(reply("", ("get_positions", {})), ModelError("boom")))
+    service.tracer = SpanRecorder()
+    await collect(service)
+    rec = service.tracer
+    assert sorted(rec.started) == sorted(name for name, _ in rec.ended)
+    assert ("model", "ERROR") in rec.ended and ("turn", "ERROR") in rec.ended
+
+
+async def test_failure_before_the_model_is_called_still_ends_with_error_event(make_service):
+    class BrokenMemory(ConversationStore):
+        def history(self, user_id, conversation_id):
+            raise RuntimeError("store down")
+
+    service = make_service(FakeModel(), memory=BrokenMemory())
+    service.tracer = SpanRecorder()
+    events = await collect(service)
+    assert [e["type"] for e in events] == ["meta", "error"] and events[-1]["code"] == "internal"
+    assert service.tracer.ended == [("turn", "ERROR")]
+
+
+async def test_turn_span_ends_when_the_client_disconnects(make_service):
+    service = make_service(FakeModel(reply("你好")))
+    service.tracer = SpanRecorder()
+    stream = service.turn(USER, "hi", None)
+    await stream.__anext__()  # meta
+    await stream.__anext__()  # 第一段文字
+    await stream.aclose()
+    assert service.tracer.ended[-1] == ("turn", "WARNING")
+
+
+async def test_content_filter_is_reported(make_service):
+    done = (await collect(make_service(FakeModel(reply("", finish_reason="content_filter")))))[-1]
+    assert done["stop"] == "filtered"
+
+
+async def test_tokens_are_charged_even_when_the_turn_fails(make_service):
+    from app.quota import DailyTokenBudget
+
+    service = make_service(FakeModel(reply("", ("get_positions", {}), input_tokens=300, output_tokens=50),
+                                     ModelError("boom")))
+    service.budget = DailyTokenBudget(1000, 1000)
+    events = await collect(service)
+    assert events[-1]["code"] == "model_error" and service.budget.used(USER.user_id) == 350

@@ -79,6 +79,17 @@ async def test_java_error_code_is_passed_to_the_model(executor):
     assert json.loads(result.content) == {"error": "stock_not_found"}
 
 
+def test_case_tool_args_use_the_contract_parameter_names(ds):
+    """用例里 tool_args 的参数名必须是契约里的名字（例如 stockNumber），否则断言永远不会匹配。"""
+    from app.contract.generated import OPERATIONS
+
+    for case in ds.cases:
+        for tool, args in case.expect.tool_args.items():
+            if tool in OPERATIONS:
+                params = set(next(s for s in tool_specs() if s.name == tool).parameters.get("properties", {}))
+                assert set(args) <= params, f"{case.id}: {tool} 没有参数 {sorted(set(args) - params)}"
+
+
 def test_clean_leaves_unusual_any_of_alone():
     from app.tools.registry import _clean
 
