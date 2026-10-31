@@ -14,5 +14,6 @@
 | [0008](0008-market-data-replay-and-tick-store.md) | 行情走可替换数据源，先做逐笔回放，写入按天分区的 tick 表 | 已接受 |
 | [0009](0009-server-side-pricing-from-latest-quote.md) | 成交价由服务端从 latest_quote 取，演示行情只在 dev 回退到旧表 | 已接受 |
 | [0010](0010-incremental-bars-in-tick-write.md) | K 线在写入逐笔的同一事务里增量聚合 | 已接受 |
+| [0011](0011-live-asset-valuation-and-linked-limit-orders.md) | 持仓市值读取时实时计算，限价单的订单和成交记录随挂单同步 | 提议中 |
 
 新增时复制 [template.md](template.md)，编号顺延。
