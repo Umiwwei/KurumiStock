@@ -21,6 +21,7 @@ import csv
 import gzip
 import heapq
 import io
+import os
 import sys
 import zipfile
 from collections import Counter
@@ -105,8 +106,8 @@ def open_text(path: Path) -> TextIO:
     return path.open(encoding="utf-8-sig", newline="")
 
 
-def open_output(path: Path) -> TextIO:
-    if path.suffix == ".gz":
+def open_output(path: Path, gz: bool) -> TextIO:
+    if gz:
         return gzip.open(path, "wt", encoding="utf-8", newline="")
     return path.open("w", encoding="utf-8", newline="")
 
@@ -302,8 +303,14 @@ def convert(paths: list[Path], open_one: Callable[[Path, Skipped], Iterator[Tick
     skipped = Skipped()
     streams = [checked_order(open_one(p, skipped), str(p)) for p in paths]
     merged = streams[0] if len(streams) == 1 else heapq.merge(*streams)
-    with open_output(output) as out:
-        n = write_ticks(merged, out)
+    # 先写临时文件，成功后再换名：转换中途失败时不留半截文件，也不毁掉同名的旧文件
+    tmp = output.with_name(output.name + ".tmp")
+    try:
+        with open_output(tmp, output.suffix == ".gz") as out:
+            n = write_ticks(merged, out)
+        os.replace(tmp, output)
+    finally:
+        tmp.unlink(missing_ok=True)
     return n, skipped.count
 
 

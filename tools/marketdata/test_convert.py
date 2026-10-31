@@ -173,6 +173,13 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(self.run_cli("binance-trades", src, "-o", out)[0], 0)
         self.assertEqual(len(self.lines(out)), 2)
 
+    def test_failed_conversion_keeps_existing_output(self):
+        out = self.write("o.csv", "old\n")
+        src = self.write("AAA-trades-x.csv", "1,1,1,1,1700000000002,true,true\n2,1,1,1,1700000000001,true,true\n")
+        self.assertEqual(self.run_cli("binance-trades", src, "-o", out)[0], 1)
+        self.assertEqual(out.read_text(encoding="utf-8"), "old\n")
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["AAA-trades-x.csv", "o.csv"])
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
