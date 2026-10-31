@@ -45,10 +45,13 @@ public class TickWriter {
             INSERT INTO market_tick (symbol, ts, seq, price, size, side, source)
             SELECT symbol, ts, seq, price, size, side, ? FROM market_tick_stage
             ON CONFLICT DO NOTHING""";
+    // 从 market_tick 取，不直接用暂存表：同一 (symbol, ts, seq) 在一批里出现多次且价格不同时，
+    // market_tick 只留下其中一行，latest_quote 必须和它一致
     private static final String UPSERT_LATEST = """
             INSERT INTO latest_quote (symbol, ts, seq, price, size, source)
-            SELECT DISTINCT ON (symbol) symbol, ts, seq, price, size, ? FROM market_tick_stage
-            ORDER BY symbol, ts DESC, seq DESC
+            SELECT DISTINCT ON (t.symbol) t.symbol, t.ts, t.seq, t.price, t.size, t.source
+            FROM market_tick t JOIN market_tick_stage s ON (t.symbol, t.ts, t.seq) = (s.symbol, s.ts, s.seq)
+            ORDER BY t.symbol, t.ts DESC, t.seq DESC
             ON CONFLICT (symbol) DO UPDATE
                 SET ts = EXCLUDED.ts, seq = EXCLUDED.seq, price = EXCLUDED.price, size = EXCLUDED.size,
                     source = EXCLUDED.source, update_time = now()
@@ -75,7 +78,7 @@ public class TickWriter {
             jdbc.execute("TRUNCATE market_tick_stage");
             copy(ticks);
             int inserted = jdbc.update(INSERT_TICKS, source);
-            jdbc.update(UPSERT_LATEST, source);
+            jdbc.update(UPSERT_LATEST);
             return new Result(ticks.size(), inserted);
         });
     }

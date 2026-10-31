@@ -52,6 +52,14 @@ class TickWriterIT extends IntegrationTest {
     }
 
     @Test
+    void latestQuoteMatchesTheStoredTickWhenABatchRepeatsAKeyWithDifferentPrices() {
+        writer.write(List.of(tick("TW.D", T0, 1, "10", "B"), tick("TW.D", T0, 1, "99", "B")), "replay");
+
+        BigDecimal stored = jdbc.queryForObject("SELECT price FROM market_tick WHERE symbol = 'TW.D'", BigDecimal.class);
+        assertThat(latestPrice("TW.D")).isEqualByComparingTo(stored);
+    }
+
+    @Test
     void latestQuoteOnlyMovesForward() {
         writer.write(List.of(tick("TW.A", T0.plusSeconds(10), 5, "11", "B")), "replay");
 
