@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from evals import retrieval
 from evals.retrieval import RetrievalQuery
@@ -66,20 +67,30 @@ def _q(**kw) -> dict:
     return {"id": "rq-999", "query": "怎么撤单", "relevant": ["trading#cancel-order"], "tags": ["direct"]} | kw
 
 
+# 模型校验器里自己写的规则：按我们自己的报错文案匹配
 @pytest.mark.parametrize("bad, message", [
-    (_q(tags=["unanswerable"], note="x"), "unanswerable"),          # 拒答却有应命中的块
-    (_q(relevant=[], tags=["direct"]), "unanswerable"),             # 没有块却没标拒答
-    (_q(tags=["multi_hop"]), "multi_hop"),                          # 多跳只有一个块
-    (_q(relevant=[], tags=["unanswerable"]), "note"),               # 拒答没写理由
-    (_q(relevant=["trading/cancel-order"]), "块 ID"),
+    (_q(tags=["unanswerable"], note="x"), "unanswerable 和 relevant 为空"),   # 拒答却有应命中的块
+    (_q(relevant=[], tags=["direct"]), "unanswerable 和 relevant 为空"),      # 没有块却没标拒答
+    (_q(tags=["multi_hop"]), "multi_hop 至少要有 2 个"),                      # 多跳只有一个块
+    (_q(relevant=[], tags=["unanswerable"]), "note 里写明"),                  # 拒答没写理由
+    (_q(relevant=["trading/cancel-order"]), "块 ID 格式不对"),
     (_q(tags=["typo", "typo"]), "tags 重复"),
-    (_q(tags=["slang"]), "tags"),
-    (_q(relevent=["trading#cancel-order"]), "relevent"),           # 字段拼错
-    (_q(id="q-1"), "id"),
 ])
 def test_query_schema_rejects_inconsistent_entries(bad, message):
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValidationError, match=message):
         RetrievalQuery.model_validate(bad)
+
+
+# 字段级错误：按 Pydantic 结构化的 loc / type 断言，不依赖报错文案
+@pytest.mark.parametrize("bad, loc, error_type", [
+    (_q(tags=["slang"]), ("tags", 0), "literal_error"),
+    (_q(relevent=["trading#cancel-order"]), ("relevent",), "extra_forbidden"),   # 字段拼错
+    (_q(id="q-1"), ("id",), "string_pattern_mismatch"),
+])
+def test_query_schema_rejects_bad_fields(bad, loc, error_type):
+    with pytest.raises(ValidationError) as exc:
+        RetrievalQuery.model_validate(bad)
+    assert [(e["loc"], e["type"]) for e in exc.value.errors()] == [(loc, error_type)]
 
 
 def test_injection_without_legit_question_may_have_no_relevant_chunk():
