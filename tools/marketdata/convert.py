@@ -93,16 +93,16 @@ def decimal_text(text: str, what: str) -> str:
 
 
 def open_text(path: Path) -> TextIO:
-    """读 .zip（取里面唯一的 csv）、.gz 或普通文本。"""
+    """读 .zip（取里面唯一的 csv）、.gz 或普通文本。用 utf-8-sig：带 BOM 的文件，首行不会被误当成表头跳过。"""
     if path.suffix == ".zip":
         archive = zipfile.ZipFile(path)
         names = [n for n in archive.namelist() if n.endswith(".csv")]
         if len(names) != 1:
             raise ConvertError(f"{path}: zip 里应该正好有一个 csv，实际 {names}")
-        return io.TextIOWrapper(archive.open(names[0]), encoding="utf-8", newline="")
+        return io.TextIOWrapper(archive.open(names[0]), encoding="utf-8-sig", newline="")
     if path.suffix == ".gz":
-        return gzip.open(path, "rt", encoding="utf-8", newline="")
-    return path.open(encoding="utf-8", newline="")
+        return gzip.open(path, "rt", encoding="utf-8-sig", newline="")
+    return path.open(encoding="utf-8-sig", newline="")
 
 
 def open_output(path: Path) -> TextIO:

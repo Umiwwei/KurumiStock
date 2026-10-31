@@ -166,6 +166,13 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("应有 6 列", err)
 
+    def test_utf8_bom_does_not_hide_first_row(self):
+        src = self.dir / "AAA-trades-x.csv"
+        src.write_bytes("\ufeff1,1,1,1,1700000000001,true,true\n".encode("utf-8"))
+        out = self.dir / "o.csv"
+        self.assertEqual(self.run_cli("binance-trades", src, "-o", out)[0], 0)
+        self.assertEqual(len(self.lines(out)), 2)
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
