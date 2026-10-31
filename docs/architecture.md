@@ -17,7 +17,7 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 
 | 组件 | 目录 | 技术 | 状态 |
 |---|---|---|---|
-| 前端 | `frontend/` | Vue 3、Vite、Pinia、Element Plus、Metronic 布局 | 运行中 |
+| 前端 | `frontend/` | Vue 3、Vite、Pinia、Element Plus | 运行中 |
 | 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus、jOOQ | 运行中 |
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
@@ -62,8 +62,9 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 |---|---|
 | `src/views/` | 页面：`forum/`、`chat/`、`news/`、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
 | `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料） |
-| `src/stores/` | Pinia：`auth`（登录状态）、主题和布局配置 |
-| `src/layouts/` | Metronic 布局外壳 |
+| `src/stores/` | Pinia：`auth`（登录状态）、`theme`（浅色 / 深色 / 跟随系统） |
+| `src/layouts/` | 布局外壳（Element Plus）：`AppLayout`（侧栏 + 顶栏）、`AuthLayout`（登录注册）、`SystemLayout`（错误页）；侧栏菜单在 `menu.ts` |
+| `src/styles/` | 自己写的全局样式和设计变量（`theme.scss`） |
 
 前端不直连任何大模型，也不保存第三方 Key。前端的开发说明见 [frontend/README.md](../frontend/README.md)。
 
