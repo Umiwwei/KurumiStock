@@ -107,6 +107,20 @@ class LimitOrderRecordsIT extends IntegrationTest {
     }
 
     @Test
+    void deletingSomeoneElsesOrderLeavesTheirRecordsAlone() {
+        // 服务层自己也按所有者限制：传入别人的挂单 ID 不会动到别人的订单和成交记录
+        int pending = placeLimitBuy("10.00", "100");
+        int other = data.newUser().getUserId();
+
+        pendingOrderService.deletePendingOrder(pending, other);
+
+        assertThat(order(pending)).containsEntry("status", "PENDING");
+        assertThat(record(pending)).containsEntry("status", "PENDING");
+        assertThat(jdbc.queryForObject("SELECT status FROM pending_orders WHERE pending_order_id = ?", String.class, pending))
+                .isEqualTo("pending");
+    }
+
+    @Test
     void rejectedLegacyOrderCancelsLinkedRecords() {
         // 撮合时发现数据不合法（历史脏数据）而作废的挂单，关联的记录也作废
         int pending = jdbc.queryForObject("INSERT INTO pending_orders (user_id, stock_number, side, quantity, limit_price, status, create_time) "

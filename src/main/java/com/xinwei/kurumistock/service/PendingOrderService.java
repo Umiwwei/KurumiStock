@@ -62,24 +62,36 @@ public class PendingOrderService {
      * 用户只能把自己仍在挂单中的订单改成 cancelled。成交只能由撮合任务完成：
      * 如果允许改回 pending 或直接改成 executed，同一张挂单就可能成交两次。
      * 其他状态 400，已经成交或撤销的 409。关联的订单和成交记录同时改成 CANCELLED。
-     * 400 和 409 都在写入之前抛出，没有要回滚的东西，所以不让它们把外层事务标记成只能回滚。
+     * <p>
+     * 写入放在单独的事务模板里，两种错误都在模板之外抛出：400 在写入前，409 在模板返回之后。
+     * 这样不会出现「抛异常之前已经写了一半」，也不会把调用方的外层事务标记成只能回滚。
      */
-    @Transactional(noRollbackFor = ResponseStatusException.class)
     public void updatePendingOrderStatus(Integer pendingOrderId, Integer ownerId, String status) {
         if (!"cancelled".equals(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只能把挂单改为 cancelled");
         }
-        if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 0) {
+        Boolean cancelled = new TransactionTemplate(transactionManager).execute(tx -> {
+            if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 0) {
+                return false;
+            }
+            cancelLinked(pendingOrderId);
+            return true;
+        });
+        if (!Boolean.TRUE.equals(cancelled)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "挂单已成交或已撤销");
         }
-        cancelLinked(pendingOrderId);
     }
 
-    /** 删除挂单。还没成交的，关联的订单和成交记录先改成 CANCELLED（已成交的不受影响），删除后关联置空。 */
+    /**
+     * 删除挂单。先用带所有者和状态条件的 UPDATE 撤单，撤成功了（说明是本人仍在挂单中的）才把关联的
+     * 订单和成交记录改成 CANCELLED；已成交的、别人的都不动。和撮合并发时，这条 UPDATE 会等撮合事务提交，
+     * 那时挂单已经是 executed，影响 0 行。删除后关联置空，订单和成交记录本身保留。
+     */
     @Transactional
     public void deletePendingOrder(Integer pendingOrderId, Integer ownerId) {
-        cancelLinked(pendingOrderId);
-        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, ownerId, "cancelled", LocalDateTime.now());
+        if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 1) {
+            cancelLinked(pendingOrderId);
+        }
         pendingOrderMapper.deletePendingOrder(pendingOrderId, ownerId);
     }
 
@@ -146,7 +158,8 @@ public class PendingOrderService {
         if (side == Side.BUY ? cmp > 0 : cmp < 0) {
             return false;
         }
-        if (pendingOrderMapper.markExecutedIfPending(order.getPendingOrderId(), LocalDateTime.now()) != 1) {
+        LocalDateTime filledAt = LocalDateTime.now();
+        if (pendingOrderMapper.markExecutedIfPending(order.getPendingOrderId(), filledAt) != 1) {
             return false;
         }
         SettlementService.Result result = settlementService.settle(
@@ -159,7 +172,7 @@ public class PendingOrderService {
         }
         // 下单时写的订单和成交记录改成实际成交价（ADR 0009：成交记录、持仓、余额用同一个价格）
         tradeOrderMapper.markFilled(order.getPendingOrderId(), price);
-        tradeRecordMapper.markFilled(order.getPendingOrderId(), price, SettlementService.amount(price, order.getQuantity()));
+        tradeRecordMapper.markFilled(order.getPendingOrderId(), price, SettlementService.amount(price, order.getQuantity()), filledAt);
         log.info("挂单 {} 成交：用户 {} {} {} {} @ {}（限价 {}，{}）", order.getPendingOrderId(), order.getUserId(),
                 side, order.getStockNumber(), order.getQuantity(), price, order.getLimitPrice(), quote.get().source());
         return true;
