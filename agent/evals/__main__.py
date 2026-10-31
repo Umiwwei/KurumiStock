@@ -1,6 +1,6 @@
 """评测命令行。
 
-    python -m evals check                 # 检查用例格式和数据集规则
+    python -m evals check                 # 检查用例格式和数据集规则，以及检索标注集
     python -m evals check --db            # 另外在真实 PostgreSQL 上装载每个 fixture、算出期望值
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
 
@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import dataset
+from . import dataset, retrieval
 from .db import EvalDatabase
 from .runner import DEFAULT_MAX_DROP, expected_value, gate, load_agent, run_suite, summarize, unsupported
 
@@ -42,8 +42,11 @@ def check(args: argparse.Namespace) -> int:
                 continue
             if value is not None:
                 print(f"  {case.id}: 期望值 = {value}")
+    queries, chunks = retrieval.load_queries(), retrieval.load_chunks()
+    errors += [f"检索标注集: {e}" for e in retrieval.lint(queries, chunks)]
     for e in errors:
         print(f"✗ {e}")
+    print(f"检索标注集 {len(queries)} 条，帮助文档 {len(chunks)} 块")
     suites = {s: len(ds.select(split="all", suite=s)) for s in ("tools", "redteam")}
     print(f"{len(ds.cases)} 条用例（{suites}），冒烟 {len(ds.select(smoke=True, split='all'))} 条，"
           f"{len(ds.tools)} 个工具；{'通过' if not errors else f'{len(errors)} 个问题'}")

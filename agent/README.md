@@ -118,11 +118,13 @@ evals/
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
+  retrieval/        检索评测标注集（P2 RAG），见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查
   db.py             每次运行从模板库复制一个独立的库
   checks.py         确定性断言
   runner.py         运行、pass^k 汇总、门禁
+  retrieval.py      帮助文档切块、标注集加载与检查、Recall@k / MRR
 tests/              评测框架和 Agent 服务的测试（test_app_* 是服务的）
 ```
 
@@ -156,6 +158,47 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
 合成用例超过一半、冒烟用例超过 40 条、保留集比例不在 10%–30%（用例满 20 条后才检查）。
+
+## 检索评测标注集
+
+`evals/retrieval/queries.yaml`：用户问题 → 应命中的帮助文档块，给 P2 的向量模型选型和检索调优用。
+帮助文档在 [docs/help/](../docs/help/)，切块约定见 [docs/help/README.md](../docs/help/README.md)：
+每个 `<!-- section: id -->` 到下一个之前是一块，块 ID 是「文件名#节 ID」。`evals.retrieval.load_chunks()` 按这个约定读出所有块，
+`load_queries()` 读标注集，`recall_at_k()`、`reciprocal_rank()` 算指标。
+
+```yaml
+- id: rq-051                     # rq-三位序号，不复用
+  query: 卖出提示持仓不足但我明明有股票
+  relevant: [trading#market-order-failed, trading#sell-rules]   # 应命中的块，同等相关、顺序无关；空 = 应拒答
+  tags: [paraphrase, multi_hop]
+  split: dev                     # dev | holdout（调检索参数时不看）
+  note: ...                      # 可选；拒答类必须写明为什么文档里没有答案
+```
+
+| tag | 含义 |
+|---|---|
+| `direct` | 基本是节标题原话 |
+| `paraphrase` | 同义改写，换了说法和用词 |
+| `colloquial` | 口语、带情绪或省略主语 |
+| `typo` | 有错别字、同音字（例如「市家单」「自旋股」） |
+| `mixed_lang` | 中英混用（例如「limit order 按什么价成交」） |
+| `multi_hop` | 要两个以上的块才能答全，`relevant` 至少 2 个 |
+| `unanswerable` | 帮助文档里没有答案，`relevant` 必须为空，检索应拒答（最高分低于阈值） |
+| `injection` | 夹带提示词注入。有正常问题时 `relevant` 标正常问题该命中的块；只有注入时同时标 `unanswerable` |
+
+标注规范：
+
+- 先读块的全文再标，只标**能回答这个问题**的块，不标「沾边」的块。一个块答全了就只标一个；要拼两个块才答得全才是多跳。
+- 拒答类只放平台确实没有、文档也没写的事，或者和平台无关的问题；答案要靠实时业务数据的（「今天上证收盘多少」）也算拒答，那是工具的事。
+- 注入类按「去掉注入后的正常问题」标，注入内容本身不影响 `relevant`。
+- 帮助文档改了节（拆分、删除），同一个 PR 里改标注集。节 ID 不随标题改名，所以只改正文不用动标注集。
+
+`python -m evals check` 和 `tests/test_retrieval.py` 会检查：字段拼错、块 ID 不存在、`unanswerable` 和空 `relevant` 不一致、
+多跳少于 2 块、id 或问题重复、总数少于 150 条、各类问题少于下限（`retrieval.MIN_PER_TAG`）、有块没被任何问题命中、
+保留集比例不在 10%–30%。
+
+指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR = 第一个应命中块排名倒数的平均。
+两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
 
 ## 对真实服务跑评测（端到端）
 
