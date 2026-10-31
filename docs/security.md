@@ -38,7 +38,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 ### 2. 管理员接口标在方法上
 
 - 在处理方法上加 `@PreAuthorize("hasRole('ADMIN')")`。不要只靠 `SecurityConfig` 里的路径规则：路径规则容易漏掉某个 HTTP 方法或路径写法（这个项目就出过 `/users/query` 改用 POST 绕过的问题）。
-- 路径规则只作第二道防线，并且不区分 HTTP 方法。落在管理员路径规则下的处理方法（用户管理、角色管理、`/users` 列表和查询）也都要标 `@PreAuthorize`，`AccessControlIT.handlersBehindAdminPathRulesAreAnnotated` 会扫描所有处理方法检查这一点；新增管理员路径规则时，同步更新这个用例里的规则列表。
+- 路径规则只作第二道防线，并且不区分 HTTP 方法。落在管理员路径规则下的处理方法（用户管理、角色管理、`/users` 列表和查询）也都要标 `@PreAuthorize`，`AccessControlIT.handlersBehindAdminPathRulesAreAnnotated` 会扫描所有处理方法检查这一点；规则列表就是 `SecurityConfig.ADMIN_PATHS`，新增管理员路径规则时加在这里，用例会自动覆盖。
 - 列表接口返回全体用户的数据（全量挂单、全量反馈、用户列表），一律只给管理员。
 - 余额和持仓只由交易结算修改。直接改余额（`/assets`）或增删改持仓（`/api/user_positions`、`/wxstock/user_positions` 的 POST / PUT / DELETE）的接口只给管理员修正数据，否则用户可以凭空造出持仓再卖出换钱。前端「卖出全部」走市价卖单。
 - 交易记录同理，只由交易流程（`TradeOrderService` 下市价单、限价单时）写入。`/api/trade-records` 的 POST / PUT / DELETE 只给管理员修正数据；本人只能查看、导出、打印自己的记录。

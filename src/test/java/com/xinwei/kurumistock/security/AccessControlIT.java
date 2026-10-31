@@ -328,7 +328,7 @@ class AccessControlIT extends IntegrationTest {
     @Test
     void handlersBehindAdminPathRulesAreAnnotated() {
         // SecurityConfig 的管理员路径规则只是第二道防线：落在这些路径下的处理方法本身都要标 @PreAuthorize
-        String[] adminRules = {"/api/v1/user-management/**", "/api/v1/user-role/**", "/users", "/users/", "/users/query"};
+        String[] adminRules = SecurityConfig.ADMIN_PATHS;
         AntPathMatcher matcher = new AntPathMatcher();
         List<String> covered = new ArrayList<>();
         List<String> missing = new ArrayList<>();
