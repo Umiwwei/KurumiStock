@@ -1,7 +1,7 @@
 """从 Java 生成的内部接口契约（docs/api/agent-internal-v1.yaml）生成 Python 端的类型（ADR 0003）。
 
     uv run python -m app.contract.gen           # 重新生成 app/contract/generated.py
-    uv run python -m app.contract.gen --check   # 生成结果和文件不一致时返回 1（tests/test_codegen.py 也会检查）
+    uv run python -m app.contract.gen --check   # 生成结果和文件不一致时返回 1（tests/test_app_codegen.py 也会检查）
 
 生成的内容：
 - 每个 components.schemas 对应一个 pydantic 响应模型；
