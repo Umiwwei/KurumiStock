@@ -62,7 +62,8 @@ class TurnContext:
     deadline: float | None = None
 
 
-# answered：正常答完；output_limit：输出 token 用完被截断；filtered：被模型服务的内容过滤拦下
+# answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
+# 工具调用被截断丢弃）；filtered：被模型服务的内容过滤拦下
 StopReason = Literal["answered", "output_limit", "filtered"]
 
 # 任务级限额（M1）用尽时的 SSE error 错误码。/v1/chat 默认不配置 token/墙钟预算，行为不变；
