@@ -70,7 +70,7 @@ DB_PASSWORD=kurumi
 
 ## 行情（tick）
 
-逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和 Agent 还在读它们。
+逐笔行情写入 `market_tick`，每只股票的最新成交写入 `latest_quote`，1 分钟线和日线写入 `market_bar_1m`、`market_bar_1d`，设计见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md)。旧表 `stock_data_realtime`、`stock_data_history` 暂时保留，现有页面和 Agent 还在读它们。
 
 市价单和挂单撮合的价格只读 `latest_quote`（`QuoteService`）；dev 下 `latest_quote` 里没有的股票回退到 `stock_data_realtime` 的最新一行，因为演示行情只写在旧表里。见 [ADR 0009](adr/0009-server-side-pricing-from-latest-quote.md)。
 
@@ -78,10 +78,14 @@ DB_PASSWORD=kurumi
 |---|---|---|
 | `market_tick` | 逐笔成交，主键 `(symbol, ts, seq)` | 按 `ts` 每天（UTC）一个分区，分区名 `market_tick_pYYYYMMDD`。查询要带 `ts` 范围，才能只扫相关的分区 |
 | `latest_quote` | 每只股票一行最新成交 | 和 `market_tick` 在同一事务里更新，只会往前走 |
+| `market_bar_1m` | 1 分钟线，主键 `(symbol, bucket)`，`bucket` 是这一分钟的开始（UTC） | 和 `market_tick` 在同一事务里增量更新，见 [ADR 0010](adr/0010-incremental-bars-in-tick-write.md) |
+| `market_bar_1d` | 日线，主键 `(symbol, trade_date)`，按 UTC 日期 | 同上；逐笔过了保留期被删掉后，K 线照样保留 |
 
 - 分区由 `market_tick_ensure_partition(date)` 创建，写入时缺哪天建哪天；`market_tick_drop_partitions_before(date)` 删除旧分区。不要手工 `CREATE TABLE … PARTITION OF`。
 - 实测 200 万笔约占 300 MB（含主键索引），约 150 字节/笔。按 A 股全市场每天 2400 万笔算，大约每天 3.6 GB，默认保留 7 天。
-- 只有 `MarketDataReplayRunner` 写这两张表（写入路径用 JDBC `COPY`，见 ADR 0008），没有对外的写接口。
+- 只有 `MarketDataReplayRunner` 写这些表（写入路径用 JDBC `COPY`，见 ADR 0008），没有对外的写接口。
+- K 线只累加真正新写入的成交，重放、重试不会重复计数；开盘、收盘按 `(ts, seq)` 取最早、最晚的那笔，乱序到达也一样。`volume`、`turnover` 是不限精度的 `NUMERIC`，VWAP = `turnover / volume`。
+- 不要手工往 `market_tick` 插数据或删数据：K 线不会跟着变。
 
 回放文件的格式（规范化之后的格式，与厂商无关；各家数据先用 `tools/marketdata/convert.py` 转换成这个格式，见 [development.md](development.md#准备回放数据)）：
 
