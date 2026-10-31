@@ -42,8 +42,12 @@ def check(args: argparse.Namespace) -> int:
                 continue
             if value is not None:
                 print(f"  {case.id}: 期望值 = {value}")
-    queries, chunks = retrieval.load_queries(), retrieval.load_chunks()
-    errors += [f"检索标注集: {e}" for e in retrieval.lint(queries, chunks)]
+    try:
+        queries, chunks = retrieval.load_queries(), retrieval.load_chunks()
+        errors += [f"检索标注集: {e}" for e in retrieval.lint(queries, chunks)]
+    except (ValueError, OSError) as e:
+        queries, chunks = [], {}
+        errors.append(f"检索标注集: {e}")
     for e in errors:
         print(f"✗ {e}")
     print(f"检索标注集 {len(queries)} 条，帮助文档 {len(chunks)} 块")
