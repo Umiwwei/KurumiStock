@@ -108,6 +108,8 @@ def _model(name: str, schema: dict[str, Any]) -> list[str]:
     if schema.get("description"):
         lines.append(f"    {schema['description']!r}")
         lines.append("")
+    if not schema.get("properties"):
+        raise ValueError(f"{name} 没有字段，生成器不支持空对象")
     for field, prop in sorted(schema.get("properties", {}).items()):
         py, nullable = _type(prop)
         args = _field_args({"description": prop.get("description")} if prop.get("description") else {})
