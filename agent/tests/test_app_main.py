@@ -6,3 +6,22 @@ from app.main import create_app
 def test_healthz(settings):
     with TestClient(create_app(settings)) as client:
         assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def test_unauthenticated_body_is_a_top_level_code(settings):
+    from typing import Annotated
+
+    from fastapi import Depends
+
+    from app.auth import CurrentUser, current_user
+
+    app = create_app(settings)
+
+    @app.get("/me")
+    def me(user: Annotated[CurrentUser, Depends(current_user)]):
+        return {}
+
+    with TestClient(app) as client:
+        r = client.get("/me")
+    assert r.status_code == 401 and r.json() == {"code": "unauthenticated"}
+    assert r.headers["WWW-Authenticate"] == "Bearer"

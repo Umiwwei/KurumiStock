@@ -11,7 +11,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse, Response
 
 from .config import Settings, get_settings
 from .kurumi.client import KurumiClient
@@ -31,6 +33,13 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             yield
 
     app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan)
+
+    @app.exception_handler(HTTPException)
+    async def code_errors(request: Request, exc: HTTPException) -> Response:
+        # 带错误码的错误（例如 401 unauthenticated）输出成 {"code": ...}，和配额等其他错误的格式一致
+        if isinstance(exc.detail, dict) and "code" in exc.detail:
+            return JSONResponse(exc.detail, status_code=exc.status_code, headers=exc.headers)
+        return await http_exception_handler(request, exc)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
