@@ -13,9 +13,53 @@ uv sync
 # 后端用 dev profile 启动时，下面两个值和后端的 dev 默认值一致；其他环境和后端配同一个值
 export JWT_SECRET=dev-only-insecure-secret-change-me-0123456789
 export AGENT_SERVICE_TOKEN=dev-only-agent-service-token-0123456789
+export DEEPSEEK_API_KEY=...            # 不要写进文件或提交
 uv run uvicorn --factory app.main:create_app --port 8000
 curl localhost:8000/healthz
 ```
+
+### 对话接口
+
+用户身份只来自 `Authorization: Bearer <Java 登录接口签发的 JWT>`，请求体里不能带 userId。
+
+| 接口 | 说明 |
+|---|---|
+| `POST /v1/chat` | 请求体 `{"message": "...", "conversationId": "可选，续聊时带上"}`，返回 `text/event-stream` |
+| `DELETE /v1/conversations/{id}` | 清空一个会话 |
+
+SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
+
+| 事件 | 字段 | 说明 |
+|---|---|---|
+| `meta` | `conversationId`、`prompt` | 第一条。`prompt` 是「名称@版本」 |
+| `delta` | `text` | 回答的一段文字，依次拼接 |
+| `tool_call` | `name`、`args` | 开始调用工具 |
+| `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
+| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered` 或 `output_limit`（单轮输出 token 用完） |
+| `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
+
+单轮上限：最多 8 次工具调用、4k 输出 token（`app/graph/turn.py` 的 `TurnLimits`）。
+
+### 会话记忆
+
+只存用户说的话和助手的最终回答；工具结果（持仓、余额、行情）不存，下一轮重新查。会话按「JWT 里的 userId + conversationId」
+存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 20 条消息，闲置 2 小时丢弃，
+每个用户最多 20 个会话，服务重启后清空。
+
+### 提示词
+
+`app/prompts/<名称>/v<版本>.md`，`app/prompts/registry.yaml` 决定线上版本。
+
+- 已发布的版本只增不改：改提示词就新建下一个版本文件，并在 `released.sha256` 追加一行校验和
+  （`sha256sum system/v2.md >> released.sha256`，在 `app/prompts/` 下执行）。`tests/test_app_prompts.py` 会检查。
+- 把 `registry.yaml` 切到新版本的 PR 必须附带评测结果，且不低于当前基线。
+- 紧急回滚：设 `PROMPT_OVERRIDE_<名称大写>=<版本>`（例如 `PROMPT_OVERRIDE_SYSTEM=1`）后重启服务。版本不存在时服务启动失败，不会悄悄换版本。
+- 每次模型调用都把「名称@版本」写进 Langfuse 追踪和 SSE 的 `meta` 事件。
+
+### 链路追踪
+
+配了 `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_HOST` 才启用（部署见 `deploy/langfuse/`）。每轮对话一个 trace，
+模型调用记为 generation，工具调用记为 tool，都带「名称@版本」。工具结果不写进追踪。
 
 环境变量见 [docs/development.md](../docs/development.md#agent-服务)。
 
@@ -26,6 +70,13 @@ app/
   contract/         gen.py 从 docs/api/agent-internal-v1.yaml 生成 generated.py（响应模型、工具参数模型、接口表）
   kurumi/client.py  内部接口的类型化客户端：服务令牌 + 转发用户 JWT，读接口 5xx 重试一次，错误转成错误码
   tools/            给模型用的工具：说明和参数 Schema 从契约导出，执行时转调 Java
+  model.py          模型客户端（OpenAI 兼容的流式接口）
+  graph/turn.py     一轮对话的 LangGraph 状态图：模型 ⇄ 工具，单轮上限
+  chat.py           装配提示词、会话记忆和状态图，产出 SSE 事件
+  memory.py         会话记忆
+  prompts/          提示词和注册表
+  tracing.py        Langfuse 追踪
+  api.py            对话接口
   main.py           FastAPI 入口
 ```
 

@@ -41,7 +41,9 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | `AGENT_SERVICE_TOKEN` | 和后端配同一个值，至少 32 字节 | 必填 |
 | `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT | 必填 |
 | `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
-| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 无 |
+| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
+| `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
 
 ## 测试
 
@@ -99,7 +101,7 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 ## 链路追踪（Langfuse）
 
-P1 接入 Agent 后使用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
+Agent 服务配了 `LANGFUSE_*` 三个变量后启用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
 
 ## 常见问题
 
