@@ -112,11 +112,13 @@ class BM25(Retriever):
 
 class Dense(Retriever):
     def __init__(self, spec: ModelSpec, batch_size: int = 16):
-        from sentence_transformers import SentenceTransformer  # 只有跑向量模型时才需要
+        import torch  # 只有跑向量模型时才需要
+        from sentence_transformers import SentenceTransformer
 
         self.name, self.spec, self.batch_size = spec.name, spec, batch_size
         started = time.perf_counter()
-        self.model = SentenceTransformer(spec.hf_id, device="cpu")
+        # 有些模型的 config 写的是 bfloat16，在 CPU 上会明显变慢；统一按 float32 相比才公平
+        self.model = SentenceTransformer(spec.hf_id, device="cpu", model_kwargs={"dtype": torch.float32})
         self.load_s = time.perf_counter() - started
 
     def index(self, docs: list[str]) -> None:
