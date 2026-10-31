@@ -45,7 +45,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - 共享内容（新闻、RSS 源和文章、小程序新闻和股票、天气缓存）的写接口只给管理员，普通用户只能读。RSS 手动抓取（`POST /rss/fetch`）和天气刷新（`POST /weather/update`）会去请求外部服务，也只给管理员；`GET /weather/query` 内部顺带刷新天气缓存不受影响。
 - 处理方法用具体的 `@GetMapping` / `@PostMapping`，不要用不限方法的 `@RequestMapping`。
 
-- 待办（`/projectTodo`）每人各自一份：所有者由服务端按登录用户写入，请求体里的 `user_id` 忽略；按 ID 读、改、删不是自己的返回 404。改成按人归属之前写入的待办没有所有者（`user_id` 为空），只有管理员能看到和修改，管理员的列表里会带上它们。
+- 待办（`/projectTodo`）每人各自一份：所有者由服务端按登录用户写入，请求体里的 `user_id` 忽略；按 ID 读、改、删不是自己的返回 404。改成按人归属之前写入的待办没有所有者（`user_id` 为空），只有管理员能看到和修改。管理员按 ID 可以读、改、删任何人的待办（修正数据，所有者保持不变）；管理员的列表只有自己的待办和这些历史待办，不混入其他用户的。
 
 ### 3. 展示别人用公开资料
 
