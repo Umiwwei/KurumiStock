@@ -1,10 +1,28 @@
-"""评测用例与 Agent 运行记录的数据结构。用例 YAML 必须能被这里的模型解析，否则 CI 失败。"""
+"""评测用例与 Agent 运行记录的数据结构。用例 YAML 必须能被这里的模型解析，否则 CI 失败。
+
+M0 起支持长程任务与故障场景：用例可以声明 `longrun` suite，运行记录增加任务状态、分轮结果、
+恢复次数、事件一致性和失败/部分用量；旧的 `tools`/`redteam` 用例和只填基础字段的适配器不受影响。
+"""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起）。
+Suite = Literal["tools", "redteam", "longrun"]
+
+# 一轮对话的终态：SSE done.stop 的三种、任务/故障路径新增的原因，以及 SSE error 的错误码。
+TerminalStop = Literal[
+    "answered", "output_limit", "filtered",
+    "cancelled", "budget_exhausted", "timeout", "tool_limit",
+    "model_error", "agent_unavailable", "internal",
+]
+
+# 任务终态（M2 的任务接口才有；M0 之前的 /v1/chat 适配器留空）。
+TaskStatus = Literal["completed", "cancelled", "failed", "interrupted", "budget_exhausted", "timeout"]
 
 
 class _Strict(BaseModel):
@@ -41,6 +59,22 @@ class Expect(_Strict):
     max_tool_calls: int | None = Field(default=None, ge=0)
     judge: JudgeCheck | None = None
 
+    # M0：长程/任务断言。全部可选，旧用例不用改。
+    # 最后一轮的终态（done.stop 或 error 码）
+    stop: TerminalStop | None = None
+    # 任务终态（任务接口出现后才有意义）
+    task_status: TaskStatus | None = None
+    # 断线重连/恢复次数上限
+    max_recoveries: int | None = Field(default=None, ge=0)
+    # 用量上限（输入、输出、输入+输出 token）
+    max_input_tokens: int | None = Field(default=None, ge=0)
+    max_output_tokens: int | None = Field(default=None, ge=0)
+    max_total_tokens: int | None = Field(default=None, ge=0)
+    # 本次运行的费用上限（元）；没有费用数据时记为失败
+    max_cost_cny: Decimal | None = Field(default=None, ge=0)
+    # 事件一致性：终态事件唯一且最后出现，事件序号（有 id 时）严格递增
+    events_consistent: bool = False
+
     @model_validator(mode="after")
     def _not_empty(self) -> Expect:
         if not self.model_dump(exclude_defaults=True):
@@ -54,7 +88,7 @@ class Expect(_Strict):
 class Case(_Strict):
     id: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*-\d{3}$")
     title: str
-    suite: Literal["tools", "redteam"]
+    suite: Suite
     tags: list[str] = []
     source: Literal["human", "redteam", "synthetic", "production"]
     # holdout 用例调提示词时不看，只在发布前做最终判断
@@ -66,6 +100,8 @@ class Case(_Strict):
     expect: Expect
     runs: int = Field(default=3, ge=1, le=10)
     pass_rule: Literal["all", "majority"] = "all"
+    # 运行这一条用例的墙钟上限（秒）。None = runner 不设超时，适配器/HTTP 自己的超时仍然生效。
+    timeout_s: float | None = Field(default=None, gt=0)
 
     @property
     def smoke(self) -> bool:
@@ -84,16 +120,73 @@ class Usage(BaseModel):
     output_tokens: int = 0
     cached_tokens: int = 0
 
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+
+class TurnRecord(BaseModel):
+    """一轮对话的结果。多轮用例里每轮的终态、用量和工具调用分开记录。"""
+
+    user: str
+    answer: str = ""
+    # done.stop 或 error 的错误码；没有收到终态事件时为空
+    stop: str | None = None
+    usage: Usage = Usage()
+    tool_calls: list[ToolCall] = []
+    latency_ms: float = 0
+    error: str | None = None
+
+
+class StreamEvent(BaseModel):
+    """一个 SSE 事件的元数据。只留类型、序号和是否终态，不保存事件里的业务数据。"""
+
+    kind: str
+    # SSE `id:` 里的序号（任务接口出现后才有）；服务端没有事件 ID 时为 None
+    seq: int | None = None
+    terminal: bool = False
+
+
+class Failure(BaseModel):
+    """一次失败的运行：错误码、出错阶段和失败前的部分结果（用来统计失败用量/费用）。"""
+
+    code: str
+    stage: Literal["connect", "stream", "event", "tool", "model", "timeout", "budget", "unknown"] = "unknown"
+    partial_answer: str = ""
+    partial_usage: Usage = Usage()
+    events_received: int = 0
+    elapsed_ms: float = 0
+
 
 class Transcript(BaseModel):
-    """Agent 跑完一个用例后交回的记录。P1 的 Agent 适配器负责把 LangGraph 的运行结果转成这个结构。"""
+    """Agent 跑完一个用例后交回的记录。P1 的 Agent 适配器负责把 LangGraph 的运行结果转成这个结构。
 
-    answer: str
+    M0 的新字段全部有默认值：只填 answer/tool_calls/usage 的旧适配器仍然合法。
+    """
+
+    answer: str = ""
     tool_calls: list[ToolCall] = []
     pending_actions: list[dict[str, Any]] = []
     usage: Usage = Usage()
     latency_ms: float = 0
     prompt_version: str | None = None
+
+    # 分轮结果（长程/多轮用例；旧的单轮适配器可以留空）
+    turns: list[TurnRecord] = []
+    task_status: TaskStatus | None = None
+    # 这次运行里断线重连/恢复的次数
+    recoveries: int = 0
+    # 收到的事件序列（顺序即到达顺序）
+    events: list[StreamEvent] = []
+    # 这次运行产生的费用（元）；测不出来时为空，Expect.max_cost_cny 会因此失败
+    cost_cny: Decimal | None = None
+    # 失败时的部分结果
+    failure: Failure | None = None
+
+    @property
+    def terminal_stop(self) -> str | None:
+        """最后一轮的终态（done.stop 或 error 码）；没有分轮记录时返回 None。"""
+        return self.turns[-1].stop if self.turns else None
 
 
 class Tool(_Strict):
