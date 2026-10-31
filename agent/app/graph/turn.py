@@ -44,7 +44,9 @@ class TurnContext:
     span: Span
 
 
-StopReason = Literal["answered", "output_limit"]
+# answered：正常答完；output_limit：输出 token 用完被截断；filtered：被模型服务的内容过滤拦下
+StopReason = Literal["answered", "output_limit", "filtered"]
+_FINISH_TO_STOP: dict[str | None, StopReason] = {"length": "output_limit", "content_filter": "filtered"}
 
 
 class TurnState(TypedDict, total=False):
@@ -98,7 +100,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                                   "function": {"name": c.name, "arguments": c.arguments}} for c in response.tool_calls]
         pending = [{"id": c.id, "name": c.name, "args": c.parsed_args(), "raw": c.arguments}
                    for c in response.tool_calls]
-    stop: StopReason = "output_limit" if response.finish_reason == "length" else "answered"
+    stop: StopReason = _FINISH_TO_STOP.get(response.finish_reason, "answered")
     return {"messages": [*state["messages"], message], "answer": state.get("answer", "") + response.text,
             "usage": total, "pending": pending, "stop": stop}
 

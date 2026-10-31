@@ -209,3 +209,8 @@ async def test_turn_span_ends_when_the_client_disconnects(make_service):
     await stream.__anext__()  # 第一段文字
     await stream.aclose()
     assert service.tracer.ended[-1] == ("turn", "WARNING")
+
+
+async def test_content_filter_is_reported(make_service):
+    done = (await collect(make_service(FakeModel(reply("", finish_reason="content_filter")))))[-1]
+    assert done["stop"] == "filtered"

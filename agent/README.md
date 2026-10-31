@@ -35,7 +35,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `delta` | `text` | 回答的一段文字，依次拼接 |
 | `tool_call` | `name`、`args` | 开始调用工具 |
 | `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
-| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered` 或 `output_limit`（单轮输出 token 用完） |
+| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（单轮输出 token 用完）或 `filtered`（被模型服务的内容过滤拦下） |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
 单轮上限：最多 8 次工具调用、4k 输出 token（`app/graph/turn.py` 的 `TurnLimits`）。

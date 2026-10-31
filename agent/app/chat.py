@@ -8,7 +8,7 @@
 | delta | text | 回答的一段文字，按顺序拼起来就是完整回答 |
 | tool_call | name, args | 开始调用一个工具 |
 | tool_result | name, ok, error | 工具调用结束；error 是错误码 |
-| done | answer, stop, usage, toolCalls | 最后一条事件。stop: answered / output_limit |
+| done | answer, stop, usage, toolCalls | 最后一条事件。stop: answered / output_limit / filtered |
 | error | code | 出错时代替 done 作为最后一条事件。给用户看的文案由前端按 code 映射 |
 """
 
