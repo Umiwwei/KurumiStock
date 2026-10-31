@@ -13,9 +13,14 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.math.BigDecimal;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -64,26 +69,77 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
-    void positionsOfOthersCannotBeChangedEvenWithOwnUserIdInBody() throws Exception {
+    void positionsOfOthersCannotBeReadOrChanged() throws Exception {
         int position = insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
                 + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", bob);
         String body = """
                 {"userId":%d,"symbol":"000001","quantity":1,"entryPrice":1,"status":"open"}""".formatted(alice);
 
-        mvc.perform(json(aliceToken, put("/api/user_positions/" + position), body)).andExpect(status().isNotFound());
-        mvc.perform(as(aliceToken, delete("/api/user_positions/" + position))).andExpect(status().isNotFound());
-        mvc.perform(json(aliceToken, put("/wxstock/user_positions/" + position), body)).andExpect(status().isNotFound());
-        mvc.perform(as(aliceToken, delete("/wxstock/user_positions/" + position))).andExpect(status().isNotFound());
+        mvc.perform(json(aliceToken, put("/api/user_positions/" + position), body)).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, delete("/api/user_positions/" + position))).andExpect(status().isForbidden());
+        mvc.perform(json(aliceToken, put("/wxstock/user_positions/" + position), body)).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, delete("/wxstock/user_positions/" + position))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, get("/api/user_positions/user/" + bob))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, get("/api/user_positions/export/" + bob))).andExpect(status().isForbidden());
+        mvc.perform(as(aliceToken, get("/wxstock/user_positions/export/" + bob))).andExpect(status().isForbidden());
         assertThat(jdbc.queryForObject("SELECT quantity FROM user_positions WHERE position_id = ?", Integer.class, position))
                 .isEqualTo(100);
+    }
 
-        // 修改自己的持仓时也不能把记录转给别人
-        mvc.perform(json(bobToken, put("/api/user_positions/" + position), """
-                {"symbol":"000001","quantity":50,"entryPrice":10,"status":"open"}""")).andExpect(status().isOk());
-        assertThat(jdbc.queryForObject("SELECT user_id FROM user_positions WHERE position_id = ?", Integer.class, position))
-                .isEqualTo(bob);
-        mvc.perform(as(bobToken, delete("/api/user_positions/" + position))).andExpect(status().isOk());
+    @Test
+    void usersCannotCreateOrEditOwnPositions() throws Exception {
+        // 持仓只能由交易结算修改：自己造出持仓或改大数量，再用市价单卖出就能换到真钱
+        int position = insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
+                + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", alice);
+        String mint = """
+                {"userId":%d,"symbol":"000002","quantity":1000000,"entryPrice":0.01,"status":"open"}""".formatted(alice);
+        String inflate = """
+                {"symbol":"000001","quantity":1000000,"entryPrice":0.01,"status":"open"}""";
+
+        for (String base : new String[]{"/api/user_positions", "/wxstock/user_positions"}) {
+            mvc.perform(json(aliceToken, post(base), mint)).andExpect(status().isForbidden());
+            mvc.perform(json(aliceToken, post(base), mint.replace("000002", "000001"))).andExpect(status().isForbidden());
+            mvc.perform(json(aliceToken, put(base + "/" + position), inflate)).andExpect(status().isForbidden());
+            mvc.perform(as(aliceToken, delete(base + "/" + position))).andExpect(status().isForbidden());
+        }
+
+        assertThat(jdbc.queryForList("SELECT symbol FROM user_positions WHERE user_id = ?", String.class, alice))
+                .containsExactly("000001");
+        assertThat(jdbc.queryForMap("SELECT quantity, entry_price FROM user_positions WHERE position_id = ?", position))
+                .containsEntry("quantity", new BigDecimal("100.00"))
+                .containsEntry("entry_price", new BigDecimal("10.000"));
+
+        // 本人仍然可以查看和导出自己的持仓
+        mvc.perform(as(aliceToken, get("/api/user_positions/user/" + alice)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(as(aliceToken, get("/api/user_positions/export/" + alice)))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", "attachment; filename=\"user_positions_" + alice + ".txt\""))
+                .andExpect(content().string(containsString(position + " | 000001 | 100.00")));
+    }
+
+    @Test
+    void adminsCanCorrectPositions() throws Exception {
+        int position = insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
+                + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", bob);
+
+        // 修正时也不能把记录转给别人：所有者以数据库里的为准
+        mvc.perform(json(adminToken, put("/api/user_positions/" + position), """
+                {"userId":%d,"symbol":"000001","quantity":50,"entryPrice":10,"status":"open"}""".formatted(alice)))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForMap("SELECT user_id, quantity FROM user_positions WHERE position_id = ?", position))
+                .containsEntry("user_id", bob)
+                .containsEntry("quantity", new BigDecimal("50.00"));
+
+        mvc.perform(as(adminToken, delete("/api/user_positions/" + position))).andExpect(status().isOk());
         assertThat(count("user_positions", "position_id", position)).isZero();
+
+        mvc.perform(json(adminToken, post("/api/user_positions"), """
+                {"userId":%d,"symbol":"000002","quantity":10,"entryPrice":5,"status":"open"}""".formatted(bob)))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForList("SELECT symbol FROM user_positions WHERE user_id = ?", String.class, bob))
+                .containsExactly("000002");
     }
 
     @Test

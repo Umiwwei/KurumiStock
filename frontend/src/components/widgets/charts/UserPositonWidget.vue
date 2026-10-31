@@ -87,7 +87,7 @@
                   <KTIcon
                       icon-name="trash"
                       icon-class="fs-3"
-                      @click="deletePosition(position.positionId, position.symbol, position.quantity)"
+                      @click="sellPosition(position.positionId, position.symbol, position.quantity)"
                   />
                 </div>
               </td>
@@ -152,20 +152,19 @@ export default defineComponent({
       }
     };
 
-    // 删除持仓记录并卖出股票
-    const deletePosition = async (positionId: number, symbol: string, quantity: number) => {
+    // 按市价卖出该持仓的全部股票（持仓只能通过交易修改，成交价由服务端决定）
+    const sellPosition = async (positionId: number, symbol: string, quantity: number) => {
       try {
         // 提示用户确认卖出
         const confirmSell = confirm(`确定要卖出所有 ${symbol} 股票吗？`);
         if (!confirmSell) return;
 
-        // 调用后端 API 卖出持仓
-        const response = await axios.delete(`http://localhost:8080/api/user_positions/${positionId}`, {
-          data: {
-            userId: userId,
-            symbol: symbol,
-            quantity: quantity, // 卖出该持仓记录中的所有股票
-          },
+        // 下市价卖单，卖出该持仓记录中的所有股票
+        const response = await axios.post(`http://localhost:8080/api/orders/market`, {
+          userId: userId,
+          symbol: symbol,
+          side: "sell",
+          quantity: quantity,
         });
 
         if (response.status === 200) {
@@ -194,8 +193,19 @@ export default defineComponent({
     // 导出持仓数据
     const exportData = async () => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/user_positions/export/${userId}`);
-        alert(response.data);  // 显示导出成功的消息
+        const response = await axios.get(`http://localhost:8080/api/user_positions/export/${userId}`, {
+          responseType: 'blob',
+        });
+
+        // 处理文件下载
+        const url = window.URL.createObjectURL(new Blob([response.data]));
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', `user_positions_${userId}.txt`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
       } catch (error) {
         console.error("Error exporting data:", error);
       }
@@ -255,7 +265,7 @@ export default defineComponent({
     return {
       positions,
       checkedRows,
-      deletePosition,
+      sellPosition,
       exportData,
       statistics,
       showStatistics,
