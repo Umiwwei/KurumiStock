@@ -7,7 +7,7 @@
 
 自己开的 PR，以及被要求审阅的 PR，都要走完下面的步骤才能合并。Claude Code 里可以用 `/review-pr <PR 编号>` 一次跑完。
 
-### 1. DeepSeek 审阅
+### 1. DeepSeek 审阅（只审一轮）
 
 ```bash
 python3 scripts/deepseek_review.py --base origin/main --head <PR 分支> --description <PR 描述文件> --output <结果文件>
@@ -16,6 +16,7 @@ python3 scripts/deepseek_review.py --base origin/main --head <PR 分支> --descr
 - 模型固定用 `deepseek-flash`（脚本里写死了），不要换。
 - Key 在环境变量 `DEEPSEEK_API_KEY` 里，不要打印，也不要写进文件或日志。
 - PR 描述文件里放 PR 的标题和正文，从 GitHub 上取。这个文件和结果文件都放在仓库外面（比如临时目录），不要提交。
+- 只对 PR 的完整 diff 审一轮（`--base origin/main`）。按意见修完就结束，**不再**用上一轮的 head 作 `--base` 去审修复提交。
 - 审阅意见只是参考，最终以核实结果为准。
 - 结果按「阻塞 / 建议」分级，每条带文件和行号。
 
@@ -23,12 +24,15 @@ python3 scripts/deepseek_review.py --base origin/main --head <PR 分支> --descr
 
 DeepSeek 的意见不能照单全收，每一条都要对照代码确认：
 
-- **属实**：修掉，推到 PR 分支。一个问题一个提交，提交说明里注明来自 DeepSeek 审阅。修复也要审：用原来的 head 作为 `--base` 再跑一次脚本。
+- **属实**：修掉，推到 PR 分支。一个问题一个提交，提交说明里注明来自 DeepSeek 审阅。修复不再送审。
 - **不成立**：在 PR 上回复，说明理由（引用代码、文档或运行结果）。
 
 ### 3. 本地跑完 CI 的全部步骤
 
-GitHub Actions 分不到 runner 时，CI 不会跑，必须在本地把 `.github/workflows/ci.yml` 的每一步跑一遍：
+GitHub Actions 暂停使用（`ci.yml` 只保留手动触发），验证一律在本地按 `.github/workflows/ci.yml` 的步骤跑：
+
+- **什么时候跑**：这一轮审阅意见全部修完之后，在最终的 head 上跑**一次**完整 CI。不要每修一处就跑一次。之后如果又推了代码改动，再跑一次。
+- **只改文档的 PR 不跑**：`git diff --name-only origin/main...HEAD` 列出的每个文件都在 `docs/` 下（`docs/api/` 除外，契约文件要跑后端检查）或以 `.md` 结尾时，不跑后端、前端、Agent 三套检查，在 PR 评论里注明「只改文档，未跑 CI」。列表里有任何别的文件（包括 `.github/`、配置文件）就要跑。
 
 ```bash
 # 本机 PostgreSQL 16：账号 kurumi/kurumi（CREATEDB），库 kurumi、kurumi_test。已经建过的话会报 already exists，可以忽略
@@ -59,7 +63,6 @@ uv run python -m evals check --db
 uv run pytest
 ```
 
-- 验证要在 PR 的最新提交上跑；推了新的修复，就要重跑。
 - 改了接口要重新生成契约，见 [development.md](docs/development.md#接口文档)。
 - Maven Central 返回 429 时，等一会儿再重试，不要换镜像源。
 
@@ -69,7 +72,6 @@ uv run pytest
 
 - DeepSeek 审阅出了哪些问题，每条是否属实、怎么处理的（修复的提交 / 不修的理由）；
 - 本地验证结果：每一步的命令和结果（测试个数、基线数字）；
-- CI 的状态：没有跑的话要说明原因。
 
 评论末尾加上代理自己的署名。
 
