@@ -29,7 +29,7 @@
 | 阶段 | 内容 | 进入下一阶段的条件 | 状态 |
 |---|---|---|---|
 | P0 底座 | 删前端模型调用；JWT + bcrypt；Spring Boot 4.1；PostgreSQL + Flyway；Mapper 集成测试；Langfuse；评测框架与冷启动用例 | 评测框架在 CI 跑通；认证改造上线 | ✅ 完成（[#5](https://github.com/Umiwwei/KurumiStock/pull/5)） |
-| P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 进行中：Java 内部 API 完成（9 个只读接口，契约 [agent-internal-v1.yaml](../api/agent-internal-v1.yaml)）；Python 服务需要 DeepSeek Key |
+| P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 进行中：Java 内部 API 完成（9 个只读接口，契约 [agent-internal-v1.yaml](../api/agent-internal-v1.yaml)）；Python 服务开发中（Key 已配置） |
 | P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | |
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | |
@@ -68,11 +68,23 @@
 
 六层：工具单元测试、组件评测、端到端评测、安全红队、稳定性（pass^k）、成本与延迟。每个 PR 跑冒烟用例（含全部安全用例），每晚跑全量；安全用例必须 100% 通过。框架和用例格式见 [agent/README.md](../../agent/README.md)。
 
+## 已定事项
+
+2026-10-31 由维护者确认，或按设计里的建议值执行：
+
+| 事项 | 决定 |
+|---|---|
+| 模型 ID | `deepseek-flash`（`GET /models` 核对过，另有 `deepseek-v4-pro`）。日常对话用 `deepseek-flash`，评测里的打分模型用 `deepseek-v4-pro` |
+| DeepSeek Key | 已配置在云端环境变量 `DEEPSEEK_API_KEY` |
+| 月度预算 | 暂定上限 ¥100，超出前先问维护者 |
+| GPU | 没有。向量模型用 Qwen3-Embedding-0.6B（CPU） |
+| 待确认操作与配额 | 按上文的初始值：交易类 60 秒、其他 10 分钟；价格偏差 1%；每用户每日 200k token（管理员 1M）、每分钟 10 次；审计日志保留 180 天 |
+| 行情数据 | 按 [ADR 0008](../adr/0008-market-data-replay-and-tick-store.md)：逐笔回放，数据源可替换 |
+| 论坛与新闻 | 新闻只存标题、摘要和链接；论坛内容在补上用户协议之前不进 RAG |
+| Metronic | 只模仿布局和视觉风格，不保留它的代码和素材：布局外壳用 Element Plus 重写，图标换成开源图标库，样式自己写，演示页和没用到的组件删除 |
+| 范围 | P1～P4、安全缺口、前端去 Metronic。原课程规划里依赖外部账号的功能（邮箱找回密码、微信小程序、新闻情感分析）不做 |
+| 部署 | 先以 docker compose 在本地一键跑起来为准 |
+
 ## 待确认事项
 
-- `deepseek-flash` 是否为官方模型 ID（用 `GET /models` 核对）
-- DeepSeek Key 由谁申请，月度预算多少
-- 部署环境有没有 GPU（决定向量模型用多大的）
-- 待确认操作的 TTL、价格偏差阈值、配额初始值、审计保留期
-- 论坛用户协议条款与新闻源授权
-- Metronic 模板的授权是否允许源码放在仓库里
+- git 历史里的 Metronic 代码是否需要清理（取决于仓库是否公开；清理要改写历史，和「不强推」的约定冲突）
