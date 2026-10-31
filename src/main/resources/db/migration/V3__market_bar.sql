@@ -44,6 +44,7 @@ CREATE TABLE market_bar_1d (
 
 -- ---------------------------------------------------------------- 回补已有的成交
 -- 迁移之前已经写进 market_tick 的成交（还没过保留期的部分）一次性聚合进来。
+-- 逐笔默认只保留 7 天，现有环境里只有回放产生的少量数据，在迁移事务里直接做。
 INSERT INTO market_bar_1m (symbol, bucket, open, high, low, close, volume, turnover, trade_count,
                            open_ts, open_seq, close_ts, close_seq)
 SELECT symbol, date_trunc('minute', ts, 'UTC'),
@@ -55,13 +56,14 @@ SELECT symbol, date_trunc('minute', ts, 'UTC'),
 FROM market_tick
 GROUP BY symbol, date_trunc('minute', ts, 'UTC');
 
+-- 日线从刚回补的 1 分钟线汇总，market_tick 只扫一遍。一天最多 1440 根分钟线，数组很小。
 INSERT INTO market_bar_1d (symbol, trade_date, open, high, low, close, volume, turnover, trade_count,
                            open_ts, open_seq, close_ts, close_seq)
-SELECT symbol, (ts AT TIME ZONE 'UTC')::date,
-       (array_agg(price ORDER BY ts, seq))[1], max(price), min(price),
-       (array_agg(price ORDER BY ts DESC, seq DESC))[1],
-       sum(size), sum(price * size), count(*),
-       min(ts), (array_agg(seq ORDER BY ts, seq))[1],
-       max(ts), (array_agg(seq ORDER BY ts DESC, seq DESC))[1]
-FROM market_tick
-GROUP BY symbol, (ts AT TIME ZONE 'UTC')::date;
+SELECT symbol, (bucket AT TIME ZONE 'UTC')::date,
+       (array_agg(open ORDER BY open_ts, open_seq))[1], max(high), min(low),
+       (array_agg(close ORDER BY close_ts DESC, close_seq DESC))[1],
+       sum(volume), sum(turnover), sum(trade_count),
+       min(open_ts), (array_agg(open_seq ORDER BY open_ts, open_seq))[1],
+       max(close_ts), (array_agg(close_seq ORDER BY close_ts DESC, close_seq DESC))[1]
+FROM market_bar_1m
+GROUP BY symbol, (bucket AT TIME ZONE 'UTC')::date;
