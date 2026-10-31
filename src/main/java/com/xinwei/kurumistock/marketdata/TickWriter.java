@@ -13,8 +13,6 @@ import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -48,7 +46,7 @@ public class TickWriter {
             SELECT symbol, ts, seq, price, size, side, ? FROM market_tick_stage
             ON CONFLICT DO NOTHING""";
     // 从 market_tick 取，不直接用暂存表：同一 (symbol, ts, seq) 在一批里出现多次且价格不同时，
-    // market_tick 只留下其中一行，latest_quote 必须和它一致。本批的 ts 范围用参数传入，让查询只扫涉及的日分区
+    // market_tick 只留下其中一行，latest_quote 必须和它一致。本批的 ts 范围作为参数传入，让查询只扫涉及的日分区
     private static final String UPSERT_LATEST = """
             INSERT INTO latest_quote (symbol, ts, seq, price, size, source)
             SELECT DISTINCT ON (t.symbol) t.symbol, t.ts, t.seq, t.price, t.size, t.source
@@ -81,9 +79,9 @@ public class TickWriter {
             jdbc.execute("TRUNCATE market_tick_stage");
             copy(ticks);
             int inserted = jdbc.update(INSERT_TICKS, source);
-            Instant from = ticks.stream().map(Tick::ts).min(Instant::compareTo).orElseThrow();
-            Instant to = ticks.stream().map(Tick::ts).max(Instant::compareTo).orElseThrow();
-            jdbc.update(UPSERT_LATEST, Timestamp.from(from), Timestamp.from(to));
+            // 边界取暂存表里实际存下的值：Instant 可以带纳秒，TIMESTAMPTZ 只到微秒，用 Java 侧的值可能漏掉最早一笔
+            var range = jdbc.queryForMap("SELECT min(ts) AS lo, max(ts) AS hi FROM market_tick_stage");
+            jdbc.update(UPSERT_LATEST, range.get("lo"), range.get("hi"));
             return new Result(ticks.size(), inserted);
         });
     }

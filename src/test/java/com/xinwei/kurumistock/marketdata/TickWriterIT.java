@@ -60,6 +60,14 @@ class TickWriterIT extends IntegrationTest {
     }
 
     @Test
+    void nanosecondTimestampsStillUpdateLatestQuote() {
+        // 数据库只存到微秒；本批只有一笔、且带纳秒时，范围条件也不能把它漏掉
+        writer.write(List.of(tick("TW.N", T0.plusNanos(123_456_789), 1, "42", "B")), "replay");
+
+        assertThat(latestPrice("TW.N")).isEqualByComparingTo("42");
+    }
+
+    @Test
     void latestQuoteOnlyMovesForward() {
         writer.write(List.of(tick("TW.A", T0.plusSeconds(10), 5, "11", "B")), "replay");
 
