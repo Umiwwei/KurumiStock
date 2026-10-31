@@ -211,6 +211,10 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("第 1 条记录格式不对", err)
 
+    def test_sub_nanosecond_timestamp_is_rejected(self):
+        with self.assertRaises(ValueError):
+            convert.parse_iso_ns("2026-10-27T13:30:00.0000000001Z")
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)

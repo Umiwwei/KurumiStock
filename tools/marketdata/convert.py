@@ -74,8 +74,8 @@ def parse_iso_ns(text: str) -> int:
     t = text.strip().replace(" ", "T", 1).removesuffix("Z").removesuffix("+00:00")
     main, _, frac = t.partition(".")
     dt = datetime.strptime(main, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-    if not frac.isdigit() and frac:
-        raise ValueError(text)
+    if frac and (not frac.isdigit() or len(frac) > 9):
+        raise ValueError(f"时间不合法或超过纳秒精度：{text!r}")
     return int(dt.timestamp()) * 1_000_000_000 + int((frac + "000000000")[:9])
 
 
