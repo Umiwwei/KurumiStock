@@ -10,6 +10,7 @@
         <template v-if="!message.stockInfo">
           <img :src="message.image" class="avatar" />
           <div class="message-content">
+            <div v-if="message.status" class="message-status">{{ message.status }}</div>
             <div class="message-text" v-html="renderMarkdown(message.text)"></div>
           </div>
         </template>
@@ -45,18 +46,25 @@
           @keyup.enter="addNewMessage"
           placeholder="输入股票代码或问题"
           class="form-control"
+          maxlength="2000"
       />
-      <button @click="addNewMessage" class="btn btn-primary">发送</button>
+      <button @click="addNewMessage" class="btn btn-primary" :disabled="sending">发送</button>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { ref, defineComponent, onMounted } from 'vue'
+import { ref, defineComponent, onMounted, onBeforeUnmount } from 'vue'
 import { getAssetPath } from "@/core/helpers/assets"
-import { ElMessage } from 'element-plus'
 import { marked } from 'marked'
 import { useRoute } from 'vue-router'
+import { streamChat } from '@/core/services/AgentService'
+import {
+  AGENT_STOP_NOTES,
+  AGENT_TOOL_LABELS,
+  AGENT_WELCOME,
+  agentErrorMessage,
+} from '@/core/data/agentMessages'
 
 
 // AI助手消息类型
@@ -66,6 +74,8 @@ interface AIMessage {
   image: string
   time: string
   text: string
+  // 回答生成过程中的进度提示（例如「正在查询持仓…」），结束后清空
+  status?: string
   messageType?: 'text' | 'stock'
   stockInfo?: {
     code: string
@@ -78,76 +88,98 @@ interface AIMessage {
   }
 }
 
-const UPGRADE_NOTICE = 'AI 股票助手正在升级，暂时无法回答。行情、交易等功能不受影响。'
+const ASSISTANT_NAME = '小祥'
+
+// 回答里的文字来自模型（可能夹带新闻、帖子里的内容），先转义 HTML 再按 Markdown 渲染，避免注入脚本
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export default defineComponent({
   name: 'AIStockAssistant',
   setup() {
     const messages = ref<AIMessage[]>([])
     const newMessageText = ref('')
+    const sending = ref(false)
     const route = useRoute()
+    // 同一个页面里的多轮对话共用一个会话，服务端据此记住上下文
+    let conversationId: string | null = null
+    let controller: AbortController | null = null
 
+    const assistantMessage = (text: string): AIMessage => ({
+      type: 'in',
+      name: ASSISTANT_NAME,
+      image: getAssetPath('media/avatars/sakiko.png'),
+      time: new Date().toLocaleTimeString(),
+      text,
+    })
 
-    // 加载股票列表
-    onMounted(async () => {
-      try {
-        messages.value.push({
-          type: 'in',
-          name: 'AI股票助手',
-          image: getAssetPath('media/avatars/sakiko.png'),
-          time: new Date().toLocaleTimeString(),
-          text: UPGRADE_NOTICE
-        })
-      } catch (error) {
-        console.error('加载股票列表失败:', error)
-      }
-
-      try{
-        const initialQuery = route.query.initialQuery as string
-        if (initialQuery) {
-          newMessageText.value = initialQuery
-          addNewMessage()
-        }
-      }
-      catch(error){
-        console.error('调用消息失败:', error)
+    onMounted(() => {
+      messages.value.push(assistantMessage(AGENT_WELCOME))
+      const initialQuery = route.query.initialQuery as string
+      if (initialQuery) {
+        newMessageText.value = initialQuery
+        addNewMessage()
       }
     })
 
+    onBeforeUnmount(() => controller?.abort())
+
     // Markdown 渲染方法
     const renderMarkdown = (text: string) => {
-      return marked(text, {
+      return marked(escapeHtml(text), {
         breaks: true, // 转换换行符
         gfm: true,    // 启用 GitHub Flavored Markdown
       })
     }
 
-    // 旧版直接在前端调用第三方模型的实现已移除（Key 会暴露在浏览器里），
-    // 新版由后端 Agent 服务提供，上线前统一回复升级提示。
     const addNewMessage = async () => {
-      if (!newMessageText.value.trim()) return
+      const text = newMessageText.value.trim()
+      if (!text || sending.value) return
 
       messages.value.push({
         type: 'out',
         name: '用户',
         image: getAssetPath('media/avatars/anon.png'),
         time: new Date().toLocaleTimeString(),
-        text: newMessageText.value
+        text,
       })
       newMessageText.value = ''
+      messages.value.push(assistantMessage(''))
+      // 通过数组取回响应式代理，修改才会刷新界面
+      const reply = messages.value[messages.value.length - 1]
+      reply.status = '正在思考…'
+      sending.value = true
+      controller = new AbortController()
 
-      messages.value.push({
-        type: 'in',
-        name: 'AI股票助手',
-        image: getAssetPath('media/avatars/sakiko.png'),
-        time: new Date().toLocaleTimeString(),
-        text: UPGRADE_NOTICE
-      })
+      await streamChat(text, conversationId, {
+        onMeta: (data) => { conversationId = data.conversationId },
+        onDelta: (delta) => {
+          reply.status = ''
+          reply.text += delta
+        },
+        onToolCall: (data) => {
+          reply.status = `正在${AGENT_TOOL_LABELS[data.name] ?? '查询数据'}…`
+        },
+        onDone: (data) => {
+          reply.status = ''
+          const note = AGENT_STOP_NOTES[data.stop]
+          if (note) reply.text += `\n\n${note}`
+        },
+        onError: (code) => {
+          reply.status = ''
+          reply.text = agentErrorMessage(code)
+          if (code === 'unauthenticated') conversationId = null
+        },
+      }, controller.signal)
+
+      sending.value = false
+      controller = null
     }
 
     return {
       messages,
       newMessageText,
+      sending,
       addNewMessage,
       renderMarkdown
     }
@@ -201,6 +233,11 @@ export default defineComponent({
   padding: 10px;
   border-radius: 5px;
   margin-bottom: 10px;
+}
+
+.message-status {
+  color: #888;
+  font-size: 0.9em;
 }
 
 .message-input {
