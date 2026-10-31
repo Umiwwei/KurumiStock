@@ -42,7 +42,7 @@ public class TradeRecordController {
         return ResponseEntity.ok(ownedRecord(tradeId));
     }
 
-    // 交易记录只由交易流程（TradeOrderService、PendingOrderService）写入，下面三个写接口只给管理员修正数据
+    // 交易记录只由交易流程（TradeOrderService 下市价单、限价单时）写入，下面三个写接口只给管理员修正数据
     // 创建交易记录
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
