@@ -11,7 +11,10 @@ def chunks():
 
 @pytest.fixture(scope="module")
 def queries():
-    return retrieval.load_queries()
+    out = retrieval.load_queries()
+    # 评测按 query 文本记录结果，重复问题会互相覆盖；顺便验证标注集里没有问题重复
+    assert len({q.query for q in out}) == len(out)
+    return out
 
 
 class Oracle(compare.Retriever):
@@ -19,11 +22,14 @@ class Oracle(compare.Retriever):
 
     name = "oracle"
 
-    def __init__(self, queries):
+    def __init__(self, chunks, queries):
         self._relevant = {q.query: set(q.relevant) for q in queries}
+        # 顺序在构造时就按 chunks 建好：evaluate 的 ids 也是 list(chunks)，两边一致
+        self._ids = list(chunks)
 
     def index(self, docs):
-        self._ids = list(retrieval.load_chunks())
+        # 不再自己重新加载一遍帮助文档，避免顺序和 evaluate 的 ids 不一致的隐含假设
+        pass
 
     def search(self, query):
         relevant = self._relevant[query]
@@ -32,7 +38,7 @@ class Oracle(compare.Retriever):
 
 
 def test_oracle_scores_perfectly(chunks, queries):
-    r = compare.evaluate(Oracle(queries), chunks, queries, "all")
+    r = compare.evaluate(Oracle(chunks, queries), chunks, queries, "all")
     assert r.queries == len(queries)
     assert r.answerable == sum(bool(q.relevant) for q in queries)
     assert r.recall["@5"] == 1.0 and r.mrr_at_10 == 1.0 and r.multi_hop_full_recall_at_5 == 1.0
@@ -41,7 +47,7 @@ def test_oracle_scores_perfectly(chunks, queries):
 
 
 def test_split_filter(chunks, queries):
-    r = compare.evaluate(Oracle(queries), chunks, queries, "holdout")
+    r = compare.evaluate(Oracle(chunks, queries), chunks, queries, "holdout")
     assert r.queries == sum(q.split == "holdout" for q in queries)
 
 
