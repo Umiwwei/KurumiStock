@@ -33,10 +33,10 @@
 
 **证据**
 
-- [auth.py:20](../../agent/app/auth.py:20)：`CurrentUser` 包含必须转发的原始 JWT。
-- [registry.py:82](../../agent/app/tools/registry.py:82)、[client.py:84](../../agent/app/kurumi/client.py:84)：每次工具调用都向 Java 转发用户 JWT。
-- [security.md:60](../../docs/security.md:60)：Java 同时要求服务令牌和用户 JWT；管理员也只能读取自己的数据。
-- [计划:60](../../docs/agent/long-horizon-plan.md:60)：任务模型没有执行凭证、凭证期限或授权状态；`task.conversation_id` 也未标出外键及所有者一致性约束。
+- [auth.py:20](../../agent/app/auth.py)：`CurrentUser` 包含必须转发的原始 JWT。
+- [registry.py:82](../../agent/app/tools/registry.py)、[client.py:84](../../agent/app/kurumi/client.py)：每次工具调用都向 Java 转发用户 JWT。
+- [security.md:60](../../docs/security.md)：Java 同时要求服务令牌和用户 JWT；管理员也只能读取自己的数据。
+- [计划:60](../../docs/agent/long-horizon-plan.md)：任务模型没有执行凭证、凭证期限或授权状态；`task.conversation_id` 也未标出外键及所有者一致性约束。
 
 **建议**
 
@@ -55,11 +55,11 @@
 
 **证据**
 
-- [pom.xml:137](../../pom.xml:137)：`generate-sources` 执行 Flyway `clean`、`migrate`。
-- [pom.xml:149](../../pom.xml:149)：清理范围是 `jooq_codegen`，迁移目录却与运行环境共用。
-- [pom.xml:194](../../pom.xml:194)：jOOQ 只读取该 schema。
-- [ADR 0007:19](../../docs/adr/0007-jooq-codegen-from-flyway-schema.md:19)：明确承诺构建清理只作用于专用 schema。
-- [计划:55](../../docs/agent/long-horizon-plan.md:55)：拟在同一迁移目录引入固定 `agent` schema。
+- [pom.xml:137](../../pom.xml)：`generate-sources` 执行 Flyway `clean`、`migrate`。
+- [pom.xml:149](../../pom.xml)：清理范围是 `jooq_codegen`，迁移目录却与运行环境共用。
+- [pom.xml:194](../../pom.xml)：jOOQ 只读取该 schema。
+- [ADR 0007:19](../../docs/adr/0007-jooq-codegen-from-flyway-schema.md)：明确承诺构建清理只作用于专用 schema。
+- [计划:55](../../docs/agent/long-horizon-plan.md)：拟在同一迁移目录引入固定 `agent` schema。
 
 结果可能是：构建污染运行时 schema、第二次构建遇到残留表、迁移角色权限不足，以及运行迁移与构建迁移相互干扰。
 
@@ -84,10 +84,10 @@
 
 **证据**
 
-- [turn.py:35](../../agent/app/graph/turn.py:35)：依赖、身份、限额、meter 都在不进入状态的 `TurnContext`。
-- [turn.py:84](../../agent/app/graph/turn.py:84)：delta 在节点返回前发出。
-- [turn.py:116](../../agent/app/graph/turn.py:116)：整批工具调用处于同一个节点，直到全部执行后才返回状态。
-- [计划:122](../../docs/agent/long-horizon-plan.md:122)、[计划:174](../../docs/agent/long-horizon-plan.md:174)：主要依赖租约和 checkpoint 防重复。
+- [turn.py:35](../../agent/app/graph/turn.py)：依赖、身份、限额、meter 都在不进入状态的 `TurnContext`。
+- [turn.py:84](../../agent/app/graph/turn.py)：delta 在节点返回前发出。
+- [turn.py:116](../../agent/app/graph/turn.py)：整批工具调用处于同一个节点，直到全部执行后才返回状态。
+- [计划:122](../../docs/agent/long-horizon-plan.md)、[计划:174](../../docs/agent/long-horizon-plan.md)：主要依赖租约和 checkpoint 防重复。
 
 LangGraph 按执行步骤保存状态，不能自动消除节点内部外部调用的重放窗口；持久化模式也影响崩溃时可恢复的位置。[官方说明](https://docs.langchain.com/oss/python/langgraph/checkpointers#durability-modes)。
 
@@ -112,10 +112,10 @@ LangGraph 按执行步骤保存状态，不能自动消除节点内部外部调�
 
 **证据**
 
-- [quota.py:76](../../agent/app/quota.py:76)：现有日额度明确是“不预占”的软上限。
-- [chat.py:102](../../agent/app/chat.py:102)：在整轮结束时记账。
-- [model.py:115](../../agent/app/model.py:115)、[turn.py:92](../../agent/app/graph/turn.py:92)：图层在完整响应返回后才累计 usage。
-- [design.md:79](../../docs/agent/design.md:79)：已经确定全站每月 ¥100、按月天数分配日限额，耗尽后不得调用收费模型。
+- [quota.py:76](../../agent/app/quota.py)：现有日额度明确是“不预占”的软上限。
+- [chat.py:102](../../agent/app/chat.py)：在整轮结束时记账。
+- [model.py:115](../../agent/app/model.py)、[turn.py:92](../../agent/app/graph/turn.py)：图层在完整响应返回后才累计 usage。
+- [design.md:79](../../docs/agent/design.md)：已经确定全站每月 ¥100、按月天数分配日限额，耗尽后不得调用收费模型。
 - `origin/main:agent/app/budget.py:11–13、174–195`：全站预算已经文件持久化，并在每次模型调用前检查、完成后计费。
 
 流中断或取消时，客户端可能拿不到最终 usage；不能据此按零消耗处理。[流式协议说明](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events)。
@@ -142,10 +142,10 @@ LangGraph 按执行步骤保存状态，不能自动消除节点内部外部调�
 
 **证据**
 
-- [turn.py:98](../../agent/app/graph/turn.py:98)：将模型返回内容和工具调用装入消息。
-- [turn.py:142](../../agent/app/graph/turn.py:142)：只有 `stop=answered` 才进入 tools。
-- [计划:111](../../docs/agent/long-horizon-plan.md:111)：只规定 length 后内部续写。
-- [计划:35](../../docs/agent/long-horizon-plan.md:35)、[计划:94](../../docs/agent/long-horizon-plan.md:94)：同时承诺 `/chat` 兼容，又增加停止原因；旧前端类型只有三种 stop。
+- [turn.py:98](../../agent/app/graph/turn.py)：将模型返回内容和工具调用装入消息。
+- [turn.py:142](../../agent/app/graph/turn.py)：只有 `stop=answered` 才进入 tools。
+- [计划:111](../../docs/agent/long-horizon-plan.md)：只规定 length 后内部续写。
+- [计划:35](../../docs/agent/long-horizon-plan.md)、[计划:94](../../docs/agent/long-horizon-plan.md)：同时承诺 `/chat` 兼容，又增加停止原因；旧前端类型只有三种 stop。
 
 DeepSeek 对续接和停止原因有自己的协议约定，不能把供应商扩展视为通用 OpenAI 兼容行为。[DeepSeek 接口说明](https://api-docs.deepseek.com/api/create-chat-completion/)。
 
@@ -169,10 +169,10 @@ DeepSeek 对续接和停止原因有自己的协议约定，不能把供应商�
 
 **证据**
 
-- [计划:90](../../docs/agent/long-horizon-plan.md:90)：边界取消。
-- [计划:130](../../docs/agent/long-horizon-plan.md:130)：两秒停止。
-- [model.py:96](../../agent/app/model.py:96)：模型客户端配置 60 秒超时。
-- [client.py:60](../../agent/app/kurumi/client.py:60)：工具请求还可能重试。
+- [计划:90](../../docs/agent/long-horizon-plan.md)：边界取消。
+- [计划:130](../../docs/agent/long-horizon-plan.md)：两秒停止。
+- [model.py:96](../../agent/app/model.py)：模型客户端配置 60 秒超时。
+- [client.py:60](../../agent/app/kurumi/client.py)：工具请求还可能重试。
 
 **建议**
 
@@ -189,11 +189,11 @@ DeepSeek 对续接和停止原因有自己的协议约定，不能把供应商�
 
 ### 1．D1 不构成当然违反 ADR，但备选方案比较失真
 
-[ADR 0002:13](../../docs/adr/0002-python-agent-service.md:13) 的原文是“不直接读写**业务数据库**”，不是禁止 Agent 拥有运行时存储。ADR 0003 约束的是业务能力调用和用户鉴权。因此：
+[ADR 0002:13](../../docs/adr/0002-python-agent-service.md) 的原文是“不直接读写**业务数据库**”，不是禁止 Agent 拥有运行时存储。ADR 0003 约束的是业务能力调用和用户鉴权。因此：
 
 **Python 直接访问独立拥有的运行时数据，可以符合两篇 ADR 的意图；同一 PostgreSQL 实例也不自动意味着违反边界。**
 
-需要明确的边界是：Agent 不查询 `biz`，不在 Python 重算业务指标，Java 保留业务授权及写操作的权威性。冲突主要在现有迁移所有权，以及 [database.md:110](../../docs/database.md:110) 已将用量统计等规划在 `biz`。
+需要明确的边界是：Agent 不查询 `biz`，不在 Python 重算业务指标，Java 保留业务授权及写操作的权威性。冲突主要在现有迁移所有权，以及 [database.md:110](../../docs/database.md) 已将用量统计等规划在 `biz`。
 
 建议比较以下方案：
 
@@ -227,7 +227,7 @@ DeepSeek 对续接和停止原因有自己的协议约定，不能把供应商�
 
 ### 3．业务数据持久化是现有原则的实质扩展
 
-[design.md:13](../../docs/agent/design.md:13) 要求业务数据实时查询、不进记忆；而 `TurnState.messages` 包含完整工具结果，checkpoint 会把持仓、余额等落盘。必须明确它是“限期保存的执行快照”，并定义恢复时的数据新鲜度。
+[design.md:13](../../docs/agent/design.md) 要求业务数据实时查询、不进记忆；而 `TurnState.messages` 包含完整工具结果，checkpoint 会把持仓、余额等落盘。必须明确它是“限期保存的执行快照”，并定义恢复时的数据新鲜度。
 
 建议：
 
@@ -245,7 +245,7 @@ DeepSeek 对续接和停止原因有自己的协议约定，不能把供应商�
 
 SSE 还需规定：
 
-- `id:` 字段、`after` 与 `Last-Event-ID` 的优先级及非法游标处理；[现有编码器](../../agent/app/api.py:37) 没有事件 ID。
+- `id:` 字段、`after` 与 `Last-Event-ID` 的优先级及非法游标处理；[现有编码器](../../agent/app/api.py) 没有事件 ID。
 - snapshot 对应精确序号 N，后续只发送 `seq>N`；否则会重复或丢失。
 - 回放切实时期间继续查库，通知只作为唤醒手段，不能成为唯一事件来源。
 - 终态重连、游标超过末尾、事件已过保留期时的行为。
@@ -255,7 +255,7 @@ SSE 还需规定：
 
 ### 5．同用户并发、同会话并发和队列公平性缺失
 
-[计划:155](../../docs/agent/long-horizon-plan.md:155) 只有每实例并发数，没有用户排队上限、全局队列上限、同会话串行规则。
+[计划:155](../../docs/agent/long-horizon-plan.md) 只有每实例并发数，没有用户排队上限、全局队列上限、同会话串行规则。
 
 两个任务可能读取同一段历史，完成时争抢 `message.seq`，并以完成顺序改变会话语义。建议首版同会话只允许一个活动任务；同用户设置 queued/running 上限，并明确拒绝码和公平调度策略。
 
@@ -271,7 +271,7 @@ SSE 还需规定：
 - 演示数据、eval fixture 和期望 SQL 仍写旧表。
 - 现有工具限制六位代码，新行情存储支持更广的 symbol。
 
-证据：[AgentModels.java:99](../../src/main/java/com/xinwei/kurumistock/agent/AgentModels.java:99)、[V3:30](../../src/main/resources/db/migration/V3__market_bar.sql:30)、[fixture:20](../../agent/evals/fixtures/_base.sql:20)。
+证据：[AgentModels.java:99](../../src/main/java/com/xinwei/kurumistock/agent/AgentModels.java)、[V3:30](../../src/main/resources/db/migration/V3__market_bar.sql)、[fixture:20](../../agent/evals/fixtures/_base.sql)。
 
 此外，本地已有 `origin/claude/marketdata-readers`，其中 `5d6d092` 已实施相关迁移，并新增另一篇 ADR 0011。建议协调复用该工作；不要在长程任务 PR 中重复实现，也不要把分钟线新工具夹带进去。
 
@@ -281,13 +281,13 @@ SSE 还需规定：
 
 | 位置 | 现状 | 所需扩展 |
 |---|---|---|
-| [schema.py:15](../../agent/evals/schema.py:15) | Turn 只有 `user` | 能力评测仍保留 turns；故障测试另建场景动作或测试驱动 |
-| [schema.py:57](../../agent/evals/schema.py:57) | suite 只允许 tools/redteam | 加 longrun，或先用 tag 分组 |
-| [schema.py:31](../../agent/evals/schema.py:31) | 只有最大工具次数等断言 | 增加必要的次数、用量、停止原因、任务状态断言 |
-| [schema.py:88](../../agent/evals/schema.py:88) | Transcript 只有最终答案等 | 保存分轮结果、任务状态、恢复次数、事件一致性和部分费用 |
-| [runner.py:68](../../agent/evals/runner.py:68) | 同步调用后检查最终记录 | 超时、清理、失败时用量、分 suite 汇总与门禁 |
+| [schema.py:15](../../agent/evals/schema.py) | Turn 只有 `user` | 能力评测仍保留 turns；故障测试另建场景动作或测试驱动 |
+| [schema.py:57](../../agent/evals/schema.py) | suite 只允许 tools/redteam | 加 longrun，或先用 tag 分组 |
+| [schema.py:31](../../agent/evals/schema.py) | 只有最大工具次数等断言 | 增加必要的次数、用量、停止原因、任务状态断言 |
+| [schema.py:88](../../agent/evals/schema.py) | Transcript 只有最终答案等 | 保存分轮结果、任务状态、恢复次数、事件一致性和部分费用 |
+| [runner.py:68](../../agent/evals/runner.py) | 同步调用后检查最终记录 | 超时、清理、失败时用量、分 suite 汇总与门禁 |
 | `origin/main:agent/app/eval_adapter.py:122–153` | `http.post` 完整读完后解析 SSE | 真正流式读取、主动断开、重连、取消、控制服务重启 |
-| [checks.py:72](../../agent/evals/checks.py:72) | 无 judge 时跳过；跳过也可通过 | 质量门禁必须要求实际评分或确定性质量断言 |
+| [checks.py:72](../../agent/evals/checks.py) | 无 judge 时跳过；跳过也可通过 | 质量门禁必须要求实际评分或确定性质量断言 |
 
 建议把“模型能完成任务”与“运行时能承受故障”分开：后者用 FakeModel、真实 PG 和受控进程测试，无需真实 Key。
 
@@ -295,7 +295,7 @@ SSE 还需规定：
 
 ### 8．eval DB 模板克隆会受到连接池和 worker 的直接影响
 
-[db.py:54](../../agent/evals/db.py:54) 直接执行迁移 SQL，再克隆模板；它不是 Flyway 本体。引入占位符或另一套迁移后，必须同步调整。
+[db.py:54](../../agent/evals/db.py) 直接执行迁移 SQL，再克隆模板；它不是 Flyway 本体。引入占位符或另一套迁移后，必须同步调整。
 
 `origin/main:agent/app/eval_adapter.py:80–85` 还会强制删除并重建固定现场库。持久 worker 和 Agent 连接池上线后，这会断开运行中的任务、打断 checkpoint 写入；后台连接也会妨碍后续模板复制。
 
@@ -303,9 +303,9 @@ SSE 还需规定：
 
 ### 9．上下文压缩和质量验证不能推迟为提示词细节
 
-[计划:111](../../docs/agent/long-horizon-plan.md:111) 实际只写了工具结果截断；这不等于上下文压缩。直接按字符截断 JSON 会破坏结构，也可能删除用户真正需要的股票。
+[计划:111](../../docs/agent/long-horizon-plan.md) 实际只写了工具结果截断；这不等于上下文压缩。直接按字符截断 JSON 会破坏结构，也可能删除用户真正需要的股票。
 
-需要结构化裁剪、完整工具调用/结果配对、摘要来源和新鲜度、压缩前后质量测试，并计入压缩模型的费用。长报告之后，[memory.py:75](../../agent/app/memory.py:75) 的 16k 字符历史裁剪还可能直接丢掉整轮长回答。
+需要结构化裁剪、完整工具调用/结果配对、摘要来源和新鲜度、压缩前后质量测试，并计入压缩模型的费用。长报告之后，[memory.py:75](../../agent/app/memory.py) 的 16k 字符历史裁剪还可能直接丢掉整轮长回答。
 
 P3 数字校验也不能只检查“数字在工具结果中出现过”；应绑定股票、字段、单位和时间。恢复后的跨时间持仓与报价，尤其不能假装是同一时点快照。
 
@@ -337,16 +337,16 @@ P3 数字校验也不能只检查“数字在工具结果中出现过”；应�
 
 | 计划中的断言 | 核实结果 | 证据与修正 |
 |---|---|---|
-| 单轮最多 8 次工具调用、4096 输出 token，用完不再给工具 | **属实** | [turn.py:29](../../agent/app/graph/turn.py:29)、[turn.py:75](../../agent/app/graph/turn.py:75)。4096 是整轮累计输出预算，包含工具调用响应消耗 |
-| 到达上限直接结束，无自动续轮 | **不准确** | 没有自动续轮属实；工具次数用完后仍会调用一次不带工具的模型作答。[测试:74](../../agent/tests/test_app_chat.py:74) |
-| 进程内会话：10轮、16k字、2h、每用户20会话，只存最终问答 | **不完整** | 10轮、TTL、会话数属实；16k 是读历史时的裁剪。[memory.py:33](../../agent/app/memory.py:33)、[chat.py:64](../../agent/app/chat.py:64)。问答仍可能包含业务数字 |
-| 图无 checkpointer，断开取消本轮 | **属实** | [turn.py:155](../../agent/app/graph/turn.py:155)、[测试:204](../../agent/tests/test_app_chat.py:204)。现有测试只证明生成器关闭后的收尾，未证明上游停止收费 |
-| 每日额度、频率、熔断都在内存 | **不完整** | 这三者属实；但遗漏已经确定的全站人民币预算，以及 origin/main 中文件持久化的实现。[design.md:79](../../docs/agent/design.md:79) |
-| 单次 HTTP/SSE，没有后台队列或调度 | **属实** | [api.py:48](../../agent/app/api.py:48)、[main.py:43](../../agent/app/main.py:43) |
-| 模型60s、Java10s、工具串行 | **不完整** | 配置与串行执行属实；模型/HTTP 超时不等于任务 deadline，Java 读请求可重试。[model.py:96](../../agent/app/model.py:96)、[config.py:22](../../agent/app/config.py:22)、[client.py:60](../../agent/app/kurumi/client.py:60) |
-| 只有9个只读工具，P4未实现 | **属实** | [tools.yaml:7](../../agent/evals/tools.yaml:7)、[registry.py:56](../../agent/app/tools/registry.py:56)。目录中另有未来写工具定义，但未暴露执行 |
+| 单轮最多 8 次工具调用、4096 输出 token，用完不再给工具 | **属实** | [turn.py:29](../../agent/app/graph/turn.py)、[turn.py:75](../../agent/app/graph/turn.py)。4096 是整轮累计输出预算，包含工具调用响应消耗 |
+| 到达上限直接结束，无自动续轮 | **不准确** | 没有自动续轮属实；工具次数用完后仍会调用一次不带工具的模型作答。[测试:74](../../agent/tests/test_app_chat.py) |
+| 进程内会话：10轮、16k字、2h、每用户20会话，只存最终问答 | **不完整** | 10轮、TTL、会话数属实；16k 是读历史时的裁剪。[memory.py:33](../../agent/app/memory.py)、[chat.py:64](../../agent/app/chat.py)。问答仍可能包含业务数字 |
+| 图无 checkpointer，断开取消本轮 | **属实** | [turn.py:155](../../agent/app/graph/turn.py)、[测试:204](../../agent/tests/test_app_chat.py)。现有测试只证明生成器关闭后的收尾，未证明上游停止收费 |
+| 每日额度、频率、熔断都在内存 | **不完整** | 这三者属实；但遗漏已经确定的全站人民币预算，以及 origin/main 中文件持久化的实现。[design.md:79](../../docs/agent/design.md) |
+| 单次 HTTP/SSE，没有后台队列或调度 | **属实** | [api.py:48](../../agent/app/api.py)、[main.py:43](../../agent/app/main.py) |
+| 模型60s、Java10s、工具串行 | **不完整** | 配置与串行执行属实；模型/HTTP 超时不等于任务 deadline，Java 读请求可重试。[model.py:96](../../agent/app/model.py)、[config.py:22](../../agent/app/config.py)、[client.py:60](../../agent/app/kurumi/client.py) |
+| 只有9个只读工具，P4未实现 | **属实** | [tools.yaml:7](../../agent/evals/tools.yaml)、[registry.py:56](../../agent/app/tools/registry.py)。目录中另有未来写工具定义，但未暴露执行 |
 | 28条，20 tools/8 redteam；27单轮/1两轮；真适配器未合并 | **不准确** | 用例数量及轮数属实，且部分是未来写操作用例；适配器“未合并”已过时，`a11697e` 已在本地 origin/main 历史中 |
-| Agent读旧行情表，交易读latest_quote | **不完整** | Agent 部分属实。[MarketRepository.java:60](../../src/main/java/com/xinwei/kurumistock/agent/MarketRepository.java:60)。交易在 dev 可回退旧表，[ADR0009:17](../../docs/adr/0009-server-side-pricing-from-latest-quote.md:17)；另有行情读取迁移分支需协调 |
+| Agent读旧行情表，交易读latest_quote | **不完整** | Agent 部分属实。[MarketRepository.java:60](../../src/main/java/com/xinwei/kurumistock/agent/MarketRepository.java)。交易在 dev 可回退旧表，[ADR0009:17](../../docs/adr/0009-server-side-pricing-from-latest-quote.md)；另有行情读取迁移分支需协调 |
 
 第 1 节漏掉的关键约束是：**JWT 转发、全站人民币预算、现有软额度语义、checkpoint 与业务数据新鲜度、构建迁移隔离，以及已合并的前端/e2e 实现。**
 
@@ -371,11 +371,11 @@ P3 数字校验也不能只检查“数字在工具结果中出现过”；应�
 
 仓库流程还要写进各阶段验收：
 
-- 每个实现 PR 完成一轮完整 diff 的 DeepSeek 审阅、逐条核实、最终 head 本地全部 CI、带署名的结果评论；合并使用 merge commit 和 expected head SHA。[AGENTS.md:10](../../AGENTS.md:10)、[AGENTS.md:74](../../AGENTS.md:74)。
-- Actions 目前只有手动触发，nightly 不能当作已经存在的门禁。[ci.yml:3](../../.github/workflows/ci.yml:3)。
+- 每个实现 PR 完成一轮完整 diff 的 DeepSeek 审阅、逐条核实、最终 head 本地全部 CI、带署名的结果评论；合并使用 merge commit 和 expected head SHA。[AGENTS.md:10](../../AGENTS.md)、[AGENTS.md:74](../../AGENTS.md)。
+- Actions 目前只有手动触发，nightly 不能当作已经存在的门禁。[ci.yml:3](../../.github/workflows/ci.yml)。
 - 新依赖必须同步 `pyproject.toml`、`uv.lock`，否则 `uv sync --locked` 会失败。
 - Java 接口变化要重新生成契约及 Python 客户端，并补安全测试；Python 任务协议还需单独建立契约与兼容测试，单写 README 不足以验收。
-- 原版提示词不可直接改，新增版本、校验和及评测报告。[prompts:70](../../agent/app/prompts/__init__.py:70)。
+- 原版提示词不可直接改，新增版本、校验和及评测报告。[prompts:70](../../agent/app/prompts/__init__.py)。
 - 仅文档 PR 可按约定免 CI；改配置、工作流、契约或迁移的 PR 不适用。
 - 真实模型 Key 只注入运行评测步骤，保持 origin/main 已有隔离方式；故障恢复测试使用假模型。真实 longrun 另设总调用次数、超时和费用预算，报告失败尝试的消耗。
 
