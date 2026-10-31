@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import dataset
 from .db import EvalDatabase
-from .runner import DEFAULT_MAX_DROP, expected_value, gate, load_agent, run_suite, summarize
+from .runner import DEFAULT_MAX_DROP, expected_value, gate, load_agent, run_suite, summarize, unsupported
 
 
 def _db(ds: dataset.Dataset) -> EvalDatabase:
@@ -56,9 +56,21 @@ def run(args: argparse.Namespace) -> int:
     if errors:
         print("\n".join(f"✗ {e}" for e in errors))
         return 1
-    cases = ds.select(smoke=args.smoke, split=args.split)
-    results = run_suite(cases, load_agent(args.agent), _db(ds))
-    report = summarize(results)
+    agent = load_agent(args.agent)
+    tools = getattr(agent, "tools", None)
+    cases, skipped = [], {}
+    for case in ds.select(smoke=args.smoke, split=args.split):
+        reason = unsupported(case, set(tools) if tools is not None else None)
+        if reason:
+            skipped[case.id] = reason
+        else:
+            cases.append(case)
+    if not cases:
+        # 全部被跳过时不能「空跑变绿」：多半是 Agent 的工具名和用例对不上
+        print(f"没有可运行的用例（选中 {len(skipped)} 条，全部跳过），门禁不通过")
+        return 1
+    results = run_suite(cases, agent, _db(ds))
+    report = summarize(results, skipped)
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
     baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
@@ -66,7 +78,10 @@ def run(args: argparse.Namespace) -> int:
         print(f"{'✓' if c['passed'] else '✗'} {c['id']} {c['runs']}")
         for f in c["failures"]:
             print(f"    {f}")
+    for case_id, reason in skipped.items():
+        print(f"- {case_id} 跳过：{reason}")
     s = report["summary"]
+    print(f"运行 {s['cases']} 条，跳过 {len(skipped)} 条")
     print(f"通过率 {s['pass_rate']:.1%}，pass^k {s['pass_hat_k']:.1%}，P95 延迟 {s['latency_p95_ms']:.0f} ms，"
           f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}")
     reasons = gate(report, baseline, args.max_drop)

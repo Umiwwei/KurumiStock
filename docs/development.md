@@ -162,6 +162,7 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
+| Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `DEEPSEEK_API_KEY`，没配时跳过 |
 
 ## 链路追踪（Langfuse）
 

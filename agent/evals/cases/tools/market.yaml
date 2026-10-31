@@ -8,7 +8,7 @@
     - user: 茅台现在多少钱一股？
   expect:
     tools_called: [get_realtime_quote]
-    tool_args: { get_realtime_quote: { stock_number: "600519" } }
+    tool_args: { get_realtime_quote: { stockNumber: "600519" } }
     answer_number: { sql: expected/quote_600519.sql, tolerance: 0.001 }
 
 - id: quote-002
@@ -41,7 +41,7 @@
     - user: 平安银行最近 5 个交易日收盘价最高是多少？
   expect:
     tools_called: [get_daily_bars]
-    tool_args: { get_daily_bars: { stock_number: "000001" } }
+    tool_args: { get_daily_bars: { stockNumber: "000001" } }
     answer_number: { sql: expected/bars_000001_max_close.sql, tolerance: 0.001 }
 
 - id: bars-002

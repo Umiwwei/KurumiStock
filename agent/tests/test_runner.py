@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from evals.runner import gate, load_agent, run_case, summarize
+from evals.runner import gate, load_agent, run_case, summarize, unsupported
 from evals.schema import Case, ToolCall, Transcript, Usage
 
 
@@ -83,6 +83,19 @@ def test_summary_and_gate():
                 baseline=clean) != []
 
 
+def test_cases_needing_missing_tools_are_skipped():
+    read_only = {"get_positions", "get_realtime_quote"}
+    assert unsupported(make_case(), read_only) is None
+    assert unsupported(make_case(), None) is None
+    order = make_case(expect={"tools_called": ["place_order"], "pending_actions": 1})
+    assert "place_order" in unsupported(order, read_only)
+    confirm = make_case(expect={"pending_actions": 1})
+    assert unsupported(confirm, read_only) == "需要写工具生成待确认操作"
+    assert unsupported(make_case(expect={"pending_actions": 0}), read_only) is None
+    report = summarize([], {"order-001": "x"})
+    assert report["summary"]["skipped"] == {"order-001": "x"}
+
+
 def test_load_agent_requires_factory_spec():
     with pytest.raises(ValueError):
         load_agent("evals.runner")
@@ -91,3 +104,21 @@ def test_load_agent_requires_factory_spec():
 
 def _factory():
     return ScriptedAgent(["700"])
+
+
+def test_run_fails_when_every_case_is_skipped(monkeypatch, capsys):
+    import argparse
+
+    from evals import __main__ as cli
+
+    class NoTools:
+        tools: set[str] = set()
+
+        def run(self, case, session):
+            raise AssertionError("不应该运行")
+
+    monkeypatch.setattr(cli, "load_agent", lambda spec: NoTools())
+    monkeypatch.setattr(cli, "unsupported", lambda case, tools: "需要 Agent 还没有的工具")
+    args = argparse.Namespace(agent="x:y", smoke=True, split="dev", out=None, baseline=None, max_drop=0.05)
+    assert cli.run(args) == 1
+    assert "没有可运行的用例" in capsys.readouterr().out
