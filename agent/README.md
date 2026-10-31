@@ -48,10 +48,12 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 |---|---|
 | 每用户每日 200k token（管理员 1M），输入 + 输出，按北京时间自然日 | `POST /v1/chat` 返回 429 `{"code": "daily_quota_exceeded"}` |
 | 每用户 10 次/分钟 | 429 `{"code": "rate_limited"}` |
-| 单轮最多 8 次工具调用、4k 输出 token（`app/graph/turn.py`） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
+| 单轮（M1 起按「任务」语义）最多 8 次工具调用、单次模型响应 4k 输出 token、整轮输出 4096 token（均可用 `AGENT_*` 配置，见 [development.md](../docs/development.md#agent-服务)） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
 | 模型暂时性故障（网络、超时、429、5xx）在还没输出文字时重试一次，仍失败就熔断 60 秒；请求本身导致的 4xx、已输出部分文字后的失败只让这一轮失败，不熔断 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
 
 每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
+任务级总 token / 墙钟预算（`AGENT_TASK_MAX_TOKENS` / `AGENT_TASK_WALL_CLOCK_S`）默认不设，`/v1/chat` 行为与 P1 相同；
+配置后预算用尽以 SSE `error` 结束（`task_budget_exhausted` / `task_timeout`），不会写成 `done.stop`；M2 的任务接口使用这两个 code。
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
