@@ -78,6 +78,8 @@ async def test_tool_calls_are_capped_per_turn(make_service):
     done = events[-1]
     assert len(done["toolCalls"]) == 8
     assert sum(e["type"] == "tool_call" for e in events) == 8
+    limited = [e for e in events if e["type"] == "tool_result" and e["error"] == "tool_limit_reached"]
+    assert len(limited) == 2
     # 超出的两次返回 tool_limit_reached，之后不再给模型工具
     tool_messages = [m for m in model.calls[1][0] if m["role"] == "tool"]
     assert [json.loads(m["content"]).get("error") for m in tool_messages[-2:]] == ["tool_limit_reached"] * 2

@@ -112,6 +112,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         name, args = call["name"], call["args"]
         if len(calls) >= ctx.limits.max_tool_calls:
             content, ok, error = json.dumps({"error": "tool_limit_reached"}), False, "tool_limit_reached"
+            write({"type": "tool_result", "name": name, "ok": False, "error": error})
         elif args is None:
             content = json.dumps({"error": "invalid_arguments", "problems": [{"msg": "参数不是 JSON 对象"}]},
                                  ensure_ascii=False)
