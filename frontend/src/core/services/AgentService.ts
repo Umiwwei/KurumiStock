@@ -110,24 +110,39 @@ export async function streamChat(
     return;
   }
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
   let finished = false;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    // 依次处理缓冲区里完整的事件块；收到 done / error 就结束
+    const drain = (final: boolean): void => {
       let index: number;
-      while ((index = buffer.indexOf("\n\n")) >= 0) {
+      while (!finished && (index = buffer.indexOf("\n\n")) >= 0) {
         const parsed = parseBlock(buffer.slice(0, index));
         buffer = buffer.slice(index + 2);
         if (parsed && dispatch(parsed.event, parsed.data, handlers)) finished = true;
       }
+      // 流结束时最后一块可能没有以空行结尾
+      if (final && !finished && buffer.trim()) {
+        const parsed = parseBlock(buffer);
+        buffer = "";
+        if (parsed && dispatch(parsed.event, parsed.data, handlers)) finished = true;
+      }
+    };
+    while (!finished) {
+      const { value, done } = await reader.read();
+      // 先拼接再统一换行符：\r\n 可能被切在两个分块之间
+      buffer = (buffer + (done ? decoder.decode() : decoder.decode(value, { stream: true }))).replace(/\r\n/g, "\n");
+      drain(done);
+      if (done) break;
     }
   } catch {
     if (signal?.aborted) return;
+  } finally {
+    // 收到 done 后不再等服务端关连接
+    reader?.cancel().catch(() => undefined);
   }
   if (!finished && !signal?.aborted) handlers.onError?.("network");
 }
