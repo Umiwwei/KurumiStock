@@ -75,11 +75,16 @@ public class PendingOrderService {
         cancelLinked(pendingOrderId);
     }
 
-    /** 删除挂单。还没成交的，关联的订单和成交记录先改成 CANCELLED（已成交的不受影响），删除后关联置空。 */
+    /**
+     * 删除挂单。先用带所有者和状态条件的 UPDATE 撤单，撤成功了（说明是本人仍在挂单中的）才把关联的
+     * 订单和成交记录改成 CANCELLED；已成交的、别人的都不动。和撮合并发时，这条 UPDATE 会等撮合事务提交，
+     * 那时挂单已经是 executed，影响 0 行。删除后关联置空，订单和成交记录本身保留。
+     */
     @Transactional
     public void deletePendingOrder(Integer pendingOrderId, Integer ownerId) {
-        cancelLinked(pendingOrderId);
-        pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, ownerId, "cancelled", LocalDateTime.now());
+        if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 1) {
+            cancelLinked(pendingOrderId);
+        }
         pendingOrderMapper.deletePendingOrder(pendingOrderId, ownerId);
     }
 
