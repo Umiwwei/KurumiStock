@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 from pydantic import ValidationError
@@ -47,12 +48,14 @@ def _clean(schema: Any) -> Any:
     return schema
 
 
-def tool_specs() -> list[ToolSpec]:
+@cache
+def tool_specs() -> tuple[ToolSpec, ...]:
+    """契约生成的类型不会变，只算一次。调用方不要修改返回的 Schema。"""
     specs = []
     for op in OPERATIONS.values():
         description = op.summary if not op.description else f"{op.summary}。{op.description}"
         specs.append(ToolSpec(op.name, description, _clean(op.args.model_json_schema(by_alias=True))))
-    return specs
+    return tuple(specs)
 
 
 def _error(code: str, **extra: Any) -> ToolResult:
