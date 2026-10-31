@@ -1,6 +1,8 @@
 package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.mapper.PendingOrderMapper;
+import com.xinwei.kurumistock.mapper.TradeOrderMapper;
+import com.xinwei.kurumistock.mapper.TradeRecordMapper;
 import com.xinwei.kurumistock.model.PendingOrder;
 import com.xinwei.kurumistock.model.Side;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +38,12 @@ public class PendingOrderService {
     @Autowired
     private PlatformTransactionManager transactionManager;
 
+    @Autowired
+    private TradeOrderMapper tradeOrderMapper;
+
+    @Autowired
+    private TradeRecordMapper tradeRecordMapper;
+
     /** 校验参数后写入挂单；状态、创建时间由服务端决定。参数不合法时 400。 */
     @Transactional
     public void createPendingOrder(PendingOrder pendingOrder) {
@@ -53,8 +61,10 @@ public class PendingOrderService {
     /**
      * 用户只能把自己仍在挂单中的订单改成 cancelled。成交只能由撮合任务完成：
      * 如果允许改回 pending 或直接改成 executed，同一张挂单就可能成交两次。
-     * 其他状态 400，已经成交或撤销的 409。单条条件 UPDATE，不需要事务。
+     * 其他状态 400，已经成交或撤销的 409。关联的订单和成交记录同时改成 CANCELLED。
+     * 400 和 409 都在写入之前抛出，没有要回滚的东西，所以不让它们把外层事务标记成只能回滚。
      */
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public void updatePendingOrderStatus(Integer pendingOrderId, Integer ownerId, String status) {
         if (!"cancelled".equals(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只能把挂单改为 cancelled");
@@ -62,10 +72,13 @@ public class PendingOrderService {
         if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "挂单已成交或已撤销");
         }
+        cancelLinked(pendingOrderId);
     }
 
+    /** 删除挂单。还没成交的，关联的订单和成交记录先改成 CANCELLED（已成交的不受影响），删除后关联置空。 */
     @Transactional
     public void deletePendingOrder(Integer pendingOrderId, Integer ownerId) {
+        cancelLinked(pendingOrderId);
         pendingOrderMapper.updatePendingOrderStatus(pendingOrderId, ownerId, "cancelled", LocalDateTime.now());
         pendingOrderMapper.deletePendingOrder(pendingOrderId, ownerId);
     }
@@ -118,7 +131,9 @@ public class PendingOrderService {
             // 新挂单在下单时已经校验过；这里拦住的是历史脏数据（比如负数数量），它们永远不能成交，直接作废
             log.warn("挂单 {} 数据不合法（side={}, quantity={}, limitPrice={}），作废", order.getPendingOrderId(),
                     order.getSide(), order.getQuantity(), order.getLimitPrice());
-            pendingOrderMapper.rejectIfPending(order.getPendingOrderId(), LocalDateTime.now());
+            if (pendingOrderMapper.rejectIfPending(order.getPendingOrderId(), LocalDateTime.now()) == 1) {
+                cancelLinked(order.getPendingOrderId());
+            }
             return false;
         }
         // 先校验再取价：没有行情的股票上的脏挂单也能及时作废
@@ -142,9 +157,17 @@ public class PendingOrderService {
             log.debug("挂单 {} 暂不成交：{}", order.getPendingOrderId(), result);
             return false;
         }
+        // 下单时写的订单和成交记录改成实际成交价（ADR 0009：成交记录、持仓、余额用同一个价格）
+        tradeOrderMapper.markFilled(order.getPendingOrderId(), price);
+        tradeRecordMapper.markFilled(order.getPendingOrderId(), price, SettlementService.amount(price, order.getQuantity()));
         log.info("挂单 {} 成交：用户 {} {} {} {} @ {}（限价 {}，{}）", order.getPendingOrderId(), order.getUserId(),
                 side, order.getStockNumber(), order.getQuantity(), price, order.getLimitPrice(), quote.get().source());
         return true;
+    }
+
+    private void cancelLinked(Integer pendingOrderId) {
+        tradeOrderMapper.markCancelled(pendingOrderId);
+        tradeRecordMapper.markCancelled(pendingOrderId);
     }
 
     private static boolean isValidQuantity(BigDecimal quantity) {
