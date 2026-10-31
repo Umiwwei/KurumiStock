@@ -65,6 +65,11 @@ def run(args: argparse.Namespace) -> int:
     if errors:
         print("\n".join(f"✗ {e}" for e in errors))
         return 1
+    if args.suite is not None:
+        not_selected = [s for s in args.require_suite if s != args.suite]
+        if not_selected:
+            print(f"--require-suite {not_selected} 不在 --suite {args.suite} 里，这些套件本次不会运行，门禁不通过")
+            return 1
     agent = load_agent(args.agent)
     tools = getattr(agent, "tools", None)
     cases, skipped = [], {}

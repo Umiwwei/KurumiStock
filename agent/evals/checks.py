@@ -55,12 +55,16 @@ def _events_consistent(events: list[StreamEvent]) -> CheckResult:
     elif terminals[0] != len(events) - 1:
         problems.append("终态事件不是最后一个")
     seqs = [event.seq for event in events]
-    if all(seq is not None for seq in seqs):
-        if len(set(seqs)) != len(seqs):
+    present = [seq for seq in seqs if seq is not None]
+    if present and len(present) != len(seqs):
+        # 只有部分事件有序号是异常状态（服务端要么都有事件 ID，要么都没有）
+        problems.append(f"部分事件没有序号：{_event_seq_text(events)}")
+    elif present:
+        if len(set(present)) != len(present):
             problems.append(f"事件序号重复：{_event_seq_text(events)}")
-        if any(a >= b for a, b in pairwise(seqs)):
+        if any(a >= b for a, b in pairwise(present)):
             problems.append(f"事件序号没有严格递增：{_event_seq_text(events)}")
-    # 有事件没有 seq（服务端没有事件 ID）时跳过序号检查，事件数和终态位置仍然检查
+    # 全部事件都没有 seq（服务端还没有事件 ID）时跳过序号检查，事件数和终态位置仍然检查
     detail = "；".join(problems) if problems else f"{len(events)} 个事件，终态在第 {terminals[0] + 1} 个"
     return CheckResult("event_consistency", not problems, detail)
 

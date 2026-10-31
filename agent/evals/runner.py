@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import importlib
 import math
+import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Protocol
@@ -112,38 +111,75 @@ def _failure(exc: BaseException) -> tuple[Transcript | None, str]:
 
 
 def _abort(agent: Agent) -> bool:
-    """尽力请求 Agent 停下；没有 abort() 或它报错都不影响 runner 自己的结果。返回是否调用了 abort()。"""
+    """尽力请求 Agent 停下；没有 abort() 或它报错都不影响 runner 自己的结果。
+
+    abort() 本身也放在 daemon 线程里调用并最多等 ABORT_GRACE_S，避免 abort 的实现阻塞 runner。
+    返回是否真的调用过 abort()。
+    """
     abort = getattr(agent, "abort", None)
     if not callable(abort):
         return False
-    try:
-        abort()
-    except Exception:  # noqa: BLE001 — 中止失败只能靠适配器自己的超时兜底
-        return False
+    done = threading.Event()
+
+    def call() -> None:
+        try:
+            abort()
+        except Exception:  # noqa: BLE001 — 中止失败只能靠适配器自己的超时兜底
+            pass
+        finally:
+            done.set()
+
+    threading.Thread(target=call, name="eval-abort", daemon=True).start()
+    done.wait(ABORT_GRACE_S)
     return True
 
 
-def _partial_after_abort(future: Future) -> Transcript | None:
-    """超时/中止后给运行线程一个短暂的收尾窗口，能拿到部分记录就返回（用于统计失败用量）。"""
-    try:
-        return future.result(timeout=ABORT_GRACE_S)
-    except RunFailed as e:
-        return e.transcript
-    except Exception:  # noqa: BLE001 — 线程还在跑或它自己的异常，都不改变这次运行的结果
-        return None
+def _start_run(agent: Agent, case: Case, session: Session) -> tuple[threading.Thread, dict[str, Any]]:
+    """在 daemon 线程里跑一次 Agent.run，结果写进返回的 box。
+
+    用 daemon 线程：Agent 卡住时评测进程还能退出。线程无法强杀，超时后靠可选的 abort() 和自己
+    关闭连接来收尾。
+    """
+    box: dict[str, Any] = {}
+
+    def target() -> None:
+        try:
+            box["transcript"] = agent.run(case, session)
+        except BaseException as e:  # noqa: BLE001 — 连 KeyboardInterrupt 一起交给调用方记录
+            box["error"] = e
+
+    thread = threading.Thread(target=target, name="eval-run", daemon=True)
+    thread.start()
+    return thread, box
+
+
+def _run_outcome(box: dict[str, Any]) -> tuple[Transcript | None, str | None]:
+    """从运行线程的 box 取出（transcript, error）；没有结果时给出明确错误。"""
+    exc = box.get("error")
+    if exc is not None:
+        return _failure(exc)
+    transcript = box.get("transcript")
+    if isinstance(transcript, Transcript):
+        return transcript, None
+    return None, "没有返回运行记录"
+
+
+def _partial(box: dict[str, Any]) -> Transcript | None:
+    """超时/中止后尽量取出失败前的部分记录（用于统计失败用量）。"""
+    return _run_outcome(box)[0]
 
 
 def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = None,
              timeout_s: float | None = None) -> CaseResult:
     """跑完 case.runs 次并逐次记录结果。
 
-    timeout_s：这次运行的墙钟上限（秒）。为 None 时用 case.timeout_s，仍为 None 就不设超时。
-    超时检测用单线程池：Agent 在另一个线程里跑，主线程等满 timeout_s 后记 timed_out 并调用 Agent 的
-    可选 abort()。Python 线程无法从外面强杀，所以真正的兜底仍然是适配器的 HTTP 超时；超时后
-    db.case_db 仍会正常退出并删掉这次运行的库，后续用例继续跑。
+    timeout_s 是这次运行的默认墙钟上限（秒）；用例里的 case.timeout_s 更具体，优先于它。
+    超时检测用 daemon 线程：主线程等满上限后记 timed_out，调用可选的 Agent.abort()（最多等
+    ABORT_GRACE_S），再继续下一次运行。Python 线程无法强杀，真正的兜底仍然是适配器的 HTTP 超时；
+    abort() 实现应关闭自己的连接，否则后台线程可能在这次运行的库删掉后继续跑。
     """
     result = CaseResult(case)
-    timeout = timeout_s if timeout_s is not None else case.timeout_s
+    timeout = case.timeout_s if case.timeout_s is not None else timeout_s
     for _ in range(case.runs):
         with db.case_db(case) as url:
             try:
@@ -152,32 +188,23 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
                 result.runs.append(RunResult(False, [], error=f"{type(e).__name__}: {e}"))
                 continue
             started = time.perf_counter()
-            transcript: Transcript | None = None
-            error: str | None = None
-            timed_out = False
-            executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="eval-run")
-            try:
-                future = executor.submit(agent.run, case, Session(url, case.user))
-                try:
-                    transcript = future.result(timeout=timeout) if timeout is not None else future.result()
-                except RunFailed as e:
-                    transcript, error = _failure(e)
-                except FutureTimeoutError:
-                    if future.done():
-                        # Agent 自己抛了 TimeoutError（例如 HTTP 超时），按普通失败处理，不算 runner 超时
-                        try:
-                            transcript = future.result()
-                        except Exception as e:  # noqa: BLE001
-                            transcript, error = _failure(e)
-                    else:
-                        timed_out = True
-                        error = f"timeout: 运行超过 {timeout:g}s 未完成"
-                        # 只有 Agent 支持 abort() 才等它收尾；没有钩子就只能记超时并继续
-                        transcript = _partial_after_abort(future) if _abort(agent) else None
-                except Exception as e:  # noqa: BLE001 — Agent 的任何异常都记为这次运行失败
-                    transcript, error = _failure(e)
-            finally:
-                executor.shutdown(wait=False)
+            thread, box = _start_run(agent, case, Session(url, case.user))
+            if timeout is not None:
+                thread.join(timeout)
+            else:
+                thread.join()
+            timed_out = thread.is_alive()
+            if timed_out:
+                error = f"timeout: 运行超过 {timeout:g}s 未完成"
+                if _abort(agent):
+                    thread.join(ABORT_GRACE_S)
+                    if thread.is_alive():
+                        error += f"；调用 abort() 后 {ABORT_GRACE_S:g}s 内仍未结束"
+                transcript = _partial(box)
+                if transcript is None:
+                    error += "；没有拿到失败前的部分结果"
+            else:
+                transcript, error = _run_outcome(box)
             elapsed_ms = (time.perf_counter() - started) * 1000
             if transcript is not None and not transcript.latency_ms:
                 transcript.latency_ms = elapsed_ms
@@ -192,7 +219,7 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
 
 def run_suite(cases: list[Case], agent: Agent, db: EvalDatabase, judge: Judge | None = None,
               timeout_s: float | None = None) -> list[CaseResult]:
-    """跑一整个套件。timeout_s 是这次运行的默认超时，单条用例的 case.timeout_s 优先。"""
+    """跑一整个套件。timeout_s 是这次运行的默认超时；单条用例的 case.timeout_s 优先。"""
     db.prepare()
     return [run_case(c, agent, db, judge, timeout_s) for c in cases]
 
@@ -281,7 +308,8 @@ def gate(report: dict[str, Any], baseline: dict[str, Any] | None = None,
          max_drop: float = DEFAULT_MAX_DROP, required_suites: tuple[str, ...] = ()) -> list[str]:
     """返回阻止合并的原因；空列表表示通过。
 
-    required_suites 里的 suite 必须 100% 通过（例如发布前要求 longrun 全过）；suite 没有运行时不检查。
+    required_suites 里的 suite 必须 100% 通过（例如发布前要求 longrun 全过）；没跑到的 required suite
+    记为失败，不能把「没运行」当成「通过」。
     """
     s = report["summary"]
     reasons = []
@@ -294,7 +322,10 @@ def gate(report: dict[str, Any], baseline: dict[str, Any] | None = None,
     by_suite = s.get("by_suite", {})
     for suite in dict.fromkeys(required_suites):
         stats = by_suite.get(suite)
-        if stats is None or stats["pass_rate"] >= 1.0:
+        if stats is None:
+            reasons.append(f"套件 {suite} 没有运行（--require-suite 要求它全部通过）")
+            continue
+        if stats["pass_rate"] >= 1.0:
             continue
         failed_ids = [c["id"] for c in report.get("cases", [])
                       if c.get("suite") == suite and not c.get("passed")]

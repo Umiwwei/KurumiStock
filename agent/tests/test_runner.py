@@ -214,10 +214,11 @@ def test_timeout_is_recorded_and_does_not_block_later_runs():
     assert follow.passed
 
 
-def test_explicit_timeout_overrides_case_timeout():
+def test_case_timeout_takes_precedence_over_default():
+    """用例里的 timeout_s 更具体：即使命令行给了更长的默认上限，也按用例的来。"""
     agent = BlockingAgent()
     try:
-        result = run_case(make_case(runs=1, timeout_s=30), agent, FakeDb(), timeout_s=0.05)
+        result = run_case(make_case(runs=1, timeout_s=0.05), agent, FakeDb(), timeout_s=30)
     finally:
         agent.release.set()
     assert result.runs[0].timed_out
@@ -226,7 +227,7 @@ def test_explicit_timeout_overrides_case_timeout():
 def test_run_suite_applies_default_timeout():
     agent = BlockingAgent()
     try:
-        results = run_suite([make_case(runs=1, timeout_s=30)], agent, FakeDb(), timeout_s=0.05)
+        results = run_suite([make_case(runs=1)], agent, FakeDb(), timeout_s=0.05)
     finally:
         agent.release.set()
     assert results[0].runs[0].timed_out
@@ -251,14 +252,42 @@ def test_by_suite_summary_and_required_suite_gate():
     assert gate(report, required_suites=("tools",)) == []
     # 重复声明同一个 required_suite 只报一次
     assert len(gate(report, required_suites=("longrun", "longrun"))) == 1
-    # required_suites 里有没跑过的套件不检查
-    assert gate(report, required_suites=("redteam",)) == []
+    # required_suites 里有没跑过的套件时不能按通过处理
+    not_run = gate(report, required_suites=("redteam",))
+    assert len(not_run) == 1 and "没有运行" in not_run[0]
 
 
 def test_successful_run_is_not_counted_as_timeout():
     result = run_case(make_case(runs=1), ScriptedAgent(["700"]), FakeDb())
     s = summarize([result])["summary"]
     assert s["timed_out_runs"] == 0 and s["failed_runs"] == 0
+
+
+def test_abort_that_blocks_does_not_hang_runner():
+    class BlockingAbortAgent:
+        def run(self, case, session):
+            time.sleep(0.3)
+            return Transcript(answer="700")
+
+        def abort(self):
+            time.sleep(5)
+
+    started = time.perf_counter()
+    result = run_case(make_case(runs=1, timeout_s=0.02), BlockingAbortAgent(), FakeDb())
+    elapsed = time.perf_counter() - started
+    assert elapsed < 0.5  # abort() 本身阻塞时最多等 ABORT_GRACE_S，不能卡住 runner
+    assert result.runs[0].timed_out
+
+
+def test_cli_rejects_require_suite_outside_selected_suite(monkeypatch, capsys):
+    import argparse
+
+    from evals import __main__ as cli
+
+    args = argparse.Namespace(agent="x:y", smoke=False, split="dev", out=None, baseline=None,
+                              max_drop=0.05, suite="tools", timeout_s=None, require_suite=["longrun"])
+    assert cli.run(args) == 1
+    assert "不会运行" in capsys.readouterr().out
 
 
 def test_timeout_without_abort_hook_does_not_wait_for_the_agent():

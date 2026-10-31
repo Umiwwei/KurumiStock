@@ -165,6 +165,12 @@ def test_event_consistency_rejects_seq_regression_and_duplicates():
                                      StreamEvent(kind="done", seq=2, terminal=True)))
     assert "重复" in duplicate[0].detail
 
-    # 有事件缺少 seq 时序号检查整体跳过，终态检查仍然生效
+    # 全部事件都没有 seq（服务端没有事件 ID）时跳过序号检查，终态检查仍然生效
     skipped = run_checks(c, events(StreamEvent(kind="token"), StreamEvent(kind="done", terminal=True)))
     assert passed(skipped)
+
+    # 只有部分事件有 seq 是异常状态，不能整体跳过
+    partial = run_checks(c, events(StreamEvent(kind="token", seq=1),
+                                   StreamEvent(kind="token"),
+                                   StreamEvent(kind="done", terminal=True)))
+    assert any(r.name == "event_consistency" and r.passed is False and "序号" in r.detail for r in partial)
