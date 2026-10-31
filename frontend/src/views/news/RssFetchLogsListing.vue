@@ -64,16 +64,12 @@
           formatDateTime(row.fetchTime) || "—"
         }}</template>
       </el-table-column>
-      <el-table-column label="错误信息" min-width="200" show-overflow-tooltip>
+      <el-table-column label="错误信息" min-width="240">
         <template #default="{ row }">
-          <el-button
-            v-if="row.errorMessage"
-            link
-            type="danger"
-            @click="detail = row"
-          >
-            {{ row.errorMessage }}
-          </el-button>
+          <div v-if="row.errorMessage" class="kc-error-cell">
+            <span class="kc-error-cell__text">{{ row.errorMessage }}</span>
+            <el-button link type="danger" @click="detail = row">详情</el-button>
+          </div>
           <span v-else class="kc-muted">—</span>
         </template>
       </el-table-column>
@@ -197,6 +193,22 @@ onMounted(() => {
 <style scoped>
 .kc-muted {
   color: var(--kc-text-faint);
+}
+
+.kc-error-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kc-error-cell__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--el-color-danger);
 }
 
 .kc-error-text {
