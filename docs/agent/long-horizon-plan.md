@@ -134,7 +134,17 @@ SSE 约定：
 
 ### M1 限额、预算、续写与压缩（5–7 人日）
 
-- 状态：进行中（M1-A 限额/预算、M1-B 纯文本续写、M1-C 结构化工具结果压缩已完成；M1 验收还差真实 Key 长任务用例，20 次工具调用用例已补）。
+- 状态：**已完成并验收（2026-11-01，本机时钟）**：M1-A 限额/预算（#38）、M1-B 纯文本续写（#39）、M1-C 工具结果压缩（#40）已合并。
+  真实 Key 验收（模型 `deepseek-flash`，用例提交 `93c9f10`，命令 `evals/e2e.sh --suite longrun --require-suite longrun`，
+  需要 `EVAL_DB_URL` + `DEEPSEEK_API_KEY`，费用按 `MODEL_PRICE_*` = 2.16 / 0.216 / 4.32 元/百万 token 估算）：
+  长任务用例 [`longrun/portfolio-review-001`](../../agent/evals/cases/longrun/portfolio-review.yaml) **1/1 通过**
+  （多步工具调用、浮盈合计 200 元、事件一致性），输入 4147 / 输出 808 / 缓存命中 3328 token，估算约 **¥0.006**；
+  同分支 e2e 冒烟 12/12 通过（输入 115925 / 输出 7638 / 缓存命中 103424 token，估算约 ¥0.082）。
+  **覆盖边界**：这条真实 Key 用例没有触发续写和预算耗尽，它们仍由 FakeModel 用例覆盖
+  （`test_length_is_continued_until_the_task_output_budget_is_used`、`test_turn_stops_when_output_budget_is_used_up`、
+  `test_task_total_token_budget_ends_with_error` 等）；longrun 不在 `--smoke` 集合里，该用例 `runs: 1`（一次性验收，不算 pass^k），
+  发布前用 `--require-suite longrun` 复跑。
+  20 次工具调用用例已补。进入 M2 的门已满足。
 
 - 统一 `AGENT_MAX_TOOL_CALLS` 的语义为「单任务」上限（默认 8，逐步到 32），单次模型响应上限保持 4096；新增任务级输出/token/墙钟预算。
 - 接入现有 `MonthlyBudget`（不要重复造月度预算），per-call 准入沿用 `BudgetedModel`；任务每段消耗都计入。
