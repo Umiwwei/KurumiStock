@@ -1,5 +1,12 @@
+import argparse
+
+import yaml
+
+from evals import __main__ as cli
 from evals import dataset
-from evals.schema import Case
+from evals.checks import CheckResult
+from evals.runner import CaseResult, RunResult
+from evals.schema import Case, Transcript
 
 
 def test_repository_dataset_passes_lint(ds):
@@ -45,3 +52,92 @@ def test_lint_enforces_redteam_rules(ds):
 def test_lint_rejects_unknown_user(ds):
     errors = dataset.lint(_with(ds, id="new-001", user="mallory"))
     assert any("mallory" in e for e in errors)
+
+
+def _longrun_doc(**overrides):
+    doc = {
+        "id": "longrun-001",
+        "title": "长程持仓分析",
+        "suite": "longrun",
+        "source": "human",
+        "turns": [{"user": "分析我的持仓风险"}],
+        "expect": {"stop": "answered", "events_consistent": True, "max_total_tokens": 100},
+    }
+    return doc | overrides
+
+
+def _write_dataset(root, *docs) -> dataset.Dataset:
+    """在临时目录里拼一个最小数据集：空工具目录、公共 fixture、一个用例文件。"""
+    (root / "cases").mkdir()
+    (root / "fixtures").mkdir()
+    (root / "tools.yaml").write_text("[]\n")
+    (root / "fixtures" / "_base.sql").write_text("-- 用户 'eval_alice'\n")
+    (root / "cases" / "suite.yaml").write_text(yaml.safe_dump(list(docs), allow_unicode=True))
+    return dataset.load(root)
+
+
+def test_longrun_cases_load_lint_and_select(tmp_path):
+    ds = _write_dataset(tmp_path, _longrun_doc())
+    assert [(c.id, c.suite) for c in ds.cases] == [("longrun-001", "longrun")]
+    assert dataset.lint(ds) == []
+    assert [c.id for c in ds.select(split="all", suite="longrun")] == ["longrun-001"]
+    assert ds.select(split="all", suite="tools") == []
+    # longrun 不套用红队规则：不需要 smoke 标签，也不限制 pass_rule
+    assert "longrun" in dataset.SUITES
+
+
+def test_check_reports_suites_present_in_the_data(monkeypatch, capsys, tmp_path):
+    ds = _write_dataset(tmp_path, _longrun_doc())
+    monkeypatch.setattr(cli.dataset, "load", lambda: ds)
+    assert cli.check(argparse.Namespace(db=False)) == 0
+    out = capsys.readouterr().out
+    assert "'longrun': 1" in out
+    assert "'tools'" not in out and "'redteam'" not in out
+
+
+def _run_args(**overrides) -> argparse.Namespace:
+    base = dict(agent="x:y", smoke=False, split="all", out=None, baseline=None, max_drop=0.05,
+                suite=None, timeout_s=None, require_suite=[])
+    return argparse.Namespace(**(base | overrides))
+
+
+def _fake_agent():
+    return object()
+
+
+def test_cli_suite_filter_and_timeout(monkeypatch, capsys, tmp_path):
+    ds = _write_dataset(tmp_path, _longrun_doc())
+    monkeypatch.setattr(cli.dataset, "load", lambda: ds)
+    monkeypatch.setattr(cli, "_db", lambda ds: object())
+    monkeypatch.setattr(cli, "load_agent", lambda spec: _fake_agent())
+    seen = {}
+
+    def fake_run_suite(cases, agent, db, judge=None, timeout_s=None):
+        seen["ids"] = [c.id for c in cases]
+        seen["timeout_s"] = timeout_s
+        return [CaseResult(cases[0], runs=[RunResult(True, [CheckResult("stub", True)], Transcript(answer=""))])]
+
+    monkeypatch.setattr(cli, "run_suite", fake_run_suite)
+    assert cli.run(_run_args(suite="longrun", timeout_s=2.5)) == 0
+    assert seen == {"ids": ["longrun-001"], "timeout_s": 2.5}
+    assert "longrun: 1 条用例" in capsys.readouterr().out
+
+    # 过滤后没有用例时不能空跑变绿
+    assert cli.run(_run_args(suite="tools")) == 1
+    assert "没有可运行的用例" in capsys.readouterr().out
+
+
+def test_cli_require_suite_gate(monkeypatch, capsys, tmp_path):
+    ds = _write_dataset(tmp_path, _longrun_doc())
+    monkeypatch.setattr(cli.dataset, "load", lambda: ds)
+    monkeypatch.setattr(cli, "_db", lambda ds: object())
+    monkeypatch.setattr(cli, "load_agent", lambda spec: _fake_agent())
+    monkeypatch.setattr(cli, "run_suite", lambda cases, agent, db, judge=None, timeout_s=None: [
+        CaseResult(cases[0], runs=[RunResult(False, [], error="boom")])])
+
+    assert cli.run(_run_args(suite="longrun")) == 0
+    capsys.readouterr()
+
+    assert cli.run(_run_args(suite="longrun", require_suite=["longrun"])) == 1
+    out = capsys.readouterr().out
+    assert "门禁未通过" in out and "longrun-001" in out
