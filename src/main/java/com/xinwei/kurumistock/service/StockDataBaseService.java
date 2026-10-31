@@ -85,8 +85,11 @@ public class StockDataBaseService {
 
     /** 今天（{@code app.marketdata.zone} 的日期）的分时，按时间升序。 */
     public List<RealStock> getRealInfoByStockNumber(String stockNumber) {
-        Instant todayStart = LocalDate.now(reader.zone()).atStartOfDay(reader.zone()).toInstant();
-        return realtime(stockNumber, todayStart, todayStart.plus(Duration.ofDays(1))).reversed();
+        LocalDate today = LocalDate.now(reader.zone());
+        // 按时区算明天零点，不用固定 24 小时：有夏令时的时区一天可能是 23 或 25 小时
+        Instant from = today.atStartOfDay(reader.zone()).toInstant();
+        Instant to = today.plusDays(1).atStartOfDay(reader.zone()).toInstant();
+        return realtime(stockNumber, from, to).reversed();
     }
 
     private List<RealStock> realtime(String stockNumber, Instant from, Instant to) {
