@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
@@ -16,6 +17,8 @@ from pydantic import BaseModel, ValidationError
 from ..contract.generated import OPERATIONS, Operation
 
 SERVICE_TOKEN_HEADER = "X-Service-Token"
+# 重试前等一小会儿：Java 抖动或重启时，立刻重试大概率再碰上同样的错误
+RETRY_DELAY_S = 0.2
 
 
 class KurumiApiError(Exception):
@@ -57,9 +60,11 @@ class KurumiClient:
                 response = await self._http.send(request)
             except httpx.TransportError as e:
                 if attempt < retries:
+                    await asyncio.sleep(RETRY_DELAY_S)
                     continue
                 raise KurumiApiError(KurumiApiError.UNAVAILABLE, detail=type(e).__name__) from e
             if response.status_code >= 500 and attempt < retries:
+                await asyncio.sleep(RETRY_DELAY_S)
                 continue
             return self._parse(op, response)
         raise AssertionError("unreachable")
