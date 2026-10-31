@@ -70,6 +70,10 @@ public class WeatherController {
     }
 
 
+    /**
+     * 从外部接口刷新天气缓存。作为 HTTP 接口只给管理员；{@link #getWeatherByCityAndDate} 在同一个类里直接调用它，
+     * 自调用不经过 Spring 代理，所以普通用户查天气时的刷新不受这个注解限制。不要从别的 Bean 调用这个方法。
+     */
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/update")
     public ResponseEntity<String> updateWeather(String key) throws ParseException {
