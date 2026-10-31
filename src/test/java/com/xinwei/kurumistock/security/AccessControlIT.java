@@ -355,6 +355,35 @@ class AccessControlIT extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM project_todo WHERE id = ?", String.class, todo))
                 .isEqualTo("finished");
 
+        // 其余写接口：管理员调用成功（手动抓取和天气刷新会请求外部服务，这里不调）
+        jdbc.update("UPDATE news SET update_time = '2026-01-01 00:00:00' WHERE news_id = ?", news);
+        mvc.perform(as(adminToken, delete("/news/soft-delete/" + news))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT update_time > '2026-01-01' FROM news WHERE news_id = ?", Boolean.class, news))
+                .isTrue();
+
+        mvc.perform(json(adminToken, post("/rss/source"), """
+                {"name":"added","url":"http://example.invalid/added"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_sources WHERE name = 'added'", Integer.class)).isOne();
+        mvc.perform(json(adminToken, put("/rss/source/" + source), """
+                {"name":"renamed","url":"http://example.invalid/rss"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT name FROM rss_sources WHERE source_id = ?", String.class, source))
+                .isEqualTo("renamed");
+
+        mvc.perform(json(adminToken, post("/wxnews/add"), """
+                {"title":"added"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM rss_articles WHERE title = 'added'", Integer.class)).isOne();
+        mvc.perform(as(adminToken, delete("/wxnews/delete/" + article))).andExpect(status().isOk());
+        assertThat(count("rss_articles", "article_id", article)).isZero();
+
+        mvc.perform(json(adminToken, post("/weather/add"), """
+                {"cityName":"added","cityKey":"added","date":"2026-10-28"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'added'", Integer.class)).isOne();
+
+        mvc.perform(json(adminToken, post("/projectTodo/create"), """
+                {"title":"added"}""")).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'added'", Integer.class)).isOne();
+        mvc.perform(as(adminToken, delete("/projectTodo/delete/" + todo))).andExpect(status().isOk());
+        assertThat(count("project_todo", "id", todo)).isZero();
     }
 
     @Test
