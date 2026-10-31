@@ -263,11 +263,15 @@ def describe(rows: Iterable[list[str]], top: int = 10) -> Description:
     first = last = None
     n = 0
     for row in rows:
-        ts = parse_iso_ns(row[0])
+        try:
+            ts = parse_iso_ns(row[0])
+            symbol = row[1]
+        except (ValueError, IndexError):
+            raise ConvertError(f"第 {n + 1} 条记录格式不对：{row}") from None
         first = ts if first is None else first
         last = ts
         per_second[ts // 1_000_000_000] += 1
-        per_symbol[row[1]] += 1
+        per_symbol[symbol] += 1
         n += 1
     if n == 0:
         raise ConvertError("文件里没有成交")
@@ -355,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         n, skipped = convert(args.inputs, reader, args.output)
         print(f"写入 {n:,} 笔到 {args.output}" + (f"，跳过 {skipped:,} 条没有价格或数量的记录" if skipped else ""))
         return 0
-    except ConvertError as e:
+    except (ConvertError, OSError, zipfile.BadZipFile, csv.Error, UnicodeDecodeError) as e:
         print(f"错误：{e}", file=sys.stderr)
         return 1
 

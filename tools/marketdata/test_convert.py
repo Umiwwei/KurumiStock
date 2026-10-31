@@ -198,6 +198,19 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trades.csv:2: 列数不足", err)
 
+    def test_cli_reports_io_and_format_errors_without_traceback(self):
+        code, _, err = self.run_cli("binance-trades", self.dir / "missing-trades-x.csv", "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("错误："), err)
+
+        bad_zip = self.write("AAA-trades-x.zip", "not a zip")
+        self.assertEqual(self.run_cli("binance-trades", bad_zip, "-o", self.dir / "o.csv")[0], 1)
+
+        bad_ts = self.write("ticks.csv", "ts,symbol,seq,price,size,side\nyesterday,AAA,1,1,1,B\n")
+        code, _, err = self.run_cli("describe", bad_ts)
+        self.assertEqual(code, 1)
+        self.assertIn("第 1 条记录格式不对", err)
+
     def test_format_ts_round_trips(self):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
