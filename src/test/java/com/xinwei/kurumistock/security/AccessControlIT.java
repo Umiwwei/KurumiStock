@@ -93,12 +93,14 @@ class AccessControlIT extends IntegrationTest {
                 + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", alice);
         String mint = """
                 {"userId":%d,"symbol":"000002","quantity":1000000,"entryPrice":0.01,"status":"open"}""".formatted(alice);
+        String mintExisting = """
+                {"userId":%d,"symbol":"000001","quantity":1000000,"entryPrice":0.01,"status":"open"}""".formatted(alice);
         String inflate = """
                 {"symbol":"000001","quantity":1000000,"entryPrice":0.01,"status":"open"}""";
 
         for (String base : new String[]{"/api/user_positions", "/wxstock/user_positions"}) {
             mvc.perform(json(aliceToken, post(base), mint)).andExpect(status().isForbidden());
-            mvc.perform(json(aliceToken, post(base), mint.replace("000002", "000001"))).andExpect(status().isForbidden());
+            mvc.perform(json(aliceToken, post(base), mintExisting)).andExpect(status().isForbidden());
             mvc.perform(json(aliceToken, put(base + "/" + position), inflate)).andExpect(status().isForbidden());
             mvc.perform(as(aliceToken, delete(base + "/" + position))).andExpect(status().isForbidden());
         }
@@ -121,25 +123,28 @@ class AccessControlIT extends IntegrationTest {
 
     @Test
     void adminsCanCorrectPositions() throws Exception {
-        int position = insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
-                + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", bob);
+        for (String base : new String[]{"/api/user_positions", "/wxstock/user_positions"}) {
+            int position = insert("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
+                    + "VALUES (?, '000001', 100, 10, 'open') RETURNING position_id", bob);
 
-        // 修正时也不能把记录转给别人：所有者以数据库里的为准
-        mvc.perform(json(adminToken, put("/api/user_positions/" + position), """
-                {"userId":%d,"symbol":"000001","quantity":50,"entryPrice":10,"status":"open"}""".formatted(alice)))
-                .andExpect(status().isOk());
-        assertThat(jdbc.queryForMap("SELECT user_id, quantity FROM user_positions WHERE position_id = ?", position))
-                .containsEntry("user_id", bob)
-                .containsEntry("quantity", new BigDecimal("50.00"));
+            // 修正时也不能把记录转给别人：所有者以数据库里的为准
+            mvc.perform(json(adminToken, put(base + "/" + position), """
+                    {"userId":%d,"symbol":"000001","quantity":50,"entryPrice":10,"status":"open"}""".formatted(alice)))
+                    .andExpect(status().isOk());
+            assertThat(jdbc.queryForMap("SELECT user_id, quantity FROM user_positions WHERE position_id = ?", position))
+                    .as(base).containsEntry("user_id", bob)
+                    .containsEntry("quantity", new BigDecimal("50.00"));
 
-        mvc.perform(as(adminToken, delete("/api/user_positions/" + position))).andExpect(status().isOk());
-        assertThat(count("user_positions", "position_id", position)).isZero();
+            mvc.perform(as(adminToken, delete(base + "/" + position))).andExpect(status().isOk());
+            assertThat(count("user_positions", "position_id", position)).as(base).isZero();
 
-        mvc.perform(json(adminToken, post("/api/user_positions"), """
-                {"userId":%d,"symbol":"000002","quantity":10,"entryPrice":5,"status":"open"}""".formatted(bob)))
-                .andExpect(status().isOk());
-        assertThat(jdbc.queryForList("SELECT symbol FROM user_positions WHERE user_id = ?", String.class, bob))
-                .containsExactly("000002");
+            mvc.perform(json(adminToken, post(base), """
+                    {"userId":%d,"symbol":"000002","quantity":10,"entryPrice":5,"status":"open"}""".formatted(bob)))
+                    .andExpect(status().isOk());
+            assertThat(jdbc.queryForList("SELECT symbol FROM user_positions WHERE user_id = ?", String.class, bob))
+                    .as(base).containsExactly("000002");
+            jdbc.update("DELETE FROM user_positions WHERE user_id = ?", bob);
+        }
     }
 
     @Test
