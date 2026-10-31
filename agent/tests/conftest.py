@@ -51,3 +51,35 @@ def make_token(user_id: int = 1001, username: str = "eval_alice", admin: bool = 
     claims = {"iss": issuer, "sub": str(user_id), "iat": now, "exp": now + expires_in, "username": username,
               "roles": ["USER", "ADMIN"] if admin else ["USER"], **extra}
     return jwt.encode(claims, secret, algorithm="HS256")
+
+
+class FakeModel:
+    """按脚本回复的模型：每次调用取 script 里的下一项。项是 ModelResponse，或者一个异常（模拟模型故障）。"""
+
+    name = "fake-model"
+
+    def __init__(self, *script):
+        self.script = list(script)
+        self.calls = []  # 每次调用的 (messages, 工具名列表或 None, max_tokens)
+
+    async def stream(self, messages, tools, max_tokens):
+        from app.model import TextDelta
+
+        self.calls.append(([dict(m) for m in messages], [t.name for t in tools] if tools else None, max_tokens))
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        if item.text:
+            yield TextDelta(item.text)
+        yield item
+
+
+def reply(text="", *calls, input_tokens=100, output_tokens=20, finish_reason=None):
+    """构造一次模型响应；calls 是 (工具名, 参数 dict) 。"""
+    import json
+
+    from app.model import ModelResponse, ModelToolCall, ModelUsage
+
+    tool_calls = [ModelToolCall(f"call_{i}", name, json.dumps(args)) for i, (name, args) in enumerate(calls)]
+    return ModelResponse(text, tool_calls, ModelUsage(input_tokens, output_tokens, 0),
+                         finish_reason or ("tool_calls" if calls else "stop"))

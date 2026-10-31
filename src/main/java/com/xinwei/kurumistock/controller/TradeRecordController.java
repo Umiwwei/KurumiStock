@@ -10,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.BufferedWriter;
@@ -41,7 +42,9 @@ public class TradeRecordController {
         return ResponseEntity.ok(ownedRecord(tradeId));
     }
 
+    // 交易记录只由交易流程（TradeOrderService 下市价单、限价单时）写入，下面三个写接口只给管理员修正数据
     // 创建交易记录
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<Void> createTradeRecord(@RequestBody TradeRecord tradeRecord) {
         tradeRecordService.createTradeRecord(tradeRecord);
@@ -49,6 +52,7 @@ public class TradeRecordController {
     }
 
     // 更新交易记录
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{tradeId}")
     public ResponseEntity<Void> updateTradeRecord(@PathVariable Integer tradeId, @RequestBody TradeRecord tradeRecord) {
         TradeRecord existing = ownedRecord(tradeId);
@@ -59,6 +63,7 @@ public class TradeRecordController {
     }
 
     // 删除交易记录
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{tradeId}")
     public ResponseEntity<Void> deleteTradeRecord(@PathVariable Integer tradeId) {
         tradeRecordService.deleteTradeRecord(tradeId, ownedRecord(tradeId).getUserId());

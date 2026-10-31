@@ -7,7 +7,7 @@
 | JDK | 21 | 后端 |
 | Docker | 任意较新版本 | 本地 PostgreSQL、集成测试（Testcontainers）、Langfuse |
 | Node.js | 22 | 前端 |
-| Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | Agent 服务和评测框架 |
+| Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | Agent 服务和评测框架；`tools/marketdata` 的转换脚本只要 Python 3.10+，不用 uv |
 
 不想装 Docker 的话，也可以用本机 PostgreSQL 16，建库 `kurumi`、账号 `kurumi/kurumi`。
 
@@ -62,7 +62,27 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 
 运行时每隔 `stats-interval` 打一条日志：已读、已写（新增和重复）、每秒笔数、队列长度、落后于计划的时间、失败次数。队列一直是满的，说明数据库写入跟不上。数据库断开时写入线程会退避重试，恢复后接着写；同一批数据重复写也只入库一次。
 
-参考数字：本机 PostgreSQL 16，`speed=0` 回放 200 万笔合成数据（500 只股票），写入稳定在每秒约 5 万笔；`speed=1` 时从成交时间到入库的 p99 延迟约 0.23 秒，主要来自 `flush-interval`。
+### 准备回放数据
+
+`tools/marketdata/convert.py` 把厂商数据转换成规范化格式，只依赖标准库。多个文件（比如每只股票一个）会按时间合并成一个：
+
+```bash
+# Binance 现货逐笔：data.binance.vision 上的 data/spot/daily/trades/<SYMBOL>/ 下载 zip，不用解压
+python3 tools/marketdata/convert.py binance-trades BTCUSDT-trades-2026-10-27.zip ETHUSDT-trades-2026-10-27.zip -o ticks.csv.gz
+
+# Databento trades：下载时选 CSV 编码并打开 map_symbols（文件里要有 symbol 列）；
+# 已经下载成 DBN 的，可以用官方 Python 客户端转成 CSV，例如 DBNStore.from_file(...).to_csv(..., map_symbols=True)
+python3 tools/marketdata/convert.py databento-trades trades.csv -o ticks.csv.gz
+
+# 看数据特征：笔数、symbol 数、时间跨度、每秒笔数的 p50/p99/最高、最活跃的 symbol
+python3 tools/marketdata/convert.py describe ticks.csv.gz
+```
+
+- Binance 的 `is_buyer_maker=true` 表示卖方主动，转成 `side=S`；2025 年起的文件时间是微秒，之前是毫秒，脚本按数量级自动区分。
+- Databento 默认用 `ts_recv`（文件按它排序）；`--ts event` 改用交易所时间，但可能乱序，乱序时脚本会报错。`seq` 取 `publisher_id << 32 | sequence`，避免不同交易所的序号相撞。没有价格（`INT64_MAX`）或数量为 0 的记录会跳过，并在最后说明跳过了多少条。
+- 输入必须各自按时间排好序，否则报错并给出位置。转换速度约每秒 5 万行，Databento 全市场一天的数据要转十几分钟。
+
+参考数字：本机 PostgreSQL 16，`speed=0` 回放 200 万笔合成数据（500 只股票），写入稳定在每秒约 5 万笔（加上 K 线聚合后约 3.5 万～4.5 万笔，见 ADR 0010）；`speed=1` 时从成交时间到入库的 p99 延迟约 0.23 秒，主要来自 `flush-interval`。
 
 ### Agent 服务
 
@@ -76,7 +96,11 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT，至少 32 字节 | 必填 |
 | `JWT_ISSUER` | JWT 的签发者，和后端 `TokenService` 一致 | `kurumistock` |
 | `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
-| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 无 |
+| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
+| `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
+| `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
+| `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
+| `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
 
 ## 测试
 
@@ -102,6 +126,12 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 前端还有存量的类型错误和 lint 错误。CI 按基线卡住：数量只能减少。修掉一些后，把 `quality-baseline.json` 里的数字改小，一起提交。
 
+行情转换脚本：
+
+```bash
+python3 -m unittest discover -s tools/marketdata
+```
+
 评测框架见 [agent/README.md](../agent/README.md)。
 
 ## 接口文档
@@ -124,17 +154,18 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 ## CI
 
-GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。三个 Job：
+GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。四个 Job：
 
 | Job | 内容 |
 |---|---|
 | 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 PostgreSQL 服务容器给 jOOQ 代码生成用 |
 | 前端 | 构建 + 质量基线 |
+| 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
 
 ## 链路追踪（Langfuse）
 
-P1 接入 Agent 后使用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
+Agent 服务配了 `LANGFUSE_*` 三个变量后启用。部署方法见 `deploy/langfuse/docker-compose.yml` 文件头：复制 `.env.example` 为 `.env`，填好随机密钥，然后执行 `docker compose up -d`。
 
 ## 常见问题
 

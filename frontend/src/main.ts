@@ -3,12 +3,9 @@ import { createPinia } from "pinia";
 import { Tooltip } from "bootstrap";
 import App from "./App.vue";
 
-/*
-TIP: To get started with clean router change path to @/router/clean.ts.
- */
 import router from "./router";
 import ElementPlus from "element-plus";
-import i18n from "@/core/plugins/i18n";
+import zhCn from "element-plus/es/locale/lang/zh-cn";
 
 //imports for app initialization
 import ApiService from "@/core/services/ApiService";
@@ -23,15 +20,13 @@ const app = createApp(App);
 
 app.use(createPinia());
 app.use(router);
-app.use(ElementPlus);
+app.use(ElementPlus, { locale: zhCn });
 
 ApiService.init(app);
 initApexCharts(app);
 initInlineSvg(app);
 initKtIcon(app);
 initVeeValidate();
-
-app.use(i18n);
 
 app.directive("tooltip", (el) => {
   new Tooltip(el);

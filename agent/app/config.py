@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     model_name: str = Field(default="deepseek-flash", alias="MODEL_NAME")
     deepseek_api_key: SecretStr | None = Field(default=None, alias="DEEPSEEK_API_KEY")
 
+    # 链路追踪（Langfuse，deploy/langfuse/）：三项都配了才启用
+    langfuse_public_key: str | None = Field(default=None, alias="LANGFUSE_PUBLIC_KEY")
+    langfuse_secret_key: SecretStr | None = Field(default=None, alias="LANGFUSE_SECRET_KEY")
+    langfuse_host: str | None = Field(default=None, alias="LANGFUSE_HOST")
+
+    # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
+    daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")
+    daily_tokens_admin: int = Field(default=1_000_000, gt=0, alias="AGENT_DAILY_TOKENS_ADMIN")
+    requests_per_minute: int = Field(default=10, gt=0, alias="AGENT_REQUESTS_PER_MINUTE")
+
     @field_validator("agent_service_token", "jwt_secret")
     @classmethod
     def _long_enough(cls, v: SecretStr, info) -> SecretStr:
