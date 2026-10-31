@@ -55,7 +55,7 @@
 
 | 编号 | 决策 | 建议 | 说明 / 代价 |
 |---|---|---|---|
-| D1 | MVP 还是直接做 Full | **先 MVP** | Full 的四个高风险点（身份、状态存储、迁移隔离、恢复协议）不适合和长任务功能一起上 |
+| D1 | MVP 还是直接做 Full | **先 MVP**（已记录在 ADR 0013；进入 M1/M2 前维护者复核） | Full 的四个高风险点（身份、状态存储、迁移隔离、恢复协议）不适合和长任务功能一起上 |
 | D2 | 跨重启恢复的身份（B1） | MVP 不做；Full 由 **Java 签发任务级受限令牌**（绑定 user、task、只读、期限） | 不能把登录 JWT 写进 DB/checkpoint；重启后只有 `user_id` 无法调 Java |
 | D3 | 状态存储与迁移入口（B2） | Full 用**独立 Agent schema/库 + 独立迁移入口**；备选：`agent_*` 表放 `biz` 但明确由 Agent 服务拥有、jOOQ 排除 | 现有 `db/migration` 同时被运行时 Flyway 和 jOOQ codegen 的 Flyway 使用；直接加 `CREATE SCHEMA agent` 会污染 codegen 的库，且与 ADR 0007 的隔离承诺冲突 |
 | D4 | checkpoint（D2 细节） | Full 用锁定版本的 `AsyncPostgresSaver`；单一迁移权威；每个连接设置 `search_path`；显式类型允许列表，禁止 pickle；删除会话时清理 thread | 运行角色不能建表；saver 自己维护 `checkpoint_migrations`；不要把 saver 的 DDL（含 `CREATE INDEX CONCURRENTLY`）塞进普通 Flyway 事务脚本 |
@@ -202,7 +202,7 @@ SSE 约定：
 
 ## 10. 待维护者确认
 
-1. **D1 范围**：先做 MVP（约 17–23 人日，含 P-1）还是直接 Full（MVP+Full 总约 38–54 人日）。
+1. **D1 范围**：P-1 与 M0 已按 MVP 默认值推进（约 17–23 人日，含 P-1；见 ADR 0013），进入 M1/M2 前复核；是否进入 Full（约 +21–31 人日，MVP+Full 总约 38–54 人日）在 D2–D5/D9 明确后另排。
 2. **D2 身份**：接受「MVP 不跨重启恢复」；Full 是否允许 Java 签发任务级令牌。
 3. **D3 存储**：独立 Agent schema/库，还是 `agent_*` 表放 `biz`；迁移入口归谁。
 4. **D4 checkpoint**：官方 saver 的表由谁建；是否接受 Flyway 规则例外。
