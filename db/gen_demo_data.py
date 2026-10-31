@@ -92,15 +92,16 @@ ON CONFLICT (stock_number) DO NOTHING;
 
 -- 演示行情写进新表（ADR 0008、0010）：日线 market_bar_1d、分时 market_bar_1m、最新价 latest_quote。
 -- 直接写 K 线，不经过 market_tick；时间都是 UTC，A 股 09:30～15:00（北京时间）是 01:30～07:00 UTC。
--- 分时是最近 23 小时每分钟一根；最新一根超过一天，就把演示股票的行情整体重新生成。
-DELETE FROM market_bar_1m
-WHERE symbol IN ({demo_codes})
-  AND (SELECT max(bucket) FROM market_bar_1m WHERE symbol IN ({demo_codes})) < now() - interval '1 day';
-DELETE FROM market_bar_1d
-WHERE symbol IN ({demo_codes}) AND NOT EXISTS (SELECT 1 FROM market_bar_1m WHERE symbol IN ({demo_codes}));
-DELETE FROM latest_quote
-WHERE symbol IN ({demo_codes}) AND source = 'demo'
-  AND NOT EXISTS (SELECT 1 FROM market_bar_1m WHERE symbol IN ({demo_codes}));
+-- 分时是最近 23 小时每分钟一根；某只股票最新一根分时超过一天，就把这只股票的行情整体重新生成。
+-- 按股票判断：哪只股票的分时旧了，就只重新生成那一只
+DELETE FROM market_bar_1m m
+WHERE m.symbol IN ({demo_codes})
+  AND (SELECT max(bucket) FROM market_bar_1m x WHERE x.symbol = m.symbol) < now() - interval '1 day';
+DELETE FROM market_bar_1d d
+WHERE d.symbol IN ({demo_codes}) AND NOT EXISTS (SELECT 1 FROM market_bar_1m m WHERE m.symbol = d.symbol);
+DELETE FROM latest_quote q
+WHERE q.symbol IN ({demo_codes}) AND q.source = 'demo'
+  AND NOT EXISTS (SELECT 1 FROM market_bar_1m m WHERE m.symbol = q.symbol);
 
 -- 日线：分时开始那天之前 180 天的工作日，随机游走；已有日线的股票跳过
 INSERT INTO market_bar_1d (symbol, trade_date, open, high, low, close, volume, turnover, trade_count,
