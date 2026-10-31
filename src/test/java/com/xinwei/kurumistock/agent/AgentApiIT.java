@@ -168,6 +168,11 @@ class AgentApiIT extends IntegrationTest {
         call("/stocks/000001/bars?from=yesterday").andExpect(jsonPath("$.code").value("invalid_argument"));
         call("/stocks/000001/bars?from=2026-10-27&to=2026-10-21").andExpect(jsonPath("$.code").value("invalid_argument"));
         call("/stocks").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("invalid_argument"));
+        mvc.perform(get(AgentApi.PREFIX + "/stocks").param("q", "  ")
+                        .header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken)
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("invalid_argument"));
     }
 
     @Test

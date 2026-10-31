@@ -7,6 +7,7 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.IntegerSchema;
+import io.swagger.v3.oas.models.media.JsonSchema;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.Schema;
@@ -22,6 +23,7 @@ import org.springframework.context.annotation.Configuration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * OpenAPI 文档分两组，生成的文件都由 OpenApiSpecIT 检查是否过期：
@@ -83,8 +85,32 @@ public class OpenApiConfig {
                                         .name(AgentApi.SERVICE_TOKEN_HEADER))
                                 .schemas(openApi.getComponents().getSchemas()))
                         .security(List.of(new SecurityRequirement().addList(SERVICE_TOKEN).addList(BEARER))))
+                .addOpenApiCustomizer(OpenApiConfig::nullableRefsAsOneOf)
                 .addOpenApiCustomizer(OpenApiConfig::addProblemResponses)
                 .build();
+    }
+
+    /**
+     * swagger-core 在 OpenAPI 3.1 下把可空的对象字段（{@code @Schema(nullable = true)}）输出成 {@code $ref} 加
+     * {@code type: "null"}，按 JSON Schema 2020-12 没有值能同时满足两者。改写成 {@code oneOf: [$ref, {type: "null"}]}。
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void nullableRefsAsOneOf(OpenAPI openApi) {
+        openApi.getComponents().getSchemas().values().forEach(schema -> {
+            Map<String, Schema> properties = schema.getProperties();
+            if (properties == null) {
+                return;
+            }
+            properties.replaceAll((name, property) -> {
+                Set<String> types = property.getTypes();
+                if (property.get$ref() == null || types == null || !types.contains("null")) {
+                    return property;
+                }
+                return new JsonSchema()
+                        .description(property.getDescription())
+                        .oneOf(List.of(new JsonSchema().$ref(property.get$ref()), new JsonSchema().types(Set.of("null"))));
+            });
+        });
     }
 
     /** 错误响应在 AgentProblemHandler 和安全链里统一处理，这里给每个接口补上对应的文档。 */
