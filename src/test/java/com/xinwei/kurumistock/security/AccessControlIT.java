@@ -40,6 +40,8 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -663,9 +665,10 @@ class AccessControlIT extends IntegrationTest {
         int legacy = insert("INSERT INTO project_todo (title, status) VALUES ('legacy', 'waiting') RETURNING id");
 
         // 管理员的列表：自己的 + 没有所有者的历史待办，不混入别人的
-        String titles = mvc.perform(as(adminToken, get("/projectTodo/query")))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(titles).contains("\"legacy\"").doesNotContain("\"bob\"");
+        mvc.perform(as(adminToken, get("/projectTodo/query")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].title", hasItem("legacy")))
+                .andExpect(jsonPath("$[*].title", not(hasItem("bob"))));
 
         // 管理员按 ID 能改、删历史待办和别人的待办（修正数据），所有者不变
         mvc.perform(json(adminToken, put("/projectTodo/update"), """
