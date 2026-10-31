@@ -62,17 +62,24 @@ public class PendingOrderService {
      * 用户只能把自己仍在挂单中的订单改成 cancelled。成交只能由撮合任务完成：
      * 如果允许改回 pending 或直接改成 executed，同一张挂单就可能成交两次。
      * 其他状态 400，已经成交或撤销的 409。关联的订单和成交记录同时改成 CANCELLED。
-     * 400 和 409 都在写入之前抛出，没有要回滚的东西，所以不让它们把外层事务标记成只能回滚。
+     * <p>
+     * 写入放在单独的事务模板里，两种错误都在模板之外抛出：400 在写入前，409 在模板返回之后。
+     * 这样不会出现「抛异常之前已经写了一半」，也不会把调用方的外层事务标记成只能回滚。
      */
-    @Transactional(noRollbackFor = ResponseStatusException.class)
     public void updatePendingOrderStatus(Integer pendingOrderId, Integer ownerId, String status) {
         if (!"cancelled".equals(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只能把挂单改为 cancelled");
         }
-        if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 0) {
+        Boolean cancelled = new TransactionTemplate(transactionManager).execute(tx -> {
+            if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 0) {
+                return false;
+            }
+            cancelLinked(pendingOrderId);
+            return true;
+        });
+        if (!Boolean.TRUE.equals(cancelled)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "挂单已成交或已撤销");
         }
-        cancelLinked(pendingOrderId);
     }
 
     /**
