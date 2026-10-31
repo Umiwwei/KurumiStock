@@ -4,12 +4,13 @@
     <p class="kc-auth-form__subtitle">欢迎回来，登录后继续你的模拟交易。</p>
 
     <el-alert
-      v-if="isDev"
+      v-if="demoAccount"
       type="info"
       :closable="false"
       class="kc-auth-form__hint"
     >
-      本地演示账号：<b>demo@kurumi.local</b> / <b>demo123</b>
+      本地演示账号：<b>{{ demoAccount.email }}</b> /
+      <b>{{ demoAccount.password }}</b>
       <el-button link type="primary" @click="fillDemo">一键填入</el-button>
     </el-alert>
 
@@ -77,7 +78,11 @@ import { safeRedirect } from "@/core/helpers/redirect";
 const store = useAuthStore();
 const router = useRouter();
 const route = useRoute();
-const isDev = import.meta.env.DEV;
+// 开发环境 dev profile 自带的演示账号。写成 import.meta.env.DEV 的条件表达式，
+// 生产构建时整段会被当成死代码删掉，账号密码不会进入打包产物
+const demoAccount = import.meta.env.DEV
+  ? { email: "demo@kurumi.local", password: "demo123" }
+  : null;
 
 const formRef = ref<FormInstance>();
 const form = reactive({ email: "", password: "" });
@@ -93,8 +98,9 @@ const rules: FormRules = {
 };
 
 function fillDemo() {
-  form.email = "demo@kurumi.local";
-  form.password = "demo123";
+  if (!demoAccount) return;
+  form.email = demoAccount.email;
+  form.password = demoAccount.password;
 }
 
 async function submit() {
