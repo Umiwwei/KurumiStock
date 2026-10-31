@@ -48,7 +48,7 @@ INTERNAL = "internal"
 
 @dataclass
 class TurnRunner:
-    """执行一轮对话。字段与抽出前的 ChatService 相同（main.py 按关键字构造）。"""
+    """执行一轮对话。字段与 ChatService 相同；ChatService 按关键字构造后用 run() 驱动这里。"""
 
     model: ChatModel
     tools: ToolExecutor

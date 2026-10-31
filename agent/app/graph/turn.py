@@ -9,7 +9,8 @@
 - 自动续写（M1-B）：`finish_reason=length` 的纯文本响应，只要任务输出预算还有剩余就自动继续生成，拼接到同一个回答里；
   被截断的工具调用一律丢弃，绝不执行半截调用；续写指令不写进会话记忆，一次任务只发一个终结事件。
 - 取消（M2）：配置了 is_cancelled 时，每次发起模型调用/工具调用前检查；已取消则抛 TaskCancelled，
-  由 TurnRunner 转成 error(cancelled) 终结事件。/v1/chat 不配置，行为不变。
+  由 TurnRunner 转成 error(cancelled) 终结事件。/v1/chat 不配置，行为不变。边界检查只能拦住「下一次
+  调用」，不能中断正在流式返回的模型调用；任务接口（M2-B）另外取消 asyncio 任务来关闭进行中的上游流。
 
 流式输出通过 LangGraph 的 custom stream 发出，事件格式见 app/chat.py。
 """
@@ -71,6 +72,7 @@ class TurnContext:
     # 本轮任务的单调时钟截止时间（time.monotonic()）；None = 不限
     deadline: float | None = None
     # M2 后台任务的取消检查：每次发起模型调用/工具调用前调用，已取消则抛 TaskCancelled。
+    # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
     # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
     is_cancelled: Callable[[], bool] | None = None
 

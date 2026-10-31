@@ -25,6 +25,7 @@ M2 后台任务被取消时还会以 error(cancelled) 结束；/v1/chat 不配�
 
 from __future__ import annotations
 
+import copy
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -55,14 +56,19 @@ class ChatService:
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
                                   budget=self.budget)
 
-    async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:
-        # 执行核心在 TurnRunner。依赖字段在构造后仍可替换（测试换 tracer/tools/budget，main.py 按关键字
-        # 构造），所以每次执行前把最新对象同步给 runner，两边始终指向同一批对象。
-        runner = self._runner
+    def _bound_runner(self) -> TurnRunner:
+        """按当前字段生成一个轻量副本：共享编译好的状态图（_graph/_specs），不重建、不改写共享实例。"""
+        runner = copy.copy(self._runner)
         runner.model, runner.tools, runner.memory = self.model, self.tools, self.memory
         runner.prompt, runner.tracer = self.prompt, self.tracer
         runner.limits, runner.budget = self.limits, self.budget
-        stream = runner.run(user, text, conversation_id)
+        return runner
+
+    async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:
+        # 执行核心在 TurnRunner。依赖字段在构造后仍可替换（测试换 tracer/tools/budget，main.py 按关键字
+        # 构造），所以每次执行都用一个绑定当前依赖的浅副本：_graph/_specs 共享，其余字段指向当前对象。
+        # 不要改写共享的 self._runner——否则并发请求会互相看到对方的 tracer/budget。
+        stream = self._bound_runner().run(user, text, conversation_id)
         try:
             async for event in stream:
                 yield event

@@ -80,15 +80,29 @@ class SpanRecorder:
         self.ended.append(fields)
 
 
+def stable(event: dict) -> tuple:
+    """只保留稳定字段：将来给事件加耗时/时间戳之类字段时，这条用例不应变脆。"""
+    kind = event["type"]
+    if kind == "meta":
+        return (kind, event["prompt"])
+    if kind == "delta":
+        return (kind, event["text"])
+    if kind == "tool_call":
+        return (kind, event["name"], sorted(event["args"].items()))
+    if kind == "tool_result":
+        return (kind, event["name"], event["ok"], event["error"])
+    if kind == "done":
+        return (kind, event["answer"], event["stop"], event["usage"], event["toolCalls"])
+    return (kind, event.get("code"))
+
+
 async def test_runner_events_match_chat_service(http):
-    # /v1/chat 的 ChatService 现在只是 TurnRunner 的薄壳：同样脚本下事件序列、字段必须完全一致
+    # /v1/chat 的 ChatService 现在只是 TurnRunner 的薄壳：同样脚本下事件序列、稳定字段必须一致
     runner_events = await collect(make_runner(http, scripted()))
     service_events = await collect_turn(make_service(http, scripted()))
     assert [e["type"] for e in runner_events] == ["meta", "tool_call", "tool_result", "delta", "done"]
     assert runner_events[-1]["answer"] == "浮盈 700 元。"
-    # conversationId 是随机生成的，两次运行不同；其余字段应逐项一致
-    without_cid = [{k: v for k, v in e.items() if k != "conversationId"} for e in runner_events]
-    assert without_cid == [{k: v for k, v in e.items() if k != "conversationId"} for e in service_events]
+    assert [stable(e) for e in runner_events] == [stable(e) for e in service_events]
 
 
 async def test_cancelled_before_the_start_only_emits_meta_and_error(http):
@@ -138,15 +152,33 @@ async def test_chat_service_turn_delegates_to_turn_runner(http, monkeypatch):
     service.tracer = tracer
     calls = []
 
-    async def fake_run(user, text, conversation_id, *, is_cancelled=None):
-        calls.append((user, text, conversation_id, is_cancelled))
+    async def fake_run(self, user, text, conversation_id, *, is_cancelled=None):
+        calls.append((self, user, text, conversation_id, is_cancelled))
         yield {"type": "meta", "conversationId": "f" * 32, "prompt": "system@7"}
 
-    monkeypatch.setattr(service._runner, "run", fake_run)
+    monkeypatch.setattr(TurnRunner, "run", fake_run)
     events = await collect_turn(service)
-    assert calls == [(USER, QUESTION, None, None)]
+    assert len(calls) == 1
+    bound, user, text, conversation_id, is_cancelled = calls[0]
     # ChatService.turn 只委托给 TurnRunner；同步 /v1/chat 不传取消检查
+    assert (user, text, conversation_id, is_cancelled) == (USER, QUESTION, None, None)
     assert events == [{"type": "meta", "conversationId": "f" * 32, "prompt": "system@7"}]
-    # 构造后替换的依赖（测试会换 tracer/tools/budget）在执行前同步给了 runner
-    assert service._runner.tracer is tracer
-    assert service._runner.limits is service.limits
+    # 每次执行用绑定当前依赖的浅副本（构造后替换的 tracer 生效），且不改写共享 runner
+    assert bound is not service._runner
+    assert bound.tracer is tracer and bound.limits is service.limits
+    assert service._runner.tracer is not tracer
+    assert bound._graph is service._runner._graph  # 状态图共享，不重建
+    assert bound._specs is service._runner._specs
+
+
+async def test_client_disconnect_still_ends_the_span_and_charges_tokens(http):
+    # /v1/chat 客户端断线：ChatService 显式 aclose 内层生成器，runner 的 finally 必须在本次 aclose 里跑完
+    service = make_service(http, FakeModel(reply("你好")))
+    tracer, budget = SpanRecorder(), DailyTokenBudget(1000, 1000)
+    service.tracer, service.budget = tracer, budget
+    stream = service.turn(USER, "hi", None)
+    await stream.__anext__()  # meta
+    await stream.__anext__()  # 第一段文字
+    await stream.aclose()
+    assert tracer.ended[-1] == {"level": "WARNING", "status_message": "client_disconnected"}
+    assert budget.used(USER.user_id) == 120
