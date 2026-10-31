@@ -223,6 +223,8 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     offer_tools = len(state.get("tool_calls", [])) < ctx.limits.max_tool_calls
     # 本次 model_node 自己产出的文字（可能跨多个续写段）；state 里的 answer 还包含之前工具循环的文字
     call_text = ""
+    # 续写只会在本次 model_node 内发生：续写请求不提供工具，续写响应里的工具调用不会进入 tools 节点，
+    # 所以这个上限就是任务级上限（工具循环之后的续写都在最后一个 model_node 里）。
     continuations = 0
 
     while True:
@@ -237,9 +239,11 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         response = ModelResponse()
         first = continuations == 0
         streamed = False
+        # 续写请求不再提供工具：和 CONTINUE_PROMPT 的「只输出剩余文字」一致，也避免在续写中途执行工具
+        tools = ctx.specs if offer_tools and first else None
         # 第一段边收边发；续写段先收完整段，和已生成文本做重叠去重后再发，避免重复内容
         try:
-            async for event in _model_events(ctx, call_messages, ctx.specs if offer_tools else None, remaining):
+            async for event in _model_events(ctx, call_messages, tools, remaining):
                 if isinstance(event, TextDelta):
                     if first:
                         streamed = True
@@ -266,21 +270,24 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         if reason == "content_filter":
             return _result(base_messages, answer, usage, "filtered", call_text)
         if reason in _KNOWN_FINISH:
-            # 空流（既没有文字也没有工具调用）不能当成正常回答
-            if not response.text and not response.tool_calls:
-                if call_text:
-                    # 续写段空返回：前面已经有文字，按被截断收尾
-                    return _result(base_messages, answer, usage, "output_limit", call_text)
-                raise ModelError("empty model response", transient=True)
             message: dict[str, Any] = {"role": "assistant", "content": call_text or None}
             pending = []
             # 没给工具时模型仍然返回了工具调用：忽略，免得在上限之后继续循环
-            if response.tool_calls and offer_tools:
+            if response.tool_calls and tools is not None:
                 message["tool_calls"] = [{"id": c.id, "type": "function",
                                           "function": {"name": c.name, "arguments": c.arguments}}
                                          for c in response.tool_calls]
                 pending = [{"id": c.id, "name": c.name, "args": c.parsed_args(), "raw": c.arguments}
                            for c in response.tool_calls]
+            if not pending and not call_text:
+                # 空流（没有可执行的工具调用、也没有文字）不能当成正常回答。续写段空返回时
+                # 前面已经有文字，按被截断收尾；否则是这一轮没有产出，按模型错误处理。
+                if answer:
+                    return _result(base_messages, answer, usage, "output_limit", call_text)
+                raise ModelError("empty model response", transient=True)
+            if not first and not pending and not piece:
+                # 续写段没有产出任何新文字（空返回或整段重复）：回答仍然是被截断的
+                return _result(base_messages, answer, usage, "output_limit", call_text)
             return {"messages": [*base_messages, message], "answer": answer, "usage": usage,
                     "pending": pending, "stop": "answered"}
         if reason != "length":

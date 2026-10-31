@@ -361,6 +361,33 @@ async def test_default_budget_never_continues_even_if_usage_is_below_the_cap(mak
     assert len(model.calls) == 1
 
 
+async def test_tool_call_after_cap_without_text_is_not_answered(make_service):
+    # 工具额度用尽后模型只返回了被忽略的工具调用、又没有文字：不能当成 answered 的空回答
+    model = FakeModel(reply("", ("get_positions", {})), reply("", ("get_positions", {})))
+    events = await collect(make_service(model, TurnLimits(max_tool_calls=1)))
+    assert events[-1] == {"type": "error", "code": "model_error"}
+    assert sum(e["type"] == "tool_call" for e in events) == 1
+
+
+async def test_continuation_request_does_not_offer_tools(make_service):
+    model = FakeModel(_truncated("第一段。"), reply("第二段。", output_tokens=100))
+    await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    assert model.calls[0][1] is not None  # 第一次调用照常提供工具
+    assert model.calls[1][1] is None       # 续写请求不提供工具
+
+
+async def test_tool_call_during_continuation_is_ignored(make_service):
+    from app.model import ModelResponse, ModelToolCall, ModelUsage
+
+    sneaky = ModelResponse("", [ModelToolCall("call_9", "get_positions", "{}")], ModelUsage(100, 10, 0),
+                           "tool_calls")
+    model = FakeModel(_truncated("第一段。"), sneaky)
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    done = events[-1]
+    assert done["stop"] == "output_limit" and done["answer"] == "第一段。"
+    assert not any(e["type"] in ("tool_call", "tool_result") for e in events)
+
+
 async def test_continuation_strips_repeated_text(make_service):
     first = "这是第一段内容，结束于第二句话的末尾。"
     second = "第二句话的末尾。第二段内容。"
