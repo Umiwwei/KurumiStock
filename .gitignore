@@ -36,6 +36,7 @@ build/
 ### Python / 评测 ###
 agent/.venv/
 agent/.agent-state/
+.agent-state/
 __pycache__/
 .pytest_cache/
 .ruff_cache/
