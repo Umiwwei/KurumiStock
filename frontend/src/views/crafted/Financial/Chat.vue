@@ -59,6 +59,7 @@ import { getAssetPath } from "@/core/helpers/assets"
 import { useRoute } from 'vue-router'
 import { streamChat } from '@/core/services/AgentService'
 import { renderSafeMarkdown } from '@/core/helpers/safeMarkdown'
+import JwtService from '@/core/services/JwtService'
 import {
   AGENT_STOP_NOTES,
   AGENT_TOOL_LABELS,
@@ -142,29 +143,54 @@ export default defineComponent({
       sending.value = true
       controller = new AbortController()
 
-      await streamChat(text, conversationId, {
-        onMeta: (data) => { conversationId = data.conversationId },
-        onDelta: (delta) => {
-          reply.status = ''
-          reply.text += delta
-        },
-        onToolCall: (data) => {
-          reply.status = `正在${AGENT_TOOL_LABELS[data.name] ?? '查询数据'}…`
-        },
-        onDone: (data) => {
-          reply.status = ''
-          const note = AGENT_STOP_NOTES[data.stop]
-          if (note) reply.text += `\n\n${note}`
-        },
-        onError: (code) => {
-          reply.status = ''
-          reply.text = agentErrorMessage(code)
-          if (code === 'unauthenticated') conversationId = null
-        },
-      }, controller.signal)
+      // 逐个 token 改 reply.text 会让整个列表反复重新渲染 Markdown：攒一帧再更新
+      let pending = ''
+      let frame = 0
+      const flush = () => {
+        frame = 0
+        if (pending) {
+          reply.text += pending
+          pending = ''
+        }
+      }
 
-      sending.value = false
-      controller = null
+      try {
+        await streamChat(text, conversationId, {
+          onMeta: (data) => { conversationId = data.conversationId },
+          onDelta: (delta) => {
+            reply.status = ''
+            pending += delta
+            if (!frame) frame = requestAnimationFrame(flush)
+          },
+          onToolCall: (data) => {
+            reply.status = `正在${AGENT_TOOL_LABELS[data.name] ?? '查询数据'}…`
+          },
+          onDone: (data) => {
+            flush()
+            reply.status = ''
+            // 兜底：没有收到任何 delta 时用 done 里的完整回答
+            if (!reply.text) reply.text = data.answer
+            const note = AGENT_STOP_NOTES[data.stop]
+            if (note) reply.text += `\n\n${note}`
+          },
+          onError: (code) => {
+            pending = ''
+            reply.status = ''
+            reply.text = agentErrorMessage(code)
+            if (code === 'unauthenticated') {
+              // 和 ApiService 的 401 处理一致：清掉失效的令牌，回到登录页
+              JwtService.destroyToken()
+              window.localStorage.removeItem('user')
+              window.location.assign('/sign-in')
+            }
+          },
+        }, controller.signal)
+      } finally {
+        if (frame) cancelAnimationFrame(frame)
+        flush()
+        sending.value = false
+        controller = null
+      }
     }
 
     return {
