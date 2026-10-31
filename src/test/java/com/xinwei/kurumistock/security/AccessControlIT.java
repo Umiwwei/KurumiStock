@@ -246,11 +246,20 @@ class AccessControlIT extends IntegrationTest {
     @Test
     void dashboardDataIsLimitedToOwnAccount() throws Exception {
         // 仪表盘：普通用户取本人资料、余额、持仓、交易记录；全部用户列表只给管理员
-        String[] own = {"/users/%d", "/assets/%d", "/api/user_positions/user/%d", "/api/trade-records/user/%d"};
-        for (String path : own) {
-            mvc.perform(as(aliceToken, get(path.formatted(alice)))).andExpect(status().isOk());
-            mvc.perform(as(aliceToken, get(path.formatted(bob)))).andExpect(status().isForbidden());
-            mvc.perform(as(adminToken, get(path.formatted(bob)))).andExpect(status().isOk());
+        // 给 bob 准备数据，管理员的 200 才能确认返回的确实是 bob 的记录
+        jdbc.update("INSERT INTO user_assets (user_id, account_balance) VALUES (?, 1000)", bob);
+        jdbc.update("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) "
+                + "VALUES (?, '000001', 100, 10, 'open')", bob);
+        jdbc.update("INSERT INTO trade_records (user_id, symbol, trade_type, quantity, price, status) "
+                + "VALUES (?, '000001', 'buy', 100, 10, 'EXECUTED')", bob);
+        String[][] own = {{"/users/%d", "$.userId"}, {"/assets/%d", "$.userId"},
+                {"/api/user_positions/user/%d", "$[0].userId"}, {"/api/trade-records/user/%d", "$[0].userId"}};
+        for (String[] path : own) {
+            mvc.perform(as(aliceToken, get(path[0].formatted(alice)))).andExpect(status().isOk());
+            mvc.perform(as(aliceToken, get(path[0].formatted(bob)))).andExpect(status().isForbidden());
+            mvc.perform(as(adminToken, get(path[0].formatted(bob))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(path[1]).value(bob));
         }
         mvc.perform(as(aliceToken, get("/users/" + alice)))
                 .andExpect(jsonPath("$.userId").value(alice))
