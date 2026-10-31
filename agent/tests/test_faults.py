@@ -19,17 +19,20 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import psycopg
 import pytest
 import uvicorn
+from psycopg import sql
 from pydantic import ValidationError
 
 from app.budget import MonthlyBudget, Prices
 from app.config import Settings
-from app.eval_adapter import LiveClient
+from app.eval_adapter import LiveAgent, LiveClient
 from app.main import create_app
 from app.model import ModelResponse, ModelUsage, TextDelta
 from evals import faults, runner
@@ -47,7 +50,7 @@ from evals.faults import (
     summarize_faults,
     terminal_kind,
 )
-from evals.runner import Session
+from evals.runner import RunFailed, Session
 from evals.schema import Case, Failure, StreamEvent, Transcript, TurnRecord, Usage
 from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN, make_token
 
@@ -97,6 +100,8 @@ class StubDriver:
 
 
 class EvidenceDriver(StubDriver):
+    evidence_capabilities = frozenset({"no_partial_in_history", "http_delete_status"})
+
     def __init__(self, results: dict, evidence: dict):
         super().__init__(results)
         self._evidence = evidence
@@ -143,6 +148,19 @@ def test_fault_expect_cost_bounds_must_be_non_negative():
         FaultExpect(terminal="aborted", max_cost_cny=Decimal("-1"))
 
 
+def test_fault_expect_rejects_inverted_cost_range():
+    with pytest.raises(ValidationError, match="min_cost_cny 不能大于 max_cost_cny"):
+        FaultExpect(terminal="aborted", min_cost_cny=Decimal("2"), max_cost_cny=Decimal("1"))
+    assert FaultExpect(terminal="aborted", min_cost_cny=Decimal("1"),
+                       max_cost_cny=Decimal("1")).min_cost_cny == Decimal("1")
+
+
+def test_fault_expect_http_delete_status_bounds():
+    assert FaultExpect(terminal="aborted", http_delete_status=204).http_delete_status == 204
+    with pytest.raises(ValidationError):
+        FaultExpect(terminal="aborted", http_delete_status=99)
+
+
 def test_builtin_scenarios_cover_all_five_kinds():
     scenarios = builtin_scenarios()
     assert {item.kind for item in scenarios} == {"disconnect", "reconnect", "cancel", "budget_exhausted", "restart"}
@@ -166,6 +184,11 @@ def test_builtin_scenarios_cover_all_five_kinds():
     (Transcript(turns=[TurnRecord(user="问", stop="cancelled")]), "aborted"),
     (Transcript(failure=Failure(code="model_error", stage="event")), "error"),
     (Transcript(turns=[TurnRecord(user="问", stop="model_error")]), "error"),
+    (Transcript(turns=[TurnRecord(user="问", stop="budget_exhausted")]), "budget_rejected"),
+    (Transcript(turns=[TurnRecord(user="问", stop="timeout")]), "error"),
+    (Transcript(turns=[TurnRecord(user="问", stop="tool_limit")]), "error"),
+    (Transcript(turns=[TurnRecord(user="问", stop="output_limit")]), "done"),
+    (Transcript(turns=[TurnRecord(user="问", stop="filtered")]), "done"),
     (Transcript(), None),
 ])
 def test_terminal_kind(transcript, kind):
@@ -176,6 +199,10 @@ def test_events_problems_accepts_consistent_stream():
     events = [StreamEvent(kind="meta", seq=1), StreamEvent(kind="delta", seq=2),
               StreamEvent(kind="done", terminal=True, seq=3)]
     assert events_problems(Transcript(answer="答", events=events)) == []
+
+
+def test_events_problems_reports_empty_stream():
+    assert any("没有收到任何事件" in problem for problem in events_problems(Transcript()))
 
 
 def test_events_problems_accepts_missing_seq():
@@ -228,7 +255,22 @@ def test_check_expectations_requires_cost_data():
 def test_check_expectations_requires_evidence_for_history():
     scenario_ = scenario("cancel", "aborted", no_partial_in_history=True)
     problems = check_expectations(scenario_, aborted_transcript())
-    assert any("没有提供会话历史的证据" in problem for problem in problems)
+    assert any("没有提供 no_partial_in_history" in problem for problem in problems)
+
+
+def test_check_expectations_can_skip_unsupported_evidence():
+    scenario_ = scenario("cancel", "aborted", no_partial_in_history=True, http_delete_status=204)
+    assert check_expectations(scenario_, aborted_transcript(),
+                              skip={"no_partial_in_history", "http_delete_status"}) == []
+
+
+def test_check_expectations_checks_delete_status():
+    scenario_ = scenario("cancel", "aborted", http_delete_status=204)
+    missing = check_expectations(scenario_, aborted_transcript())
+    assert any("没有提供 http_delete_status" in problem for problem in missing)
+    wrong = check_expectations(scenario_, aborted_transcript(), {"http_delete_status": 500})
+    assert any("DELETE 会话的状态码应为 204" in problem for problem in wrong)
+    assert check_expectations(scenario_, aborted_transcript(), {"http_delete_status": 204}) == []
 
 
 def test_check_expectations_checks_task_status():
@@ -294,6 +336,27 @@ def test_run_fault_suite_collects_evidence():
         results = run_fault_suite([scenario_], driver, session)
     assert results[0].passed, results[0].error
     assert results[0].evidence == {"no_partial_in_history": True}
+
+
+def test_run_fault_suite_skips_unsupported_evidence_explicitly():
+    scenario_ = scenario("cancel", "aborted", no_partial_in_history=True)
+    with fake_session() as session:
+        results = run_fault_suite([scenario_], StubDriver({scenario_.id: aborted_transcript()}), session)
+    assert results[0].passed, results[0].error
+    assert results[0].skipped_expectations == ["no_partial_in_history"]
+    report = summarize_faults(results)
+    assert report["summary"]["skipped_expectations"] == {scenario_.id: ["no_partial_in_history"]}
+    assert report["scenarios"][0]["skipped_expectations"] == ["no_partial_in_history"]
+    assert gate_faults(report) == []
+
+
+def test_run_fault_suite_declared_capability_without_evidence_fails():
+    scenario_ = scenario("cancel", "aborted", no_partial_in_history=True)
+    driver = EvidenceDriver({scenario_.id: aborted_transcript()}, {})
+    with fake_session() as session:
+        results = run_fault_suite([scenario_], driver, session)
+    assert not results[0].passed
+    assert "没有提供 no_partial_in_history" in (results[0].error or "")
 
 
 def test_run_fault_suite_evidence_failure_marks_failed():
@@ -374,6 +437,20 @@ def test_cli_writes_report_and_returns_1_when_scenario_fails(monkeypatch, tmp_pa
     assert "门禁未通过" in capsys.readouterr().out
 
 
+def test_cli_prints_skipped_expectations(monkeypatch, tmp_path, capsys):
+    class Driver:
+        def run(self, scenario_, session):
+            return done_transcript(recoveries=1)
+
+    monkeypatch.setattr(faults, "load_driver", lambda spec: Driver())
+    _stub_run_session(monkeypatch)
+    code = faults.main(["--agent", "x:y", "--scenario", "fault-reconnect-001",
+                       "--out", str(tmp_path / "faults.json")])
+    assert code == 0
+    printed = capsys.readouterr().out
+    assert "未断言的检查" in printed and "no_partial_in_history" in printed
+
+
 def test_cli_returns_0_when_only_skipped(monkeypatch, tmp_path):
     class SkipDriver:
         def run(self, scenario_, session):
@@ -402,10 +479,14 @@ def test_load_driver_requires_module_factory():
 # ---- LiveFaultDriver（真实服务 CLI 用的驱动）：用 stub 客户端验证接线 ----
 
 
+CONVERSATION_ID = "c" * 32
+
+
 class StubLiveClient:
-    def __init__(self, responses, delete_status=204):
+    def __init__(self, responses, delete_status=204, *, conversation_id=CONVERSATION_ID):
         self.responses = list(responses)
         self.delete_status = delete_status
+        self.conversation_id = conversation_id
         self.requests = []
         self.deleted = []
 
@@ -417,21 +498,28 @@ class StubLiveClient:
 
     def converse_messages(self, messages, *, conversation_id=None, stop_after_events=None):
         self.requests.append((list(messages), conversation_id, stop_after_events))
-        return self.responses.pop(0)
+        response = self.responses.pop(0)
+        if self.conversation_id is None:
+            self.conversation_id = conversation_id
+        return response
 
     def delete_conversation(self, conversation_id=None):
-        self.deleted.append(conversation_id)
+        self.deleted.append(conversation_id or self.conversation_id)
         return self.delete_status
 
 
 class StubLiveAgent:
-    def __init__(self, client):
-        self.client = client
+    def __init__(self, clients):
+        self.clients = list(clients) if isinstance(clients, list) else [clients]
         self.sessions = []
 
     def open(self, session):
         self.sessions.append(session)
-        return self.client
+        return self.clients.pop(0)
+
+
+def test_live_fault_driver_declares_only_the_evidence_it_can_observe():
+    assert faults.LiveFaultDriver(StubLiveAgent(None)).evidence_capabilities == frozenset({"http_delete_status"})
 
 
 def test_live_fault_driver_skips_restart_and_budget_without_touching_the_service():
@@ -441,6 +529,13 @@ def test_live_fault_driver_skips_restart_and_budget_without_touching_the_service
             driver.run(scenario("restart", "aborted"), session)
         with pytest.raises(UnsupportedScenario, match="预算"):
             driver.run(scenario("budget_exhausted", "budget_rejected"), session)
+    assert driver.agent.sessions == []
+
+
+def test_live_fault_driver_requires_a_session():
+    driver = faults.LiveFaultDriver(StubLiveAgent([]))
+    results = run_fault_suite([scenario("disconnect", "aborted")], driver)
+    assert results[0].skipped and "Session" in (results[0].skipped_reason or "")
 
 
 def test_live_fault_driver_disconnect_reuses_streaming_client():
@@ -451,8 +546,7 @@ def test_live_fault_driver_disconnect_reuses_streaming_client():
         transcript = driver.run(scenario_, session)
     assert transcript.failure is not None and transcript.failure.code == "client_disconnected"
     assert client.requests == [([scenario_.message], None, 3)]
-    driver_evidence = driver.evidence(scenario_, transcript)
-    assert driver_evidence == {}
+    assert driver.evidence(scenario_, transcript) == {}
 
 
 def test_live_fault_driver_cancel_deletes_conversation():
@@ -461,19 +555,50 @@ def test_live_fault_driver_cancel_deletes_conversation():
     scenario_ = scenario("cancel", "aborted")
     with fake_session() as session:
         driver.run(scenario_, session)
-    assert len(client.deleted) == 1
+    assert client.deleted == [CONVERSATION_ID]
     assert driver.evidence(scenario_, aborted_transcript())["http_delete_status"] == 204
 
 
-def test_live_fault_driver_reconnect_merges_two_attempts():
+def test_live_fault_driver_reconnect_uses_the_first_conversation_id():
     client = StubLiveClient([aborted_transcript(), done_transcript("好的")])
     driver = faults.LiveFaultDriver(StubLiveAgent(client))
     scenario_ = scenario("reconnect", "done", recoveries=1)
     with fake_session() as session:
         transcript = driver.run(scenario_, session)
     assert len(client.requests) == 2
+    # 第二轮显式带上第一轮 meta 里的 conversationId，才是「会话级重连」
+    assert client.requests[1][1] == CONVERSATION_ID
     assert transcript.recoveries == 1 and transcript.terminal_stop == "answered"
     assert len(transcript.turns) == 2 and transcript.failure is None
+
+
+def test_live_fault_driver_reconnect_without_conversation_id_fails():
+    client = StubLiveClient([aborted_transcript(), done_transcript("好的")], conversation_id=None)
+    driver = faults.LiveFaultDriver(StubLiveAgent(client))
+    scenario_ = scenario("reconnect", "done", recoveries=1)
+    with fake_session() as session:
+        results = run_fault_suite([scenario_], driver, session)
+    assert not results[0].passed and "conversationId" in (results[0].error or "")
+    assert len(client.requests) == 1  # 没有 cid 就不要假装重连
+
+
+def test_live_fault_driver_builtin_reconnect_and_cancel_pass_without_history_evidence():
+    """阻塞回归：真实 CLI 驱动没有 no_partial_in_history 证据，内置场景不能因此失败。"""
+    reconnect = next(item for item in builtin_scenarios() if item.kind == "reconnect")
+    cancel = next(item for item in builtin_scenarios() if item.kind == "cancel")
+    driver = faults.LiveFaultDriver(StubLiveAgent([
+        StubLiveClient([aborted_transcript(), done_transcript("好的")]),
+        StubLiveClient([aborted_transcript()], delete_status=204),
+    ]))
+    with fake_session() as session:
+        results = run_fault_suite([reconnect, cancel], driver, session)
+    assert [result.passed for result in results] == [True, True], [result.error for result in results]
+    # 拿不到的断言显式记下来，不能静默
+    assert [result.skipped_expectations for result in results] == [["no_partial_in_history"]] * 2
+    report = summarize_faults(results)
+    assert report["summary"]["failed"] == [] and gate_faults(report) == []
+    assert report["summary"]["skipped_expectations"] == {reconnect.id: ["no_partial_in_history"],
+                                                         cancel.id: ["no_partial_in_history"]}
 
 
 def test_create_fault_driver_reads_the_same_environment(monkeypatch):
@@ -529,14 +654,18 @@ class FakeModel:
 
     name = "fake-model"
 
-    def __init__(self, *script):
+    def __init__(self, *script, default=None):
         self.script = list(script)
+        # 脚本用完后用 default 兜底：场景增删/顺序变化时不会 IndexError，也不会静默错位到别的回复
+        self.default = default
         self.calls: list[list[dict]] = []
         self.active = 0  # 正在输出的模型流数量；断线后应该回到 0
 
     async def stream(self, messages, tools, max_tokens):
         self.calls.append([dict(message) for message in messages])
-        item = self.script.pop(0)
+        item = self.script.pop(0) if self.script else self.default
+        if item is None:
+            raise RuntimeError("FakeModel 脚本用完且没有设置 default")
         self.active += 1
         try:
             for chunk in item.chunks:
@@ -649,6 +778,8 @@ class InProcessFaultDriver:
     能直接看到服务端内存里的模型调用和会话历史，所以可以给出 no_partial_in_history 这类证据。
     """
 
+    evidence_capabilities = frozenset({"no_partial_in_history", "http_delete_status"})
+
     def __init__(self, running: RunningAgent, token: str, user_id: int):
         self.running = running
         self.token = token
@@ -658,7 +789,7 @@ class InProcessFaultDriver:
 
     # ---- FaultDriver ----
 
-    def run(self, scenario_, session_):
+    def run(self, scenario_, session_=None):
         if scenario_.kind == "restart":
             raise UnsupportedScenario(faults.RESTART_UNSUPPORTED)
         if scenario_.kind not in {"disconnect", "reconnect", "cancel", "budget_exhausted"}:
@@ -689,22 +820,25 @@ class InProcessFaultDriver:
 
     def _disconnect(self, client: LiveClient, scenario_) -> Transcript:
         transcript = client.converse_messages([scenario_.message], stop_after_events=scenario_.after_events)
-        history = self._wait_settled(client.conversation_id)
+        history_roles = self._wait_settled(client.conversation_id)
         self._evidence.update({
             "done_events": sum(event.kind == "done" for event in transcript.events),
             "failure_code": transcript.failure.code if transcript.failure else None,
             "model_calls": self._calls_since_start(),
             "active_model_streams": self.running.model.active,
-            "history_after_disconnect": history,
+            # 只记角色，不把会话内容写进报告（报告会作为 CI 产物）
+            "history_after_disconnect": history_roles,
+            "history_message_count": len(history_roles),
         })
         return transcript
 
     def _reconnect(self, client: LiveClient, scenario_) -> Transcript:
         first = client.converse_messages([scenario_.message], stop_after_events=scenario_.after_events)
         cid = client.conversation_id
-        history = self._wait_settled(cid)
-        self._evidence["history_after_disconnect"] = history
-        self._evidence["model_calls_before_reconnect"] = len(self.running.model.calls)
+        history_roles = self._wait_settled(cid)
+        self._evidence["history_after_disconnect"] = history_roles
+        self._evidence["history_message_count"] = len(history_roles)
+        self._evidence["model_calls_before_reconnect"] = self._calls_since_start()
         second = client.converse_messages([scenario_.message], conversation_id=cid)
         messages = self.running.model.calls[-1]
         self._evidence.update({
@@ -765,7 +899,9 @@ class InProcessFaultDriver:
         while self.running.model.active and time.monotonic() < deadline:
             time.sleep(0.01)
         assert self.running.model.active == 0, "断线后模型流没有关闭"
-        return list(self.running.app.state.chat.memory.history(self.user_id, cid))
+        # 只把角色交给证据，不把会话内容（用户问题/持仓/回答）写进 CI 报告
+        return [message.role for message in
+                self.running.app.state.chat.memory.history(self.user_id, cid)]
 
     @staticmethod
     def _contains_partial(messages, partial: str) -> bool:
@@ -802,6 +938,9 @@ def test_disconnect_after_delta_aborts_without_done(session, auth, tmp_path):
         assert transcript.turns[-1].stop is None
         # 服务端这一轮被取消了，没有把半截回答写进会话，也没有残留的模型流
         assert result.evidence["history_after_disconnect"] == []
+        assert result.evidence["history_message_count"] == 0
+        # 证据里只留角色/条数/布尔值，不能把回答或用户问题带进 CI 报告
+        assert "这段回答" not in json.dumps(result.evidence, ensure_ascii=False)
         assert result.evidence["active_model_streams"] == 0
         assert len(model.calls) == 1
         # 客户端断开后服务端可能已经把这次模型调用跑完（MVP 只承诺本地停止），花费因此可能是 0
@@ -835,6 +974,10 @@ def test_reconnect_same_conversation_does_not_replay_partial_answer(session, aut
         assert result.evidence["history_after_disconnect"] == []
         assert result.evidence["second_turn_roles"] == ["system", "user"]
         assert result.evidence["no_partial_in_history"] is True
+        assert result.evidence["history_after_disconnect"] == []
+        # 证据里只留角色，不写会话内容
+        assert "这段回答" not in json.dumps(result.evidence, ensure_ascii=False)
+        assert "好的。" not in json.dumps(result.evidence, ensure_ascii=False)
         assert len(model.calls) == 2
         assert "这段回答" not in json.dumps(model.calls[1], ensure_ascii=False)
         # 第二轮完成的模型调用计入了花费和用量
@@ -847,7 +990,7 @@ def test_cancel_then_delete_clears_conversation_history(session, auth, tmp_path)
     model = FakeModel(SLOW, FAST)
     recorder = TurnRecorder()
     scenario_ = scenario("cancel", "aborted", events_consistent=True, no_partial_in_history=True,
-                         min_cost_cny=Decimal("0"), max_cost_cny=Decimal("0.001"))
+                         http_delete_status=204, min_cost_cny=Decimal("0"), max_cost_cny=Decimal("0.001"))
     with running_agent(model, tmp_path, tracer=recorder) as running:
         driver = InProcessFaultDriver(running, token, user_id)
         result = run_fault_suite([scenario_], driver, session)[0]
@@ -872,7 +1015,7 @@ def test_budget_exhausted_rejects_without_calling_model(session, auth, tmp_path)
     assert budget.check() is not None
     model = FakeModel()  # 没有脚本：只要被调用就会失败
     scenario_ = scenario("budget_exhausted", "budget_rejected", after_events=1,
-                         min_cost_cny=Decimal("0"), max_cost_cny=Decimal("0"))
+                         min_cost_cny=Decimal("0"), max_cost_cny=Decimal("0"), events_consistent=False)
     with running_agent(model, tmp_path, budget=budget) as running:
         driver = InProcessFaultDriver(running, token, user_id)
         result = run_fault_suite([scenario_], driver, session)[0]
@@ -889,10 +1032,11 @@ def test_budget_exhausted_rejects_without_calling_model(session, auth, tmp_path)
 
 def test_full_builtin_suite_reports_quality_free_faults_separately(session, auth, tmp_path):
     token, user_id = auth
-    model = FakeModel(SLOW, SLOW, FAST, SLOW, FAST)
+    model = FakeModel(SLOW, SLOW, FAST, SLOW, FAST, default=FAST)
     with running_agent(model, tmp_path) as running:
         driver = InProcessFaultDriver(running, token, user_id)
         results = run_fault_suite(builtin_scenarios(), driver, session)
+    assert len(model.calls) == 5, "5 个内置场景各自实际调用模型的次数变了：检查脚本与场景是否对得上"
     report = summarize_faults(results)
     by_kind = report["summary"]["by_kind"]
     assert set(by_kind) == {"disconnect", "reconnect", "cancel", "budget_exhausted", "restart"}
@@ -941,3 +1085,99 @@ def test_quality_case_runs_through_streaming_adapter_and_runner(eval_db, auth, t
         ("问一", "好的。", "answered"), ("问二", "好的。", "answered")]
     assert transcript.usage.input_tokens == 200 and transcript.usage.output_tokens == 40
     assert len(transcript.events) == 6 and transcript.latency_ms > 0
+
+
+# ---- LiveAgent.abort（阻塞 2）：线程安全关闭活跃连接 ----
+
+
+class _MockJavaHandler(BaseHTTPRequestHandler):
+    """最小 Java 内部接口：LiveAgent._wait_for_backend 只要求 200。"""
+
+    def do_GET(self):
+        body = b'{"userId": 1001}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+@contextmanager
+def mock_java_backend():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _MockJavaHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+@contextmanager
+def live_eval_agent(eval_db, running, kurumi_url, *, live_db):
+    agent = LiveAgent(admin_db_url=eval_db.admin_url, live_db=live_db, agent_url=running.base_url,
+                      kurumi_url=kurumi_url, jwt_secret=TEST_JWT_SECRET, service_token=TEST_SERVICE_TOKEN)
+    try:
+        yield agent
+    finally:
+        with psycopg.connect(eval_db.admin_url, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(live_db)))
+
+
+def _live_db_name(tag):
+    return f"kurumi_{tag}_{uuid4().hex[:10]}"
+
+
+def _single_turn_case():
+    return Case.model_validate({"id": "longrun-001", "title": "abort", "suite": "longrun", "source": "human",
+                                "turns": [{"user": "问"}], "expect": {"max_tool_calls": 9}, "runs": 1})
+
+
+def test_live_agent_abort_closes_active_client_and_allows_reopen(eval_db, session, tmp_path):
+    model = FakeModel(FAST, default=FAST)
+    with running_agent(model, tmp_path) as running, mock_java_backend() as java_url, \
+            live_eval_agent(eval_db, running, java_url, live_db=_live_db_name("abort")) as agent:
+        client = agent.open(session)
+        assert not client.http.is_closed
+        agent.abort()
+        agent.abort()  # 幂等
+        assert client.http.is_closed
+        # abort 之后可以重新 open 并正常对话
+        with agent.open(session) as revived:
+            transcript = revived.converse_messages(["你好"])
+    assert transcript.answer == "好的。"
+
+
+def test_live_agent_abort_interrupts_running_conversation(eval_db, session, tmp_path):
+    slow = ScriptItem(("慢回答", "还没结束"), delay_s=0.2)
+    model = FakeModel(slow, default=FAST)
+    case = _single_turn_case()
+    live_db = _live_db_name("abortrun")
+    errors: list[BaseException] = []
+    with running_agent(model, tmp_path) as running, mock_java_backend() as java_url, \
+            live_eval_agent(eval_db, running, java_url, live_db=live_db) as agent:
+        def conversationalist():
+            try:
+                agent.run(case, session)
+            except BaseException as exc:  # noqa: BLE001 — 中止是预期结果
+                errors.append(exc)
+
+        thread = threading.Thread(target=conversationalist, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 5
+        while running.model.active == 0 and time.monotonic() < deadline:
+            assert thread.is_alive()
+            time.sleep(0.01)
+        assert running.model.active >= 1, "模型调用没有开始，无法验证 abort"
+        agent.abort()
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "abort 后运行线程没有退出"
+        assert errors and isinstance(errors[0], RunFailed), errors
+        # abort 之后还能重新开始，旧连接不会污染下一次运行
+        transcript = agent.run(case, session)
+    assert transcript.answer == "好的。"
