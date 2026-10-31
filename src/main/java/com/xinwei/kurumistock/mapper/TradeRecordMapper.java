@@ -4,6 +4,7 @@ import com.xinwei.kurumistock.model.TradeRecord;
 import org.apache.ibatis.annotations.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -20,10 +21,11 @@ public interface TradeRecordMapper {
     int linkPendingOrder(@Param("tradeId") Integer tradeId, @Param("pendingOrderId") Integer pendingOrderId);
 
     // 挂单成交：成交价、金额、时间以撮合时为准。只改仍是 PENDING 的，重复调用不会覆盖
-    @Update("UPDATE trade_records SET status = 'EXECUTED', price = #{price}, total_value = #{totalValue}, trade_time = now() " +
+    // 成交时间由调用方传入（和挂单的 update_time 是同一个时间），不用 now()：now() 是事务开始的时间
+    @Update("UPDATE trade_records SET status = 'EXECUTED', price = #{price}, total_value = #{totalValue}, trade_time = #{tradeTime} " +
             "WHERE pending_order_id = #{pendingOrderId} AND status = 'PENDING'")
     int markFilled(@Param("pendingOrderId") Integer pendingOrderId, @Param("price") BigDecimal price,
-                   @Param("totalValue") BigDecimal totalValue);
+                   @Param("totalValue") BigDecimal totalValue, @Param("tradeTime") LocalDateTime tradeTime);
 
     // 挂单撤销或作废
     @Update("UPDATE trade_records SET status = 'CANCELLED' WHERE pending_order_id = #{pendingOrderId} AND status = 'PENDING'")

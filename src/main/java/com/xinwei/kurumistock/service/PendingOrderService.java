@@ -151,7 +151,8 @@ public class PendingOrderService {
         if (side == Side.BUY ? cmp > 0 : cmp < 0) {
             return false;
         }
-        if (pendingOrderMapper.markExecutedIfPending(order.getPendingOrderId(), LocalDateTime.now()) != 1) {
+        LocalDateTime filledAt = LocalDateTime.now();
+        if (pendingOrderMapper.markExecutedIfPending(order.getPendingOrderId(), filledAt) != 1) {
             return false;
         }
         SettlementService.Result result = settlementService.settle(
@@ -164,7 +165,7 @@ public class PendingOrderService {
         }
         // 下单时写的订单和成交记录改成实际成交价（ADR 0009：成交记录、持仓、余额用同一个价格）
         tradeOrderMapper.markFilled(order.getPendingOrderId(), price);
-        tradeRecordMapper.markFilled(order.getPendingOrderId(), price, SettlementService.amount(price, order.getQuantity()));
+        tradeRecordMapper.markFilled(order.getPendingOrderId(), price, SettlementService.amount(price, order.getQuantity()), filledAt);
         log.info("挂单 {} 成交：用户 {} {} {} {} @ {}（限价 {}，{}）", order.getPendingOrderId(), order.getUserId(),
                 side, order.getStockNumber(), order.getQuantity(), price, order.getLimitPrice(), quote.get().source());
         return true;
