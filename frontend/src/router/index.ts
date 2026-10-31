@@ -4,13 +4,12 @@ import {
   type RouteRecordRaw,
 } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
-import { useConfigStore } from "@/stores/config";
 
 const routes: Array<RouteRecordRaw> = [
   {
     path: "/",
     redirect: "/dashboard",
-    component: () => import("@/layouts/default-layout/DefaultLayout.vue"),
+    component: () => import("@/layouts/AppLayout.vue"),
     meta: { middleware: "auth" },
     children: [
       // 仪表盘
@@ -219,42 +218,6 @@ const routes: Array<RouteRecordRaw> = [
           }
         ]
       },
-
-      // 认证与账户相关
-      {
-        path: "/account",
-        name: "account",
-        redirect: "/account/profile",
-        meta: { pageTitle: "账户", breadcrumbs: ["账户"] },
-        children: [
-          {
-            path: "profile",
-            name: "account-profile",
-            component: () => import("@/components/page-layouts/Profile.vue"),
-            meta: { pageTitle: "个人资料", breadcrumbs: ["账户", "资料"] },
-            children: [
-              {
-                path: "overview",
-                name: "profile-overview",
-                component: () => import("@/views/crafted/pages/profile/Overview.vue"),
-                meta: { pageTitle: "概览", breadcrumbs: ["账户", "资料", "概览"] },
-              },
-              {
-                path: "projects",
-                name: "profile-projects",
-                component: () => import("@/views/crafted/pages/profile/Projects.vue"),
-                meta: { pageTitle: "项目", breadcrumbs: ["账户", "资料", "项目"] },
-              },
-            ],
-          },
-          {
-            path: "settings",
-            name: "account-settings",
-            component: () => import("@/views/crafted/account/Settings.vue"),
-            meta: { pageTitle: "设置", breadcrumbs: ["账户", "设置"] },
-          },
-        ],
-      },
     ],
   },
 
@@ -335,13 +298,9 @@ const router = createRouter({
 // 全局路由守卫
 router.beforeEach((to, from, next) => {
   const authStore = useAuthStore();
-  const configStore = useConfigStore();
 
   // 更新页面标题
   document.title = `${to.meta.pageTitle || '页面'} - ${import.meta.env.VITE_APP_NAME}`;
-
-  // 重置布局配置
-  configStore.resetLayoutConfig();
 
   // 验证认证状态
   authStore.verifyAuth();

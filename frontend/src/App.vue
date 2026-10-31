@@ -2,46 +2,20 @@
   <RouterView />
 </template>
 
-<script lang="ts">
-import { defineComponent, nextTick, onBeforeMount, onMounted } from "vue";
+<script setup lang="ts">
+import { nextTick, onMounted } from "vue";
 import { RouterView } from "vue-router";
-import { useConfigStore } from "@/stores/config";
 import { useThemeStore } from "@/stores/theme";
-import { useBodyStore } from "@/stores/body";
-import { themeConfigValue } from "@/layouts/default-layout/config/helper";
 import { initializeComponents } from "@/core/plugins/keenthemes";
 
-export default defineComponent({
-  name: "app",
-  components: {
-    RouterView,
-  },
-  setup() {
-    const configStore = useConfigStore();
-    const themeStore = useThemeStore();
-    const bodyStore = useBodyStore();
+useThemeStore().apply();
 
-    onBeforeMount(() => {
-      /**
-       * Overrides the layout config using saved data from localStorage
-       * remove this to use static config (@/layouts/default-layout/config/DefaultLayoutConfig.ts)
-       */
-      configStore.overrideLayoutConfig();
-
-      /**
-       *  Sets a mode from configuration
-       */
-      themeStore.setThemeMode(themeConfigValue.value);
-    });
-
-    onMounted(() => {
-      nextTick(() => {
-        initializeComponents();
-
-        bodyStore.removeBodyClassName("page-loading");
-      });
-    });
-  },
+onMounted(() => {
+  nextTick(() => {
+    // 还没迁移的页面里有 Metronic 的 JS 组件，页面迁移完后删掉
+    initializeComponents();
+    document.body.classList.remove("page-loading");
+  });
 });
 </script>
 
@@ -58,15 +32,18 @@ export default defineComponent({
 @import "dropzone/dist/dropzone.css";
 @import "@vueform/multiselect/themes/default.css";
 @import "prism-themes/themes/prism-shades-of-purple.css";
-@import "element-plus/dist/index.css";
 
-// Main demo style scss
+// 还没迁移的页面仍依赖下面这些 Metronic 样式和图标，页面迁移完后整体删除
 @import "assets/keenicons/duotone/style.css";
 @import "assets/keenicons/outline/style.css";
 @import "assets/keenicons/solid/style.css";
-@import "assets/sass/element-ui.dark";
 @import "assets/sass/plugins";
 @import "assets/sass/style";
+
+// Element Plus 和自己的样式放在最后，覆盖上面的旧样式
+@import "element-plus/dist/index.css";
+@import "element-plus/theme-chalk/dark/css-vars.css";
+@import "styles/theme";
 
 #app {
   display: contents;

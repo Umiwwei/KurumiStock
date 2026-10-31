@@ -35,18 +35,23 @@ class NoopTracer:
 
 
 class _LangfuseSpan:
-    def __init__(self, observation: Any, prompt_ref: str):
+    def __init__(self, observation: Any, prompt_ref: str, user_id: str, session_id: str):
         self._obs = observation
         self._prompt_ref = prompt_ref
+        self._user_id = user_id
+        self._session_id = session_id
 
     def child(self, name: str, kind: str, **fields: Any) -> Span:
         metadata = {**fields.pop("metadata", {}), "prompt": self._prompt_ref}
         try:
-            obs = self._obs.start_observation(name=name, as_type=kind, metadata=metadata, **fields)
+            from langfuse import propagate_attributes
+
+            with propagate_attributes(user_id=self._user_id, session_id=self._session_id):
+                obs = self._obs.start_observation(name=name, as_type=kind, metadata=metadata, **fields)
         except Exception:  # noqa: BLE001 — 追踪出错不影响对话
             log.warning("Langfuse 记录失败", exc_info=True)
             return _NoopSpan()
-        return _LangfuseSpan(obs, self._prompt_ref)
+        return _LangfuseSpan(obs, self._prompt_ref, self._user_id, self._session_id)
 
     def end(self, **fields: Any) -> None:
         try:
@@ -63,14 +68,17 @@ class LangfuseTracer:
 
     def turn(self, *, user_id: int, conversation_id: str, prompt_ref: str, input: str) -> Span:
         try:
-            obs = self._client.start_observation(
-                name="chat_turn", as_type="agent", input=input,
-                metadata={"prompt": prompt_ref, "user_id": str(user_id), "conversation_id": conversation_id},
-            )
+            from langfuse import propagate_attributes
+
+            # 每次创建 observation 时设置原生字段；不把 context 跨 SSE yield 保留。
+            with propagate_attributes(user_id=str(user_id), session_id=conversation_id):
+                obs = self._client.start_observation(
+                    name="chat_turn", as_type="agent", input=input, metadata={"prompt": prompt_ref},
+                )
         except Exception:  # noqa: BLE001
             log.warning("Langfuse 记录失败", exc_info=True)
             return _NoopSpan()
-        return _LangfuseSpan(obs, prompt_ref)
+        return _LangfuseSpan(obs, prompt_ref, str(user_id), conversation_id)
 
 
 def create_tracer(public_key: str | None, secret_key: str | None, host: str | None) -> Tracer:

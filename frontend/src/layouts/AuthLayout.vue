@@ -1,120 +1,97 @@
 <template>
-  <!--begin::Authentication Layout -->
-  <div class="d-flex flex-column flex-lg-row flex-column-fluid">
-    <!--begin::Body-->
-    <div
-      class="d-flex flex-column flex-lg-row-fluid w-lg-50 p-10 order-2 order-lg-1"
-    >
-      <!--begin::Form-->
-      <div class="d-flex flex-center flex-column flex-lg-row-fluid">
-        <!--begin::Wrapper-->
-        <div class="w-lg-500px p-10">
-          <router-view></router-view>
-        </div>
-        <!--end::Wrapper-->
+  <div class="kc-auth">
+    <section class="kc-auth__panel">
+      <div class="kc-auth__form">
+        <router-view />
       </div>
-      <!--end::Form-->
+    </section>
 
-      <!--begin::Footer-->
-      <div class="d-flex flex-center flex-wrap px-5">
-        <!--begin::Links-->
-        <div class="d-flex fw-semibold text-primary fs-base">
-          <a href="#" class="px-5" target="_blank">Terms</a>
-
-          <a href="#" class="px-5" target="_blank">Plans</a>
-
-          <a href="#" class="px-5" target="_blank">Contact Us</a>
-        </div>
-        <!--end::Links-->
-      </div>
-      <!--end::Footer-->
-    </div>
-    <!--end::Body-->
-
-    <!--begin::Aside-->
-    <div
-      class="d-flex flex-lg-row-fluid w-lg-50 bgi-size-cover bgi-position-center order-1 order-lg-2"
-      :style="`background-image: url('${getAssetPath(
-        '/media/misc/auth-bg.png'
-      )}')`"
-    >
-      <!--begin::Content-->
-      <div
-        class="d-flex flex-column flex-center py-7 py-lg-15 px-5 px-md-15 w-100"
-      >
-        <!--begin::Logo-->
-<!--        <router-link to="/" class="mb-0 mb-lg-12">-->
-<!--          <img-->
-<!--            alt="Logo"-->
-<!--            :src="getAssetPath('media/logos/custom-1.png')"-->
-<!--            class="h-60px h-lg-75px"-->
-<!--          />-->
-<!--        </router-link>-->
-        <!--end::Logo-->
-
-        <!--begin::Image-->
-        <img
-          class="d-none d-lg-block mx-auto w-225px w-md-50 w-xl-400px mb-10 mb-lg-20"
-          :src="getAssetPath('media/list32_i1.jpg')"
-          alt=""
+    <section class="kc-auth__hero" aria-hidden="true">
+      <BrandLogo class="kc-auth__brand" />
+      <h2>模拟交易，从看懂行情开始</h2>
+      <p>
+        行情、新闻、社区和智能助手放在一处，用演示账户安全地练习下单和复盘。
+      </p>
+      <svg class="kc-auth__chart" viewBox="0 0 320 120">
+        <polyline
+          points="0,96 32,88 64,92 96,70 128,76 160,52 192,60 224,36 256,44 288,20 320,28"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
         />
-        <!--end::Image-->
-
-        <!--begin::Title-->
-        <h1
-          class="d-none d-lg-block text-white fs-2qx fw-bolder text-center mb-7"
-        >
-          Fast, Efficient and Productive
-        </h1>
-        <!--end::Title-->
-
-        <!--begin::Text-->
-        <div class="d-none d-lg-block text-white fs-base text-center">
-          In this kind of post,
-          <a href="#" class="opacity-75-hover text-warning fw-bold me-1"
-            ></a
-          >
-
-          introduces a person they’ve interviewed <br />
-          and provides some background information about
-
-          <a href="#" class="opacity-75-hover text-warning fw-bold me-1"
-            ></a
-          >
-          and their <br />
-          work following this is a transcript of the interview.
-        </div>
-        <!--end::Text-->
-      </div>
-      <!--end::Content-->
-    </div>
-    <!--end::Aside-->
+      </svg>
+    </section>
   </div>
-  <!--end::Authentication Layout -->
 </template>
 
-<script lang="ts">
-import { getAssetPath } from "@/core/helpers/assets";
-import { defineComponent, onMounted } from "vue";
-import LayoutService from "@/core/services/LayoutService";
-import { useBodyStore } from "@/stores/body";
-
-export default defineComponent({
-  name: "auth-layout",
-  components: {},
-  setup() {
-    const store = useBodyStore();
-
-    onMounted(() => {
-      LayoutService.emptyElementClassesAndAttributes(document.body);
-
-      store.addBodyClassname("app-blank");
-      store.addBodyClassname("bg-body");
-    });
-
-    return {
-      getAssetPath,
-    };
-  },
-});
+<script setup lang="ts">
+import BrandLogo from "@/layouts/components/BrandLogo.vue";
 </script>
+
+<style scoped lang="scss">
+.kc-auth {
+  display: flex;
+  min-height: 100vh;
+  background: var(--kc-surface);
+
+  &__panel {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 20px;
+  }
+
+  &__form {
+    width: 100%;
+    max-width: 440px;
+  }
+
+  &__hero {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 64px;
+    color: #fff;
+    background: linear-gradient(140deg, #0f5132 0%, #12a142 55%, #17c653 100%);
+
+    h2 {
+      margin: 32px 0 12px;
+      color: #fff;
+      font-size: 30px;
+      font-weight: 700;
+    }
+
+    p {
+      margin: 0;
+      max-width: 420px;
+      line-height: 1.7;
+      opacity: 0.85;
+    }
+  }
+
+  &__brand {
+    color: #fff;
+
+    :deep(rect:first-child) {
+      fill: rgba(255, 255, 255, 0.18);
+    }
+  }
+
+  &__chart {
+    margin-top: 48px;
+    width: 100%;
+    max-width: 420px;
+    color: rgba(255, 255, 255, 0.7);
+  }
+}
+
+@media (max-width: 991px) {
+  .kc-auth__hero {
+    display: none;
+  }
+}
+</style>
