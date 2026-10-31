@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = Field(default=None, alias="LANGFUSE_SECRET_KEY")
     langfuse_host: str | None = Field(default=None, alias="LANGFUSE_HOST")
 
+    # 浏览器直接调对话接口：允许跨域的前端地址，逗号分隔（和后端的 CORS_ALLOWED_ORIGINS 一样）
+    cors_allowed_origins: str = Field(default="http://localhost:5173", alias="CORS_ALLOWED_ORIGINS")
+
     # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
     daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")
     daily_tokens_admin: int = Field(default=1_000_000, gt=0, alias="AGENT_DAILY_TOKENS_ADMIN")

@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from . import prompts
@@ -71,6 +72,14 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
     app.include_router(router)
+    # 只用 Authorization 头传令牌，不用 Cookie，所以不开 allow_credentials
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in s.cors_allowed_origins.split(",") if o.strip()],
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Retry-After"],
+    )
 
     @app.exception_handler(HTTPException)
     async def code_errors(request: Request, exc: HTTPException) -> Response:
