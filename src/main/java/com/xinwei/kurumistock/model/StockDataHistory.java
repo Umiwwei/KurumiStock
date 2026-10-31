@@ -1,13 +1,9 @@
 package com.xinwei.kurumistock.model;
 
-import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableId;
-import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
-@TableName("stock_data_history")
+/** 行情页旧接口的响应结构，字段沿用旧表；数据由 StockDataBaseService 从新表换算。 */
 @Data
 public class StockDataHistory {
-    @TableId(type = IdType.AUTO)
     private String stockNumber ;
     private String getTime;
     private double openPrice;

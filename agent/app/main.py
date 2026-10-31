@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import prompts
 from .api import router
+from .budget import BudgetedModel, MonthlyBudget, Prices
 from .chat import ChatService
 from .config import Settings, get_settings
 from .kurumi.client import KurumiClient
@@ -34,8 +35,8 @@ def _model(s: Settings) -> ChatModel:
 
 def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
                model: ChatModel | None = None, tracer: Tracer | None = None,
-               quota: QuotaConfig | None = None) -> FastAPI:
-    """transport、model、tracer、quota 只给测试用：替换到 Java 的网络请求、模型、追踪和配额参数。"""
+               quota: QuotaConfig | None = None, monthly_budget: MonthlyBudget | None = None) -> FastAPI:
+    """transport、model、tracer、quota、monthly_budget 只给测试用：替换网络请求、模型、追踪、配额和预算。"""
     # 创建应用时就读配置：缺少必填项时直接启动失败；认证依赖读 app.state.settings，不依赖 lifespan 是否执行
     s = settings or get_settings()
     q = quota or QuotaConfig(daily_tokens_user=s.daily_tokens_user, daily_tokens_admin=s.daily_tokens_admin,
@@ -51,8 +52,12 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             app.state.limiter = RateLimiter(q.requests_per_minute)
             app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
             app.state.breaker = CircuitBreaker(q.breaker_cooldown_s)
+            app.state.monthly_budget = monthly_budget or MonthlyBudget(
+                s.monthly_budget_cny, Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny),
+                s.state_dir / "budget.json")
             app.state.chat = ChatService(
-                model=ResilientModel(chat_model, app.state.breaker),
+                # 先查全站额度再调模型；重试和熔断在里层
+                model=BudgetedModel(ResilientModel(chat_model, app.state.breaker), app.state.monthly_budget),
                 tools=ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value())),
                 memory=ConversationStore(),
                 prompt=prompt,

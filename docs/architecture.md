@@ -1,6 +1,6 @@
 # 架构
 
-KurumiStock 是一个模拟炒股平台：Vue 前端 + Spring Boot 后端 + PostgreSQL，另有一个规划中的 Python 智能助手服务（Agent）。
+KurumiStock 是一个模拟炒股平台：Vue 前端 + Spring Boot 后端 + PostgreSQL，另有一个 Python 智能助手服务（Agent）。
 本文描述**当前已经存在的部分**；Agent 的设计见 [agent/design.md](agent/design.md)，做出各项选择的理由见 [adr/](adr/)。
 
 ## 组成
@@ -12,7 +12,7 @@ KurumiStock 是一个模拟炒股平台：Vue 前端 + Spring Boot 后端 + Post
 Spring Boot 后端（src/，:8080）── PostgreSQL 16（schema: biz，Flyway 管理）
    ▲
    │  类型化内部 HTTP API（/internal/agent/v1/*，X-Service-Token + 用户 JWT）
-Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse/）
+Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 ```
 
 | 组件 | 目录 | 技术 | 状态 |
@@ -22,7 +22,7 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检） |
-| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 开发中：骨架、JWT 校验、内部接口客户端和工具层 |
+| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入 |
 | 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
 
 ## 后端分层
@@ -60,7 +60,7 @@ Python Agent（agent/，规划中）── DeepSeek、Langfuse（deploy/langfuse
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面：`auth/`（登录注册）、`errors/`、`forum/`、`chat/`、`news/`、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
+| `src/views/` | 页面：`auth/`（登录注册）、`errors/`、`forum/`、`chat/`、`news/`（RSS 源、抓取记录、文章）、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
 | `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料） |
 | `src/stores/` | Pinia：`auth`（登录状态）、`theme`（浅色 / 深色 / 跟随系统） |
 | `src/layouts/` | 布局外壳（Element Plus）：`AppLayout`（侧栏 + 顶栏）、`AuthLayout`（登录注册）、`SystemLayout`（错误页）；侧栏菜单在 `menu.ts` |

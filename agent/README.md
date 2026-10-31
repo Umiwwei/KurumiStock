@@ -27,6 +27,7 @@ curl localhost:8000/healthz
 | `POST /v1/chat` | 请求体 `{"message": "...", "conversationId": "可选，续聊时带上"}`，返回 `text/event-stream` |
 | `DELETE /v1/conversations/{id}` | 清空一个会话 |
 | `GET /v1/quota` | 今天已用和可用的 token：`{"usedTokens", "limitTokens"}` |
+| `GET /v1/budget` | 全站本月、今日的花费和限额（元），只给管理员 |
 
 SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 
@@ -51,6 +52,11 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | 模型暂时性故障（网络、超时、429、5xx）在还没输出文字时重试一次，仍失败就熔断 60 秒；请求本身导致的 4xx、已输出部分文字后的失败只让这一轮失败，不熔断 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
 
 每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
+**全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
+花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
+到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
+`{"code": "budget_daily_exhausted" | "budget_monthly_exhausted"}`（一轮中途用尽时是 SSE `error` 事件），和模型故障的 `agent_unavailable` 区分开。
+管理员可以用 `GET /v1/budget` 查看本月、今日的花费和限额。估算值每周和 Langfuse 成本报表核对一次。
 429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
 给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
 

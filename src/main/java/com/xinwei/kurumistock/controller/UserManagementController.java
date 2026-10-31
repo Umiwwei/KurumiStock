@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.controller;
 import com.xinwei.kurumistock.model.User;
 import com.xinwei.kurumistock.service.UserManagementService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -18,27 +19,32 @@ public class UserManagementController {
         this.userManagementService = userManagementService;
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping
     public ResponseEntity<List<User>> getAllUsers() {
         return ResponseEntity.ok(userManagementService.getAllUsers());
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping
     public ResponseEntity<User> addUser(@RequestBody User user) {
         return ResponseEntity.ok(userManagementService.addUser(user));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/{userId}")
     public ResponseEntity<Void> deleteUser(@PathVariable Integer userId) {
         userManagementService.deleteUser(userId);
         return ResponseEntity.noContent().build();
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{userId}")
     public ResponseEntity<User> updateUser(@PathVariable Integer userId, @RequestBody User user) {
         return ResponseEntity.ok(userManagementService.updateUser(userId, user));
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/export")
     public ResponseEntity<byte[]> exportUsers() {
         List<User> users = userManagementService.getAllUsers();
