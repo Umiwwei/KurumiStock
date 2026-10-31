@@ -42,7 +42,7 @@
         :key="a.articleId"
         class="kc-article"
         tabindex="0"
-        @click="current = a"
+        @click="openArticle(a)"
         @keyup.enter="current = a"
       >
         <h3 class="kc-article__title">{{ a.title }}</h3>
@@ -172,6 +172,12 @@ async function loadCategories() {
   } catch {
     // 拿不到分类时只是少了下拉选项
   }
+}
+
+// 用户在卡片上拖选文字时不弹详情，方便复制标题或摘要
+function openArticle(a: RssArticle) {
+  if (window.getSelection()?.toString()) return;
+  current.value = a;
 }
 
 function reset() {
