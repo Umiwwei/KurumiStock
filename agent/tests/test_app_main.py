@@ -112,3 +112,10 @@ def test_single_failure_is_retried_transparently(settings):
     with client(settings, ModelError("a"), reply("好")) as c:
         got = events(c.post("/v1/chat", json={"message": "hi"}, headers=auth()))
     assert got[-1][1]["answer"] == "好"
+
+
+def test_quota_values_come_from_settings(settings):
+    custom = settings.model_copy(update={"requests_per_minute": 1})
+    with client(custom, reply("好"), reply("好")) as c:
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 200
+        assert c.post("/v1/chat", json={"message": "hi"}, headers=auth()).status_code == 429

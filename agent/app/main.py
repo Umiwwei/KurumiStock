@@ -33,11 +33,12 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                model: ChatModel | None = None, tracer: Tracer | None = None,
                quota: QuotaConfig | None = None) -> FastAPI:
     """transport、model、tracer、quota 只给测试用：替换到 Java 的网络请求、模型、追踪和配额参数。"""
-    q = quota or QuotaConfig()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         s = settings or get_settings()
+        q = quota or QuotaConfig(daily_tokens_user=s.daily_tokens_user, daily_tokens_admin=s.daily_tokens_admin,
+                                 requests_per_minute=s.requests_per_minute)
         # 启动时就加载提示词：注册表或 PROMPT_OVERRIDE_* 指向不存在的版本时直接启动失败
         prompt = prompts.load("system")
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
