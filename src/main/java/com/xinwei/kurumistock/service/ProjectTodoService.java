@@ -14,42 +14,37 @@ public class ProjectTodoService {
     @Autowired
     private ProjectTodoMapper projectTodoMapper;
 
-    // 创建新的 ProjectTodo
-    public void createProjectTodo(ProjectTodo projectTodo) {
-
+    // 创建待办，所有者是 ownerId（由控制器按登录用户传入），请求体里的 user_id 被覆盖
+    public void createProjectTodo(ProjectTodo projectTodo, int ownerId) {
+        projectTodo.setId(null);
+        projectTodo.setUser_id((long) ownerId);
         projectTodoMapper.insertProjectTodo(projectTodo);
     }
 
-    // 根据 ID 获取 ProjectTodo
+    // 根据 ID 获取待办，归属由控制器校验
     public ProjectTodo getProjectTodoById(Long id) {
-        // 使用 Optional 包装返回值，避免返回 null
         return projectTodoMapper.getProjectTodoById(id);
     }
 
-    // 更新 ProjectTodo
+    // 更新待办。调用方要先校验归属并把 user_id 设成记录原来的所有者；SQL 也带上所有者条件
     public void updateProjectTodo(ProjectTodo projectTodo) {
-        if(projectTodo.getId()==null){
-            projectTodoMapper.insertProjectTodo(projectTodo);
-        }else {
-            projectTodoMapper.updateProjectTodo(projectTodo);
-        }
+        projectTodoMapper.updateProjectTodo(projectTodo);
     }
 
-    // 删除 ProjectTodo
-    public void deleteProjectTodo(Long id) {
-        // 可以添加删除前的逻辑或验证
-        projectTodoMapper.deleteProjectTodo(id);
+    // 删除待办（已经校验过归属的记录）
+    public void deleteProjectTodo(ProjectTodo projectTodo) {
+        projectTodoMapper.deleteProjectTodo(projectTodo.getId(), projectTodo.getUser_id());
     }
 
-    // 获取所有 ProjectTodo
-    public List<ProjectTodo> getAllProjectTodos() {
-        return projectTodoMapper.getAllProjectTodos();
+    // 当前用户能看到的待办：自己的；管理员另外加上没有所有者的历史待办
+    public List<ProjectTodo> getVisibleTodos(int userId, boolean admin) {
+        return projectTodoMapper.findVisibleTodos(userId, admin);
     }
 
-    // 获取待办事项列表，可以加一些业务逻辑，比如分页或过滤
-    public List<ProjectTodo> getPendingTodos() {
-        return projectTodoMapper.getAllProjectTodos().stream()
-                .filter(todo -> "waiting".equals(todo.getStatus())) // 只返回状态为 "waiting" 的待办事项
+    // 当前用户能看到的、状态为 "waiting" 的待办
+    public List<ProjectTodo> getPendingTodos(int userId, boolean admin) {
+        return getVisibleTodos(userId, admin).stream()
+                .filter(todo -> "waiting".equals(todo.getStatus()))
                 .toList();
     }
 }
