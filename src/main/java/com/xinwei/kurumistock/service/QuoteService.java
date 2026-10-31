@@ -50,7 +50,7 @@ public class QuoteService {
             var r = STOCK_DATA_REALTIME;
             price = dsl.select(r.NEW_PRICE)
                     .from(r)
-                    .where(r.STOCK_NUMBER.eq(symbol)).and(r.NEW_PRICE.isNotNull())
+                    .where(r.STOCK_NUMBER.eq(symbol)).and(r.NEW_PRICE.gt(BigDecimal.ZERO))
                     .orderBy(r.GET_TIME.desc())
                     .limit(1)
                     .fetchOptional(r.NEW_PRICE);

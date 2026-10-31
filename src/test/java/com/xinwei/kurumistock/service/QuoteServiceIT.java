@@ -54,4 +54,12 @@ class QuoteServiceIT extends IntegrationTest {
         assertThat(quoteService.latest("ZERO")).isEmpty();
         assertThat(new QuoteService(dsl, true).latest("600997")).isEmpty();
     }
+
+    @Test
+    void legacyBadRowDoesNotHideAnEarlierValidPrice() {
+        data.tick("600996", "2026-10-28 10:00:00", 8.50);
+        data.tick("600996", "2026-10-28 10:00:10", 0.0);
+
+        assertThat(new QuoteService(dsl, true).latest("600996").orElseThrow().price()).isEqualByComparingTo("8.50");
+    }
 }
