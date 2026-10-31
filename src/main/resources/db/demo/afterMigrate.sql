@@ -5453,11 +5453,12 @@ ON CONFLICT (stock_number) DO NOTHING;
 
 -- 演示行情写进新表（ADR 0008、0010）：日线 market_bar_1d、分时 market_bar_1m、最新价 latest_quote。
 -- 直接写 K 线，不经过 market_tick；时间都是 UTC，A 股 09:30～15:00（北京时间）是 01:30～07:00 UTC。
--- 分时是最近 23 小时每分钟一根；某只股票最新一根分时超过一天，就把这只股票的行情整体重新生成。
+-- 分时是最近两个工作日 A 股交易时段（北京时间 09:30～11:30、13:00～15:00）每分钟一根，日线只有工作日。
+-- 某只股票的分时是一天多以前生成的，就把这只股票的行情整体重新生成（按生成时间判断：周末时最新一根分时本来就在周五）。
 -- 按股票判断：哪只股票的分时旧了，就只重新生成那一只
 DELETE FROM market_bar_1m m
 WHERE m.symbol IN ('000001', '600519', '000858', '601318', '300750', '600036', '002594', '688018')
-  AND (SELECT max(bucket) FROM market_bar_1m x WHERE x.symbol = m.symbol) < now() - interval '1 day';
+  AND (SELECT max(update_time) FROM market_bar_1m x WHERE x.symbol = m.symbol) < now() - interval '1 day';
 DELETE FROM market_bar_1d d
 WHERE d.symbol IN ('000001', '600519', '000858', '601318', '300750', '600036', '002594', '688018') AND NOT EXISTS (SELECT 1 FROM market_bar_1m m WHERE m.symbol = d.symbol);
 DELETE FROM latest_quote q
@@ -5476,7 +5477,9 @@ WITH base(symbol, price) AS (VALUES
 ('600036', 33.0),
 ('002594', 260.0),
 ('688018', 120.0)),
-first_day AS (SELECT ((now() - interval '23 hours') AT TIME ZONE 'UTC')::date AS first_date),
+first_day AS (SELECT min(d) AS first_date FROM (SELECT g::date AS d
+                  FROM generate_series((now() AT TIME ZONE 'UTC')::date - 6, (now() AT TIME ZONE 'UTC')::date, interval '1 day') AS g
+                  WHERE extract(isodow FROM g) < 6 ORDER BY g DESC LIMIT 2) s),
 days AS (
     SELECT b.symbol, b.price, g::date AS trade_date, (random() - 0.5) * 0.08 AS r
     FROM base b, first_day f
@@ -5514,9 +5517,14 @@ WITH last_close AS (
 minutes AS (
     SELECT l.symbol, l.close AS base, t AS bucket, (random() - 0.5) * 0.002 AS r
     FROM last_close l
-    CROSS JOIN generate_series(date_trunc('minute', now()) - interval '23 hours',
-                               date_trunc('minute', now()), interval '1 minute') AS t
-    WHERE NOT EXISTS (SELECT 1 FROM market_bar_1m m WHERE m.symbol = l.symbol)
+    CROSS JOIN (SELECT g::date AS d
+                  FROM generate_series((now() AT TIME ZONE 'UTC')::date - 6, (now() AT TIME ZONE 'UTC')::date, interval '1 day') AS g
+                  WHERE extract(isodow FROM g) < 6 ORDER BY g DESC LIMIT 2) s
+    CROSS JOIN generate_series(s.d + time '01:30', s.d + time '06:59', interval '1 minute') AS lt
+    CROSS JOIN LATERAL (SELECT lt AT TIME ZONE 'UTC' AS t) x
+    WHERE (lt::time < time '03:30' OR lt::time >= time '05:00')
+      AND x.t <= now()
+      AND NOT EXISTS (SELECT 1 FROM market_bar_1m m WHERE m.symbol = l.symbol)
 ),
 walk AS (
     SELECT symbol, bucket, base,

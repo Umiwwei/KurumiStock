@@ -33,7 +33,7 @@ DB_PASSWORD=kurumi
 - dev profile 每次启动执行 `afterMigrate.sql`，所以里面的语句必须幂等（`ON CONFLICT DO NOTHING` 等）。
 - 不要手改 `afterMigrate.sql`：改 `db/gen_demo_data.py`，然后运行 `python3 db/gen_demo_data.py` 重新生成（需要 `pip install bcrypt`）。
 - 演示账号：`admin@kurumi.local / admin123`（管理员），`demo@kurumi.local / demo123`。
-- 行情是随机生成的假数据，直接写进 `market_bar_1d`（最近 180 天）、`market_bar_1m`（最近 23 小时每分钟）和 `latest_quote`，不经过 `market_tick`。只有 000001、600519、000858、601318、300750、600036、002594、688018 有行情；最新一根分时超过一天，下次启动时整体重新生成。
+- 行情是随机生成的假数据，直接写进 `market_bar_1d`（最近 180 天）、`market_bar_1m`（最近两个工作日的 A 股交易时段，每分钟一根）和 `latest_quote`，不经过 `market_tick`，只有工作日。只有 000001、600519、000858、601318、300750、600036、002594、688018 有行情；分时是一天多以前生成的，下次启动时重新生成。
 
 ## 持久层
 
