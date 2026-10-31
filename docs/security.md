@@ -73,8 +73,12 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 `agent/app/task_api.py`、`agent/app/tasks.py`，契约见 [agent/README.md](../agent/README.md#任务接口m2)。
 
 - **JWT 只在内存**：任务运行期间注册表在内存里持有本次请求的 `CurrentUser`（含 JWT），不落盘、不写日志、
-  不进异常信息、不进快照/summary/SSE 事件、不进 Langfuse trace（任务 trace 只写 `taskId`、状态和指标）；
+  不进异常信息、不进快照/summary/SSE 事件、不进 Langfuse trace 的任何字段（JWT/token 不会出现在任务 trace 里）；
   任务进入终态或取消后立即丢弃该引用。MVP 不跨重启恢复，所以不存在把 JWT 写进存储的路径。
+- **任务 trace 的数据范围**（与现有 `chat_turn` trace 一致）：Langfuse 的 `agent_task` 会记录 `input` = 用户消息、
+  `output` = 最多 2000 字的最终/部分回答、Langfuse 原生 `user_id`/`session_id`（session = `conversationId`）、
+  `taskId` 与状态/指标。这些是业务问答内容（可能包含持仓、盈亏等），**不是** JWT；工具结果（持仓/行情原始数据）
+  不写进 trace。Langfuse 的访问控制和保留期按部署配置，运维需按此限制访问（见「链路追踪」与部署说明）。
 - **JWT 过期**：任务 deadline 不超过 JWT 剩余有效期；过期后不再发起新的模型/工具调用，任务以 `failed` +
   `errorCode = auth_expired` 结束，不重试、不熔断（不是模型故障）。
 - **跨用户一律 404**：任务查询、事件流、取消、列表都按 JWT 的 userId 过滤；别人的 taskId 返回 404

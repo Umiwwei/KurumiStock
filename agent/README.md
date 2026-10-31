@@ -359,9 +359,9 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 **任务模式（M2 任务接口，M3-2 起）**：把 `EVAL_TASK_MODE=1` 传给脚本，Agent 进程会带
 `AGENT_TASKS_ENABLED=true` 启动，适配器换成 `app.eval_adapter:create_tasks`——每轮 `POST /v1/tasks` 建任务，
 再流式读 `GET /v1/tasks/{taskId}/events`，把第一条 `snapshot` 和之后带 `id` 的事件累加成 `Transcript`
-（`task_status`、事件的 `seq`、`recoveries` 都有值）。可选 `EVAL_TASK_RECONNECT_AFTER=<N>`：收到第 N 条带 id 的
-事件后主动断开、等 1 秒用 `Last-Event-ID` 重连（每个任务最多一次），用来在真实服务上验证 M2 的断线重连。
-不设 `EVAL_TASK_MODE` 时行为与原来完全一致（`/v1/chat` 路径不变）。
+（`task_status`、事件的 `seq`、`recoveries` 都有值）。可选 `EVAL_TASK_RECONNECT_AFTER=<N>`：**本次连接内**
+收到第 N 条带 id 的事件后主动断开、等 1 秒用 `Last-Event-ID` 重连；每个任务最多主动重连一次，用来在真实
+服务上验证 M2 的断线重连。不设 `EVAL_TASK_MODE` 时行为与原来完全一致（`/v1/chat` 路径不变）。
 
 ```bash
 cd agent

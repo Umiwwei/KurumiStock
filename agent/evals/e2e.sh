@@ -21,10 +21,12 @@ JAR=$(ls ../target/*.jar 2>/dev/null | grep -v -- "-plain.jar" | head -1 || true
 [ -n "$JAR" ] || { echo "找不到 target/*.jar，先在仓库根目录运行 mvn -DskipTests package" >&2; exit 1; }
 
 # 任务模式开关：默认关闭，走原来的 /v1/chat 适配器
+# AGENT_TASKS_ENABLED 只加在 Agent 进程的环境里（不要 export 到整个脚本，避免评测进程也继承）
 AGENT_FACTORY=app.eval_adapter:create
+AGENT_TASKS_ENABLED_VALUE=false
 if [ "${EVAL_TASK_MODE:-0}" = "1" ]; then
   AGENT_FACTORY=app.eval_adapter:create_tasks
-  export AGENT_TASKS_ENABLED=true
+  AGENT_TASKS_ENABLED_VALUE=true
   echo "任务模式：开（--agent ${AGENT_FACTORY}）"
 fi
 
@@ -66,7 +68,7 @@ pids+=($!)
 # Agent：评测时放宽配额，所有用例都用同一个 fixture 用户，不放宽会互相触发限流
 # 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用；全站预算也放宽，评测的花费由月度预算的总账另算
 KURUMI_API_URL=http://localhost:$KURUMI_PORT AGENT_REQUESTS_PER_MINUTE=1000 AGENT_STATE_DIR="$LOG_DIR/state" AGENT_MONTHLY_BUDGET_CNY=100000 \
-AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 \
+AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 AGENT_TASKS_ENABLED="$AGENT_TASKS_ENABLED_VALUE" \
   uv run uvicorn --factory app.main:create_app --port "$AGENT_PORT" > "$LOG_DIR/agent.log" 2>&1 &
 pids+=($!)
 

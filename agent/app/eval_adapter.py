@@ -264,7 +264,8 @@ class LiveClient:
 
     http: httpx.Client
     agent_url: str
-    token: str
+    # 用户 JWT 只用于请求头；不参与 repr/比较，避免调试打印或异常信息把令牌带进日志
+    token: str = field(repr=False)
     conversation_id: str | None = None
     # 正在读的响应；abort() 用它对底层 socket 做 shutdown，让阻塞的读取立刻返回
     _active_response: httpx.Response | None = field(default=None, init=False, repr=False, compare=False)
@@ -482,7 +483,8 @@ class TaskClient:
 
     http: httpx.Client
     agent_url: str
-    token: str
+    # 用户 JWT 只用于请求头；不参与 repr/比较，避免调试打印或异常信息把令牌带进日志
+    token: str = field(repr=False)
     conversation_id: str | None = None
     # 正在读的响应；abort() 用它对底层 socket 做 shutdown，让阻塞的读取立刻返回
     _active_response: httpx.Response | None = field(default=None, init=False, repr=False, compare=False)
