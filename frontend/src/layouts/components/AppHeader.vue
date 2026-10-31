@@ -19,7 +19,7 @@
         <el-breadcrumb-item :to="{ path: '/dashboard' }"
           >首页</el-breadcrumb-item
         >
-        <el-breadcrumb-item v-for="b in breadcrumbs" :key="b">{{
+        <el-breadcrumb-item v-for="(b, i) in breadcrumbs" :key="i">{{
           b
         }}</el-breadcrumb-item>
       </el-breadcrumb>
