@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.mapper.TradeOrderMapper;
+import com.xinwei.kurumistock.mapper.TradeRecordMapper;
 import com.xinwei.kurumistock.model.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +25,9 @@ public class TradeOrderService {
 
     @Autowired
     private TradeRecordService tradeRecordService;
+
+    @Autowired
+    private TradeRecordMapper tradeRecordMapper;
 
     @Autowired
     private PendingOrderService pendingOrderService;
@@ -85,7 +89,8 @@ public class TradeOrderService {
 
     /**
      * 限价单：只记录挂单，由 {@link PendingOrderService#executePendingOrders()} 按服务端最新价撮合。
-     * 下单时不取价，也不接受客户端传来的当前价。
+     * 下单时不取价，也不接受客户端传来的当前价。同时写一条 PENDING 的订单和成交记录，
+     * 都关联到这张挂单；成交后改成实际成交价和 EXECUTED，撤单后改成 CANCELLED。
      */
     @Transactional
     public void handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal limitPrice) {
@@ -119,6 +124,10 @@ public class TradeOrderService {
 
         // 调用 tradeRecordService 创建交易记录
         tradeRecordService.createTradeRecord(tradeRecord);
+
+        // 订单和成交记录都记下对应的挂单，撮合成交或撤单时由 PendingOrderService 同步状态和成交价
+        tradeOrderMapper.linkPendingOrder(order.getOrderId(), pendingOrder.getPendingOrderId());
+        tradeRecordMapper.linkPendingOrder(tradeRecord.getTradeId(), pendingOrder.getPendingOrderId());
     }
 
     private TradeOrder createMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal price) {
