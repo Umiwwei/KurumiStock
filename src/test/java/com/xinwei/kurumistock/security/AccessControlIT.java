@@ -20,13 +20,16 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -330,23 +333,25 @@ class AccessControlIT extends IntegrationTest {
         // SecurityConfig 的管理员路径规则只是第二道防线：落在这些路径下的处理方法本身都要标 @PreAuthorize
         String[] adminRules = SecurityConfig.ADMIN_PATHS;
         AntPathMatcher matcher = new AntPathMatcher();
-        List<String> covered = new ArrayList<>();
+        Set<Method> covered = new HashSet<>();
         List<String> missing = new ArrayList<>();
         handlerMapping.getHandlerMethods().forEach((info, method) -> {
-            for (String pattern : info.getPatternValues()) {
-                if (Arrays.stream(adminRules).noneMatch(rule -> matcher.match(rule, pattern))) {
-                    continue;
-                }
-                String name = info.getMethodsCondition().getMethods() + " " + pattern;
-                PreAuthorize pre = AnnotatedElementUtils.findMergedAnnotation(method.getMethod(), PreAuthorize.class);
-                if (pre == null || !pre.value().equals("hasRole('ADMIN')")) {
-                    missing.add(name);
-                } else {
-                    covered.add(name);
-                }
+            boolean underAdminRule = info.getPatternValues().stream()
+                    .anyMatch(pattern -> Arrays.stream(adminRules).anyMatch(rule -> matcher.match(rule, pattern)));
+            if (!underAdminRule) {
+                return;
+            }
+            PreAuthorize pre = AnnotatedElementUtils.findMergedAnnotation(method.getMethod(), PreAuthorize.class);
+            if (pre == null || !pre.value().equals("hasRole('ADMIN')")) {
+                missing.add(info.getMethodsCondition().getMethods() + " " + info.getPatternValues());
+            } else {
+                covered.add(method.getMethod());
             }
         });
         assertThat(missing).isEmpty();
+        // 防止规则写错导致什么都没扫到：三个控制器的处理方法都要在里面
+        assertThat(covered).extracting(m -> m.getDeclaringClass().getSimpleName())
+                .contains("UserManagementController", "UserRoleController", "UserController");
         assertThat(covered).hasSizeGreaterThanOrEqualTo(13);
     }
 
