@@ -67,3 +67,27 @@ def test_delete_conversation(settings):
         assert c.delete(f"/v1/conversations/{cid}", headers=auth()).status_code == 204
         c.post("/v1/chat", json={"message": "再来", "conversationId": cid}, headers=auth())
         assert len(c.app.state.chat.model.calls[1][0]) == 2
+
+
+def test_api_docs_are_not_exposed(settings):
+    client = TestClient(create_app(settings))
+    assert [client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")] == [404] * 3
+
+
+def test_unauthenticated_body_is_a_top_level_code(settings):
+    from typing import Annotated
+
+    from fastapi import Depends
+
+    from app.auth import CurrentUser, current_user
+
+    app = create_app(settings)
+
+    @app.get("/me")
+    def me(user: Annotated[CurrentUser, Depends(current_user)]):
+        return {}
+
+    client = TestClient(app)  # 不进入 lifespan 也能正确返回 401
+    r = client.get("/me")
+    assert r.status_code == 401 and r.json() == {"code": "unauthenticated"}
+    assert r.headers["WWW-Authenticate"] == "Bearer"

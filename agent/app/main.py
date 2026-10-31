@@ -9,7 +9,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse, Response
 
 from . import prompts
 from .api import router
@@ -31,15 +33,15 @@ def _model(s: Settings) -> ChatModel:
 def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
                model: ChatModel | None = None, tracer: Tracer | None = None) -> FastAPI:
     """transport、model、tracer 只给测试用：替换到 Java 的网络请求、模型和追踪。"""
+    # 创建应用时就读配置：缺少必填项时直接启动失败；认证依赖读 app.state.settings，不依赖 lifespan 是否执行
+    s = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        s = settings or get_settings()
         # 启动时就加载提示词：注册表或 PROMPT_OVERRIDE_* 指向不存在的版本时直接启动失败
         prompt = prompts.load("system")
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
-            app.state.settings = s
             app.state.chat = ChatService(
                 model=model or _model(s),
                 tools=ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value())),
@@ -52,8 +54,18 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             )
             yield
 
-    app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan)
+    # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md
+    app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = s
     app.include_router(router)
+
+    @app.exception_handler(HTTPException)
+    async def code_errors(request: Request, exc: HTTPException) -> Response:
+        # 带错误码的错误（例如 401 unauthenticated）输出成 {"code": ...}，和其他错误的格式一致
+        if isinstance(exc.detail, dict) and "code" in exc.detail:
+            return JSONResponse(exc.detail, status_code=exc.status_code, headers=exc.headers)
+        return await http_exception_handler(request, exc)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

@@ -585,9 +585,10 @@ paths:
       responses:
         "200":
           content:
-            '*/*':
+            text/plain:
               schema:
                 type: string
+                format: byte
           description: OK
       tags:
       - user-position-controller
@@ -4893,9 +4894,10 @@ paths:
       responses:
         "200":
           content:
-            '*/*':
+            text/plain:
               schema:
                 type: string
+                format: byte
           description: OK
       tags:
       - wx-user-position-controller
@@ -5246,8 +5248,6 @@ components:
     OrderRequest:
       type: object
       properties:
-        currentPrice:
-          type: number
         expectedPrice:
           type: number
         quantity:

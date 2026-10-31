@@ -1,7 +1,7 @@
 """从 Java 生成的内部接口契约（docs/api/agent-internal-v1.yaml）生成 Python 端的类型（ADR 0003）。
 
     uv run python -m app.contract.gen           # 重新生成 app/contract/generated.py
-    uv run python -m app.contract.gen --check   # 生成结果和文件不一致时返回 1（tests/test_codegen.py 也会检查）
+    uv run python -m app.contract.gen --check   # 生成结果和文件不一致时返回 1（tests/test_app_codegen.py 也会检查）
 
 生成的内容：
 - 每个 components.schemas 对应一个 pydantic 响应模型；
@@ -35,6 +35,9 @@ _SCALARS = {
     ("integer", None): "int",
     ("boolean", None): "bool",
 }
+
+
+_METHODS = {"get", "post", "put", "patch", "delete"}
 
 
 def _ref_name(ref: str) -> str:
@@ -108,16 +111,18 @@ def _model(name: str, schema: dict[str, Any]) -> list[str]:
     if schema.get("description"):
         lines.append(f"    {schema['description']!r}")
         lines.append("")
+    if not schema.get("properties"):
+        raise ValueError(f"{name} 没有字段，生成器不支持空对象")
     for field, prop in sorted(schema.get("properties", {}).items()):
         py, nullable = _type(prop)
-        args = _field_args({"description": prop.get("description")} if prop.get("description") else {})
-        name = _check_name(field)
+        args = _field_args(prop)
+        attr = _check_name(field)
         if nullable or (schema.get("required") is not None and field not in required):
             # 可以为 null，或者契约写明了 required 而这个字段不在其中
-            lines.append(f"    {name}: {py} | None = Field({', '.join(['default=None', *args])})")
+            lines.append(f"    {attr}: {py} | None = Field({', '.join(['default=None', *args])})")
         else:
             # 契约没写 required 时（springdoc 的默认），非 null 字段按必有处理：Java 序列化时总是输出所有字段
-            lines.append(f"    {name}: {py} = Field({', '.join(args)})")
+            lines.append(f"    {attr}: {py} = Field({', '.join(args)})")
     return lines
 
 
@@ -196,17 +201,24 @@ def generate(contract: Path = CONTRACT) -> str:
 
     ops = []
     for path, item in sorted(spec["paths"].items()):
-        for method, op in sorted(item.items()):
-            ops.append((op["operationId"], method.upper(), path, op))
+        for key, op in sorted(item.items()):
+            if key not in _METHODS:
+                raise ValueError(f"{path}: 不支持路径级别的 {key}，生成器只认识 {sorted(_METHODS)}")
+            ops.append((op["operationId"], key.upper(), path, op))
     entries = []
     for op_id, method, path, op in sorted(ops):
         lines, where = _args_model(op_id, op)
         out += ["", *lines, ""]
-        ok = op["responses"]["200"]["content"]["application/json"]["schema"]
+        ok = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+        if not ok or "$ref" not in ok:
+            raise ValueError(f"{op_id}: 需要 200 响应，内容是 application/json 并 $ref 到 components.schemas")
         entries.append(
             f"    {op_id!r}: Operation({op_id!r}, {method!r}, {path!r}, {op.get('summary', '')!r}, "
             f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}),"
         )
+    # 模型按名字排序输出，前面的可能引用后面的（Watchlist → WatchlistItem）：显式重建，不依赖隐式重建
+    names = sorted(spec["components"]["schemas"])
+    out += ["", f"for _m in ({', '.join(names)},):", "    _m.model_rebuild()"]
     out += ["", "OPERATIONS: dict[str, Operation] = {", *entries, "}", ""]
     return "\n".join(out)
 

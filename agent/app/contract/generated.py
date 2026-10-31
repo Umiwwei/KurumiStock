@@ -242,6 +242,9 @@ class search_stocks_args(_Args):
     limit: int = Field(default=10, ge=1, le=50, description='最多返回几条')
 
 
+for _m in (Account, BarSummary, DailyBar, DailyBars, ForumPost, ForumPostList, NewsItem, NewsList, Position, PositionList, Problem, Quote, Stock, StockList, Trade, TradeList, Watchlist, WatchlistItem,):
+    _m.model_rebuild()
+
 OPERATIONS: dict[str, Operation] = {
     'get_account': Operation('get_account', 'GET', '/internal/agent/v1/account', '查询当前用户的可用资金、持仓市值和总资产', None, get_account_args, {}, Account),
     'get_daily_bars': Operation('get_daily_bars', 'GET', '/internal/agent/v1/stocks/{stockNumber}/bars', '查询一只股票的日 K 线（按日期升序），附区间涨跌幅、最高/最低收盘价等统计', '返回 [from, to] 区间内最近的 limit 根 K 线；不传 from、to 时返回最近的 limit 根。「最近 5 个交易日」就传 limit=5。', get_daily_bars_args, {'stockNumber': 'path', 'from': 'query', 'to': 'query', 'limit': 'query'}, DailyBars),

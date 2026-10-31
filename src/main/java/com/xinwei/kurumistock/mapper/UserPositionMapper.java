@@ -2,6 +2,8 @@ package com.xinwei.kurumistock.mapper;
 import com.xinwei.kurumistock.model.UserPosition;
 
 import org.apache.ibatis.annotations.*;
+
+import java.math.BigDecimal;
 import java.util.List;
 @Mapper
 public interface UserPositionMapper {
@@ -44,4 +46,37 @@ public interface UserPositionMapper {
     // 获取用户的某个股票的持仓
     @Select("SELECT * FROM user_positions WHERE user_id = #{userId} AND symbol = #{stockNumber}")
     List<UserPosition> getPositionsByUserIdAndStockNumber(@Param("userId") int userId, @Param("stockNumber") String stockNumber);
+
+    // 交易结算前把同一股票的多行持仓合并成一行（数量相加，成本按数量加权），只有一行时什么都不做。
+    // 正常交易只会维护一行，多行来自以前直接新增持仓的接口和管理员修正。调用方须已锁住该用户的资产行
+    @Delete("WITH agg AS (" +
+            "  SELECT min(position_id) AS keep_id, sum(COALESCE(quantity, 0)) AS qty, " +
+            "         sum(COALESCE(entry_price, 0) * COALESCE(quantity, 0)) / NULLIF(sum(COALESCE(quantity, 0)), 0) AS cost " +
+            "  FROM user_positions WHERE user_id = #{userId} AND symbol = #{symbol} HAVING count(*) > 1), " +
+            "upd AS (" +
+            "  UPDATE user_positions u SET quantity = agg.qty, entry_price = ROUND(COALESCE(agg.cost, u.entry_price), 3) " +
+            "  FROM agg WHERE u.position_id = agg.keep_id RETURNING u.position_id) " +
+            "DELETE FROM user_positions WHERE user_id = #{userId} AND symbol = #{symbol} " +
+            "AND position_id <> (SELECT position_id FROM upd)")
+    int mergePositions(@Param("userId") int userId, @Param("symbol") String symbol);
+
+    // 交易结算（买入）：加到已有持仓上，成本价按数量加权平均；没有持仓时返回 0，由调用方插入新持仓
+    @Update("UPDATE user_positions SET " +
+            "entry_price = ROUND((COALESCE(entry_price, 0) * COALESCE(quantity, 0) + #{price} * #{quantity}) / (COALESCE(quantity, 0) + #{quantity}), 3), " +
+            "quantity = COALESCE(quantity, 0) + #{quantity} " +
+            "WHERE position_id = (SELECT position_id FROM user_positions WHERE user_id = #{userId} AND symbol = #{symbol} " +
+            "ORDER BY position_id LIMIT 1)")
+    int addToPosition(@Param("userId") int userId, @Param("symbol") String symbol,
+                      @Param("quantity") BigDecimal quantity, @Param("price") BigDecimal price);
+
+    // 交易结算（卖出）：从一笔数量足够的持仓里扣减；持仓不足时返回 0。
+    // 子查询加锁、外层再判断一次数量，并发卖出时不会扣成负数
+    @Update("UPDATE user_positions SET quantity = quantity - #{quantity} " +
+            "WHERE position_id = (SELECT position_id FROM user_positions WHERE user_id = #{userId} AND symbol = #{symbol} " +
+            "AND quantity >= #{quantity} ORDER BY position_id LIMIT 1 FOR UPDATE) AND quantity >= #{quantity}")
+    int reducePosition(@Param("userId") int userId, @Param("symbol") String symbol, @Param("quantity") BigDecimal quantity);
+
+    // 删除卖光的持仓
+    @Delete("DELETE FROM user_positions WHERE user_id = #{userId} AND symbol = #{symbol} AND quantity <= 0")
+    int deleteEmptyPositions(@Param("userId") int userId, @Param("symbol") String symbol);
 }

@@ -433,7 +433,7 @@ export default defineComponent({
         symbol: stockNumber.value,
         side: tradeType.value.startsWith("buy") ? "buy" : "sell",
         quantity: tradeVolume.value,
-        currentPrice: currentPrice.value,
+        // 成交价由服务端决定，currentPrice 只用于页面展示，不发给后端
         expectedPrice: expectedPrice.value,
       };
 
