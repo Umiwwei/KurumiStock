@@ -365,9 +365,6 @@ import { getAssetPath } from "@/core/helpers/assets";
 import { defineComponent, ref, onMounted, onUnmounted, nextTick } from "vue";
 import axios from "axios"; // 导入 axios
 import Dropdown2 from "@/components/dropdown/Dropdown2.vue";
-import PartialMain from "@/layouts/default-layout/components/search/partials/Main.vue";
-import Results from "@/layouts/default-layout/components/search/partials/Results.vue";
-import Empty from "@/layouts/default-layout/components/search/partials/Empty.vue";
 import MenuComponent from "@/components/menu/MenuComponent.vue";
 import KTIcon from "@/core/helpers/kt-icon/KTIcon.vue";
 
@@ -377,9 +374,6 @@ export default defineComponent({
   components: {
     KTIcon,
     MenuComponent,
-    Empty,
-    Results,
-    PartialMain,
     Dropdown2,
   },
   props: {

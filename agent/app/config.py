@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     model_name: str = Field(default="deepseek-flash", alias="MODEL_NAME")
     deepseek_api_key: SecretStr | None = Field(default=None, alias="DEEPSEEK_API_KEY")
 
+    # 链路追踪（Langfuse，deploy/langfuse/）：三项都配了才启用
+    langfuse_public_key: str | None = Field(default=None, alias="LANGFUSE_PUBLIC_KEY")
+    langfuse_secret_key: SecretStr | None = Field(default=None, alias="LANGFUSE_SECRET_KEY")
+    langfuse_host: str | None = Field(default=None, alias="LANGFUSE_HOST")
+
     @field_validator("agent_service_token", "jwt_secret")
     @classmethod
     def _long_enough(cls, v: SecretStr, info) -> SecretStr:

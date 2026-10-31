@@ -1,0 +1,157 @@
+"""一轮对话的状态图（LangGraph 只用在这一层，ADR 0002）。
+
+    START → model ──有工具调用──→ tools ──→ model ……
+                  └──没有──→ END
+
+单轮上限（docs/agent/design.md「配额与降级」）：
+- 工具调用最多 max_tool_calls 次。用完后不再给模型工具，让它用已有结果作答；超出的调用不执行，返回 tool_limit_reached；
+- 输出 token 最多 max_output_tokens：每次调模型时 max_tokens 取剩余额度，用完就结束这一轮。
+
+流式输出通过 LangGraph 的 custom stream 发出，事件格式见 app/chat.py。
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, Literal, TypedDict
+
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import Runtime
+
+from ..auth import CurrentUser
+from ..model import ChatModel, ModelResponse, ModelUsage, TextDelta
+from ..tools.registry import ToolExecutor, ToolSpec
+from ..tracing import Span
+
+
+@dataclass(frozen=True)
+class TurnLimits:
+    max_tool_calls: int = 8
+    max_output_tokens: int = 4096
+
+
+@dataclass(frozen=True)
+class TurnContext:
+    """一轮对话用到的依赖，不进状态（状态里只有对话内容）。"""
+
+    model: ChatModel
+    tools: ToolExecutor
+    specs: list[ToolSpec]
+    user: CurrentUser
+    limits: TurnLimits
+    span: Span
+
+
+# answered：正常答完；output_limit：输出 token 用完被截断；filtered：被模型服务的内容过滤拦下
+StopReason = Literal["answered", "output_limit", "filtered"]
+_FINISH_TO_STOP: dict[str | None, StopReason] = {"length": "output_limit", "content_filter": "filtered"}
+
+
+class TurnState(TypedDict, total=False):
+    messages: list[dict[str, Any]]  # OpenAI 格式：system、历史、本轮用户消息、本轮的工具调用和结果
+    answer: str                      # 本轮发给用户的全部文字
+    tool_calls: list[dict[str, Any]]  # 本轮每次工具调用：name、args、ok、error
+    usage: ModelUsage
+    stop: StopReason
+    pending: list[dict[str, Any]]    # 上一次模型响应里待执行的工具调用
+
+
+TOOL_RESULT_PLACEHOLDER = "[工具结果不写进追踪]"
+
+
+def redact_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """写进追踪前去掉工具结果（持仓、余额等业务数据），只留工具调用的 id。"""
+    return [{**m, "content": TOOL_RESULT_PLACEHOLDER} if m.get("role") == "tool" else m for m in messages]
+
+
+async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:
+    ctx = runtime.context
+    write = get_stream_writer()
+    usage = state.get("usage") or ModelUsage()
+    remaining = ctx.limits.max_output_tokens - usage.output_tokens
+    if remaining <= 0:
+        return {"stop": "output_limit", "pending": []}
+    offer_tools = len(state.get("tool_calls", [])) < ctx.limits.max_tool_calls
+    generation = ctx.span.child("model", "generation", model=ctx.model.name,
+                                input=redact_tool_results(state["messages"]),
+                                model_parameters={"max_tokens": remaining})
+    response = ModelResponse()
+    try:
+        async for event in ctx.model.stream(state["messages"], ctx.specs if offer_tools else None, remaining):
+            if isinstance(event, TextDelta):
+                write({"type": "delta", "text": event.text})
+            else:
+                response = event
+    except BaseException as e:
+        generation.end(level="ERROR", status_message=type(e).__name__)
+        raise
+    generation.end(output=response.text or None,
+                   usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
+    total = ModelUsage()
+    total.add(usage)
+    total.add(response.usage)
+    message: dict[str, Any] = {"role": "assistant", "content": response.text or None}
+    pending = []
+    # 没给工具时模型仍然返回了工具调用：忽略，免得在上限之后继续循环
+    if response.tool_calls and offer_tools:
+        message["tool_calls"] = [{"id": c.id, "type": "function",
+                                  "function": {"name": c.name, "arguments": c.arguments}} for c in response.tool_calls]
+        pending = [{"id": c.id, "name": c.name, "args": c.parsed_args(), "raw": c.arguments}
+                   for c in response.tool_calls]
+    stop: StopReason = _FINISH_TO_STOP.get(response.finish_reason, "answered")
+    return {"messages": [*state["messages"], message], "answer": state.get("answer", "") + response.text,
+            "usage": total, "pending": pending, "stop": stop}
+
+
+async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:
+    ctx = runtime.context
+    write = get_stream_writer()
+    messages = list(state["messages"])
+    calls = list(state.get("tool_calls", []))
+    for call in state.get("pending", []):
+        name, args = call["name"], call["args"]
+        if len(calls) >= ctx.limits.max_tool_calls:
+            content, ok, error = json.dumps({"error": "tool_limit_reached"}), False, "tool_limit_reached"
+            write({"type": "tool_result", "name": name, "ok": False, "error": error})
+        elif args is None:
+            content = json.dumps({"error": "invalid_arguments", "problems": [{"msg": "参数不是 JSON 对象"}]},
+                                 ensure_ascii=False)
+            ok, error = False, "invalid_arguments"
+        else:
+            write({"type": "tool_call", "name": name, "args": args})
+            span = ctx.span.child(name, "tool", input=args)
+            try:
+                result = await ctx.tools.execute(name, args, ctx.user)
+            except BaseException as e:
+                span.end(level="ERROR", status_message=type(e).__name__)
+                raise
+            span.end(metadata={"ok": result.ok, "error": result.error})
+            content, ok, error = result.content, result.ok, result.error
+            write({"type": "tool_result", "name": name, "ok": ok, "error": error})
+        if error != "tool_limit_reached":
+            calls.append({"name": name, "args": args or {}, "ok": ok, "error": error})
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
+    return {"messages": messages, "tool_calls": calls, "pending": []}
+
+
+def _after_model(state: TurnState) -> str:
+    if state.get("pending") and state.get("stop") == "answered":
+        return "tools"
+    return END
+
+
+def build_graph():
+    graph = StateGraph(TurnState, context_schema=TurnContext)
+    graph.add_node("model", model_node)
+    graph.add_node("tools", tools_node)
+    graph.add_edge(START, "model")
+    graph.add_conditional_edges("model", _after_model, ["tools", END])
+    graph.add_edge("tools", "model")
+    return graph.compile()
+
+
+def recursion_limit(limits: TurnLimits) -> int:
+    # 每次工具往返是 model + tools 两步；工具用完后还要一次 model 作答，再留一点余量
+    return 2 * limits.max_tool_calls + 6
