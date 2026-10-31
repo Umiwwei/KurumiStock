@@ -5,7 +5,7 @@ import pytest
 
 from app.auth import CurrentUser
 from app.chat import ChatService
-from app.graph.turn import TurnLimits
+from app.graph.turn import CONTINUE_PROMPT, TurnLimits
 from app.kurumi.client import KurumiClient
 from app.memory import ConversationStore
 from app.model import ModelError
@@ -106,8 +106,11 @@ async def test_turn_stops_when_output_budget_is_used_up(make_service):
 
 
 async def test_truncated_answer_reports_output_limit(make_service):
-    done = (await collect(make_service(FakeModel(reply("一半", finish_reason="length")))))[-1]
+    # 真实模型收到 length 时单次输出已经打满 4096；任务输出预算默认也是 4096，所以不会续写
+    model = FakeModel(reply("一半", output_tokens=4096, finish_reason="length"))
+    done = (await collect(make_service(model)))[-1]
     assert done["stop"] == "output_limit" and done["answer"] == "一半"
+    assert len(model.calls) == 1
 
 
 async def test_tool_error_code_goes_back_to_model(make_service):
@@ -313,3 +316,142 @@ async def test_task_budget_exhaustion_does_not_write_memory(make_service):
     events = await collect(make_service(model, TurnLimits(max_total_tokens=600), memory=memory))
     assert events[-1]["code"] == "task_budget_exhausted"
     assert memory.history(USER.user_id, events[0]["conversationId"]) == []
+
+
+# ---- M1-B：纯文本自动续写 ----
+
+
+def _truncated(text, output_tokens=4096):
+    return reply(text, output_tokens=output_tokens, finish_reason="length")
+
+
+async def test_length_is_continued_until_the_task_output_budget_is_used(make_service):
+    model = FakeModel(_truncated("第一段。"), _truncated("第二段。"), _truncated("第三段。"),
+                      reply("最后一段。", output_tokens=4096))
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    done = events[-1]
+    assert done["stop"] == "answered" and len(model.calls) == 4
+    assert done["answer"] == "第一段。第二段。第三段。最后一段。"
+    assert done["usage"]["outputTokens"] == 16384
+    # 一次逻辑任务只有一个终结事件
+    assert sum(e["type"] in ("done", "error") for e in events) == 1
+    # 续写段没有重复内容，拼起来就是完整回答
+    assert "".join(e["text"] for e in events if e["type"] == "delta") == done["answer"]
+
+
+async def test_truncated_tool_calls_are_discarded_not_executed(make_service):
+    from app.model import ModelResponse, ModelToolCall, ModelUsage
+
+    truncated = ModelResponse("先看看持仓", [ModelToolCall("call_0", "get_positions", '{"stockNumber')],
+                              ModelUsage(100, 4096, 0), "length")
+    model = FakeModel(truncated, reply("不应答"))
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    done = events[-1]
+    # 工具调用（参数）被截断：丢弃，不执行半截调用，也不拿它去继续生成
+    assert done["stop"] == "output_limit" and done["toolCalls"] == []
+    assert not any(e["type"] in ("tool_call", "tool_result") for e in events)
+    assert len(model.calls) == 1
+
+
+async def test_default_budget_never_continues_even_if_usage_is_below_the_cap(make_service):
+    # 能否续写由「任务输出上限 > 单次响应上限」决定，不依赖供应商上报的 output_tokens
+    model = FakeModel(_truncated("一半", output_tokens=10), reply("另一半", output_tokens=10))
+    done = (await collect(make_service(model)))[-1]
+    assert done["stop"] == "output_limit" and done["answer"] == "一半"
+    assert len(model.calls) == 1
+
+
+async def test_tool_call_after_cap_without_text_is_not_answered(make_service):
+    # 工具额度用尽后模型只返回了被忽略的工具调用、又没有文字：不能当成 answered 的空回答
+    model = FakeModel(reply("", ("get_positions", {})), reply("", ("get_positions", {})))
+    events = await collect(make_service(model, TurnLimits(max_tool_calls=1)))
+    assert events[-1] == {"type": "error", "code": "model_error"}
+    assert sum(e["type"] == "tool_call" for e in events) == 1
+
+
+async def test_continuation_request_does_not_offer_tools(make_service):
+    model = FakeModel(_truncated("第一段。"), reply("第二段。", output_tokens=100))
+    await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    assert model.calls[0][1] is not None  # 第一次调用照常提供工具
+    assert model.calls[1][1] is None       # 续写请求不提供工具
+
+
+async def test_tool_call_during_continuation_is_ignored(make_service):
+    from app.model import ModelResponse, ModelToolCall, ModelUsage
+
+    sneaky = ModelResponse("", [ModelToolCall("call_9", "get_positions", "{}")], ModelUsage(100, 10, 0),
+                           "tool_calls")
+    model = FakeModel(_truncated("第一段。"), sneaky)
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    done = events[-1]
+    assert done["stop"] == "output_limit" and done["answer"] == "第一段。"
+    assert not any(e["type"] in ("tool_call", "tool_result") for e in events)
+
+
+async def test_continuation_strips_repeated_text(make_service):
+    first = "这是第一段内容，结束于第二句话的末尾。"
+    second = "第二句话的末尾。第二段内容。"
+    model = FakeModel(_truncated(first), reply(second, output_tokens=100))
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    done = events[-1]
+    assert done["answer"] == "这是第一段内容，结束于第二句话的末尾。第二段内容。"
+    assert "".join(e["text"] for e in events if e["type"] == "delta") == done["answer"]
+
+
+async def test_continuation_stops_when_nothing_new_is_generated(make_service):
+    repeated = "这是一段会被重复的文字。"
+    model = FakeModel(_truncated(repeated), reply(repeated, output_tokens=10, finish_reason="length"))
+    done = (await collect(make_service(model, TurnLimits(max_task_output_tokens=16384))))[-1]
+    # 续写段整段重复：没有新内容就收尾，不空转
+    assert done["stop"] == "output_limit" and done["answer"] == repeated
+    assert len(model.calls) == 2
+
+
+async def test_continuation_after_tool_call_keeps_a_single_answer(make_service):
+    model = FakeModel(reply("", ("get_positions", {})),
+                      _truncated("持仓分析第一段。"), reply("持仓分析第二段。", output_tokens=100))
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384)))
+    done = events[-1]
+    assert done["stop"] == "answered" and done["answer"] == "持仓分析第一段。持仓分析第二段。"
+    assert [e["type"] for e in events if e["type"] in ("tool_call", "tool_result")] == ["tool_call", "tool_result"]
+
+
+async def test_continuation_instruction_is_not_written_to_memory(make_service):
+    memory = ConversationStore()
+    model = FakeModel(_truncated("第一段。"), reply("第二段。", output_tokens=100))
+    events = await collect(make_service(model, TurnLimits(max_task_output_tokens=16384), memory=memory))
+    stored = memory.history(USER.user_id, events[0]["conversationId"])
+    assert [(m.role, m.content) for m in stored] == [("user", "我的平安银行浮盈多少？"),
+                                                     ("assistant", "第一段。第二段。")]
+    # 续写指令只用于构造模型输入，不进会话记忆
+    assert CONTINUE_PROMPT not in json.dumps([m.content for m in stored], ensure_ascii=False)
+    assert "继续写" in json.dumps(model.calls[1][0], ensure_ascii=False)
+
+
+async def test_continuation_rounds_are_capped(make_service):
+    model = FakeModel(*(_truncated(f"段{i}。", output_tokens=10) for i in range(17)))
+    done = (await collect(make_service(model, TurnLimits(max_task_output_tokens=None))))[-1]
+    # 任务输出不限时也有兜底：首次 + MAX_CONTINUATIONS=16 次续写后收尾
+    assert done["stop"] == "output_limit" and len(model.calls) == 1 + 16
+
+
+async def test_unknown_finish_reason_is_not_answered(make_service):
+    done = (await collect(make_service(
+        FakeModel(reply("文字", finish_reason="insufficient_system_resource")))))[-1]
+    assert done == {"type": "error", "code": "model_error"}
+
+
+async def test_empty_model_response_is_not_answered(make_service):
+    from app.model import ModelResponse, ModelUsage
+
+    done = (await collect(make_service(FakeModel(ModelResponse("", [], ModelUsage(10, 0, 0), None)))))[-1]
+    assert done == {"type": "error", "code": "model_error"}
+
+
+def test_continuation_dedup_helpers():
+    from app.graph.turn import _longest_overlap, _strip_repeated_prefix
+
+    assert _longest_overlap("一二三四五六七八", "一二三四五六七八九十") == 8
+    assert _strip_repeated_prefix("一二三四五六七八", "一二三四五六七八九十") == "九十"
+    # 重叠太短更像正常衔接，不删
+    assert _strip_repeated_prefix("一二三四五六七八", "八九十") == "八九十"

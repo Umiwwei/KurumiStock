@@ -6,6 +6,8 @@
 单轮上限（docs/agent/design.md「配额与降级」）：
 - 工具调用最多 max_tool_calls 次。用完后不再给模型工具，让它用已有结果作答；超出的调用不执行，返回 tool_limit_reached；
 - 输出 token 最多 max_output_tokens：每次调模型时 max_tokens 取剩余额度，用完就结束这一轮。
+- 自动续写（M1-B）：`finish_reason=length` 的纯文本响应，只要任务输出预算还有剩余就自动继续生成，拼接到同一个回答里；
+  被截断的工具调用一律丢弃，绝不执行半截调用；续写指令不写进会话记忆，一次任务只发一个终结事件。
 
 流式输出通过 LangGraph 的 custom stream 发出，事件格式见 app/chat.py。
 """
@@ -24,7 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
-from ..model import ChatModel, ModelResponse, ModelUsage, TextDelta
+from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from ..tools.registry import ToolExecutor, ToolResult, ToolSpec
 from ..tracing import Span
 
@@ -60,9 +62,9 @@ class TurnContext:
     deadline: float | None = None
 
 
-# answered：正常答完；output_limit：输出 token 用完被截断；filtered：被模型服务的内容过滤拦下
+# answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
+# 工具调用被截断丢弃）；filtered：被模型服务的内容过滤拦下
 StopReason = Literal["answered", "output_limit", "filtered"]
-_FINISH_TO_STOP: dict[str | None, StopReason] = {"length": "output_limit", "content_filter": "filtered"}
 
 # 任务级限额（M1）用尽时的 SSE error 错误码。/v1/chat 默认不配置 token/墙钟预算，行为不变；
 # 配置后以 error 结束（不是 done.stop，保持 /v1/chat 的 answered/output_limit/filtered 三个 stop）。
@@ -70,6 +72,18 @@ TASK_BUDGET_EXHAUSTED = "task_budget_exhausted"
 TASK_TIMEOUT = "task_timeout"
 # 剩余总 token 少于这个数时不再发起新的模型调用：新一轮请求的输入本身就不止这么多，发出去也必然超预算
 MIN_MODEL_CALL_TOKENS = 128
+
+# M1-B 自动续写（docs/agent/long-horizon-plan.md §6 M1）。续写指令只用来构造下一次模型输入，
+# 不写进状态、不写进会话记忆（记忆只存用户消息和最终回答）。
+CONTINUE_PROMPT = ("上一条回答因为输出长度上限被截断了。请紧接上面最后一个字继续写，只输出还没输出的剩余内容；"
+                   "不要重复已经写过的部分，不要重新开头，也不要调用工具。")
+# 续写段开头和已生成文本结尾的重叠至少这么多字符，才当作「模型重抄了上一段结尾」去掉；
+# 太短的重叠更可能是正常的上下文衔接，误删会丢字。
+MIN_CONTINUATION_OVERLAP = 8
+# 兜底上限：即使任务输出不限，也最多续写这么多次，避免供应商行为异常导致无限循环
+MAX_CONTINUATIONS = 16
+# 可以正常收尾的 finish_reason。其他值（含 None）说明流没有按预期结束，不能当成 answered
+_KNOWN_FINISH = frozenset({"stop", "tool_calls"})
 
 
 class TaskLimitExceeded(Exception):
@@ -89,6 +103,57 @@ def _check_task_tokens(ctx: TurnContext, usage: ModelUsage) -> None:
     """下一次模型/工具调用前检查总 token；已经到上限就不再调用。"""
     if ctx.limits.max_total_tokens is not None and usage.total >= ctx.limits.max_total_tokens:
         raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
+
+
+def _output_remaining(ctx: TurnContext, usage: ModelUsage) -> int | None:
+    """下一次模型调用可用的输出 token；None = 任务输出预算已经用完，不能再调用。"""
+    remaining = ctx.limits.max_output_tokens
+    if ctx.limits.max_task_output_tokens is not None:
+        task_left = ctx.limits.max_task_output_tokens - usage.output_tokens
+        if task_left <= 0:
+            return None
+        remaining = min(remaining, task_left)
+    if ctx.limits.max_total_tokens is not None:
+        total_left = ctx.limits.max_total_tokens - usage.total
+        # 剩余预算连一次像样的模型调用都不够时直接结束，不发注定超预算的请求
+        if total_left <= 0 or total_left < MIN_MODEL_CALL_TOKENS:
+            raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
+        remaining = min(remaining, total_left)
+    return remaining if remaining > 0 else None
+
+
+def _continuation_allowed(ctx: TurnContext) -> bool:
+    """只有把任务输出预算显式设得比单次响应大，才启用自动续写。
+
+    默认配置两者都是 4096，即不续写，`/v1/chat` 的行为和成本与 P1 一致；max_task_output_tokens=None
+    （不限）在兜底次数内允许续写。
+    """
+    limit = ctx.limits.max_task_output_tokens
+    return limit is None or limit > ctx.limits.max_output_tokens
+
+
+def _longest_overlap(previous: str, segment: str) -> int:
+    """segment 的最长前缀同时是 previous 的后缀的长度（KMP 前缀函数，线性时间）。"""
+    if not previous or not segment:
+        return 0
+    text = segment + "\x00" + previous
+    prefix = [0] * len(text)
+    for i in range(1, len(text)):
+        j = prefix[i - 1]
+        while j and text[i] != text[j]:
+            j = prefix[j - 1]
+        if text[i] == text[j]:
+            j += 1
+        prefix[i] = j
+    return min(prefix[-1], len(segment))
+
+
+def _strip_repeated_prefix(previous: str, segment: str) -> str:
+    """去掉续写段开头重复抄写已生成文本结尾的部分；重叠太短时不动，避免误删正常衔接。"""
+    overlap = _longest_overlap(previous, segment)
+    if overlap < MIN_CONTINUATION_OVERLAP:
+        return segment
+    return segment[overlap:]
 
 
 async def _model_events(ctx: TurnContext, messages: list[dict[str, Any]], tools: list[ToolSpec] | None,
@@ -140,58 +205,106 @@ def redact_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**m, "content": TOOL_RESULT_PLACEHOLDER} if m.get("role") == "tool" else m for m in messages]
 
 
+def _result(messages: list[dict[str, Any]], answer: str, usage: ModelUsage, stop: StopReason,
+            assistant_text: str = "") -> TurnState:
+    """构造提前结束时的最终状态；本轮有文字时补一条 assistant 消息，保持状态自洽。"""
+    if assistant_text:
+        messages = [*messages, {"role": "assistant", "content": assistant_text}]
+    return {"messages": messages, "answer": answer, "usage": usage, "pending": [], "stop": stop}
+
+
 async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:
     ctx = runtime.context
     write = get_stream_writer()
     usage = state.get("usage") or ModelUsage()
-    _check_task_timeout(ctx)
-    _check_task_tokens(ctx, usage)
-    # 单次响应上限是 max_output_tokens；任务级输出/总 token 预算再往下压
-    remaining = ctx.limits.max_output_tokens
-    if ctx.limits.max_task_output_tokens is not None:
-        task_left = ctx.limits.max_task_output_tokens - usage.output_tokens
-        if task_left <= 0:
-            return {"stop": "output_limit", "pending": []}
-        remaining = min(remaining, task_left)
-    if ctx.limits.max_total_tokens is not None:
-        total_left = ctx.limits.max_total_tokens - usage.total
-        # 剩余预算连一次像样的模型调用都不够时直接结束，不发注定超预算的请求
-        if total_left <= 0 or total_left < MIN_MODEL_CALL_TOKENS:
-            raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
-        remaining = min(remaining, total_left)
-    if remaining <= 0:
-        return {"stop": "output_limit", "pending": []}
+    answer = state.get("answer", "")
+    base_messages = list(state["messages"])
+    call_messages = base_messages
+    # 工具调用达到上限后不再提供工具，让模型用已有结果作答
     offer_tools = len(state.get("tool_calls", [])) < ctx.limits.max_tool_calls
-    generation = ctx.span.child("model", "generation", model=ctx.model.name,
-                                input=redact_tool_results(state["messages"]),
-                                model_parameters={"max_tokens": remaining})
-    response = ModelResponse()
-    try:
-        async for event in _model_events(ctx, state["messages"], ctx.specs if offer_tools else None, remaining):
-            if isinstance(event, TextDelta):
-                write({"type": "delta", "text": event.text})
-            else:
-                response = event
-    except BaseException as e:
-        generation.end(level="ERROR", status_message=type(e).__name__)
-        raise
-    ctx.meter.add(response.usage)
-    generation.end(output=response.text or None,
-                   usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
-    total = ModelUsage()
-    total.add(usage)
-    total.add(response.usage)
-    message: dict[str, Any] = {"role": "assistant", "content": response.text or None}
-    pending = []
-    # 没给工具时模型仍然返回了工具调用：忽略，免得在上限之后继续循环
-    if response.tool_calls and offer_tools:
-        message["tool_calls"] = [{"id": c.id, "type": "function",
-                                  "function": {"name": c.name, "arguments": c.arguments}} for c in response.tool_calls]
-        pending = [{"id": c.id, "name": c.name, "args": c.parsed_args(), "raw": c.arguments}
-                   for c in response.tool_calls]
-    stop: StopReason = _FINISH_TO_STOP.get(response.finish_reason, "answered")
-    return {"messages": [*state["messages"], message], "answer": state.get("answer", "") + response.text,
-            "usage": total, "pending": pending, "stop": stop}
+    # 本次 model_node 自己产出的文字（可能跨多个续写段）；state 里的 answer 还包含之前工具循环的文字
+    call_text = ""
+    # 续写只会在本次 model_node 内发生：续写请求不提供工具，续写响应里的工具调用不会进入 tools 节点，
+    # 所以这个上限就是任务级上限（工具循环之后的续写都在最后一个 model_node 里）。
+    continuations = 0
+
+    while True:
+        _check_task_timeout(ctx)
+        _check_task_tokens(ctx, usage)
+        remaining = _output_remaining(ctx, usage)
+        if remaining is None:
+            return _result(base_messages, answer, usage, "output_limit", call_text)
+        generation = ctx.span.child("model", "generation", model=ctx.model.name,
+                                    input=redact_tool_results(call_messages),
+                                    model_parameters={"max_tokens": remaining})
+        response = ModelResponse()
+        first = continuations == 0
+        streamed = False
+        # 续写请求不再提供工具：和 CONTINUE_PROMPT 的「只输出剩余文字」一致，也避免在续写中途执行工具
+        tools = ctx.specs if offer_tools and first else None
+        # 第一段边收边发；续写段先收完整段，和已生成文本做重叠去重后再发，避免重复内容
+        try:
+            async for event in _model_events(ctx, call_messages, tools, remaining):
+                if isinstance(event, TextDelta):
+                    if first:
+                        streamed = True
+                        write({"type": "delta", "text": event.text})
+                else:
+                    response = event
+        except BaseException as e:
+            generation.end(level="ERROR", status_message=type(e).__name__)
+            raise
+        ctx.meter.add(response.usage)
+        generation.end(output=response.text or None,
+                       usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
+        total = ModelUsage()
+        total.add(usage)
+        total.add(response.usage)
+        usage = total
+        piece = response.text if first else _strip_repeated_prefix(answer, response.text)
+        if piece and (not first or not streamed):
+            write({"type": "delta", "text": piece})
+        call_text += piece
+        answer += piece
+        reason = response.finish_reason
+
+        if reason == "content_filter":
+            return _result(base_messages, answer, usage, "filtered", call_text)
+        if reason in _KNOWN_FINISH:
+            message: dict[str, Any] = {"role": "assistant", "content": call_text or None}
+            pending = []
+            # 没给工具时模型仍然返回了工具调用：忽略，免得在上限之后继续循环
+            if response.tool_calls and tools is not None:
+                message["tool_calls"] = [{"id": c.id, "type": "function",
+                                          "function": {"name": c.name, "arguments": c.arguments}}
+                                         for c in response.tool_calls]
+                pending = [{"id": c.id, "name": c.name, "args": c.parsed_args(), "raw": c.arguments}
+                           for c in response.tool_calls]
+            if not pending and not call_text:
+                # 空流（没有可执行的工具调用、也没有文字）不能当成正常回答。续写段空返回时
+                # 前面已经有文字，按被截断收尾；否则是这一轮没有产出，按模型错误处理。
+                if answer:
+                    return _result(base_messages, answer, usage, "output_limit", call_text)
+                raise ModelError("empty model response", transient=True)
+            if not first and not pending and not piece:
+                # 续写段没有产出任何新文字（空返回或整段重复）：回答仍然是被截断的
+                return _result(base_messages, answer, usage, "output_limit", call_text)
+            return {"messages": [*base_messages, message], "answer": answer, "usage": usage,
+                    "pending": pending, "stop": "answered"}
+        if reason != "length":
+            # 未知 finish reason（含 None）：流没有按预期结束，不能默认 answered
+            raise ModelError(f"unknown finish_reason={reason!r}", transient=True)
+        # finish_reason=length
+        if response.tool_calls:
+            # 工具调用（或参数）被截断：一律丢弃，绝不执行半截调用
+            return _result(base_messages, answer, usage, "output_limit", call_text)
+        if not piece or not _continuation_allowed(ctx) or continuations >= MAX_CONTINUATIONS:
+            # 没有续写预算、续写没有产生新内容，或达到兜底次数：收尾（仍是被截断的语义）
+            return _result(base_messages, answer, usage, "output_limit", call_text)
+        # 只对纯文本续写；续写指令只出现在本次模型输入里，不写进状态和会话记忆
+        call_messages = [*base_messages, {"role": "assistant", "content": call_text},
+                         {"role": "user", "content": CONTINUE_PROMPT}]
+        continuations += 1
 
 
 async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:

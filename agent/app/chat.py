@@ -14,6 +14,9 @@
 error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、
 budget_daily_exhausted / budget_monthly_exhausted（全站额度用尽，见 app/budget.py）、
 task_budget_exhausted / task_timeout（配置了任务级 token/墙钟预算且用尽，M2 任务接口用）、internal。
+
+模型因 finish_reason=length 被截断、且任务输出预算还有剩余时，会在状态图里自动续写同一回答
+（见 app/graph/turn.py）；对前端仍然只有一个 done/error 终结事件，delta 依次拼接就是完整回答。
 """
 
 from __future__ import annotations
