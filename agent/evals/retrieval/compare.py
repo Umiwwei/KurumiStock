@@ -1,7 +1,7 @@
 """离线比较向量模型在检索标注集上的效果和速度（P2 向量模型选型，ADR 0015）。
 
 不接数据库、不改 app/：把 docs/help 的全部块编码进内存，对标注集里每个问题算余弦相似度排序，
-统计 Recall@k、MRR、多跳全命中率、拒答区分度和 CPU 上的速度。
+统计 Recall@k、MRR@10、多跳全命中率、拒答区分度和 CPU 上的速度。
 
 模型依赖不在 pyproject 里（torch 很大，只有选型时用一次），运行时临时装：
 
@@ -157,7 +157,7 @@ class Report:
     queries: int
     answerable: int
     recall: dict[str, float]
-    mrr: float
+    mrr_at_10: float
     multi_hop_full_recall_at_5: float | None
     by_tag_recall_at_5: dict[str, float]
     reject_threshold: float | None
@@ -190,12 +190,13 @@ def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[Retri
         scores = retriever.search(q.query)
         latencies.append((time.perf_counter() - t) * 1000)
         order = sorted(range(len(ids)), key=lambda i: scores[i], reverse=True)
+        # 只保留前 10 名，所以由它算出的 reciprocal_rank 平均是 MRR@10（不做全量排名）
         ranked[q.id] = [ids[i] for i in order[:10]]
         top1[q.id] = scores[order[0]]
 
     answerable = [q for q in selected if q.relevant]
     recall = {f"@{k}": statistics.fmean(recall_at_k(ranked[q.id], q.relevant, k) for q in answerable) for k in KS}
-    mrr = statistics.fmean(reciprocal_rank(ranked[q.id], q.relevant) for q in answerable)
+    mrr_at_10 = statistics.fmean(reciprocal_rank(ranked[q.id], q.relevant) for q in answerable)
     multi = [q for q in answerable if "multi_hop" in q.tags]
     tags = sorted({t for q in answerable for t in q.tags})
     by_tag = {t: statistics.fmean(recall_at_k(ranked[q.id], q.relevant, 5) for q in answerable if t in q.tags)
@@ -210,7 +211,7 @@ def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[Retri
 
     return Report(
         model=retriever.name, split=split, queries=len(selected), answerable=len(answerable),
-        recall=recall, mrr=mrr,
+        recall=recall, mrr_at_10=mrr_at_10,
         multi_hop_full_recall_at_5=(statistics.fmean(recall_at_k(ranked[q.id], q.relevant, 5) == 1 for q in multi)
                                     if multi else None),
         by_tag_recall_at_5=by_tag, reject_threshold=threshold, unanswerable_rejected=rejected,
@@ -230,7 +231,7 @@ def build(name: str) -> Retriever:
 
 
 def markdown(reports: list[Report]) -> str:
-    head = ("| 模型 | 加载 s | R@1 | R@3 | R@5 | MRR | 多跳全中@5 | 拒答拦截 | 建索引 ms/块 | 查询 p50 / p95 ms |\n"
+    head = ("| 模型 | 加载 s | R@1 | R@3 | R@5 | MRR@10 | 多跳全中@5 | 拒答拦截 | 建索引 ms/块 | 查询 p50 / p95 ms |\n"
             "|---|---|---|---|---|---|---|---|---|---|")
     rows = []
     for r in reports:
@@ -238,7 +239,7 @@ def markdown(reports: list[Report]) -> str:
             return "—" if x is None else f"{x:.1%}"
         load = "—" if r.load_s is None else f"{r.load_s:.1f}"
         rows.append(f"| {r.model} | {load} | {pct(r.recall['@1'])} | {pct(r.recall['@3'])} | {pct(r.recall['@5'])} "
-                    f"| {r.mrr:.3f} | {pct(r.multi_hop_full_recall_at_5)} | {pct(r.unanswerable_rejected)} "
+                    f"| {r.mrr_at_10:.3f} | {pct(r.multi_hop_full_recall_at_5)} | {pct(r.unanswerable_rejected)} "
                     f"| {r.index_ms_per_chunk:.1f} | {r.query_ms_p50:.1f} / {r.query_ms_p95:.1f} |")
     return "\n".join([head, *rows])
 

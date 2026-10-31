@@ -143,7 +143,7 @@ evals/
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
-  retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR，
+  retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR@10，
                     queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查；SUITES 是支持的全部套件
@@ -234,11 +234,11 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 多跳少于 2 块、id 或问题重复、总数少于 150 条、各类问题少于下限（`retrieval.MIN_PER_TAG`，`direct` 不设下限）、有块没被任何问题命中、
 保留集比例不在 10%–30%。
 
-指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR = 第一个应命中块排名倒数的平均。
+指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR@10 = 前 10 名里第一个应命中块排名倒数的平均（脚本排序后只保留前 10 名）。
 两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
 
 向量模型选型（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)）：`evals/retrieval/compare.py` 离线比较各模型在标注集上的
-Recall@k、MRR、多跳全命中率、拒答拦截率和 CPU 速度，不接数据库。torch 等依赖不进 pyproject，运行时临时装：
+Recall@k、MRR@10、多跳全命中率、拒答拦截率和 CPU 速度，不接数据库。torch 等依赖不进 pyproject，运行时临时装：
 
 ```bash
 uv run python -m evals.retrieval.compare --models bm25          # 词法基线，不需要下载模型

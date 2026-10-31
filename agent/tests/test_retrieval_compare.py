@@ -35,7 +35,7 @@ def test_oracle_scores_perfectly(chunks, queries):
     r = compare.evaluate(Oracle(queries), chunks, queries, "all")
     assert r.queries == len(queries)
     assert r.answerable == sum(bool(q.relevant) for q in queries)
-    assert r.recall["@5"] == 1.0 and r.mrr == 1.0 and r.multi_hop_full_recall_at_5 == 1.0
+    assert r.recall["@5"] == 1.0 and r.mrr_at_10 == 1.0 and r.multi_hop_full_recall_at_5 == 1.0
     assert r.unanswerable_rejected == 1.0
     assert r.misses_at_5 == []
 
@@ -59,7 +59,7 @@ def test_bm25_ranks_lexical_match_first():
 
 def test_bm25_baseline_runs_on_repository_set(chunks, queries):
     r = compare.evaluate(compare.BM25(), chunks, queries, "dev")
-    assert 0 < r.recall["@5"] <= 1 and 0 < r.mrr <= 1
+    assert 0 < r.recall["@5"] <= 1 and 0 < r.mrr_at_10 <= 1
     assert "| bm25 |" in compare.markdown([r])
 
 
