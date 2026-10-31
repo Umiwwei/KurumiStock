@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.model.PendingOrder;
+import com.xinwei.kurumistock.model.Side;
 import com.xinwei.kurumistock.security.TokenService;
 import com.xinwei.kurumistock.support.IntegrationTest;
 import com.xinwei.kurumistock.support.TestData;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
@@ -24,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,6 +41,7 @@ class PendingOrderExecutionIT extends IntegrationTest {
 
     @Autowired TestData data;
     @Autowired PendingOrderService pendingOrderService;
+    @Autowired SettlementService settlementService;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
     @Autowired TokenService tokenService;
@@ -115,6 +119,13 @@ class PendingOrderExecutionIT extends IntegrationTest {
         Map<String, Object> position = position();
         assertThat((BigDecimal) position.get("quantity")).isEqualByComparingTo("200");
         assertThat((BigDecimal) position.get("entry_price")).isEqualByComparingTo("11.000");
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void settlementRefusesToRunOutsideATransaction() {
+        assertThatThrownBy(() -> settlementService.settle(userId, STOCK, Side.BUY, BigDecimal.ONE, BigDecimal.TEN))
+                .isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test
