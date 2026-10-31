@@ -54,6 +54,17 @@ def test_generator_rejects_unsupported_contracts_with_a_readable_error(tmp_path)
     with pytest.raises(ValueError, match="空对象"):
         gen.generate(_contract(tmp_path, empty))
 
+    path_level = _spec()
+    path_level["paths"]["/x"]["parameters"] = []
+    with pytest.raises(ValueError, match="路径级别"):
+        gen.generate(_contract(tmp_path, path_level))
+
+    created = _spec()
+    op = created["paths"]["/x"]["get"]
+    op["responses"] = {"201": op["responses"]["200"]}
+    with pytest.raises(ValueError, match="get_x: 需要 200"):
+        gen.generate(_contract(tmp_path, created))
+
 
 def test_response_field_constraints_are_kept(tmp_path):
     spec = _spec(components={"schemas": {"X": {"type": "object", "properties": {

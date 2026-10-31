@@ -37,6 +37,9 @@ _SCALARS = {
 }
 
 
+_METHODS = {"get", "post", "put", "patch", "delete"}
+
+
 def _ref_name(ref: str) -> str:
     prefix = "#/components/schemas/"
     if not ref.startswith(prefix):
@@ -198,13 +201,17 @@ def generate(contract: Path = CONTRACT) -> str:
 
     ops = []
     for path, item in sorted(spec["paths"].items()):
-        for method, op in sorted(item.items()):
-            ops.append((op["operationId"], method.upper(), path, op))
+        for key, op in sorted(item.items()):
+            if key not in _METHODS:
+                raise ValueError(f"{path}: 不支持路径级别的 {key}，生成器只认识 {sorted(_METHODS)}")
+            ops.append((op["operationId"], key.upper(), path, op))
     entries = []
     for op_id, method, path, op in sorted(ops):
         lines, where = _args_model(op_id, op)
         out += ["", *lines, ""]
-        ok = op["responses"]["200"]["content"]["application/json"]["schema"]
+        ok = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
+        if not ok or "$ref" not in ok:
+            raise ValueError(f"{op_id}: 需要 200 响应，内容是 application/json 并 $ref 到 components.schemas")
         entries.append(
             f"    {op_id!r}: Operation({op_id!r}, {method!r}, {path!r}, {op.get('summary', '')!r}, "
             f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}),"
