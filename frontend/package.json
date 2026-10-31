@@ -12,6 +12,7 @@
     "check-baseline": "node scripts/check-baseline.mjs"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "@fortawesome/fontawesome-free": "^6.1.2",
     "@fullcalendar/core": "^6.1.8",
     "@fullcalendar/daygrid": "^6.1.8",
