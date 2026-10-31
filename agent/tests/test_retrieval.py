@@ -99,3 +99,5 @@ def test_metrics():
     assert retrieval.reciprocal_rank(ranked, ["z#9"]) == 0.0
     with pytest.raises(ValueError):
         retrieval.recall_at_k(ranked, [], 5)
+    with pytest.raises(ValueError, match="k"):
+        retrieval.recall_at_k(ranked, ["a#1"], 0)

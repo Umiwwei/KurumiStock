@@ -147,6 +147,8 @@ def recall_at_k(ranked: list[str], relevant: list[str], k: int) -> float:
     """前 k 个结果覆盖了多少比例的应命中块。多跳问题要全部命中才是 1。"""
     if not relevant:
         raise ValueError("拒答类问题不计 Recall")
+    if k < 1:
+        raise ValueError("k 必须大于 0")
     return len(set(ranked[:k]) & set(relevant)) / len(relevant)
 
 
