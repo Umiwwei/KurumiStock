@@ -16,8 +16,8 @@ def test_conversations_are_per_user():
     assert store.history(1002, "c1") == []
 
 
-def test_keeps_only_the_latest_messages():
-    store = ConversationStore(max_messages=4)
+def test_keeps_only_the_latest_turns():
+    store = ConversationStore(max_turns=2)
     for i in range(3):
         store.append_turn(1, "c", f"q{i}", f"a{i}")
     assert [m.content for m in store.history(1, "c")] == ["q1", "a1", "q2", "a2"]
@@ -55,3 +55,10 @@ def test_reads_do_not_create_entries_and_idle_users_are_swept():
     clock.now = 120
     store.append_turn(2, "c", "q", "a")  # 用户 1 再也没来过，也会被清理
     assert list(store._data) == [2]
+
+
+def test_max_turns_must_be_positive():
+    import pytest
+
+    with pytest.raises(ValueError):
+        ConversationStore(max_turns=0)

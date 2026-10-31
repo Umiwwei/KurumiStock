@@ -30,9 +30,12 @@ class _Conversation:
 
 
 class ConversationStore:
-    def __init__(self, *, max_messages: int = 20, idle_ttl_s: float = 2 * 3600, max_per_user: int = 20,
+    def __init__(self, *, max_turns: int = 10, idle_ttl_s: float = 2 * 3600, max_per_user: int = 20,
                  clock: Callable[[], float] = time.monotonic):
-        self._max_messages = max_messages
+        if max_turns < 1:
+            raise ValueError("max_turns 至少为 1")
+        # 按轮（一问一答）保留，裁剪后历史总是从用户消息开始
+        self._max_messages = 2 * max_turns
         self._idle_ttl_s = idle_ttl_s
         self._max_per_user = max_per_user
         self._clock = clock
