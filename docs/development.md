@@ -101,6 +101,9 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
 | `CORS_ALLOWED_ORIGINS` | 允许直接调对话接口的前端地址，逗号分隔 | `http://localhost:5173` |
+| `AGENT_MONTHLY_BUDGET_CNY` | 全站每月预算（元），日限额 = 月预算 ÷ 当月天数 | `100` |
+| `MODEL_PRICE_INPUT_CNY` / `MODEL_PRICE_CACHED_INPUT_CNY` / `MODEL_PRICE_OUTPUT_CNY` | 模型单价（元 / 百万 token），用来估算花费。默认值是偏高的估计，按 DeepSeek 官方价格页核对后修改 | `2.16` / `0.216` / `4.32` |
+| `AGENT_STATE_DIR` | 需要跨重启保留的状态（预算记录 `budget.json`）放在这里 | `.agent-state` |
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |

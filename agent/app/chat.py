@@ -11,7 +11,8 @@
 | done | answer, stop, usage, toolCalls | 最后一条事件。stop: answered / output_limit / filtered |
 | error | code | 出错时代替 done 作为最后一条事件。给用户看的文案由前端按 code 映射 |
 
-error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、internal。
+error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、
+budget_daily_exhausted / budget_monthly_exhausted（全站额度用尽，见 app/budget.py）、internal。
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .auth import CurrentUser
+from .budget import BudgetExhausted
 from .graph.turn import TurnContext, TurnLimits, TurnState, build_graph, recursion_limit
 from .memory import ConversationStore
 from .model import ChatModel, ModelError, ModelUsage
@@ -88,6 +90,9 @@ class ChatService:
                           "cachedTokens": usage.cached_tokens},
                 "toolCalls": final.get("tool_calls", []),
             }
+        except BudgetExhausted as e:
+            outcome = {"level": "WARNING", "status_message": e.code}
+            done = {"type": "error", "code": e.code}
         except ModelUnavailable:
             outcome = {"level": "WARNING", "status_message": AGENT_UNAVAILABLE}
             done = {"type": "error", "code": AGENT_UNAVAILABLE}
