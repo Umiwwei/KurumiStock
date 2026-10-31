@@ -153,3 +153,35 @@ async def test_tool_results_are_not_sent_to_tracing(make_service):
     traced = json.dumps(service.tracer.inputs, ensure_ascii=False)
     assert "10.5" not in traced and "平安银行\",\"quantity" not in traced
     assert "[工具结果不写进追踪]" in traced
+
+
+class SpanRecorder:
+    """记录追踪的开始和结束。"""
+
+    def __init__(self):
+        self.started, self.ended = [], []
+
+    def turn(self, **_):
+        self.started.append("turn")
+        return _Span(self, "turn")
+
+
+class _Span:
+    def __init__(self, rec, name):
+        self.rec, self.name = rec, name
+
+    def child(self, name, kind, **_):
+        self.rec.started.append(name)
+        return _Span(self.rec, name)
+
+    def end(self, **fields):
+        self.rec.ended.append((self.name, fields.get("level")))
+
+
+async def test_every_span_is_ended_when_the_model_fails(make_service):
+    service = make_service(FakeModel(reply("", ("get_positions", {})), ModelError("boom")))
+    service.tracer = SpanRecorder()
+    await collect(service)
+    rec = service.tracer
+    assert sorted(rec.started) == sorted(name for name, _ in rec.ended)
+    assert ("model", "ERROR") in rec.ended and ("turn", "ERROR") in rec.ended

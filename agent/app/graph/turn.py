@@ -76,11 +76,15 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                                 input=redact_tool_results(state["messages"]),
                                 model_parameters={"max_tokens": remaining})
     response = ModelResponse()
-    async for event in ctx.model.stream(state["messages"], ctx.specs if offer_tools else None, remaining):
-        if isinstance(event, TextDelta):
-            write({"type": "delta", "text": event.text})
-        else:
-            response = event
+    try:
+        async for event in ctx.model.stream(state["messages"], ctx.specs if offer_tools else None, remaining):
+            if isinstance(event, TextDelta):
+                write({"type": "delta", "text": event.text})
+            else:
+                response = event
+    except BaseException as e:
+        generation.end(level="ERROR", status_message=type(e).__name__)
+        raise
     generation.end(output=response.text or None,
                    usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
     total = ModelUsage()
@@ -115,7 +119,11 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         else:
             write({"type": "tool_call", "name": name, "args": args})
             span = ctx.span.child(name, "tool", input=args)
-            result = await ctx.tools.execute(name, args, ctx.user)
+            try:
+                result = await ctx.tools.execute(name, args, ctx.user)
+            except BaseException as e:
+                span.end(level="ERROR", status_message=type(e).__name__)
+                raise
             span.end(metadata={"ok": result.ok, "error": result.error})
             content, ok, error = result.content, result.ok, result.error
             write({"type": "tool_result", "name": name, "ok": ok, "error": error})
