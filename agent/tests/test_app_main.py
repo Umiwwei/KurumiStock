@@ -168,6 +168,15 @@ def test_empty_model_key_fails_at_startup(settings):
         pass
 
 
+def test_cors_allows_only_configured_frontend(settings):
+    with client(settings) as c:
+        ok = c.options("/v1/chat", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST",
+                                            "Access-Control-Request-Headers": "authorization,content-type"})
+        bad = c.options("/v1/chat", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert "access-control-allow-origin" not in bad.headers
+
+
 def test_requests_during_breaker_do_not_use_rate_limit(settings):
     with client(settings, reply("好"), quota=QuotaConfig(requests_per_minute=1)) as c:
         c.app.state.breaker.trip()

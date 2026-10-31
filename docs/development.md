@@ -19,6 +19,8 @@ docker compose up -d                  # PostgreSQL
 cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 ```
 
+要用智能助手「小祥」，再按 [agent/README.md](../agent/README.md#agent-服务) 启动 Agent 服务（:8000，需要 `DEEPSEEK_API_KEY`）。
+
 演示账号：`demo@kurumi.local / demo123`（普通用户），`admin@kurumi.local / admin123`（管理员）。
 
 ## 环境变量
@@ -98,6 +100,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
 | `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
+| `CORS_ALLOWED_ORIGINS` | 允许直接调对话接口的前端地址，逗号分隔 | `http://localhost:5173` |
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
