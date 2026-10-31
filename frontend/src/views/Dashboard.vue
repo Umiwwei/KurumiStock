@@ -42,6 +42,8 @@
 
 <script>
 import axios from 'axios';
+import JwtService from '@/core/services/JwtService';
+import { useAuthStore } from '@/stores/auth';
 import { defineComponent, ref } from 'vue';
 import VueApexCharts from 'vue3-apexcharts';
 
@@ -91,8 +93,15 @@ export default defineComponent({
   methods: {
     async fetchUsers() {
       try {
-        const response = await axios.get('/api/v1/user-management');
-        this.users = response.data;
+        // 全部用户列表只给管理员；普通用户只取自己的资料（/users/{本人 ID}），并直接选中
+        if (useAuthStore().user?.admin) {
+          const response = await axios.get('/api/v1/user-management');
+          this.users = response.data;
+        } else {
+          const response = await axios.get(`/users/${JwtService.getUserId()}`);
+          this.users = [response.data];
+          this.selectUser(response.data);
+        }
       } catch (error) {
         console.error('获取用户信息时出错:', error);
       }

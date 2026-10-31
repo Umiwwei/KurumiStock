@@ -244,6 +244,23 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
+    void dashboardDataIsLimitedToOwnAccount() throws Exception {
+        // 仪表盘：普通用户取本人资料、余额、持仓、交易记录；全部用户列表只给管理员
+        String[] own = {"/users/%d", "/assets/%d", "/api/user_positions/user/%d", "/api/trade-records/user/%d"};
+        for (String path : own) {
+            mvc.perform(as(aliceToken, get(path.formatted(alice)))).andExpect(status().isOk());
+            mvc.perform(as(aliceToken, get(path.formatted(bob)))).andExpect(status().isForbidden());
+            mvc.perform(as(adminToken, get(path.formatted(bob)))).andExpect(status().isOk());
+        }
+        mvc.perform(as(aliceToken, get("/users/" + alice)))
+                .andExpect(jsonPath("$.userId").value(alice))
+                .andExpect(jsonPath("$.password").doesNotExist());
+
+        mvc.perform(as(aliceToken, get("/api/v1/user-management"))).andExpect(status().isForbidden());
+        mvc.perform(as(adminToken, get("/api/v1/user-management"))).andExpect(status().isOk());
+    }
+
+    @Test
     void chatWindowsAreVisibleToParticipantsOnly() throws Exception {
         int window = jdbc.queryForObject("SELECT coalesce(max(messageWindow), 0) + 1 FROM friend_window_info", Integer.class);
         jdbc.update("INSERT INTO friend_window_info (userId, friendId, messageWindow) VALUES (?, ?, ?), (?, ?, ?)",

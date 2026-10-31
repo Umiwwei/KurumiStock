@@ -51,7 +51,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - `GET /profiles?ids=1,2,3`（一次最多 200 个；前端用 `ProfileService.fetchProfiles`）
 - `GET /profiles/search?username=&page=&size=`
 
-`/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。`User.password` 是只写字段，不会出现在任何响应里。
+`/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。仪表盘就用它取本人资料，只有管理员才请求全部用户列表（`/api/v1/user-management`）。`User.password` 是只写字段，不会出现在任何响应里。
 
 ## Agent 内部接口
 
@@ -86,4 +86,3 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 |---|---|---|
 | 内容管理类写接口没有限制为管理员：新闻（批量改推荐分、软删除）、RSS 源（新增、修改、停用、手动抓取）、小程序新闻和股票、天气、项目待办 | 任何登录用户都能修改共享内容 | 逐个确认前端是否有普通用户在用，然后加 `@PreAuthorize` |
 | 普通用户能直接修改自己的交易记录 | 可以伪造自己的交易历史，但不能影响别人 | 交易记录改为只由交易流程写入 |
-| 仪表盘对普通用户请求了管理员数据 | 页面上部分数据块报 403 | 前端按角色隐藏，或改用只返回本人数据的接口 |
