@@ -11,6 +11,8 @@
 
 只用 CPU：设置 CUDA_VISIBLE_DEVICES= 或者机器上本来就没有 GPU。模型从 Hugging Face 下载，需要能访问 huggingface.co。
 `--split dev`（默认）只看开发集，选型和调参只看它；定型前再用 `--split holdout` 跑一次确认。
+拒答阈值默认用被评估集合自身的可回答问题定（`--threshold-split same`，样本内）；评估保留集想看样本外效果时加
+`--threshold-split dev`，改用开发集可回答问题的 top1 分数定阈值。
 """
 
 from __future__ import annotations
@@ -162,6 +164,7 @@ class Report:
     by_tag_recall_at_5: dict[str, float]
     reject_threshold: float | None
     unanswerable_rejected: float | None
+    reject_threshold_source: str | None
     index_s: float
     index_ms_per_chunk: float
     query_ms_p50: float
@@ -175,7 +178,8 @@ def _percentile(values: Sequence[float], p: float) -> float:
     return ordered[min(len(ordered) - 1, round(p * (len(ordered) - 1)))]
 
 
-def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[RetrievalQuery], split: str) -> Report:
+def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[RetrievalQuery], split: str,
+             threshold_split: str = "same") -> Report:
     ids = list(chunks)
     started = time.perf_counter()
     retriever.index([chunks[c].context for c in ids])
@@ -204,9 +208,17 @@ def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[Retri
 
     unanswerable = [q for q in selected if not q.relevant]
     threshold = rejected = None
-    if unanswerable and answerable:
+    # 定阈值用的查询集合和被评估的查询集合分开：dev 模式在开发集上单独 search 一遍取 top1，
+    # 不计入上面的延迟统计（延迟只统计被评估集合）
+    if threshold_split == "dev":
+        threshold_scores = [max(retriever.search(q.query)) for q in queries if q.split == "dev" and q.relevant]
+        threshold_source = "dev"
+    else:
+        threshold_scores = [top1[q.id] for q in answerable]
+        threshold_source = "same"
+    if unanswerable and threshold_scores:
         # 低于阈值就拒答；阈值取可回答问题 top1 分数的 5% 分位，保证 95% 的可回答问题不被误拒
-        threshold = _percentile([top1[q.id] for q in answerable], 1 - KEEP_ANSWERABLE)
+        threshold = _percentile(threshold_scores, 1 - KEEP_ANSWERABLE)
         rejected = sum(top1[q.id] < threshold for q in unanswerable) / len(unanswerable)
 
     return Report(
@@ -215,6 +227,7 @@ def evaluate(retriever: Retriever, chunks: dict[str, Chunk], queries: list[Retri
         multi_hop_full_recall_at_5=(statistics.fmean(recall_at_k(ranked[q.id], q.relevant, 5) == 1 for q in multi)
                                     if multi else None),
         by_tag_recall_at_5=by_tag, reject_threshold=threshold, unanswerable_rejected=rejected,
+        reject_threshold_source=threshold_source if threshold is not None else None,
         index_s=index_s, index_ms_per_chunk=index_s * 1000 / len(ids),
         query_ms_p50=_percentile(latencies, 0.5), query_ms_p95=_percentile(latencies, 0.95),
         load_s=getattr(retriever, "load_s", None),
@@ -230,6 +243,9 @@ def build(name: str) -> Retriever:
     return Dense(MODELS[name])
 
 
+_THRESHOLD_SOURCE_LABEL = {"same": "被评估集合自身（样本内）", "dev": "开发集（样本外）"}
+
+
 def markdown(reports: list[Report]) -> str:
     head = ("| 模型 | 加载 s | R@1 | R@3 | R@5 | MRR@10 | 多跳全中@5 | 拒答拦截 | 建索引 ms/块 | 查询 p50 / p95 ms |\n"
             "|---|---|---|---|---|---|---|---|---|---|")
@@ -241,13 +257,18 @@ def markdown(reports: list[Report]) -> str:
         rows.append(f"| {r.model} | {load} | {pct(r.recall['@1'])} | {pct(r.recall['@3'])} | {pct(r.recall['@5'])} "
                     f"| {r.mrr_at_10:.3f} | {pct(r.multi_hop_full_recall_at_5)} | {pct(r.unanswerable_rejected)} "
                     f"| {r.index_ms_per_chunk:.1f} | {r.query_ms_p50:.1f} / {r.query_ms_p95:.1f} |")
-    return "\n".join([head, *rows])
+    table = "\n".join([head, *rows])
+    sources = sorted({_THRESHOLD_SOURCE_LABEL[r.reject_threshold_source] for r in reports
+                      if r.reject_threshold_source in _THRESHOLD_SOURCE_LABEL})
+    return table if not sources else table + "\n\n拒答阈值来源：" + "、".join(sources) + "。"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--models", default="bm25," + ",".join(MODELS), help="逗号分隔")
     parser.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
+    parser.add_argument("--threshold-split", choices=["same", "dev"], default="same",
+                        help="定拒答阈值用哪组问题：same=被评估集合自身（默认，样本内），dev=开发集（样本外）")
     parser.add_argument("--out", type=Path, help="完整结果写成 JSON")
     args = parser.parse_args(argv)
 
@@ -255,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     reports = []
     for name in args.models.split(","):
         print(f"… {name}", flush=True)
-        reports.append(evaluate(build(name.strip()), chunks, queries, args.split))
+        reports.append(evaluate(build(name.strip()), chunks, queries, args.split, args.threshold_split))
     print(f"\n{len(chunks)} 块，{args.split} 集 {reports[0].queries} 条问题（可回答 {reports[0].answerable} 条）\n")
     print(markdown(reports))
     if args.out:
