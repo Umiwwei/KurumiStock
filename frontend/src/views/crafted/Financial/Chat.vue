@@ -56,9 +56,9 @@
 <script lang="ts">
 import { ref, defineComponent, onMounted, onBeforeUnmount } from 'vue'
 import { getAssetPath } from "@/core/helpers/assets"
-import { marked } from 'marked'
 import { useRoute } from 'vue-router'
 import { streamChat } from '@/core/services/AgentService'
+import { renderSafeMarkdown } from '@/core/helpers/safeMarkdown'
 import {
   AGENT_STOP_NOTES,
   AGENT_TOOL_LABELS,
@@ -90,10 +90,6 @@ interface AIMessage {
 
 const ASSISTANT_NAME = '小祥'
 
-// 回答里的文字来自模型（可能夹带新闻、帖子里的内容），先转义 HTML 再按 Markdown 渲染，避免注入脚本
-const escapeHtml = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
 export default defineComponent({
   name: 'AIStockAssistant',
   setup() {
@@ -124,13 +120,8 @@ export default defineComponent({
 
     onBeforeUnmount(() => controller?.abort())
 
-    // Markdown 渲染方法
-    const renderMarkdown = (text: string) => {
-      return marked(escapeHtml(text), {
-        breaks: true, // 转换换行符
-        gfm: true,    // 启用 GitHub Flavored Markdown
-      })
-    }
+    // 回答里的文字来自模型（可能夹带新闻、帖子里的内容），用安全的渲染：不输出原始 HTML、不放行危险链接、不加载图片
+    const renderMarkdown = (text: string) => renderSafeMarkdown(text)
 
     const addNewMessage = async () => {
       const text = newMessageText.value.trim()
