@@ -38,7 +38,14 @@ public class SettlementService {
         return price.multiply(quantity).setScale(2, RoundingMode.HALF_UP);
     }
 
+    /**
+     * @throws IllegalArgumentException 方向为空、数量或价格不是正数。调用方应在这之前校验；这里再拦一次，
+     *                                  因为负数数量会让买入加钱、卖出加持仓
+     */
     public Result settle(int userId, String symbol, Side side, BigDecimal quantity, BigDecimal price) {
+        if (side == null || quantity == null || quantity.signum() <= 0 || price == null || price.signum() <= 0) {
+            throw new IllegalArgumentException("结算参数不合法：side=" + side + ", quantity=" + quantity + ", price=" + price);
+        }
         BigDecimal amount = amount(price, quantity);
         if (side == Side.BUY) {
             if (userAssetMapper.adjustBalance(userId, amount.negate()) == 0) {
@@ -55,7 +62,10 @@ public class SettlementService {
                 return Result.INSUFFICIENT_POSITION;
             }
             userPositionMapper.deleteEmptyPositions(userId, symbol);
-            userAssetMapper.adjustBalance(userId, amount);
+            if (userAssetMapper.adjustBalance(userId, amount) == 0) {
+                // 资产行已经锁住、金额为正，不应该发生；抛异常让整笔结算回滚
+                throw new IllegalStateException("卖出入账失败：用户 " + userId);
+            }
         }
         return Result.OK;
     }

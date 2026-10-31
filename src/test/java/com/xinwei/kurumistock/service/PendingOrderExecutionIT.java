@@ -65,6 +65,24 @@ class PendingOrderExecutionIT extends IntegrationTest {
     }
 
     @Test
+    void invalidLegacyOrdersAreCancelledWithoutMovingMoneyOrPositions() {
+        // 下单校验加上之前写进库的脏挂单：负数数量的买单会变成加钱，卖单会变成加持仓
+        data.asset(userId, "10000.00");
+        data.quote(STOCK, "9.80");
+        int negativeBuy = legacyOrder("buy", "10.00", "-100");
+        int negativeSell = legacyOrder("sell", "9.00", "-100");
+        int zeroLimit = legacyOrder("buy", "0", "100");
+
+        assertThat(pendingOrderService.executePendingOrders()).isZero();
+
+        assertThat(orderStatus(negativeBuy)).isEqualTo("cancelled");
+        assertThat(orderStatus(negativeSell)).isEqualTo("cancelled");
+        assertThat(orderStatus(zeroLimit)).isEqualTo("cancelled");
+        assertThat(balance()).isEqualByComparingTo("10000.00");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_positions WHERE user_id = ?", Integer.class, userId)).isZero();
+    }
+
+    @Test
     void filledOrderNeverFillsAgain() {
         data.asset(userId, "10000.00");
         data.quote(STOCK, "9.80");
@@ -240,6 +258,13 @@ class PendingOrderExecutionIT extends IntegrationTest {
         PendingOrder order = order(STOCK, side, limitPrice, quantity);
         pendingOrderService.createPendingOrder(order);
         return order.getPendingOrderId();
+    }
+
+    /** 绕过下单校验，直接写库，模拟历史数据。 */
+    private int legacyOrder(String side, String limitPrice, String quantity) {
+        return jdbc.queryForObject("INSERT INTO pending_orders (user_id, stock_number, side, quantity, limit_price, status, create_time) "
+                        + "VALUES (?, ?, ?, ?, ?, 'pending', now()) RETURNING pending_order_id",
+                Integer.class, userId, STOCK, side, new BigDecimal(quantity), new BigDecimal(limitPrice));
     }
 
     private String orderStatus(int pendingOrderId) {

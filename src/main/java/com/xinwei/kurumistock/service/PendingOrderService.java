@@ -118,8 +118,12 @@ public class PendingOrderService {
         BigDecimal price = quote.get().price();
         Side side = "buy".equalsIgnoreCase(order.getSide()) ? Side.BUY
                 : "sell".equalsIgnoreCase(order.getSide()) ? Side.SELL : null;
-        if (side == null || order.getLimitPrice() == null || order.getQuantity() == null) {
-            log.warn("挂单 {} 数据不完整（side={}），跳过", order.getPendingOrderId(), order.getSide());
+        if (side == null || !isValidQuantity(order.getQuantity())
+                || order.getLimitPrice() == null || order.getLimitPrice().signum() <= 0) {
+            // 新挂单在下单时已经校验过；这里拦住的是历史脏数据（比如负数数量），它们永远不能成交，直接作废
+            log.warn("挂单 {} 数据不合法（side={}, quantity={}, limitPrice={}），作废", order.getPendingOrderId(),
+                    order.getSide(), order.getQuantity(), order.getLimitPrice());
+            pendingOrderMapper.rejectIfPending(order.getPendingOrderId(), LocalDateTime.now());
             return false;
         }
         int cmp = price.compareTo(order.getLimitPrice());
@@ -140,5 +144,9 @@ public class PendingOrderService {
         log.info("挂单 {} 成交：用户 {} {} {} {} @ {}（限价 {}，{}）", order.getPendingOrderId(), order.getUserId(),
                 side, order.getStockNumber(), order.getQuantity(), price, order.getLimitPrice(), quote.get().source());
         return true;
+    }
+
+    private static boolean isValidQuantity(BigDecimal quantity) {
+        return quantity != null && quantity.signum() > 0 && quantity.stripTrailingZeros().scale() <= 2;
     }
 }

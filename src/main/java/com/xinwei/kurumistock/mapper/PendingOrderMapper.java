@@ -47,6 +47,11 @@ public interface PendingOrderMapper {
             "WHERE pending_order_id = #{pendingOrderId} AND status = 'pending'")
     int markExecutedIfPending(@Param("pendingOrderId") Integer pendingOrderId, @Param("updateTime") LocalDateTime updateTime);
 
+    // 撮合时发现挂单数据不合法（历史脏数据）：作废，不再参与撮合
+    @Update("UPDATE pending_orders SET status = 'cancelled', update_time = #{updateTime} " +
+            "WHERE pending_order_id = #{pendingOrderId} AND status = 'pending'")
+    int rejectIfPending(@Param("pendingOrderId") Integer pendingOrderId, @Param("updateTime") LocalDateTime updateTime);
+
     // 用户撤单：只能撤自己仍在挂单中的订单，已成交的返回 0
     @Update("UPDATE pending_orders SET status = 'cancelled', update_time = #{updateTime} " +
             "WHERE pending_order_id = #{pendingOrderId} AND user_id = #{userId} AND status = 'pending'")
