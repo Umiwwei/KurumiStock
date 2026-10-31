@@ -92,11 +92,11 @@ public class TickWriter {
             jdbc.execute(CREATE_STAGE);
             jdbc.execute("TRUNCATE market_tick_stage");
             copy(ticks);
-            Integer inserted = jdbc.queryForObject(INSERT_TICKS_AND_BARS, Integer.class, source);
+            long inserted = jdbc.queryForObject(INSERT_TICKS_AND_BARS, Long.class, source); // count(*) 是 bigint，总有一行
             // 边界取暂存表里实际存下的值：Instant 可以带纳秒，TIMESTAMPTZ 只到微秒，用 Java 侧的值可能漏掉最早一笔
             var range = jdbc.queryForMap("SELECT min(ts) AS lo, max(ts) AS hi FROM market_tick_stage");
             jdbc.update(UPSERT_LATEST, range.get("lo"), range.get("hi"));
-            return new Result(ticks.size(), inserted == null ? 0 : inserted);
+            return new Result(ticks.size(), Math.toIntExact(inserted));
         });
     }
 
