@@ -153,6 +153,7 @@ class AccessControlIT extends IntegrationTest {
                 + "VALUES (?, '000001', 'buy', 100, 10, 'EXECUTED') RETURNING trade_id", bob);
 
         mvc.perform(as(aliceToken, get("/api/trade-records/" + trade))).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, get("/api/trade-records/user/" + bob))).andExpect(status().isForbidden());
         mvc.perform(json(aliceToken, put("/api/trade-records/" + trade), """
                 {"userId":%d,"symbol":"000001","price":1}""".formatted(alice))).andExpect(status().isForbidden());
         mvc.perform(as(aliceToken, delete("/api/trade-records/" + trade))).andExpect(status().isForbidden());
