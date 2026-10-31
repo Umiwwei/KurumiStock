@@ -53,7 +53,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - `GET /profiles?ids=1,2,3`（一次最多 200 个；前端用 `ProfileService.fetchProfiles`）
 - `GET /profiles/search?username=&page=&size=`
 
-`/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。`User.password` 是只写字段，不会出现在任何响应里。
+`/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。仪表盘就用它取本人资料，只有管理员才请求全部用户列表（`/api/v1/user-management`）。`User.password` 是只写字段，不会出现在任何响应里。
 
 ## Agent 内部接口
 
@@ -88,4 +88,3 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 |---|---|---|
 | 前端交易记录页对普通用户仍显示「删除」按钮（`TradeRecordManagementWidget.vue`） | 点击后报 403，记录不受影响 | 前端重写时去掉这个按钮或只对管理员显示 |
 | 前端对普通用户仍显示共享内容的管理操作：RSS 源新增 / 编辑 / 停用、手动抓取、待办增改删、天气删除 | 点击后报 403，数据不受影响 | 前端重写时按角色隐藏这些入口 |
-| 仪表盘对普通用户请求了管理员数据 | 页面上部分数据块报 403 | 前端按角色隐藏，或改用只返回本人数据的接口 |
