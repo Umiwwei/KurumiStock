@@ -83,6 +83,39 @@ class PendingOrderExecutionIT extends IntegrationTest {
     }
 
     @Test
+    void sellAcrossSeveralPositionRowsMergesThemFirst() {
+        // 以前直接新增持仓的接口会给同一只股票留下多行；两行各 50 股时卖 80 股也应该成交
+        data.asset(userId, "10000.00");
+        data.quote(STOCK, "9.80");
+        legacyPosition("50", "9.00");
+        legacyPosition("50", "11.00");
+        int order = newOrder("sell", "9.00", "80");
+
+        assertThat(pendingOrderService.executePendingOrders()).isEqualTo(1);
+
+        assertThat(orderStatus(order)).isEqualTo("executed");
+        Map<String, Object> position = position();
+        assertThat((BigDecimal) position.get("quantity")).isEqualByComparingTo("20");
+        assertThat((BigDecimal) position.get("entry_price")).as("合并后按数量加权").isEqualByComparingTo("10.000");
+        assertThat(balance()).isEqualByComparingTo("10784.00");
+    }
+
+    @Test
+    void buyIntoSeveralPositionRowsKeepsOneWeightedRow() {
+        data.asset(userId, "10000.00");
+        data.quote(STOCK, "12.00");
+        legacyPosition("50", "9.00");
+        legacyPosition("50", "11.00");
+        newOrder("buy", "12.00", "100");
+
+        assertThat(pendingOrderService.executePendingOrders()).isEqualTo(1);
+
+        Map<String, Object> position = position();
+        assertThat((BigDecimal) position.get("quantity")).isEqualByComparingTo("200");
+        assertThat((BigDecimal) position.get("entry_price")).isEqualByComparingTo("11.000");
+    }
+
+    @Test
     void filledOrderNeverFillsAgain() {
         data.asset(userId, "10000.00");
         data.quote(STOCK, "9.80");
@@ -258,6 +291,11 @@ class PendingOrderExecutionIT extends IntegrationTest {
         PendingOrder order = order(STOCK, side, limitPrice, quantity);
         pendingOrderService.createPendingOrder(order);
         return order.getPendingOrderId();
+    }
+
+    private void legacyPosition(String quantity, String entryPrice) {
+        jdbc.update("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, entry_time, status) VALUES (?, ?, ?, ?, now(), 'open')",
+                userId, STOCK, new BigDecimal(quantity), new BigDecimal(entryPrice));
     }
 
     /** 绕过下单校验，直接写库，模拟历史数据。 */

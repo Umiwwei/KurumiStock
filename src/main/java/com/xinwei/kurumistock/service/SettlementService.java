@@ -18,6 +18,7 @@ import static org.springframework.http.HttpStatus.BAD_REQUEST;
  * <p>
  * 余额和持仓都用带条件的单条 UPDATE 修改：并发成交不会把余额扣成负数，也不会卖出不存在的持仓。
  * 买卖都先锁资产行、再动持仓，同一用户的结算排队执行，加锁顺序一致，不会互相死锁。
+ * 动持仓前先把同一股票的多行持仓合并成一行，扣减和加权成本都按合计数量算。
  * 返回值不是 {@link Result#OK} 时没有修改任何数据，必须在事务里调用。
  */
 @Service
@@ -51,6 +52,7 @@ public class SettlementService {
             if (userAssetMapper.adjustBalance(userId, amount.negate()) == 0) {
                 return userAssetMapper.findByUserId(userId) == null ? Result.NO_ACCOUNT : Result.INSUFFICIENT_BALANCE;
             }
+            userPositionMapper.mergePositions(userId, symbol);
             if (userPositionMapper.addToPosition(userId, symbol, quantity, price) == 0) {
                 userPositionMapper.insertPosition(new UserPosition(null, userId, symbol, quantity, price, LocalDateTime.now(), "open"));
             }
@@ -58,6 +60,7 @@ public class SettlementService {
             if (userAssetMapper.lockByUserId(userId) == null) {
                 return Result.NO_ACCOUNT;
             }
+            userPositionMapper.mergePositions(userId, symbol);
             if (userPositionMapper.reducePosition(userId, symbol, quantity) == 0) {
                 return Result.INSUFFICIENT_POSITION;
             }
