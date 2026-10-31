@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,6 +39,15 @@ class Settings(BaseSettings):
 
     # 浏览器直接调对话接口：允许跨域的前端地址，逗号分隔（和后端的 CORS_ALLOWED_ORIGINS 一样）
     cors_allowed_origins: str = Field(default="http://localhost:5173", alias="CORS_ALLOWED_ORIGINS")
+
+    # 全站月度预算（app/budget.py）。单价是元 / 百万 token，按 DeepSeek 官方价格页填写；
+    # 默认值取的是偏高的估计（宁可早停），维护者核对官方价格后可以用环境变量改
+    monthly_budget_cny: Decimal = Field(default=Decimal(100), gt=0, alias="AGENT_MONTHLY_BUDGET_CNY")
+    price_input_cny: Decimal = Field(default=Decimal("2.16"), ge=0, alias="MODEL_PRICE_INPUT_CNY")
+    price_cached_input_cny: Decimal = Field(default=Decimal("0.0432"), ge=0, alias="MODEL_PRICE_CACHED_INPUT_CNY")
+    price_output_cny: Decimal = Field(default=Decimal("4.32"), ge=0, alias="MODEL_PRICE_OUTPUT_CNY")
+    # 需要跨重启保留的状态（目前只有预算记录 budget.json）放在这个目录
+    state_dir: Path = Field(default=Path(".agent-state"), alias="AGENT_STATE_DIR")
 
     # 配额（docs/agent/design.md「配额与降级」）。评测时会调大，免得用例之间互相触发限流
     daily_tokens_user: int = Field(default=200_000, gt=0, alias="AGENT_DAILY_TOKENS_USER")
