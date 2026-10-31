@@ -127,7 +127,12 @@ class LiveAgent:
             body = {"message": turn.user, **({"conversationId": cid} if cid else {})}
             response = http.post(f"{self.agent_url}/v1/chat", json=body, headers={"Authorization": f"Bearer {token}"})
             if response.status_code != 200:
-                raise TurnFailed(f"HTTP {response.status_code} {response.text[:200]}")
+                # 报告会作为 CI 产物上传：只记状态码和错误码，不记响应体
+                try:
+                    code = response.json().get("code")
+                except (ValueError, AttributeError):
+                    code = None
+                raise TurnFailed(f"HTTP {response.status_code} code={code}")
             events = parse_sse(response.text)
             done = None
             for kind, data in events:
