@@ -1,9 +1,9 @@
-# 长程任务实现计划（v1.2，已按 Codex 审阅修订）
+# 长程任务实现计划（v1.3，M2 已合并、M3 验收更新）
 
-- 状态：v1.2；P-1 文档、ADR 0013 与 M0 已合并；D1–D3 已确认（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)），进入 M1
-- 审阅：Codex（gpt-6.1-sol，read-only）2026-10-31，完整意见见 [Codex 审阅记录](long-horizon-plan-codex-review.md)
-- 基线：**origin/main `6355652`**（M0 / PR #36 合并后；计划制定时的旧基线是 `2c37967`）
-- 当前工作区：从 `6355652` 新建 `docs/agent-decisions-d1d2d3` 记录 D1–D3 确认；随后从最新 main 新建 M1 分支。除计划/审阅文档外不改代码
+- 状态：v1.3；P-1 文档、ADR 0013、M0、M1 与 **M2 已合并**；M3-1（观测）与 M3-2（长程质量用例、e2e 任务模式、文档与费用记录）在同一分支 `feature/agent-long-horizon-m3` 完成
+- 审阅：Codex（gpt-6.1-sol，read-only）2026-10-31，完整意见见 [Codex 审阅记录](long-horizon-plan-codex-review.md)；M1/M2/M3 各 PR 另按 AGENTS.md 走 DeepSeek 审阅，记录见对应 PR
+- 基线：**origin/main `0d82979`**（M2-B / PR #46 合并后；计划制定时的旧基线是 `2c37967`，M0 时的基线是 `6355652`）
+- 当前工作区：`feature/agent-long-horizon-m3`（从 `0d82979` 新建，含本计划的 M3 状态更新、3 条 longrun 用例、e2e 任务模式与文档）
 - 相关：[设计摘要](design.md)、[ADR 0002](../../docs/adr/0002-python-agent-service.md)、[ADR 0003](../../docs/adr/0003-typed-internal-api-mcp-external-only.md)、[ADR 0013](../../docs/adr/0013-long-horizon-mvp-in-process-tasks.md)、[ADR 0014](../../docs/adr/0014-long-horizon-d1-d3-confirmed.md)、[agent/README.md](../../agent/README.md)
 
 ## 0. 结论与分档
@@ -16,6 +16,10 @@
 | **Full（第二阶段）** | 任务状态持久化、LangGraph checkpoint、重启恢复、多 worker、任务级授权 | 仍不做 P4 写操作；多实例共享额度按部署需求再定 |
 
 > 这样 MVP 可以先交付「长任务能跑完、断线不丢、能取消」，Full 再解决「重启后继续」这个真正昂贵的部分。
+>
+> **2026-11-01 更新**：MVP 的运行时已经落地——进程内任务注册表 + `/v1/tasks` 全套接口随 M2 合并（PR #44、#46），
+> M3 补上观测、长程用例和任务模式 e2e。下面 §1 的「现状约束」保留计划制定时的事实记录，当前行为以
+> [agent/README.md](../../agent/README.md) 和 [design.md](design.md) 为准。
 
 ## 1. 基线与现状（以 origin/main 为准）
 
@@ -24,10 +28,11 @@
 | 原工作区 HEAD `edc3f4f` 已落后；已从 `origin/main` 新建 `feature/agent-long-horizon`，并快进到 `2c37967` | main 上有 #21 配额、#22 e2e、#23 前端、#28 行情读取迁移、#29 新闻前端、#30 月度预算、#31 管理员方法安全、#32 检索评测集、#33 持仓市值与限价单记录 |
 | P1 功能已完成；退出条件是真实服务上 12 条可运行冒烟用例 3/3 通过 + Actions secret | [design.md:32](design.md#L32)（origin/main 版本） |
 | 全站月度预算已实现：`agent/app/budget.py`，`AGENT_STATE_DIR/budget.json` 文件持久化，每次模型调用前检查，管理员 `GET /v1/budget` | [budget.py](../../agent/app/budget.py)、[main.py](../../agent/app/main.py) |
-| e2e 适配器已合并，但 `http.post` 全量读完响应再解析 SSE，无法表达断线/重连/取消 | [eval_adapter.py](../../agent/app/eval_adapter.py) |
-| 前端 AgentService 已合并，用 fetch 流式读取；没有事件 ID，也没有「任务」概念 | [AgentService.ts](../../frontend/src/core/services/AgentService.ts) |
-| 新分支实测（`2c37967`）：设 `EVAL_DB_URL` 时 `pytest -q` **181 passed**；不设时为 **175 passed / 6 skipped**。`ruff check .`、`evals check --db` 通过（28 条用例 + 232 条检索标注） | 2026-10-31 本地验证 |
-| 评测 suite 仍只允许 `tools/redteam`；`retrieval/` 是 P2 检索评测子包，不走 case suite | [schema.py](../../agent/evals/schema.py)、[README（main）](https://github.com/Umiwwei/KurumiStock/blob/main/agent/README.md) |
+| **M2 已合并**：`TurnRunner` 从 `ChatService` 抽出（PR #44），进程内任务注册表 + `/v1/tasks` 全套接口（PR #46）。`AGENT_TASKS_ENABLED` 默认 false；事件带 `id: <seq>`，`Last-Event-ID`/`after` 回放、取消、JWT 过期 `auth_expired`、优雅退出 `interrupted` 都已实现并有契约测试 | [runner.py](../../agent/app/runner.py)、[tasks.py](../../agent/app/tasks.py)、[task_api.py](../../agent/app/task_api.py)、[agent/README.md](../../agent/README.md#任务接口m2) |
+| **M3 在本分支完成**：任务级 Langfuse trace（`Tracer.task`，见 `app/tracing.py`、`app/tasks.py`）；longrun 用例从 1 条扩到 3 条；`eval_adapter` 增加任务模式 `create_tasks()`（`/v1/tasks` + 事件流 + `EVAL_TASK_RECONNECT_AFTER` 断线重连），`evals/e2e.sh` 支持 `EVAL_TASK_MODE=1` | [eval_adapter.py](../../agent/app/eval_adapter.py)、[e2e.sh](../../agent/evals/e2e.sh)、[longrun 用例](../../agent/evals/cases/longrun/) |
+| e2e 适配器已是真正的流式读取（M0）：`/v1/chat` 路径可主动断开/会话级重连/取消；M3-2 新增任务模式（`POST /v1/tasks` + `GET …/events`，`Last-Event-ID` 重连） | [eval_adapter.py](../../agent/app/eval_adapter.py) |
+| 前端已接入任务接口（M2-C / PR #47）：创建任务、事件 ID + 断线重连、取消、刷新后经任务列表恢复；`tasks_disabled` 时自动回退 `/v1/chat` | [AgentService.ts](../../frontend/src/core/services/AgentService.ts)、[Chat.vue](../../frontend/src/views/crafted/Financial/Chat.vue) |
+| 新分支 `feature/agent-long-horizon-m3` 实测（2026-11-01）：`pytest -q` **384 passed**（设 `EVAL_DB_URL`）；`evals check --db` **31 条用例**（longrun 3 / tools 20 / redteam 8）、232 条检索标注、通过 | 本地验证，见 §8 |
 | 行情读取迁移已通过 PR #28 合并进 main（ADR 0011），已处理 `latest_quote`、`market_bar_1d`、时区、volume 类型；`turnoverRate` 在新表没有，固定为空 | [ADR 0011](../../docs/adr/0011-market-readers-on-new-tables.md)、[MarketRepository.java](../../src/main/java/com/xinwei/kurumistock/agent/MarketRepository.java) |
 | 追踪使用 main 的原生 `user.id` / `session.id` 字段；之前未提交的「改回 metadata」回退已核实不符合事实并丢弃 | `agent/app/tracing.py`；`pytest tests/test_app_tracing.py` 5 passed |
 
@@ -39,10 +44,10 @@
 | 8 次用完后**不是直接结束**，而是再做一次不带工具的模型调用来作答 | [turn.py:78](../../agent/app/graph/turn.py#L78)、[turn.py:84](../../agent/app/graph/turn.py#L84) |
 | 16k 字是**每次构造模型输入时**的历史裁剪，不是会话存储容量；会话只保留最近 10 轮 | [chat.py:64](../../agent/app/chat.py#L64)、[memory.py:32](../../agent/app/memory.py#L32) |
 | 模型 60s 是 SDK 客户端超时配置，不是任务 deadline；Java 10s 且 GET 会重试一次 | [model.py:96](../../agent/app/model.py#L96)、[config.py:22](../../agent/app/config.py#L22)、[client.py:60](../../agent/app/kurumi/client.py#L60) |
-| 无 checkpointer，断线即取消；无后台任务/队列/调度 | [turn.py:148](../../agent/app/graph/turn.py#L148)、[chat.py:102](../../agent/app/chat.py#L102)、[api.py:48](../../agent/app/api.py#L48) |
-| 会话、用户日额度、频率、熔断在进程内；全站月预算在文件里（单实例） | [memory.py:32](../../agent/app/memory.py#L32)、[quota.py:76](../../agent/app/quota.py#L76)、`origin/main:agent/app/budget.py` |
+| `/v1/chat` 仍是同步语义（断开即取消）；后台任务是进程内注册表 + `asyncio` worker，不落库、不跨重启（M2 已实现） | [tasks.py](../../agent/app/tasks.py)、[chat.py](../../agent/app/chat.py)、[api.py](../../agent/app/api.py) |
+| 会话、用户日额度、频率、熔断、任务状态在进程内；全站月预算在文件里（单实例） | [memory.py](../../agent/app/memory.py)、[quota.py](../../agent/app/quota.py)、[budget.py](../../agent/app/budget.py) |
 | 只有 9 个只读工具；P4 写操作未实现 | [契约](../../docs/api/agent-internal-v1.yaml)、[v1.md](../../agent/app/prompts/system/v1.md#L13) |
-| 每次工具调用都要转发用户 JWT；后台恢复没有可用身份 | [auth.py:20](../../agent/app/auth.py#L20)、[registry.py:82](../../agent/app/tools/registry.py#L82) |
+| 每次工具调用都要转发用户 JWT；MVP 任务运行期间只在内存里持有 JWT（Full 跨重启恢复没有可用身份） | [auth.py](../../agent/app/auth.py)、[registry.py](../../agent/app/tools/registry.py#L82)、[tasks.py](../../agent/app/tasks.py) |
 
 ## 2. 非目标（本计划不做）
 
@@ -63,7 +68,7 @@
 | D6 | 预算（B4） | **复用现有 `MonthlyBudget`**，不新造月度预算；增加任务级预算和 per-call 准入；Full 再把用户日 token/任务用量持久化 | 现有月度预算已覆盖全站人民币上限；只是文件持久化、单实例锁，多进程前要换共享存储 |
 | D7 | 自动续写（B5） | 只对**纯文本** `finish_reason=length` 续写；工具参数被截断的一律丢弃/重试，绝不执行半截调用；一次逻辑任务只有一个终结事件；`/chat` 的 3 个 stop 值保持不变 | 避免把供应商扩展当通用 OpenAI 行为 |
 | D8 | 取消语义（B6） | 「2 秒内停止」只承诺**本地**停止：取消协程、关闭上游流、不再发起新调用；上游已开始的模型调用是否计费不可保证 | 模型客户端超时 60s，边界轮询无法保证 2 秒 |
-| D9 | 并发与幂等 | 同一会话同时只允许一个活动任务；同用户 queued/running 上限；`POST /v1/tasks` 支持 `Idempotency-Key`，**作用域为 (user_id, endpoint)**：同一 key 不同请求体返回 409，命中缓存前必须校验 userId（不能按全局 key 共享响应）；提供任务列表/发现接口 | 否则两个任务会争 `message.seq`，且 202 响应丢失后重试会重复计费；全局 key 还可能导致跨用户拿到别人的 taskId |
+| D9 | 并发与幂等 | **已完成（M2-B / PR #46）**：同一会话同时只允许一个活动任务；同用户 queued/running 上限；`POST /v1/tasks` 支持 `Idempotency-Key`，**作用域为 (user_id, endpoint)**：同一 key 不同请求体返回 409，命中缓存前必须校验 userId（不能按全局 key 共享响应）；提供任务列表/发现接口 | 否则两个任务会争 `message.seq`，且 202 响应丢失后重试会重复计费；全局 key 还可能导致跨用户拿到别人的 taskId |
 
 ## 4. 数据模型（仅 Full 阶段，草图）
 
@@ -94,22 +99,28 @@ agent.usage_daily(user_id bigint, day date, tokens bigint, PRIMARY KEY(user_id, 
 
 ## 5. API 与事件（MVP 即需要）
 
+以下为 M2 已合并的**实际契约**（细节与示例见 [agent/README.md](../../agent/README.md#任务接口m2)）。任务总开关
+`AGENT_TASKS_ENABLED` 默认 `false`；关闭时所有 `/v1/tasks*` 一律 404 `{"code": "tasks_disabled"}`。身份仍是
+Java 签发的 JWT；任务不存在或不属于当前用户一律 404 `task_not_found`，不泄露存在性。
+
 | 接口 | 行为 |
 |---|---|
-| `POST /v1/tasks` | `{message, conversationId?}` + `Idempotency-Key`（按 userId + 接口隔离；同 key 不同请求体 409）；检查频率/月预算/日额度后返回 `202 {taskId, conversationId}`；同会话已有活动任务返回 409 |
-| `GET /v1/tasks/{taskId}` | 状态、答案、用量、`lastEventSeq`；跨用户 404 |
-| `GET /v1/tasks?status=running\|queued` | 任务发现；刷新页面后找回未完成任务；游标分页 |
-| `GET /v1/tasks/{taskId}/events?after=<seq>` | SSE：先 `snapshot`（status、partialAnswer、`lastEventSeq`），再发 `seq > after` 的事件，最后切实时；支持 `Last-Event-ID` |
-| `DELETE /v1/tasks/{taskId}` | 请求取消；本地在下一个模型/工具边界停止；终态 `cancelled` |
-| `POST /v1/chat` | 保留同步语义（断开即取消），`meta` 增加 `taskId`；stop 仍只有 `answered/output_limit/filtered` |
+| `POST /v1/tasks` | 请求体 `{message: 1..2000 字, conversationId?: 32 hex}`，可选 `Idempotency-Key`（去空白 1..128 字符，超长 400 `invalid_idempotency_key`）。准入顺序同 `/v1/chat`（熔断 503 `agent_unavailable` → 全站月预算 503 `budget_daily_exhausted`/`budget_monthly_exhausted` → 频率/日额度 429，均带 `Retry-After`）。成功 **202** `{taskId, conversationId, status}`；同会话已有活动任务 409 `conversation_busy`；幂等冲突 409 `idempotency_conflict`（幂等重放返回原任务、仍 202）；每用户活动任务上限 429 `task_limit_exceeded`；请求体校验失败 422 |
+| `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`（时间戳是 epoch 秒） |
+| `GET /v1/tasks` | 任务发现：`status`（`queued`/`running`/`completed`/`failed`/`cancelled`/`interrupted`/`active`/`all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`；返回 `{"items": [summary...], "nextCursor": str\|null}`，`summary` 不含答案正文。非法 status 400 `invalid_status`、非法 cursor 400 `invalid_cursor` |
+| `GET /v1/tasks/{taskId}/events` | SSE。第一条固定是 `snapshot`（没有 `id:` 行）：`taskId`、`conversationId`、`status`、`partialAnswer`、`lastEventSeq`（精确回放边界）、`usage`、`toolCalls`、`error`；之后只发 `seq > after` 的已存事件（每条 `id: <seq>`），再切实时。`after` query 优先于 `Last-Event-ID` 请求头；非法/负数/非整数按 0 从头回放。空闲 `AGENT_HEARTBEAT_S`（默认 15s）发 SSE 注释 `: ping`。每用户并发连接上限 429 `too_many_streams`。已终态任务回放完立即关闭 |
+| `DELETE /v1/tasks/{taskId}` | 请求取消：活动任务 **202** `{taskId, status: "cancelling"}`；已 cancelled/interrupted 幂等返回 200；completed/failed 409 `task_not_cancellable` |
+| `POST /v1/chat` | 保留同步语义（断开即取消），**M2 不改事件/错误码**（没有新增 `taskId`）；stop 仍只有 `answered`/`output_limit`/`filtered` |
 | `GET /v1/quota`、`GET /v1/budget` | 保持现状，复用 `MonthlyBudget` |
 
 SSE 约定：
 
-- 每条事件带 `id: <seq>`；`snapshot` 的 `lastEventSeq` 是精确边界，之后只发 `seq > N`；非法的 `after` 回退到从头回放，并给明确行为。
-- 新增 `progress` 事件：status、step、toolCalls、usedTokens、limitTokens、elapsedMs。
-- 任务接口的 `done.stop` 可增加 `budget_exhausted/timeout/cancelled/tool_limit`；`/v1/chat` 不变。
-- 心跳每 15s；慢订阅者背压、每用户连接数上限、事件保留期要写进文档。
+- 每条实时/回放事件带 `id: <seq>`，seq 严格递增、不重复；`snapshot` 没有 `id:`，`lastEventSeq` 是回放边界的精确值，之后只发 `seq > N`。
+- 任务事件的类型：`progress`、`meta`、`delta`、`tool_call`、`tool_result`、`done`、`error`。第一个带 seq 的事件是注册表的 `progress`（seq=1），`meta` 是执行核心的第一个事件，**不要假设 `meta` 一定是第一条**。
+- `progress` 事件字段：`status`、`step`、`toolCalls`、`usedTokens`、`limitTokens`、`elapsedMs`。M2 的 `usedTokens` 固定 0；M3-1 的真实 token/费用在 Langfuse 任务 trace 里（见 [agent/README.md](../../agent/README.md#任务观测m3-1)）。
+- `done.stop` 仍是 `answered`/`output_limit`/`filtered`；任务级 token/墙钟预算用 SSE `error`（`task_budget_exhausted`/`task_timeout`），不写进 `done.stop`。
+- 任务终态映射：`done` → `completed`；`error(cancelled)` → `cancelled`；`error(interrupted)` → `interrupted`；其他 `error` → `failed` + `errorCode`（`model_error`/`agent_unavailable`/`budget_*`/`task_budget_exhausted`/`task_timeout`/`auth_expired`/`internal`）。
+- 终态事件（`done` 或 `error`）一定是最后一条；发出后连接关闭。慢客户端用 `Last-Event-ID` 重连补齐，重连回放只回放本人任务的已存事件。
 
 ## 6. 阶段与 PR（MVP）
 
@@ -123,7 +134,7 @@ SSE 约定：
 
 ### M0 评测与故障测试底座（3–4 人日）
 
-- 状态：**代码完成，真实服务 e2e 待验证**（2026-11-01）：schema/runner 扩展（longrun、超时、失败用量、分 suite 汇总/门禁）、流式 `eval_adapter`（断线/会话级重连/取消）、FakeModel + 真实 PostgreSQL 故障驱动（断线/重连/取消/预算耗尽，重启显式跳过）；质量与故障报告分开。
+- 状态：**已完成并合并（PR #36）**：schema/runner 扩展（longrun、超时、失败用量、分 suite 汇总/门禁）、流式 `eval_adapter`（断线/会话级重连/取消）、FakeModel + 真实 PostgreSQL 故障驱动（断线/重连/取消/预算耗尽，重启显式跳过）；质量与故障报告分开。真实服务 e2e 在 M1/M3 的验收里已经跑过（见 §8）。
 
 - 扩展 [schema.py](../../agent/evals/schema.py)：`suite` 增加 `longrun`（或先用 tag 分组）；`Transcript` 增加 task status、turn 结果、恢复次数、事件一致性、部分费用；`Expect` 增加 stop 原因、任务状态、用量上限等断言。
 - 扩展 [runner.py](../../agent/evals/runner.py)：超时、失败时的用量、分 suite 汇总与门禁。
@@ -154,18 +165,37 @@ SSE 约定：
 
 ### M2 进程内后台任务 + 任务 API（5–7 人日）
 
-- `TurnRunner` 从 `ChatService` 中拆出，同步 `/v1/chat` 与后台任务共用同一执行逻辑。
-- 进程内任务注册表 + `asyncio` worker：任务不依赖 HTTP 生命周期；事件带 seq，进程存活期内支持重连；取消；任务发现；同会话单活动任务；`Idempotency-Key`。
-- 身份：任务运行期间在内存里持有本次请求的 JWT，**不落盘**，也不写入日志、异常、评测记录、Langfuse/追踪或崩溃转储；任务 deadline 不得超过 JWT 剩余有效期，JWT 过期即任务转 `failed`（错误码 `auth_expired`、不重试）；进入终态或取消后立即丢弃该 JWT 引用。进程崩溃后不承诺恢复；优雅关闭时尽力把 running 任务标 `interrupted` 并通知已连接客户端，崩溃后客户端重连按「任务已中断」处理（前端展示 interrupted 文案）。
-- 前端（已合并的 `AgentService`）：任务创建、进度/工具步骤、事件 ID + 重连、取消、刷新后通过任务列表恢复；GET SSE 不能换成不带鉴权头的原生 EventSource。
-- **验收**：断开 3 秒后重连能看到 snapshot 并继续收到后续事件；取消 2 秒内停止发起新调用；跨用户 404；两个同会话任务被拒绝；JWT 过期后任务明确失败且不重试；`/v1/chat` 现有测试全过。
+- 状态：**已完成并合并（2026-11-01）**：M2-A `TurnRunner` 从 `ChatService` 抽出（PR #44，`/v1/chat` 行为不变）；
+  M2-B 进程内任务注册表 + `/v1/tasks` 全套接口（PR #46）；M2-C 前端任务接入（PR #47，任务创建/事件 ID + 重连/
+  取消/刷新恢复，`tasks_disabled` 时回退 `/v1/chat`）。
+- 实现要点（均已落地）：
+  - `TurnRunner` 从 `ChatService` 中拆出，同步 `/v1/chat` 与后台任务共用同一执行逻辑（PR #44）。
+  - 进程内任务注册表 + `asyncio` worker：任务不依赖 HTTP 生命周期；事件带 seq，进程存活期内支持重连；取消；任务发现；同会话单活动任务；`Idempotency-Key`（PR #46）。
+  - 身份：任务运行期间在内存里持有本次请求的 JWT，**不落盘**，也不写入日志、异常、评测记录、Langfuse/追踪或崩溃转储；任务 deadline 不得超过 JWT 剩余有效期，JWT 过期即任务转 `failed`（`auth_expired`、不重试）；进入终态或取消后立即丢弃该 JWT 引用。进程崩溃后不承诺恢复；优雅关闭时尽力把 running 任务标 `interrupted` 并通知已连接客户端。
+- 验收结果（契约测试 + 本机真实服务）：
+  - 断开 3 秒后用 `Last-Event-ID` 重连：先收到 `snapshot`，之后只收到缺失事件，不重复、不丢终态（`tests/test_app_task_api.py` 的协议测试用真实 FastAPI + 慢模型覆盖）；
+  - 取消：`DELETE` 后 2 秒内任务转 `cancelled`，之后不再发起新的模型/工具调用（只承诺本地停止，上游是否计费不保证）；
+  - 跨用户：用户 B 对 A 的 `GET`/事件流/`DELETE` 一律 404 `task_not_found`；
+  - 同会话第二个任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；
+  - JWT 过期：任务 `failed` + `errorCode=auth_expired`，过期后不再发起调用、不重试；
+  - 优雅退出：running/queued 标 `interrupted` 并通知已连接客户端，不跨重启恢复；
+  - `/v1/chat` 现有测试全过，事件类型/顺序/错误码/限额/追踪/计费不变。
+- 前端（M2-C，已合并 PR #47）：任务创建、进度/工具步骤、事件 ID + 重连、取消、刷新后通过任务列表恢复；
+  GET SSE 用带鉴权头的 fetch（不能换成不带鉴权头的原生 EventSource）；`AGENT_TASKS_ENABLED` 仍默认 `false`，
+  关闭时前端自动回退 `/v1/chat`。
+- 测试数字：见 §8（本分支 `pytest -q`，含 M2 新增的 `tests/test_app_tasks.py`、`tests/test_app_task_api.py`）。
+- **验收**：断开 3 秒后重连能看到 snapshot 并继续收到后续事件；取消 2 秒内停止发起新调用；跨用户 404；两个同会话任务被拒绝；JWT 过期后任务明确失败且不重试；`/v1/chat` 现有测试全过。— **已满足**。
 
 ### M3 观测、文档与长程评测（3–4 人日）
 
-- Langfuse 每任务一个 trace，session=会话；指标：排队时长、取消延迟、token/费用、工具调用数、失败原因。
-- 长程质量用例：以「正确完成分析」为目标，不硬凑调用次数（`get_positions` 已批量返回数据）；故障用例继续用 FakeModel。
-- 更新 README、design、architecture、security；e2e 脚本支持长任务场景；记录真实模型费用上限。
-- **验收**：MVP 目标全部满足；文档与事件契约有可执行的协议测试。
+- 状态：**本分支完成（2026-11-01）**。
+  - M3-1（观测）：每个后台任务一个 Langfuse trace（`Tracer.task` → observation `agent_task`，session=会话、`user_id` 用原生字段），
+    记录排队时长、取消延迟、token/费用、工具调用数和失败原因；字段清单与已知边界见 [agent/README.md](../../agent/README.md#任务观测m3-1)。
+  - M3-2（本计划的文档与评测）：longrun 质量用例从 1 条扩到 3 条（`portfolio-review-001`、`portfolio-news-review-001`、`position-report-001`）；
+    `eval_adapter` 增加任务模式 `create_tasks()`（`POST /v1/tasks` + `GET …/events` + 可选 `EVAL_TASK_RECONNECT_AFTER` 断线重连），
+    `evals/e2e.sh` 支持 `EVAL_TASK_MODE=1`；README/design/architecture/security 更新；真实 Key 费用记录见 §8。
+- 验收数字：`evals check --db` 31 条用例通过；任务模式 longrun 3/3 通过并验证了断线重连，token/费用见 §8「真实 Key 费用记录与上限」。
+- **验收**：MVP 目标全部满足；文档与事件契约有可执行的协议测试（`tests/test_app_task_api.py` 的 SSE wire 格式断言）。
 
 **MVP 总计约 17–23 人日**（含 P-1 约 0.5–1 人日；M0–M3 分项合计 16–22 人日。单人 3–5 周；两人并行约 2–3 周，M0→M1 有依赖）。
 
@@ -180,22 +210,79 @@ SSE 约定：
 
 ## 7. 配置项
 
-| 变量 | 阶段 | 说明 |
-|---|---|---|
-| `AGENT_TASKS_ENABLED` | MVP | 长任务总开关，默认 `false` 灰度 |
-| `AGENT_MAX_TOOL_CALLS` | MVP | 单任务工具调用上限（默认 8，目标 32） |
-| `AGENT_MODEL_MAX_TOKENS` | MVP | 单次模型响应上限（4096） |
-| `AGENT_TASK_MAX_OUTPUT_TOKENS` / `AGENT_TASK_MAX_TOKENS` / `AGENT_TASK_WALL_CLOCK_S` / `AGENT_TASK_CONCURRENCY` | MVP | 任务预算与并发 |
-| `AGENT_HEARTBEAT_S` / `AGENT_TOOL_RESULT_MAX_CHARS` | MVP | SSE 心跳、工具结果上限 |
-| `AGENT_MONTHLY_BUDGET_CNY` / `MODEL_PRICE_*` / `AGENT_STATE_DIR` | 已有 | 复用现有月度预算；不要另造一套 |
-| `AGENT_DB_URL` + 最小权限角色 | Full | Agent 状态库；MVP 不引入 |
+Agent 服务的环境变量完整列表在 [docs/development.md](../../docs/development.md#agent-服务)，这里只列长程任务相关的
+（默认值取自 [app/config.py](../../agent/app/config.py)）。
+
+| 变量 | 阶段 | 默认 | 说明 |
+|---|---|---|---|
+| `AGENT_TASKS_ENABLED` | MVP（M2 已实现） | `false` | 任务接口总开关，默认关闭灰度；关闭时所有 `/v1/tasks*` 404 `tasks_disabled` |
+| `AGENT_MAX_TOOL_CALLS` | 已有 | `8` | 一轮/单任务工具调用上限（目标逐步到 32） |
+| `AGENT_MODEL_MAX_TOKENS` | 已有 | `4096` | 单次模型响应输出上限 |
+| `AGENT_TASK_MAX_OUTPUT_TOKENS` | MVP | 不设（跟随单次响应） | 一轮/单任务输出合计上限；大于单次响应时启用纯文本自动续写（最多 16 轮） |
+| `AGENT_TASK_MAX_TOKENS` | MVP | 不设（不限） | 一轮/单任务输入 + 输出 token 合计上限；用尽以 SSE `error task_budget_exhausted` 结束 |
+| `AGENT_TASK_WALL_CLOCK_S` | MVP | 不设（不限） | 一轮/单任务墙钟上限（秒）；超时以 SSE `error task_timeout` 结束 |
+| `AGENT_TOOL_RESULT_MAX_CHARS` | MVP | 不设（不压缩） | 单次工具结果交给模型前的字符上限，下限 512；超限按字段做有界投影（不硬截断 JSON） |
+| `AGENT_TASK_CONCURRENCY` | MVP（M2） | `4` | 同时执行的后台任务 worker 数（超出的任务保持 `queued`） |
+| `AGENT_TASK_MAX_PER_USER` | MVP（M2） | `2` | 每用户同时 queued/running 的任务上限 |
+| `AGENT_TASK_RETENTION_S` | MVP（M2） | `3600` | 终态任务在内存里保留多久（秒），过期后在下一次 create/get/list 时清理 |
+| `AGENT_TASK_EVENT_MAX` | MVP（M2） | `5000` | 每个任务最多保留多少条事件；超出丢最老的，seq 不回退 |
+| `AGENT_HEARTBEAT_S` | MVP（M2） | `15` | 任务事件 SSE 空闲心跳间隔（秒），发 `: ping` 注释行 |
+| `AGENT_TASK_SSE_MAX_PER_USER` | MVP（M2） | `5` | 每用户同时打开的任务事件 SSE 连接上限（超出 429 `too_many_streams`） |
+| `AGENT_MONTHLY_BUDGET_CNY` / `MODEL_PRICE_INPUT_CNY` / `MODEL_PRICE_CACHED_INPUT_CNY` / `MODEL_PRICE_OUTPUT_CNY` / `AGENT_STATE_DIR` | 已有 | `100` / `2.16` / `0.216` / `4.32` / `.agent-state` | 复用现有全站月度预算；任务每段模型消耗都计入 |
+| `AGENT_DB_URL` + 最小权限角色 | Full | — | Agent 状态库；MVP 不引入 |
 
 ## 8. 测试与评测
 
-- **质量**：`longrun` 用例（多步分析、长报告、多轮 10+ 轮）；期望值仍由 SQL 从 fixture 算出；LLM judge 没有实现前不能算通过（`judge=None` 目前记为跳过，要改成显式失败/不计入通过率）。
-- **故障**：FakeModel + 真实 PG + 受控进程，覆盖断线、重连、取消、预算耗尽、重启（MVP 只断言 `interrupted`）。
-- **回归**：`/v1/chat` 事件顺序/错误码不变；基线为 `2c37967` 上设 `EVAL_DB_URL` 的 181 passed，不设 DB 时 175 passed / 6 skipped（e2e 未跑）。
-- **CI**：`.github/workflows/ci.yml` 已有 `agent-e2e` job；按 [AGENTS.md](../../AGENTS.md) 的 e2e 步骤（需要后端 jar + `DEEPSEEK_API_KEY`，冒烟一次约 30 轮对话）在本机跑并记录费用；长程 e2e 不要假设 nightly 已存在，需另加调度或手动运行。
+### 质量用例
+
+- `longrun` 现有 3 条（`agent/evals/cases/longrun/`），都以「正确完成分析」为目标，不硬凑调用次数
+  （`get_positions` 已批量返回持仓/最新价/市值/浮盈）：
+  - `portfolio-review-001`：持仓复盘（浮盈合计 200 元 + 平安银行 5 日走势）；
+  - `portfolio-news-review-001`（M3 新增）：持仓 + 走势 + 新闻的多步分析，断言 3 个只读工具、`get_daily_bars limit=5`、浮盈合计、事件一致性；
+  - `position-report-001`（M3 新增）：持仓风险/集中度分析，断言平安银行市值占全部持仓市值的 43.58% ± 0.5 个百分点。
+- 期望值仍由 SQL 从 fixture 算出（`agent/evals/expected/`），不手写；LLM judge 未实现前记为跳过、不计入通过率。
+- `uv run python -m evals check --db`：31 条用例（longrun 3 / tools 20 / redteam 8）、232 条检索标注，通过。
+
+### 故障用例
+
+- FakeModel + 真实 PG（`python -m evals.faults`）覆盖断线、会话级重连、取消、预算耗尽；重启在 MVP 显式跳过（记 `interrupted`）。质量用例与故障用例分开报告。
+
+### 回归与实测数字
+
+- `/v1/chat` 的事件类型/顺序/错误码/限额/追踪/计费不变（M2-A/B 的测试守着）。
+- 本分支 `feature/agent-long-horizon-m3`（2026-11-01，本机）实测：
+  - `uv run ruff check .` 通过；
+  - 设 `EVAL_DB_URL`：`uv run pytest -q` → **384 passed**；
+  - 不设 `EVAL_DB_URL`：`uv run pytest -q` → **369 passed / 15 skipped**；
+  - `evals check --db` → 31 条用例通过（见上）。
+- 真实服务 e2e（真实 Key，模型 `deepseek-flash`）：冒烟 12/12 通过、约 ¥0.082；`/v1/chat` 长任务 longrun 1/1 通过、约 ¥0.006（M1 记录）；
+  M3 任务模式 longrun 3/3 通过并验证断线重连，token/费用见下。
+- **CI**：`.github/workflows/ci.yml` 已有 `agent-e2e` job；Actions 暂停期间按 [AGENTS.md](../../AGENTS.md) 在本机跑 e2e
+  （需要后端 jar + `DEEPSEEK_API_KEY`，冒烟一次约 30 轮对话）。长程 e2e 不做成 nightly，发布前手动跑一次。
+
+### 真实 Key 费用记录与上限
+
+- 单价（`app/config.py` 默认，元/百万 token）：`MODEL_PRICE_INPUT_CNY=2.16`、`MODEL_PRICE_CACHED_INPUT_CNY=0.216`
+  （缓存命中的输入按输入价的 1/10 估）、`MODEL_PRICE_OUTPUT_CNY=4.32`。
+- 估算公式（`app/budget.py` 的 `Prices.cost`，也是 SSE `done.usage` / 任务 trace `costCny` 的口径）：
+
+  ```
+  cost_cny = ((input_tokens - cached_tokens) × 2.16 + cached_tokens × 0.216 + output_tokens × 4.32) / 1_000_000
+  ```
+
+- 实测记录：
+
+  | 场景 | 命令 | token（输入 / 输出 / 缓存命中） | 估算费用 |
+  |---|---|---|---|
+  | e2e 冒烟 12/12（M1） | `evals/e2e.sh --smoke --out /tmp/e2e-smoke.json` | 115925 / 7638 / 103424 | 约 ¥0.082 |
+  | longrun 1/1（`/v1/chat`，M1） | `evals/e2e.sh --suite longrun --require-suite longrun` | 4147 / 808 / 3328 | 约 ¥0.006 |
+  | 任务模式 longrun 3/3（M3） | `EVAL_TASK_MODE=1 EVAL_TASK_RECONNECT_AFTER=5 evals/e2e.sh --suite longrun --require-suite longrun` | 14773 / 2473 / 12288 | 约 ¥0.019 |
+
+- 上限与约束：全站月度预算 `AGENT_MONTHLY_BUDGET_CNY=100`（日限额 = 月预算 ÷ 当月天数），按
+  `AGENT_STATE_DIR/budget.json` 持久化、重启不清零；e2e 进程把预算临时放宽到 `100000` 并写进临时 state 目录，
+  不把验收花费记到真实账单口径里。任务 trace 的 `costCny` 只是估算，最终以 Langfuse 成本报表为准（每周核对）。
+- **评测不要反复跑全量**：一次冒烟约 ¥0.08、任务模式 longrun 约 ¥0.019（3 条）；PR 上只跑冒烟（或按需跑单条 longrun），
+  发布前才用 `--require-suite longrun` 复跑一次；费用接近上限时先问维护者。
 
 ## 9. 风险与回滚
 
@@ -220,9 +307,10 @@ SSE 约定：
 4. **D4 checkpoint**：官方 saver 的表由谁建；是否接受 Flyway 规则例外。
 5. **D5 恢复协议**：故障窗口表、attempt/epoch、幂等收尾、事件回放与保留期，在 Full 前定稿。
 6. **D6 预算**：复用现有 `MonthlyBudget` 并只加任务级预算，还是把用户日额度也持久化（Full）。
-7. **D9**：同会话单活动任务、`Idempotency-Key`、任务列表接口是否进入 MVP。
-8. ADR/迁移编号：ADR 0011（#28）、0012（#33）、0014 已在 main；新 ADR 合并前再按 main 复核；迁移编号在合并前按 main 分配（main 已到 V5）。
-9. 长程 e2e 的真实模型费用预算；P4 写操作是否并行立项。
+7. **D9**：**已完成**（M2-B / PR #46）——同会话单活动任务、`Idempotency-Key`（作用域 `(user_id, endpoint)`）、任务列表/发现接口都已实现并有测试；细节见 §5 与 [agent/README.md](../../agent/README.md#任务接口m2)。
+8. **M2-C 前端任务接入**：**已完成并合并（PR #47）**；`AGENT_TASKS_ENABLED` 仍默认 `false`，是否打开灰度由部署决定，关闭时前端自动回退 `/v1/chat`。
+9. ADR/迁移编号：ADR 0011（#28）、0012（#33）、0014 已在 main；新 ADR 合并前再按 main 复核；迁移编号在合并前按 main 分配（main 已到 V5）。
+10. 长程 e2e 的真实模型费用预算已记录在 §8；还需要维护者确认「PR 上是否允许跑非冒烟 longrun」与 P4 写操作是否并行立项。
 
 ## 11. Codex 审阅意见处置
 

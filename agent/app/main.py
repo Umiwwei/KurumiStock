@@ -55,9 +55,10 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             app.state.limiter = RateLimiter(q.requests_per_minute)
             app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
             app.state.breaker = CircuitBreaker(q.breaker_cooldown_s)
+            # 同一套单价既用于全站月预算，也用于任务 trace 里的 costCny 估算（M3-1）
+            prices = Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny)
             app.state.monthly_budget = monthly_budget or MonthlyBudget(
-                s.monthly_budget_cny, Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny),
-                s.state_dir / "budget.json")
+                s.monthly_budget_cny, prices, s.state_dir / "budget.json")
             app.state.chat = ChatService(
                 # 先查全站额度再调模型；重试和熔断在里层
                 model=BudgetedModel(ResilientModel(chat_model, app.state.breaker), app.state.monthly_budget),
@@ -88,6 +89,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 retention_s=s.task_retention_s,
                 event_max=s.task_event_max,
                 sse_max_per_user=s.task_sse_max_per_user,
+                # M3-1：任务级 trace 复用 /v1/chat 的同一个 tracer（注入的测试 tracer 也保持一致）
+                tracer=app.state.chat.runner.tracer,
+                prices=prices,
             )
             try:
                 yield

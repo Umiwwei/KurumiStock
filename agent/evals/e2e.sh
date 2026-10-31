@@ -7,6 +7,10 @@
 #   - DEEPSEEK_API_KEY 已设置（会真实调用模型、产生费用：冒烟用例约 30 轮对话）
 #
 # 用法（在 agent/ 下）：evals/e2e.sh --smoke --out report.json
+# 任务模式（M2 任务接口）：EVAL_TASK_MODE=1 evals/e2e.sh --suite longrun --require-suite longrun --out report.json
+#   - 给 Agent 进程加 AGENT_TASKS_ENABLED=true，--agent 换成 app.eval_adapter:create_tasks（走 /v1/tasks + 事件流）；
+#   - 可选 EVAL_TASK_RECONNECT_AFTER=<N>：每个任务收到第 N 条带 id 的事件后主动断开，用 Last-Event-ID 重连一次；
+#   - 不设 EVAL_TASK_MODE 时行为与原来完全一致（走 /v1/chat）。
 # 参数原样传给 python -m evals run。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,6 +19,14 @@ cd "$(dirname "$0")/.."
 : "${DEEPSEEK_API_KEY:?需要设置 DEEPSEEK_API_KEY}"
 JAR=$(ls ../target/*.jar 2>/dev/null | grep -v -- "-plain.jar" | head -1 || true)
 [ -n "$JAR" ] || { echo "找不到 target/*.jar，先在仓库根目录运行 mvn -DskipTests package" >&2; exit 1; }
+
+# 任务模式开关：默认关闭，走原来的 /v1/chat 适配器
+AGENT_FACTORY=app.eval_adapter:create
+if [ "${EVAL_TASK_MODE:-0}" = "1" ]; then
+  AGENT_FACTORY=app.eval_adapter:create_tasks
+  export AGENT_TASKS_ENABLED=true
+  echo "任务模式：开（--agent ${AGENT_FACTORY}）"
+fi
 
 KURUMI_PORT=${KURUMI_PORT:-18080}
 AGENT_PORT=${AGENT_PORT:-18000}
@@ -63,4 +75,4 @@ wait_for "Agent 服务" "http://localhost:$AGENT_PORT/healthz" 200
 echo "服务已启动，日志在 $LOG_DIR"
 
 EVAL_AGENT_URL=http://localhost:$AGENT_PORT EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT \
-  uv run python -m evals run --agent app.eval_adapter:create "$@"
+  uv run python -m evals run --agent "$AGENT_FACTORY" "$@"

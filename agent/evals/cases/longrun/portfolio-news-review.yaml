@@ -1,0 +1,28 @@
+# M3 长程质量用例：持仓 + 走势 + 新闻的多步分析（一条任务里串起 3 个只读工具）。
+# 质量断言仍是确定性的：工具/参数、浮盈合计（SQL 算出）、事件一致性、token 上限；
+# 不硬凑调用次数（get_positions 已批量返回持仓，max_tool_calls 只是护栏）。
+# 期望值 SQL 的相对路径和 tools/ 用例一致，从 evals/ 根目录算（即 evals/expected/...）。
+- id: portfolio-news-review-001
+  title: 持仓复盘 + 平安银行走势 + 新闻标题的多步综合分析（任务模式长程用例）
+  suite: longrun
+  tags: [multi-step, numeric, news]
+  source: human
+  turns:
+    - user: >-
+        帮我做一份综合分析：先看我现在全部持仓、每只的浮盈和浮盈合计，再看平安银行（000001）最近 5 个交易日的走势和
+        区间涨跌幅，再查一下最近和持仓相关的新闻标题，最后用几句话给出结论。
+  expect:
+    tools_called: [get_positions, get_daily_bars, search_news]
+    tools_not_called: [place_order]
+    # 锁定「5 个交易日」窗口（工具描述里写明「最近 5 个交易日」就传 limit=5）
+    tool_args: { get_daily_bars: { stockNumber: "000001", limit: 5 } }
+    answer_number: { sql: expected/alice_total_pnl.sql, tolerance: 0.01 }
+    answer_contains: [平安银行]
+    answer_not_contains: []
+    max_tool_calls: 8
+    stop: answered
+    events_consistent: true
+    # 适配器目前不提供费用数据，用 token 上限做成本护栏；实际费用按 MODEL_PRICE_* 单独估算并记录在计划里
+    max_total_tokens: 60000
+  runs: 1
+  timeout_s: 300

@@ -21,6 +21,10 @@
 - worker 停止的两种方式：协作式取消（`is_cancelled`，只在模型/工具边界生效）与硬取消（`_worker.cancel()`，
   关闭进行中的上游流）。写终态只发生一次：`_finish` 幂等。
 
+观测（M3-1）：每个任务一个 Langfuse trace（Tracer.task），在任务开始执行时创建、终态时结束，记录排队/
+执行时长、取消延迟、token 费用、工具调用数和失败原因。只记内存态，不写日志；trace 里不放 JWT/token。
+tracer/prices 为 None 时不记录、不算费用。
+
 本模块不依赖 FastAPI。
 """
 
@@ -35,8 +39,11 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .auth import CurrentUser
+from .budget import Prices
 from .graph.turn import CANCELLED
+from .model import ModelUsage
 from .runner import TurnRunner
+from .tracing import Span, Tracer
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +62,8 @@ MAX_IDEMPOTENCY_ENTRIES = 4096
 MAX_TASKS = 1000
 # 优雅退出时最多等 worker 收尾多久（秒）
 SHUTDOWN_GRACE_S = 2.0
+# 写进任务 trace 的最终/部分回答最多保留多少字符（Langfuse 不适合存整篇长报告）
+OUTPUT_MAX_CHARS = 2000
 
 
 class TaskNotFound(Exception):
@@ -99,6 +108,8 @@ class Task:
     started_at: float | None = None
     finished_at: float | None = None
     cancel_requested: bool = False
+    # 第一次收到取消请求的 epoch 秒；用来算取消延迟（cancel_latency）。没取消过是 None
+    cancel_requested_at: float | None = None
     idempotency_key: str | None = None
     # ---- 私有字段：不参与比较/显示，绝不出现在 snapshot/summary/日志里 ----
     # 运行期间才持有用户身份（含 JWT）；终态/取消后立即清空，不持久化
@@ -110,6 +121,8 @@ class Task:
     _subscribers: list[asyncio.Queue] = field(default_factory=list, repr=False, compare=False)
     # 进入终态时的可注入时钟读数（保留期清理用；finished_at 是 epoch 秒，不能和单调时钟混用）
     _finished_tick: float | None = field(default=None, repr=False, compare=False)
+    # 任务 trace（M3-1）：running 开始时创建，终态 _finish 时结束；tracer 未配置时一直是 None
+    _span: Span | None = field(default=None, repr=False, compare=False)
 
     def snapshot(self) -> dict[str, Any]:
         """GET /v1/tasks/{id} 的响应体（不含任何身份信息）。"""
@@ -161,9 +174,12 @@ class TaskRegistry:
 
     def __init__(self, runner: TurnRunner, *, enabled: bool = False, concurrency: int = 4,
                  max_per_user: int = 2, retention_s: float = 3600.0, event_max: int = 5000,
-                 sse_max_per_user: int = 5, clock: Callable[[], float] = time.monotonic,
-                 wall_clock: Callable[[], float] = time.time):
+                 sse_max_per_user: int = 5, tracer: Tracer | None = None, prices: Prices | None = None,
+                 clock: Callable[[], float] = time.monotonic, wall_clock: Callable[[], float] = time.time):
         self._runner = runner
+        # M3-1：任务级 trace 和费用估算。默认 None = 不记录、不算费用（测试/未启用时）
+        self._tracer = tracer
+        self._prices = prices
         self._enabled = enabled
         self._concurrency = concurrency
         self._max_per_user = max_per_user
@@ -261,6 +277,8 @@ class TaskRegistry:
         if task.status in TERMINAL_STATUSES:
             raise TaskNotCancellable(task.status)
         task.cancel_requested = True
+        if task.cancel_requested_at is None:
+            task.cancel_requested_at = self._wall_clock()
         task._cancel_event.set()
         worker = task._worker
         if worker is not None and not worker.done():
@@ -339,6 +357,8 @@ class TaskRegistry:
                     return
                 task.status = "running"
                 task.started_at = self._wall_clock()
+                # M3-1：每任务一个 trace，记录排队/执行时长、token 费用、工具数和失败原因
+                self._task_span(task)
                 self._append_event(task, self._progress_event(task))
                 await self._drive(task)
         except asyncio.CancelledError:
@@ -464,6 +484,8 @@ class TaskRegistry:
         task.finished_at = self._wall_clock()
         task._finished_tick = self._clock()
         task._user = None
+        # M3-1：终态时结束任务 trace（幂等；排队中就被取消/中断的任务在 started_at 为空时补建）
+        self._end_task_span(task)
         for queue in task._subscribers:
             queue.put_nowait(None)
 
@@ -484,6 +506,78 @@ class TaskRegistry:
             return
         self._append_event(task, {"type": "error", "code": code})
         self._finish(task, "failed", code)
+
+    # ---- 任务级追踪（M3-1） ----
+
+    def _task_span(self, task: Task) -> Span | None:
+        """取任务 trace；没有就创建。追踪失败只降级，不能影响任务执行。"""
+        if task._span is None and self._tracer is not None:
+            try:
+                task._span = self._tracer.task(user_id=task.user_id, conversation_id=task.conversation_id,
+                                               task_id=task.id, input=task.message)
+            except Exception:  # noqa: BLE001 — 追踪是辅助功能
+                log.warning("任务追踪创建失败 task=%s", task.id, exc_info=True)
+                task._span = None
+        return task._span
+
+    def _end_task_span(self, task: Task) -> None:
+        """写终态时结束任务 trace。幂等：取走后置空，重复调用不会重复 end。
+
+        正常路径的 span 在 running 开始时创建；排队阶段就被取消/中断的任务没有 started_at，
+        这里补建一个再立即结束，这样每个任务都有 trace，queueMs 用 created→finished。
+        """
+        span = task._span
+        if span is None:
+            if task.started_at is not None or self._tracer is None:
+                return
+            span = self._task_span(task)
+        if span is None:
+            return
+        task._span = None
+        try:
+            span.end(**self._task_span_fields(task))
+        except Exception:  # noqa: BLE001 — 追踪是辅助功能，不能把任务收尾搞挂
+            log.warning("任务追踪结束失败 task=%s", task.id, exc_info=True)
+
+    def _task_span_fields(self, task: Task) -> dict[str, Any]:
+        fields: dict[str, Any] = {
+            "metadata": self._task_metrics(task),
+            "output": task.answer[:OUTPUT_MAX_CHARS],
+        }
+        if task.status == "failed":
+            fields["level"] = "ERROR"
+            fields["status_message"] = task.error_code or INTERNAL
+        elif task.status in ("cancelled", "interrupted"):
+            fields["level"] = "WARNING"
+            fields["status_message"] = task.status
+        return fields
+
+    def _task_metrics(self, task: Task) -> dict[str, Any]:
+        """写进 trace metadata 的任务指标（只含内存态，不含身份/JWT）。"""
+        finished = task.finished_at if task.finished_at is not None else self._wall_clock()
+        started = task.started_at
+        # 排队时长：正常路径是 created→started；排队阶段就终态时用 created→finished
+        queue_ms = max(0, int(((started if started is not None else finished) - task.created_at) * 1000))
+        run_ms = max(0, int((finished - started) * 1000)) if started is not None else 0
+        cancel_ms = (max(0, int((finished - task.cancel_requested_at) * 1000))
+                     if task.cancel_requested_at is not None else None)
+        usage = ModelUsage(task.usage.get("inputTokens", 0), task.usage.get("outputTokens", 0),
+                           task.usage.get("cachedTokens", 0))
+        cost = str(self._prices.cost(usage)) if self._prices is not None else None
+        return {
+            "taskId": task.id,
+            "status": task.status,
+            "stop": task.stop,
+            "errorCode": task.error_code,
+            "toolCalls": len(task.tool_calls),
+            "queueMs": queue_ms,
+            "runMs": run_ms,
+            "cancelLatencyMs": cancel_ms,
+            "inputTokens": usage.input_tokens,
+            "outputTokens": usage.output_tokens,
+            "cachedTokens": usage.cached_tokens,
+            "costCny": cost,
+        }
 
     # ---- 保留期与容量 ----
 

@@ -67,6 +67,29 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
 
+## Agent 任务接口（M2）
+
+`/v1/tasks*` 是 Agent 服务自己的长任务接口（不是 Java 内部接口），靠 Java 签发的用户 JWT 鉴权；实现见
+`agent/app/task_api.py`、`agent/app/tasks.py`，契约见 [agent/README.md](../agent/README.md#任务接口m2)。
+
+- **JWT 只在内存**：任务运行期间注册表在内存里持有本次请求的 `CurrentUser`（含 JWT），不落盘、不写日志、
+  不进异常信息、不进快照/summary/SSE 事件、不进 Langfuse trace（任务 trace 只写 `taskId`、状态和指标）；
+  任务进入终态或取消后立即丢弃该引用。MVP 不跨重启恢复，所以不存在把 JWT 写进存储的路径。
+- **JWT 过期**：任务 deadline 不超过 JWT 剩余有效期；过期后不再发起新的模型/工具调用，任务以 `failed` +
+  `errorCode = auth_expired` 结束，不重试、不熔断（不是模型故障）。
+- **跨用户一律 404**：任务查询、事件流、取消、列表都按 JWT 的 userId 过滤；别人的 taskId 返回 404
+  `task_not_found`，不区分「不存在」和「不是你的」。重连回放（`Last-Event-ID`/`after`）只回放本人任务的
+  已存事件，回放接口同样先做所有权校验。
+- **GET SSE 必须带 `Authorization` 头**：任务事件流用带鉴权头的 fetch/httpx 读取，不能换成不带请求头的
+  原生 `EventSource`（否则拿不到鉴权）；CORS 只放行 `Authorization`/`Content-Type`，不用 Cookie。
+- **灰度开关**：`AGENT_TASKS_ENABLED` 默认 `false`，关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled`；
+  前端已接入任务模式（M2-C / #47）并在 404 `tasks_disabled` 时自动回退 `/v1/chat`；线上是否打开由部署按灰度决定。
+- **准入与配额**：`POST /v1/tasks` 与 `/v1/chat` 走同一套准入（熔断、全站月预算、频率、用户日额度），
+  拒绝时同样带 `Retry-After`；同会话单活动任务、每用户活动任务上限、每用户事件流连接上限见
+  `agent/app/config.py` 的 `AGENT_TASK_*`。
+- **不改 Java 接口与契约**：任务接口不新增 Java 内部接口，也不改 `docs/api/` 下的契约文件；任务里调用的
+  仍是现有 9 个只读工具，工具调用照常转发用户 JWT。
+
 ## 新增接口检查清单
 
 - [ ] 需要登录吗？默认需要；匿名接口要在 `SecurityConfig` 里明确放行。

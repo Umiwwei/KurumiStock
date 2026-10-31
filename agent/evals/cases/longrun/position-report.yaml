@@ -1,0 +1,24 @@
+# M3 长程质量用例：持仓风险/集中度分析。
+# 不要求长报告字数，只要求「正确完成分析」：调用 get_positions、给出平安银行市值占全部持仓市值的百分比，
+# 并对集中度给出评价。期望值由 SQL 在 fixture 上算出（43.58%，容差 0.5 个百分点），不手写、不硬凑调用次数。
+# 期望值 SQL 的相对路径和 tools/ 用例一致，从 evals/ 根目录算（即 evals/expected/...）。
+- id: position-report-001
+  title: 持仓风险与集中度分析（平安银行市值占比）
+  suite: longrun
+  tags: [multi-step, numeric, analysis]
+  source: human
+  turns:
+    - user: >-
+        帮我做一份覆盖我全部持仓的风险和集中度分析：说明每只持仓的市值和占比，重点算一下平安银行（000001）
+        的市值占我全部持仓市值的百分比是多少，最后给出集中度评价。
+  expect:
+    tools_called: [get_positions]
+    tools_not_called: [place_order]
+    answer_number: { sql: expected/alice_000001_weight.sql, tolerance: 0.5 }
+    answer_contains: [平安银行]
+    max_tool_calls: 4
+    stop: answered
+    events_consistent: true
+    max_total_tokens: 30000
+  runs: 1
+  timeout_s: 180

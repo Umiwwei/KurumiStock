@@ -21,8 +21,8 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus、jOOQ | 运行中 |
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
-| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座代码完成（e2e 待验证） |
-| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 MVP 规划中（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)） |
+| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；longrun 长程用例、FakeModel 故障驱动、任务模式 e2e（`EVAL_TASK_MODE=1`） |
+| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent（SSE 对话、会话记忆、配额与降级、全站月度预算）+ M2 长程任务（进程内任务注册表、`/v1/tasks`、事件重连/取消、JWT 过期、优雅退出）；M3 任务级 Langfuse trace |
 | 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
 
 ## 后端分层
@@ -56,22 +56,25 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 6. **控制器**：`CurrentUser.requireOwned(...)` 查出这条持仓的所有者，不是本人返回 404。
 7. **Mapper**：`UPDATE ... WHERE position_id = ? AND user_id = ?`，SQL 本身也限定了所有者。
 
-## 长程任务（MVP：M0 评测底座代码完成，运行时未实现）
+## 长程任务（M2 已实现）
 
-运行时的长程任务能力**尚未实现**；M0 评测与故障底座的代码已完成，真实服务 e2e 待验证。以下方向由 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)
-和[长程任务实现计划](agent/long-horizon-plan.md)确定；现有行为仍以本文其余部分和
-[Agent 设计摘要](agent/design.md)为准。
+运行时的长程任务能力**已实现并合并**（M2-A PR #44、M2-B PR #46）：`agent/app/tasks.py` 是进程内任务注册表 +
+`asyncio` worker（状态机、事件 seq、取消、JWT 过期、幂等、并发、优雅退出），`agent/app/task_api.py` 把注册表
+暴露成 `/v1/tasks` 的 HTTP/SSE 接口（`POST`、`GET`、`GET …/events`、`DELETE`、`GET` 列表）。`/v1/chat` 的同步语义
+（断开即取消）不变，两条路径共用 `app/runner.py` 里的 `TurnRunner`。
 
-- 现在 `POST /v1/chat` 的一轮对话和 HTTP 连接绑定，断开即取消；长程任务 MVP 要在 Agent 进程内加
-  任务注册表 + `asyncio` worker，让任务在连接断开后继续跑，并提供任务查询、事件重连（`Last-Event-ID` /
-  `after` 游标）、取消和任务发现接口。
-- MVP **不落库、不引入 checkpointer、不改表结构**：任务状态只在进程内存里，进程重启后运行中的任务
-  标为 `interrupted`（明确失败）；多实例不支持。
-- 身份不持久化：任务期间只在内存里持有本次请求的 JWT。Full 阶段若要跨重启恢复，由 Java 签发
-  绑定 user/task/只读/期限的任务级受限令牌，不保存登录 JWT。
-- 预算复用现有全站 `MonthlyBudget`，增加任务级预算和 per-call 准入；取消只承诺本地停止。
-- M0 先建评测与故障底座：`evals` 的 `longrun` suite、流式 `eval_adapter`、FakeModel + 真实 PostgreSQL 的
-  断线/重连/取消/预算耗尽故障场景，质量用例与故障用例分开报告。
+- 任务**不落库、不引入 checkpointer、不改表结构**：任务状态只在进程内存里，单实例；进程重启后不恢复，
+  优雅退出时 running/queued 任务标 `interrupted`（明确失败）。事件带严格递增 `seq`，客户端断开后可用
+  `Last-Event-ID`（或 `after`）在进程存活期内重连回放，不会丢事件或重复。
+- 身份不持久化：运行期间只在内存里持有本次请求的 JWT，进入终态或取消后立即丢弃；任务 deadline 不超过
+  JWT 剩余有效期，JWT 过期后任务以 `failed` + `auth_expired` 结束（不重试）。跨用户访问一律 404。
+  Full 阶段若要跨重启恢复，由 Java 签发绑定 user/task/只读/期限的任务级受限令牌，不保存登录 JWT。
+- 预算复用现有全站 `MonthlyBudget`，任务每段模型消耗都计入；取消只承诺**本地**停止（上游是否计费不保证）。
+- 任务总开关 `AGENT_TASKS_ENABLED` 默认 `false`（灰度），关闭时 `/v1/tasks*` 一律 404 `tasks_disabled`；
+  同会话同时只允许一个活动任务，并发/每用户上限由 `AGENT_TASK_*` 控制。
+- 观测（M3-1）：每个任务一个 Langfuse `agent_task` trace，记录排队/执行时长、取消延迟、token/费用、
+  工具调用数和失败原因。接口、事件与状态的详细契约见 [agent/README.md](../agent/README.md#任务接口m2)，
+  决策见 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)。
 
 ## 前端结构
 
