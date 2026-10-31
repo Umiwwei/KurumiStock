@@ -119,7 +119,7 @@ evals/
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
   retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR，
-                    queries.yaml 是标注集，见下文「检索评测标注集」
+                    queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查
   db.py             每次运行从模板库复制一个独立的库
@@ -199,6 +199,15 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 
 指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR = 第一个应命中块排名倒数的平均。
 两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
+
+向量模型选型（[ADR 0013](../docs/adr/0013-embedding-model-selection.md)）：`evals/retrieval/compare.py` 离线比较各模型在标注集上的
+Recall@k、MRR、多跳全命中率、拒答拦截率和 CPU 速度，不接数据库。torch 等依赖不进 pyproject，运行时临时装：
+
+```bash
+uv run python -m evals.retrieval.compare --models bm25          # 词法基线，不需要下载模型
+uv run --with 'sentence-transformers>=3.4' --with 'transformers>=4.51' \
+    python -m evals.retrieval.compare --models bm25,qwen3-0.6b,bge-m3,bge-small-zh --out report.json
+```
 
 ## 对真实服务跑评测（端到端）
 

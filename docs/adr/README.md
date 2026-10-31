@@ -14,5 +14,6 @@
 | [0008](0008-market-data-replay-and-tick-store.md) | 行情走可替换数据源，先做逐笔回放，写入按天分区的 tick 表 | 已接受 |
 | [0009](0009-server-side-pricing-from-latest-quote.md) | 成交价由服务端从 latest_quote 取，演示行情只在 dev 回退到旧表 | 已接受 |
 | [0010](0010-incremental-bars-in-tick-write.md) | K 线在写入逐笔的同一事务里增量聚合 | 已接受 |
+| [0013](0013-embedding-model-selection.md) | RAG 向量模型在 CPU 上用自建标注集比较 Qwen3-Embedding-0.6B 和两个挑战者后定型 | 提议中 |
 
 新增时复制 [template.md](template.md)，编号顺延。
