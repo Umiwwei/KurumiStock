@@ -1,5 +1,8 @@
 package com.xinwei.kurumistock.security;
 
+import com.xinwei.kurumistock.controller.UserController;
+import com.xinwei.kurumistock.controller.UserManagementController;
+import com.xinwei.kurumistock.controller.UserRoleController;
 import com.xinwei.kurumistock.support.IntegrationTest;
 import com.xinwei.kurumistock.support.TestData;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,7 +13,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -32,6 +38,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -53,6 +60,9 @@ class AccessControlIT extends IntegrationTest {
     @Autowired TestData data;
     @Autowired JdbcTemplate jdbc;
     @Autowired RequestMappingHandlerMapping handlerMapping;
+    @Autowired UserRoleController userRoleController;
+    @Autowired UserManagementController userManagementController;
+    @Autowired UserController userController;
     @Autowired RestTemplate restTemplate;
 
     MockMvc mvc;
@@ -326,6 +336,28 @@ class AccessControlIT extends IntegrationTest {
                 .isOne();
         mvc.perform(as(adminToken, get("/api/v1/user-role/all"))).andExpect(status().isOk());
         mvc.perform(as(adminToken, get("/api/v1/user-management/export"))).andExpect(status().isOk());
+    }
+
+    @Test
+    void methodSecurityRejectsUsersEvenWithoutPathRules() {
+        // HTTP 请求会先被路径规则拦下，证明不了方法上的注解生效。这里绕过过滤器链直接调用控制器，
+        // 只剩方法级安全：普通用户被拒绝、数据不变，管理员可以
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(String.valueOf(alice), null, "ROLE_USER"));
+        try {
+            assertThatThrownBy(() -> userRoleController.updateUserRole(alice, 1)).isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> userManagementController.deleteUser(bob)).isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> userController.getAllUsers()).isInstanceOf(AccessDeniedException.class);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM user_role_mapping WHERE user_id = ? AND role_id <> 0",
+                    Integer.class, alice)).isZero();
+            assertThat(count("users", "user_id", bob)).isOne();
+
+            SecurityContextHolder.getContext().setAuthentication(
+                    new TestingAuthenticationToken("admin", null, "ROLE_USER", "ROLE_ADMIN"));
+            assertThat(userRoleController.getAllUserRoles().getStatusCode().is2xxSuccessful()).isTrue();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test
