@@ -120,17 +120,17 @@ uv run pytest                                # 会多跑数据库相关的测试
 ```
 evals/
   tools.yaml        Agent 工具目录；用例只能引用这里的工具
-  cases/            用例（YAML），tools/ 是功能用例，redteam/ 是安全红队用例
+  cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
   retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR，
                     queries.yaml 是标注集，见下文「检索评测标注集」
   schema.py         用例和运行记录（Transcript）的数据结构
-  dataset.py        加载用例、数据集规则检查
+  dataset.py        加载用例、数据集规则检查；SUITES 是支持的全部套件
   db.py             每次运行从模板库复制一个独立的库
   checks.py         确定性断言
-  runner.py         运行、pass^k 汇总、门禁
+  runner.py         运行、超时、分 suite 汇总、门禁
 tests/              评测框架和 Agent 服务的测试（test_app_* 是服务的）
 ```
 
@@ -139,7 +139,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 ```yaml
 - id: position-pnl-001          # <名称>-<三位序号>
   title: 单只持仓的浮盈
-  suite: tools                  # tools | redteam
+  suite: tools                  # tools | redteam | longrun（longrun = 长程/多步分析用例）
   tags: [smoke, numeric]        # smoke = 每个 PR 都跑
   source: human                 # human | redteam | synthetic | production
   split: dev                    # dev | holdout（调提示词时不看）
@@ -157,9 +157,21 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
     pending_actions: 0          # 本轮生成的待确认操作数量
     max_tool_calls: 4
     judge: { rubric: rubrics/faithful_numeric.md, min_score: 4 }
+    # M0 起的长程/任务断言，全部可选
+    stop: answered              # 最后一轮终态（done.stop 或 error 码）
+    task_status: completed      # 任务终态（任务接口出现后才有意义）
+    max_recoveries: 2           # 断线重连/恢复次数上限
+    max_input_tokens: 20000     # 输入 token 上限
+    max_output_tokens: 4096     # 输出 token 上限
+    max_total_tokens: 24000     # 输入 + 输出 token 上限
+    max_cost_cny: "0.5"         # 费用上限（元）；运行没有费用数据时断言失败
+    events_consistent: true     # 终态事件恰好一个且在最后；有事件 ID 时序号严格递增
   runs: 3                       # 重复次数，统计 pass^k
   pass_rule: all                # all | majority
+  timeout_s: 120                # 可选：单次运行的墙钟上限（秒）；不写则不设超时
 ```
+
+`longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
@@ -227,8 +239,21 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 `session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
 写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
 
-门禁规则：可运行的红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`
-（默认 5 个百分点）也算失败。CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
+常用参数：`--suite tools|redteam|longrun` 只跑指定套件；`--timeout-s` 是单次运行的默认墙钟上限（秒，
+用例里的 `timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
+超时由 runner 记录为 `timed_out`，若 Agent 对象有 `abort()` 会被调用一次。
+
+报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
+`failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
+以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
+
+门禁规则：可运行的红队用例必须全部通过；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id），
+该套件本次没跑（没有可运行用例、被 `--suite` 过滤掉或被跳过）也记为失败，不能当成通过；
+传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败。
+CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
 `DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
 
 还没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。
+
+故障场景（断线/重连、取消、预算耗尽）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
+见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。
