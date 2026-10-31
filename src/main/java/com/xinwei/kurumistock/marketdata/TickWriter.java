@@ -44,6 +44,10 @@ public class TickWriter {
     /**
      * 写入 market_tick，并把<b>真正新写入</b>的成交（RETURNING 只返回没冲突的行）累加进 1 分钟线和日线。
      * 重复的成交被 ON CONFLICT 挡掉，不会进入聚合，所以 K 线和 market_tick 始终一致。返回新写入的笔数。
+     * <p>
+     * 前提是只有一个写入者（现在只有 {@link MarketDataReplayRunner}）：两个 CTE 的执行顺序 PostgreSQL 不保证，
+     * 多个写入者同时写同一只股票时可能互相等待对方的行锁而死锁。每张表内部按 (symbol, 时间桶) 排序加锁；
+     * 以后接入第二个数据源时，要么共用一个写入线程，要么把两张表拆成固定顺序的两条语句。
      */
     private static final String INSERT_TICKS_AND_BARS = """
             WITH ins AS (
@@ -116,6 +120,7 @@ public class TickWriter {
                            max(ts), (array_agg(seq ORDER BY ts DESC, seq DESC))[1]
                     FROM ins
                     GROUP BY symbol, %3$s
+                    ORDER BY symbol, %3$s
                     ON CONFLICT (symbol, %2$s) DO UPDATE SET
                         open = CASE WHEN (EXCLUDED.open_ts, EXCLUDED.open_seq) < (b.open_ts, b.open_seq)
                                     THEN EXCLUDED.open ELSE b.open END,
