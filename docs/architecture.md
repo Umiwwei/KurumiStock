@@ -21,8 +21,8 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus、jOOQ | 运行中 |
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 9 个只读接口 |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
-| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检） |
-| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入 |
+| Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座进行中 |
+| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 MVP 规划中（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)） |
 | 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
 
 ## 后端分层
@@ -55,6 +55,23 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 5. **方法安全**：处理方法上的 `@PreAuthorize("hasRole('ADMIN')")`。
 6. **控制器**：`CurrentUser.requireOwned(...)` 查出这条持仓的所有者，不是本人返回 404。
 7. **Mapper**：`UPDATE ... WHERE position_id = ? AND user_id = ?`，SQL 本身也限定了所有者。
+
+## 长程任务（MVP，规划中）
+
+以下**尚未实现**，是 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md) 和
+[长程任务实现计划](agent/long-horizon-plan.md)确定的方向；现有行为仍以本文其余部分和
+[Agent 设计摘要](agent/design.md)为准。
+
+- 现在 `POST /v1/chat` 的一轮对话和 HTTP 连接绑定，断开即取消；长程任务 MVP 要在 Agent 进程内加
+  任务注册表 + `asyncio` worker，让任务在连接断开后继续跑，并提供任务查询、事件重连（`Last-Event-ID` /
+  `after` 游标）、取消和任务发现接口。
+- MVP **不落库、不引入 checkpointer、不改表结构**：任务状态只在进程内存里，进程重启后运行中的任务
+  标为 `interrupted`（明确失败）；多实例不支持。
+- 身份不持久化：任务期间只在内存里持有本次请求的 JWT。Full 阶段若要跨重启恢复，由 Java 签发
+  绑定 user/task/只读/期限的任务级受限令牌，不保存登录 JWT。
+- 预算复用现有全站 `MonthlyBudget`，增加任务级预算和 per-call 准入；取消只承诺本地停止。
+- M0 先建评测与故障底座：`evals` 的 `longrun` suite、流式 `eval_adapter`、FakeModel + 真实 PostgreSQL 的
+  断线/重连/取消/预算耗尽故障场景，质量用例与故障用例分开报告。
 
 ## 前端结构
 
