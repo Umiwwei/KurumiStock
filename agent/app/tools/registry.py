@@ -37,9 +37,10 @@ def _clean(schema: Any) -> Any:
     """去掉 pydantic 生成的 title，把「可选参数」的 anyOf[X, null] 收成 X，Schema 更短、模型更好懂。"""
     if isinstance(schema, dict):
         options = schema.get("anyOf")
-        if options and len(options) == 2 and {"type": "null"} in options:
+        non_null = [o for o in options or [] if o != {"type": "null"}]
+        if options and len(options) == 2 and len(non_null) == 1:
             rest = {k: v for k, v in schema.items() if k != "anyOf"}
-            schema = {**next(o for o in options if o != {"type": "null"}), **rest}
+            schema = {**non_null[0], **rest}
             if schema.get("default", ...) is None:
                 del schema["default"]
         return {k: _clean(v) for k, v in schema.items() if k != "title"}

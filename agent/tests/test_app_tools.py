@@ -77,3 +77,10 @@ async def test_java_error_code_is_passed_to_the_model(executor):
                    "detail": "内部细节"})
     result = await executor.execute("get_realtime_quote", {"stockNumber": "999999"}, USER)
     assert json.loads(result.content) == {"error": "stock_not_found"}
+
+
+def test_clean_leaves_unusual_any_of_alone():
+    from app.tools.registry import _clean
+
+    odd = {"anyOf": [{"type": "null"}, {"type": "null"}]}
+    assert _clean(odd) == odd
