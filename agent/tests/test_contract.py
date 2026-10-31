@@ -29,3 +29,27 @@ def test_every_read_tool_has_an_operation_with_the_same_name_and_path(ds, operat
 
 def test_contract_has_no_operation_outside_the_tool_catalog(ds, operations):
     assert sorted(operations.keys() - ds.tools.keys()) == []
+
+
+def _allows_null(prop: dict) -> bool:
+    types = prop.get("type")
+    if types == "null" or (isinstance(types, list) and "null" in types):
+        return "$ref" not in prop  # $ref 加 type: null 没有值能满足，必须写成 oneOf
+    return any(_allows_null(option) for option in prop.get("oneOf", []))
+
+
+@pytest.mark.parametrize(
+    ("schema", "field"),
+    [
+        ("Position", "lastPrice"),
+        ("Position", "unrealizedPnl"),
+        ("Quote", "prevClose"),
+        ("Quote", "changePct"),
+        ("WatchlistItem", "lastPrice"),
+        ("DailyBars", "summary"),
+    ],
+)
+def test_fields_that_are_null_without_quotes_allow_null(schema, field):
+    """没有行情、没有日 K 时接口返回 null，契约必须允许，否则按契约生成的客户端会解析失败。"""
+    spec = yaml.safe_load(CONTRACT.read_text())
+    assert _allows_null(spec["components"]["schemas"][schema]["properties"][field]), f"{schema}.{field}"
