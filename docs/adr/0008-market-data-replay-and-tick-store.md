@@ -65,7 +65,7 @@
   - ~~Databento 和 Binance 的格式转换脚本~~（已完成，见 `tools/marketdata/convert.py`）
   - 实时源适配器
   - ~~撮合和市价单改为读 `latest_quote`，由服务端取价~~（已由 ADR 0009 完成）
-  - 行情页和 Agent 取价改为读新表
+  - ~~行情页和 Agent 取价改为读新表~~（见 ADR 0011）
   - ~~从 tick 聚合出 1 分钟线和日线~~（见 ADR 0010）
   - 用 SSE 向前端推送行情
-  - 处理旧表和 `POST /wxstock`
+  - 处理旧表和 `POST /wxstock`（`POST /wxstock` 已删除，见 ADR 0011；旧表待删）

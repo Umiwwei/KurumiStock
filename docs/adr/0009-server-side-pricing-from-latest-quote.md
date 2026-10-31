@@ -1,6 +1,6 @@
 # 0009. 成交价由服务端从 latest_quote 取，演示行情只在 dev 回退到旧表
 
-- 状态：已接受
+- 状态：已接受；dev 回退到旧表的部分已被 [ADR 0011](0011-market-readers-on-new-tables.md) 取代
 - 日期：2026-10-30
 
 ## 背景

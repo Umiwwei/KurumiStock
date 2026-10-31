@@ -3071,20 +3071,6 @@ paths:
           description: OK
       tags:
       - rss-controller
-  /stock_data:
-    get:
-      operationId: getStockData
-      responses:
-        "200":
-          content:
-            '*/*':
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/StockDataHistory"
-          description: OK
-      tags:
-      - stock-data-base-controller
   /stock_data/history/detail_query:
     delete:
       operationId: getStockHistoryDetailQuery_3
@@ -4609,24 +4595,6 @@ paths:
           description: OK
       tags:
       - wx-news-controller
-  /wxstock:
-    post:
-      operationId: addWxStock
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/WxStock"
-        required: true
-      responses:
-        "200":
-          content:
-            '*/*':
-              schema:
-                type: string
-          description: OK
-      tags:
-      - wx-stock-controller
   /wxstock/all:
     get:
       operationId: getAllWxStocks
@@ -4968,23 +4936,6 @@ paths:
       tags:
       - wx-user-position-controller
   /wxstock/{stockNumber}:
-    delete:
-      operationId: deleteWxStockByNumber
-      parameters:
-      - in: path
-        name: stockNumber
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            '*/*':
-              schema:
-                type: string
-          description: OK
-      tags:
-      - wx-stock-controller
     get:
       operationId: getWxStockByNumber
       parameters:
