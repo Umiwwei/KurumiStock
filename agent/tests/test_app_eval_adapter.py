@@ -70,3 +70,15 @@ def test_token_is_signed_for_the_fixture_user(eval_db, ds):
         claims = jwt.decode(agent()._token(url, "eval_bob"), TEST_JWT_SECRET, algorithms=["HS256"],
                             issuer="kurumistock")
     assert claims["sub"] == "1002" and claims["roles"] == ["USER"]
+
+
+def test_wait_for_backend_requires_200_and_reports_bad_tokens(monkeypatch):
+    import app.eval_adapter as adapter
+
+    monkeypatch.setattr(adapter.time, "sleep", lambda s: None)
+    codes = iter([500, 200])
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(next(codes)))) as http:
+        agent()._wait_for_backend(http, "tok")
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401))) as http, \
+            pytest.raises(TurnFailed, match="令牌"):
+        agent()._wait_for_backend(http, "tok")

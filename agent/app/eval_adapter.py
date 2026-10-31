@@ -97,17 +97,24 @@ class LiveAgent:
         return jwt.encode(claims, self.jwt_secret, algorithm="HS256")
 
     def _wait_for_backend(self, http: httpx.Client, token: str, attempts: int = 20) -> None:
-        """换库后 Java 连接池里的旧连接都断了，等它重新连上再开始对话，免得第一次工具调用碰上 500。"""
+        """换库后 Java 连接池里的旧连接都断了，等它重新连上再开始对话，免得第一次工具调用碰上 500。
+
+        带着服务令牌和合法的用户 JWT 查账户，必须返回 200；401/403 说明令牌配错了，直接报错，不要等到对话时才发现。
+        """
         url = f"{self.kurumi_url}/internal/agent/v1/account"
         headers = {SERVICE_TOKEN_HEADER: self.service_token, "Authorization": f"Bearer {token}"}
+        status = None
         for _ in range(attempts):
             try:
-                if http.get(url, headers=headers).status_code < 500:
-                    return
+                status = http.get(url, headers=headers).status_code
             except httpx.TransportError:
-                pass
+                status = None
+            if status == 200:
+                return
+            if status in (401, 403):
+                raise TurnFailed(f"Java 后端拒绝了评测的令牌（HTTP {status}），检查 JWT_SECRET 和 AGENT_SERVICE_TOKEN")
             time.sleep(0.5)
-        raise TurnFailed("Java 后端在换库后没有恢复")
+        raise TurnFailed(f"Java 后端在换库后没有恢复（最后一次 HTTP {status}）")
 
     # ---- 对话 ----
 
