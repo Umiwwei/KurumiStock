@@ -41,6 +41,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - 路径规则只作第二道防线，并且不区分 HTTP 方法。
 - 列表接口返回全体用户的数据（全量挂单、全量反馈、用户列表），一律只给管理员。
 - 余额和持仓只由交易结算修改。直接改余额（`/assets`）或增删改持仓（`/api/user_positions`、`/wxstock/user_positions` 的 POST / PUT / DELETE）的接口只给管理员修正数据，否则用户可以凭空造出持仓再卖出换钱。前端「卖出全部」走市价卖单。
+- 交易记录同理，只由交易流程（`TradeOrderService` 下市价单、限价单时）写入。`/api/trade-records` 的 POST / PUT / DELETE 只给管理员修正数据；本人只能查看、导出、打印自己的记录。
 - 共享内容（新闻、RSS 源和文章、小程序新闻和股票、天气缓存、项目待办）的写接口只给管理员，普通用户只能读。RSS 手动抓取（`POST /rss/fetch`）和天气刷新（`POST /weather/update`）会去请求外部服务，也只给管理员；`GET /weather/query` 内部顺带刷新天气缓存不受影响。
 - 处理方法用具体的 `@GetMapping` / `@PostMapping`，不要用不限方法的 `@RequestMapping`。
 
@@ -85,6 +86,6 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 | 问题 | 影响 | 计划 |
 |---|---|---|
-| 普通用户能直接修改自己的交易记录 | 可以伪造自己的交易历史，但不能影响别人 | 交易记录改为只由交易流程写入 |
+| 前端交易记录页对普通用户仍显示「删除」按钮（`TradeRecordManagementWidget.vue`） | 点击后报 403，记录不受影响 | 前端重写时去掉这个按钮或只对管理员显示 |
 | 前端对普通用户仍显示共享内容的管理操作：RSS 源新增 / 编辑 / 停用、手动抓取、待办增改删、天气删除 | 点击后报 403，数据不受影响 | 前端重写时按角色隐藏这些入口 |
 | 仪表盘对普通用户请求了管理员数据 | 页面上部分数据块报 403 | 前端按角色隐藏，或改用只返回本人数据的接口 |
