@@ -33,7 +33,9 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             app.state.tools = ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value()))
             yield
 
-    app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan)
+    # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md
+    app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
 
     @app.exception_handler(HTTPException)

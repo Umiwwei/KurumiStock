@@ -8,6 +8,11 @@ def test_healthz(settings):
         assert client.get("/healthz").json() == {"status": "ok"}
 
 
+def test_api_docs_are_not_exposed(settings):
+    client = TestClient(create_app(settings))
+    assert [client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")] == [404] * 3
+
+
 def test_unauthenticated_body_is_a_top_level_code(settings):
     from typing import Annotated
 
