@@ -156,11 +156,29 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
 合成用例超过一半、冒烟用例超过 40 条、保留集比例不在 10%–30%（用例满 20 条后才检查）。
 
-## 接入 Agent（P1）
+## 对真实服务跑评测（端到端）
 
-`python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到一个 Agent 对象，对每个用例的每次运行调用
+`app/eval_adapter.py` 把评测框架接到真实运行的 Agent 服务和 Java 后端；`evals/e2e.sh` 负责起停两个服务：
+
+```bash
+mvn -DskipTests package                      # 在仓库根目录，得到 target/*.jar
+cd agent
+export EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres
+export DEEPSEEK_API_KEY=...                  # 会真实调用模型、产生费用
+evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m evals run
+```
+
+每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live`）换成这次运行独占的库，
+按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
+Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
+
+`python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到 Agent 对象，对每个用例的每次运行调用
 `agent.run(case, session) -> Transcript`。`session.db_url` 是这次运行独占的数据库（已装好 fixture），
-`session.username` 是对话用户。门禁规则：红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，
-通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败。
+`session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
+写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
 
-P0 没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。
+门禁规则：可运行的红队用例必须全部通过；传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`
+（默认 5 个百分点）也算失败。CI 的「Agent 端到端冒烟评测」job 每个 PR 跑冒烟用例，需要仓库配置 Actions secret
+`DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
+
+还没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。

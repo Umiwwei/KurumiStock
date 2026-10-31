@@ -100,6 +100,7 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 | 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 PostgreSQL 服务容器给 jOOQ 代码生成用 |
 | 前端 | 构建 + 质量基线 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
+| Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `DEEPSEEK_API_KEY`，没配时跳过 |
 
 ## 链路追踪（Langfuse）
 
