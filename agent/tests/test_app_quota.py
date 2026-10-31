@@ -23,6 +23,7 @@ def test_rate_limiter_sliding_window():
     assert limiter.acquire(2) is None
     clock.now = 60
     assert limiter.acquire(1) is None
+    assert set(limiter._hits) == {1}  # 用户 2 的记录已过期，被清掉
 
 
 def test_daily_budget_resets_at_beijing_midnight():

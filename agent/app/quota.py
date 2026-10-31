@@ -54,9 +54,15 @@ class RateLimiter:
         self._window = window_s
         self._clock = clock
         self._hits: dict[int, deque[float]] = {}
+        self._last_sweep = clock()
 
     def acquire(self, user_id: int) -> Rejection | None:
         now = self._clock()
+        # 每个窗口清理一次已经过期的用户，免得条目随用户数一直增长
+        if now - self._last_sweep >= self._window:
+            self._last_sweep = now
+            for uid in [u for u, h in self._hits.items() if not h or now - h[-1] >= self._window]:
+                del self._hits[uid]
         hits = self._hits.setdefault(user_id, deque())
         while hits and now - hits[0] >= self._window:
             hits.popleft()
