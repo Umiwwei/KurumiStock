@@ -13,6 +13,8 @@ import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -46,12 +48,12 @@ public class TickWriter {
             SELECT symbol, ts, seq, price, size, side, ? FROM market_tick_stage
             ON CONFLICT DO NOTHING""";
     // 从 market_tick 取，不直接用暂存表：同一 (symbol, ts, seq) 在一批里出现多次且价格不同时，
-    // market_tick 只留下其中一行，latest_quote 必须和它一致。ts 范围条件让查询只扫这一批涉及的日分区
+    // market_tick 只留下其中一行，latest_quote 必须和它一致。本批的 ts 范围用参数传入，让查询只扫涉及的日分区
     private static final String UPSERT_LATEST = """
             INSERT INTO latest_quote (symbol, ts, seq, price, size, source)
             SELECT DISTINCT ON (t.symbol) t.symbol, t.ts, t.seq, t.price, t.size, t.source
             FROM market_tick t JOIN market_tick_stage s ON (t.symbol, t.ts, t.seq) = (s.symbol, s.ts, s.seq)
-            WHERE t.ts BETWEEN (SELECT min(ts) FROM market_tick_stage) AND (SELECT max(ts) FROM market_tick_stage)
+            WHERE t.ts >= ? AND t.ts <= ?
             ORDER BY t.symbol, t.ts DESC, t.seq DESC
             ON CONFLICT (symbol) DO UPDATE
                 SET ts = EXCLUDED.ts, seq = EXCLUDED.seq, price = EXCLUDED.price, size = EXCLUDED.size,
@@ -79,7 +81,9 @@ public class TickWriter {
             jdbc.execute("TRUNCATE market_tick_stage");
             copy(ticks);
             int inserted = jdbc.update(INSERT_TICKS, source);
-            jdbc.update(UPSERT_LATEST);
+            Instant from = ticks.stream().map(Tick::ts).min(Instant::compareTo).orElseThrow();
+            Instant to = ticks.stream().map(Tick::ts).max(Instant::compareTo).orElseThrow();
+            jdbc.update(UPSERT_LATEST, Timestamp.from(from), Timestamp.from(to));
             return new Result(ticks.size(), inserted);
         });
     }
