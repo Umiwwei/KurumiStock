@@ -7,8 +7,14 @@
 
 用法：
 
+    # 生产 / CI：连接串只走环境变量
     RAG_DB_URL=postgresql://kurumi:kurumi@localhost:5433/kurumi python -m app.rag.migrate
+
+    # 本地调试：命令行参数只在这个场景用
     python -m app.rag.migrate --db-url postgresql://... [--dir agent/db/rag]
+
+安全：--db-url 的密码会进 shell history、进程列表（ps）和 CI 日志，不能用于生产或 CI；
+生产与 CI 必须用 RAG_DB_URL 环境变量（SecretStr 保存，打印配置时显示为 **********）。
 """
 
 from __future__ import annotations
@@ -124,7 +130,13 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m app.rag.migrate",
         description="应用 agent/db/rag 下的 SQL 迁移（幂等，可重复执行）",
     )
-    parser.add_argument("--db-url", help="向量库连接串，默认取环境变量 RAG_DB_URL")
+    parser.add_argument(
+        "--db-url",
+        help=(
+            "向量库连接串，默认取环境变量 RAG_DB_URL。仅供本地调试：密码会进 shell history、"
+            "进程列表和 CI 日志，生产与 CI 必须用 RAG_DB_URL 环境变量"
+        ),
+    )
     parser.add_argument("--dir", type=Path, default=RAG_MIGRATIONS_DIR, help="迁移 SQL 目录，默认 agent/db/rag")
     args = parser.parse_args(argv)
 
