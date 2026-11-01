@@ -31,7 +31,15 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 
 ## 启用 pgvector
 
-镜像自带 `vector` 扩展文件，但扩展要按库启用，所以第一次起库后手动执行一次（幂等，可重复执行）：
+镜像自带 `vector` 扩展文件，但扩展要按库启用，所以第一次起库后手动执行一次（幂等，可重复执行）。不依赖宿主机
+`psql`、也不受端口映射影响的做法是直接在容器里执行：
+
+```bash
+docker compose exec postgres psql -U kurumi -d kurumi -c "create extension if not exists vector"
+docker compose exec postgres psql -U kurumi -d kurumi -c "select extversion from pg_extension where extname='vector'"
+```
+
+宿主机装了 `psql`、或者要连别的库时，也可以用连接串（改了端口映射/库名请替换成实际的）：
 
 ```bash
 psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "create extension if not exists vector"
