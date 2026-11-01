@@ -166,7 +166,14 @@ def encode_chunks(
     total = len(chunks)
     for start in range(0, total, batch_size):
         batch = chunks[start : start + batch_size]
-        vectors = encoder.encode([chunk.context for chunk in batch], batch_size=batch_size)
+        try:
+            vectors = encoder.encode([chunk.context for chunk in batch], batch_size=batch_size)
+        except RuntimeError as exc:
+            # 带批次和块范围，main 能给出可读错误（否则只看到模型内部的 RuntimeError）
+            first, last = start + 1, start + len(batch)
+            raise IngestError(
+                f"编码第 {first}–{last} 块失败（第 {start // batch_size + 1} 批，batch_size={batch_size}）：{exc}"
+            ) from exc
         if len(vectors) != len(batch):
             raise IngestError(f"编码器返回 {len(vectors)} 个向量，本批有 {len(batch)} 块")
         for chunk, vector in zip(batch, vectors, strict=True):

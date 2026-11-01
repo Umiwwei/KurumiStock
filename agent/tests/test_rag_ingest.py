@@ -163,6 +163,18 @@ def test_source_for_rejects_bad_chunk_id():
         source_for("no-section-id")
 
 
+def test_encode_chunks_wraps_encoder_runtime_error():
+    """编码阶段的 RuntimeError 包装成 IngestError，并带上批次与块范围。"""
+
+    class BrokenEncoder(FakeEncoder):
+        def encode(self, texts: Sequence[str], *, batch_size: int | None = None) -> list[list[float]]:
+            raise RuntimeError("模型推理失败")
+
+    chunks = [Chunk(id=f"probe#s{i}", doc_title="探针", title=f"节{i}", text="正文") for i in range(3)]
+    with pytest.raises(IngestError, match="编码第 1–2 块失败（第 1 批，batch_size=2）"):
+        encode_chunks(BrokenEncoder(), chunks, batch_size=2)
+
+
 def test_select_chunks_rejects_blank_source():
     """--source 是空白或只有 / 时报错；旧实现会把它当「没有过滤」而处理全量。"""
     with pytest.raises(ValueError, match="--source"):
