@@ -70,6 +70,25 @@ def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
     assert "错误" in err and "RAG_DB_URL" in err
 
 
+def test_cli_invalid_rag_config_exits_nonzero(monkeypatch, capsys):
+    """打开 RAG 却没配连接串：配置校验失败，退出码非 0，不打印 traceback。"""
+    monkeypatch.setenv("RAG_ENABLED", "true")
+    monkeypatch.delenv("RAG_DB_URL", raising=False)
+    assert main([]) == 2
+    err = capsys.readouterr().err
+    assert "错误：RAG 配置无效" in err
+    assert "RAG_ENABLED" in err and "RAG_DB_URL" in err
+    assert "Traceback" not in err
+
+
+def test_cli_invalid_rag_field_exits_nonzero(monkeypatch, capsys):
+    monkeypatch.setenv("RAG_TOP_K", "0")
+    assert main([]) == 2
+    err = capsys.readouterr().err
+    assert "RAG 配置无效" in err and "RAG_TOP_K" in err
+    assert "Traceback" not in err
+
+
 # ---- 需要 PostgreSQL + pgvector 的用例 ----
 
 

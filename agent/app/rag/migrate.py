@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 import psycopg
+from pydantic import ValidationError
 
 from app.config import RagSettings
 
@@ -60,12 +61,32 @@ def migration_files(directory: Path = RAG_MIGRATIONS_DIR) -> list[Path]:
     return [path for _, path in _versioned_files(directory)]
 
 
+class ConfigError(Exception):
+    """RAG 配置无效。只带字段名，不带配置值，避免把密钥写进日志。"""
+
+
+def _invalid_fields(exc: ValidationError) -> str:
+    names: list[str] = []
+    for err in exc.errors():
+        loc = err.get("loc") or ()
+        name = str(loc[0]) if loc else ""
+        if name and name not in names:
+            names.append(name)
+    # 跨字段校验（model_validator）的错误没有 loc，退回提示涉及的环境变量
+    return "、".join(names) or "RAG_ENABLED / RAG_DB_URL"
+
+
 def default_db_url() -> str | None:
     """默认连接串取 settings.rag_db_url（环境变量 RAG_DB_URL）。
 
     迁移只需要 RAG 配置，所以用 RagSettings 构造，不要求 Agent 服务的必填密钥。
+    配置不合法时抛 ConfigError（只有字段名，不带配置值）。
     """
-    url = RagSettings().rag_db_url
+    try:
+        settings = RagSettings()
+    except ValidationError as exc:
+        raise ConfigError(f"RAG 配置无效：{_invalid_fields(exc)}") from None
+    url = settings.rag_db_url
     return url.get_secret_value() if url is not None else None
 
 
@@ -107,7 +128,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dir", type=Path, default=RAG_MIGRATIONS_DIR, help="迁移 SQL 目录，默认 agent/db/rag")
     args = parser.parse_args(argv)
 
-    db_url = args.db_url or default_db_url()
+    try:
+        db_url = args.db_url or default_db_url()
+    except ConfigError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
     if not db_url:
         print("错误：没有配置向量库连接串。请设置环境变量 RAG_DB_URL，或用 --db-url 指定。", file=sys.stderr)
         return 2
