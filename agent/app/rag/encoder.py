@@ -136,11 +136,12 @@ class SentenceTransformerEncoder:
             )
         )
         # sentence-transformers 6.x 的 encode 即使模型权重是 float32 也会返回 float64；pgvector 列是
-        # vector(1024)（float32），这里显式收敛到 float32 并断言，避免「以为是 fp32、实际按 fp64 写库」
-        if vectors.dtype != np.float32:
-            vectors = vectors.astype(np.float32, copy=False)
+        # vector(1024)（float32），这里显式收敛到 float32。dtype 检查必须放在 astype 之前才真正生效：
+        # 非浮点输出（例如整型）说明模型/后处理不对，直接报错；astype 之后 dtype 必然是 float32，不再重复断言。
         if vectors.shape != (len(items), self.dim):
             raise RuntimeError(f"编码输出形状 {vectors.shape} 与预期 ({len(items)}, {self.dim}) 不一致")
+        if not np.issubdtype(vectors.dtype, np.floating):
+            raise RuntimeError(f"编码输出 dtype 是 {vectors.dtype}，预期浮点（float32/float64）")
         if vectors.dtype != np.float32:
-            raise RuntimeError(f"编码输出 dtype 是 {vectors.dtype}，预期 float32（ADR 0015）")
+            vectors = vectors.astype(np.float32, copy=False)
         return vectors.tolist()
