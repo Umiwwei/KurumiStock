@@ -50,7 +50,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 - 镜像固定为 `pgvector/pgvector:0.8.7-pg16`（pgvector 0.8.7）。升级 pgvector 时，`docker-compose.yml` 和 `.github/workflows/ci.yml` 里共 4 处镜像（compose 1 处 + CI 三个 job 各 1 处）要一起改，改完重跑本节的 `select extversion` 确认。
 - P2 的 `rag` schema 和向量表由 Agent 侧迁移入口建，迁移里也写了 `create extension if not exists vector`；这里手动执行是为了本地调试和确认镜像可用。
 - 后端和 jOOQ 代码生成不需要这个扩展，Flyway 主链里也没有它，所以换不换镜像不影响 `./mvnw verify`。
-- 不想用 Docker：给本机 PostgreSQL 16 装 pgvector（`brew install pgvector`），再对目标库执行同样的 `create extension if not exists vector`。
+- 不想用 Docker：给本机 PostgreSQL 16 装 pgvector（`brew install pgvector`），再对目标库执行同样的 `create extension if not exists vector`。装完用 `pg_config --sharedir` 确认 `vector` 扩展文件落在实际运行的 PostgreSQL 16 的 `extension/` 目录（`brew` 可能装到别的版本）；版本不一致时按实际运行的版本安装或重编译 pgvector。
 
 ## 环境变量
 
