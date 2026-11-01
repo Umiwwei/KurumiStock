@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.agent;
 
 import com.xinwei.kurumistock.agent.AgentModels.ForumPost;
+import com.xinwei.kurumistock.agent.AgentModels.NewsFeedItem;
 import com.xinwei.kurumistock.agent.AgentModels.NewsItem;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
@@ -10,11 +11,12 @@ import java.util.List;
 
 import static com.xinwei.kurumistock.jooq.Tables.FORUM_POSTS;
 import static com.xinwei.kurumistock.jooq.Tables.NEWS;
+import static com.xinwei.kurumistock.jooq.Tables.RSS_ARTICLES;
 import static org.jooq.impl.DSL.coalesce;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.substring;
 
-/** 新闻和论坛的关键词检索（P2 起新闻改为 RAG 检索）。只返回正文开头一段，不返回全文。 */
+/** 新闻和论坛的关键词检索（P2 起新闻改为 RAG 检索）；新闻 RAG 的数据源是 rss_articles（P2 T7）。 */
 @Repository
 public class ContentRepository {
 
@@ -24,6 +26,21 @@ public class ContentRepository {
 
     public ContentRepository(DSLContext dsl) {
         this.dsl = dsl;
+    }
+
+    /**
+     * 最新的 RSS 新闻（P2 T7 新闻进 RAG 的数据源）：按发布时间倒序，发布时间相同按 article_id 倒序。
+     * 只返回标题非空的条目；摘要截断到 {@link #EXCERPT_LENGTH} 字，description 为空时 summary 为 null。
+     */
+    public List<NewsFeedItem> recentNews(int limit) {
+        var a = RSS_ARTICLES;
+        return dsl.select(a.ARTICLE_ID, a.TITLE, substring(a.DESCRIPTION, 1, EXCERPT_LENGTH),
+                        a.LINK, a.PUBLISH_DATE)
+                .from(a)
+                .where(a.TITLE.isNotNull().and(a.TITLE.ne("")))
+                .orderBy(a.PUBLISH_DATE.desc().nullsLast(), a.ARTICLE_ID.desc())
+                .limit(limit)
+                .fetch(r -> new NewsFeedItem(r.value1(), r.value2(), r.value3(), r.value4(), r.value5()));
     }
 
     /** q 为空时返回最新的新闻。 */
