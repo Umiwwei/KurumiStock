@@ -230,7 +230,7 @@ npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
 
 **编译报 `Connection to localhost:5432 refused`**：jOOQ 代码生成连不上数据库。先 `docker compose up -d`，或用 `-Djooq.codegen.url` 指向别的库。
 
-**`create extension vector` 报 `extension "vector" is not available`**：连的库不是 pgvector 镜像起的，或者本机 PostgreSQL 没装 pgvector 扩展。确认 `docker compose up -d` 起的是 `pgvector/pgvector:0.8.7-pg16`（本机 Homebrew PostgreSQL 也可能占着 5432），本机库用 `brew install pgvector` 装好扩展后重试。
+**`create extension if not exists vector` 报 `extension "vector" is not available`**：连的库不是 pgvector 镜像起的，或者本机 PostgreSQL 没装 pgvector 扩展。确认 `docker compose up -d` 起的是 `pgvector/pgvector:0.8.7-pg16`（本机 Homebrew PostgreSQL 也可能占着 5432），本机库用 `brew install pgvector` 装好扩展后重试。
 
 **实体字段查出来是 null**：多半是 snake_case 字段没有映射，见 [database.md](database.md#持久层)。
 
