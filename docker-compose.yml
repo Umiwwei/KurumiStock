@@ -1,9 +1,13 @@
-# 本地开发用的 PostgreSQL。后端默认连 localhost:5432/kurumi（账号 kurumi/kurumi），
-# 启动后由 Flyway 自动建表；dev profile 还会装入演示数据。
+# 本地开发用的 PostgreSQL。镜像自带 pgvector 扩展（P2 的 RAG 向量表要用，见 docs/development.md）。
+# 后端默认连 localhost:5432/kurumi（账号 kurumi/kurumi），启动后由 Flyway 自动建表；dev profile 还会装入演示数据。
 #   docker compose up -d
+#   psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "create extension if not exists vector"
 services:
   postgres:
-    image: postgres:16-alpine
+    # pgvector/pgvector:0.8.7-pg16 = pgvector 0.8.7 + 官方 postgres:16，数据目录、账号和连接方式不变，只是多了 vector 扩展；
+    # 扩展要按库启用（见 docs/development.md 的「启用 pgvector」），已有数据卷可以直接沿用。
+    # 镜像固定版本；升级时要和 .github/workflows/ci.yml 的 3 处镜像一起改（共 4 处）。
+    image: pgvector/pgvector:0.8.7-pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: kurumi
