@@ -1,4 +1,5 @@
 # 引用（D5，p2-rag-plan §4.3、§5 T6）：真实服务先检索帮助文档，再按 [编号] 引用资料回答。
+# 问句显式要求「按资料编号给出依据」：验证引用链路（有编号→正确透传），不考验模型是否自觉引用。
 # requires: [rag] —— 只有 Agent 适配器声明了 "rag" 能力（服务端 RAG_ENABLED=true）才会运行；
 # RAG_ENABLED=false 的冒烟里这条按能力跳过并记进 report.skipped，其余冒烟用例照旧。
 - id: help-citations-001
@@ -8,7 +9,7 @@
   source: human
   requires: [rag]
   turns:
-    - user: 市价单和限价单有什么区别，分别按什么价格成交？
+    - user: 市价单和限价单有什么区别？请按资料编号给出依据。
   expect:
     # 只断言 done.citations 里确实带回了来源（id/title/score），不断言正文里出现字面量 [1]：
     # 服务端已校验「有引用才返回 citations」，钉死编号会和检索排序/模型措辞耦合（契约允许只引子集）
