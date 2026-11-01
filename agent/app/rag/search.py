@@ -33,12 +33,12 @@ from pgvector import Vector
 from pgvector.psycopg import register_vector
 from pydantic import ValidationError
 
-from app.config import RagSettings
+from app.config import MAX_TOP_K, RagSettings
 from app.rag.encoder import EmbeddingEncoder, SentenceTransformerEncoder
-from app.rag.migrate import _invalid_fields, _redact
 
-# 单次检索的条数上限：k 来自请求/配置，挡住误传的巨大值（评测只需要前 10 名）
-MAX_TOP_K = 100
+# 同包内部工具：复用 migrate 的脱敏/配置错误口径（与 app/rag/ingest.py 相同；公共抽象留后续重构，
+# DeepSeek 审阅第 9 条按「与 T3 一致、不修」处理）
+from app.rag.migrate import _invalid_fields, _redact
 
 # 建连超时（秒）：检索是请求路径，库连不上时不能无限挂起（DeepSeek 审阅）
 CONNECT_TIMEOUT_S = 5

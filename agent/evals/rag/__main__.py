@@ -28,10 +28,10 @@ from pathlib import Path
 import psycopg
 from pydantic import ValidationError
 
-from app.config import RagSettings
+from app.config import MAX_TOP_K, RagSettings
 from app.rag.encoder import SentenceTransformerEncoder
 from app.rag.migrate import ConfigError, _invalid_fields, _redact, default_db_url
-from app.rag.search import MAX_TOP_K, SearchError, search
+from app.rag.search import SearchError, search
 from evals.retrieval import RetrievalQuery, load_chunks, load_queries
 
 from . import (

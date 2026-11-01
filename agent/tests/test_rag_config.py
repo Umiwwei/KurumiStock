@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.config import RagSettings
+from app.config import MAX_TOP_K, RagSettings
 
 RAG_ENV_VARS = (
     "RAG_ENABLED",
@@ -39,6 +39,13 @@ def test_rag_defaults_are_off():
     # ADR 0015 定型的向量模型与维度
     assert settings.rag_embedding_model == "Qwen/Qwen3-Embedding-0.6B"
     assert settings.rag_embedding_dim == 1024
+
+
+def test_rag_top_k_upper_bound(monkeypatch):
+    """RAG_TOP_K 与检索接口的 MAX_TOP_K 共用上限（DeepSeek 审阅）。"""
+    monkeypatch.setenv("RAG_TOP_K", str(MAX_TOP_K + 1))
+    with pytest.raises(ValidationError, match="RAG_TOP_K"):
+        RagSettings()
 
 
 def test_rag_db_url_is_secret(monkeypatch):

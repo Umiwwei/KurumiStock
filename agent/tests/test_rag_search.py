@@ -22,7 +22,8 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app.rag.ingest import ingest
 from app.rag.migrate import migrate
-from app.rag.search import MAX_TOP_K, SearchError, SearchHit, main, query_text, search
+from app.config import MAX_TOP_K
+from app.rag.search import SearchError, SearchHit, main, query_text, search
 from evals.rag import (
     BASELINE_HELP_CHUNKS,
     DISABLE_MIN_SCORE,
