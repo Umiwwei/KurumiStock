@@ -141,17 +141,6 @@ def _no_chunks_message(sources: tuple[str, ...] | list[str]) -> str:
     return f"帮助文档里没有可入库的块：检查 {SOURCE_PREFIX}/*.md 是否按 docs/help/README.md 的约定写了节注释"
 
 
-def load_source_chunks(
-    sources: tuple[str, ...] | list[str] = (), help_dir: Path | None = None
-) -> list[Chunk]:
-    """读取帮助文档切块并按 --source 过滤；没有可入库的块时抛 NoChunksError。"""
-    all_chunks = load_chunks(help_dir) if help_dir is not None else load_chunks()
-    selected = select_chunks(all_chunks, sources)
-    if not selected:
-        raise NoChunksError(_no_chunks_message(sources))
-    return selected
-
-
 def encode_chunks(
     encoder: EmbeddingEncoder,
     chunks: list[Chunk],
@@ -239,14 +228,18 @@ def ingest(
     sources: tuple[str, ...] | list[str] = (),
     batch_size: int = DEFAULT_BATCH_SIZE,
     help_dir: Path | None = None,
+    chunks: dict[str, Chunk] | None = None,
     on_batch: ProgressCallback | None = None,
 ) -> IngestStats:
     """切块 → 编码 → 一个事务里幂等写入 rag.chunk；返回统计（数量与耗时）。
 
     连接串由调用方解析（CLI 取 RAG_DB_URL）。编码在事务外先做完：编码失败不会碰库；
     写库失败整体回滚（含 --rebuild 的 delete）。
+
+    chunks：已经读取好的全部帮助文档块。CLI 预检时读一次、把同一份数据传进来，避免二次解析
+    （TOCTOU：两次读取之间文件可能被改，导致预检与实际入库的块不一致）；不传则按 help_dir 现读。
     """
-    all_chunks = load_chunks(help_dir) if help_dir is not None else load_chunks()
+    all_chunks = chunks if chunks is not None else (load_chunks(help_dir) if help_dir is not None else load_chunks())
     selected = select_chunks(all_chunks, sources)
     if not selected:
         raise NoChunksError(_no_chunks_message(sources))
@@ -358,13 +351,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：RAG 配置无效：{exc}", file=sys.stderr)
         return 2
     try:
-        load_source_chunks(sources)
-    except NoChunksError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 2
+        all_chunks = load_chunks()
     except (OSError, ValueError) as exc:
         print(f"错误：读取帮助文档失败：{exc}", file=sys.stderr)
         return 1
+    if not select_chunks(all_chunks, sources):
+        print(f"错误：{_no_chunks_message(sources)}", file=sys.stderr)
+        return 2
 
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
@@ -384,6 +377,7 @@ def main(argv: list[str] | None = None) -> int:
             rebuild=args.rebuild,
             sources=sources,
             batch_size=args.batch_size,
+            chunks=all_chunks,
             on_batch=_print_progress,
         )
     except IngestError as exc:

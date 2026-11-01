@@ -325,6 +325,19 @@ def test_cli_rebuild_with_source_is_rejected_and_table_untouched(rag_db_url, cle
         assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 1
 
 
+def test_ingest_uses_preloaded_chunks_without_rereading_docs(rag_db_url, clean_chunks, monkeypatch):
+    """CLI 预检读一次后把 chunks 传给 ingest：入库阶段不再重新解析帮助文档（避免 TOCTOU）。"""
+    chunks = load_chunks()
+
+    def boom(*args, **kwargs):
+        raise AssertionError("入库阶段不应重新读取帮助文档")
+
+    monkeypatch.setattr("app.rag.ingest.load_chunks", boom)
+    stats = ingest(rag_db_url, encoder=FakeEncoder(), chunks=chunks, batch_size=16)
+    assert stats.total_chunks == len(chunks)
+    assert stats.source_chunks == len(chunks)
+
+
 def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
     chunks = load_chunks()
     assert len(chunks) == 75
