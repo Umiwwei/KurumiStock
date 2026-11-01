@@ -33,8 +33,10 @@ class RagSettings(BaseSettings):
     # 检索返回条数（p2-rag-plan §4.2 的 search(query, k=5)）
     rag_top_k: int = Field(default=5, ge=1, alias="RAG_TOP_K")
     # 拒答阈值（D4，余弦相似度）：低于阈值的检索结果视为没有答案，触发拒答文案。
-    # 帮助文档与新闻分别标定；当前是占位默认值 0（暂不拒答），T4 标定后回填并写进评测报告。
-    rag_min_score_help: float = Field(default=0.0, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_HELP")
+    # 帮助文档：2026-11-01 T4 用真实索引复跑 232 条标注集标定——开发集 173 条可回答问题 top1
+    # 分数的 5% 分位（95% 的可回答问题不被误拒），对应开发集拒答拦截 12/14 = 85.7%（D8 门禁）。
+    # 新闻：仍是占位 0.0（暂不拒答），等 T7 的新闻 qrels 标定后回填。
+    rag_min_score_help: float = Field(default=0.535, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_HELP")
     rag_min_score_news: float = Field(default=0.0, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
     # 向量模型与维度（ADR 0015：Qwen3-Embedding-0.6B，float32，1024 维）。
     # 改维度要同步改 agent/db/rag 里 rag.chunk.embedding 的列宽。

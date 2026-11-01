@@ -1,4 +1,4 @@
-"""RAG 配置（app/config.py）：默认关闭、连接串不泄露、阈值是占位值。
+"""RAG 配置（app/config.py）：默认关闭、连接串不泄露、帮助文档阈值已标定、新闻阈值仍是占位。
 
 配置全部来自环境变量，这里用 monkeypatch 清掉可能存在的 RAG_* 环境变量，断言代码里的默认值。
 """
@@ -32,8 +32,9 @@ def test_rag_defaults_are_off():
     assert settings.rag_enabled is False
     assert settings.rag_db_url is None
     assert settings.rag_top_k == 5
-    # 占位默认值：T4 用标注集标定后回填（p2-rag-plan D4）
-    assert settings.rag_min_score_help == 0.0
+    # 帮助文档阈值：T4 用真实索引标定（开发集可回答问题 top1 分数的 5% 分位，p2-rag-plan D4）；
+    # 新闻仍是占位 0.0，等 T7 的新闻 qrels 标定
+    assert settings.rag_min_score_help == 0.535
     assert settings.rag_min_score_news == 0.0
     # ADR 0015 定型的向量模型与维度
     assert settings.rag_embedding_model == "Qwen/Qwen3-Embedding-0.6B"
