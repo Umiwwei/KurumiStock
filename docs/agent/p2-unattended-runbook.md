@@ -10,9 +10,9 @@
 
 | 检查 | 命令 / 位置 | 期望 |
 |---|---|---|
-| Key 已放好 | 仓库根 `.env`（已 gitignore）里有 `DEEPSEEK_API_KEY` | `test -s .env && echo ok`；不要打印内容 |
-| 数据库 | `pg_isready -h 127.0.0.1 -p 5432`；账号 `kurumi/kurumi`，库 `kurumi`、`kurumi_test` | accepting connections；没库按 AGENTS.md 的 psql 命令建 |
-| pgvector | `psql ... -c "select * from pg_available_extensions where name='vector'"` | T1 之前为空是正常的，T1 负责装上 |
+| Key 已放好 | 仓库根 `.env`（已 gitignore）里有 `DEEPSEEK_API_KEY` | `grep -q '^DEEPSEEK_API_KEY=' .env && echo ok   # 只检查存在，不打印值`；不要打印内容 |
+| 数据库 | `pg_isready -h 127.0.0.1 -p 5432`；账号 `kurumi/kurumi`，库 `kurumi`、`kurumi_test` | accepting connections；没库按 AGENTS.md 的 psql 命令建；RAG 评测另用带 pgvector 的 5433 容器 |
+| pgvector | `psql ... -c "select * from pg_available_extensions where name='vector'"` | T1 已完成；本机 Homebrew PG 无扩展时用 docker `pgvector/pgvector:0.8.7-pg16` 起在 5433（见 T1/docs/development.md） |
 | Docker | `docker info` | 能拉镜像（T1 用 pgvector 镜像验证） |
 | 仓库干净 | `git status`、`git worktree list` | 控制对话只在自己的 worktree/分支写，主工作区只 fetch |
 | 计划已确认 | `docs/agent/p2-rag-plan.md` §3 D1–D9 | 维护者接受默认值；不接受就先改计划 |
@@ -25,7 +25,7 @@
 
 ```text
 你是 KurumiStock 仓库 P2 阶段（RAG + 对外 MCP）无人值守开发的控制者（Lead）。
-仓库根：/Users/vodyanitsa/Projects/KurumiStock（如果当前目录不是这里，先 cd 回去）。
+仓库根：<仓库根>（如果当前目录不是这里，先 cd 回去）。
 
 ## 先读（按顺序，不许跳过）
 1. AGENTS.md —— PR 流程、审阅、CI、合并的硬约束。
@@ -57,9 +57,9 @@
    跳过并在评论里注明「只改文档，未跑 CI」；其余不许裁剪。
 8) 发 PR 评论：审阅意见逐条（属实/不成立、提交 SHA 或理由）+ 本地验证每步的命令与结果（测试数、指标数字）
    + 代理署名。
-9) 满足 AGENTS.md 合并条件后用 merge commit 合并，命令带 expected head：
+9) 满足 AGENTS.md 合并条件后用 merge commit 合并，命令带 expected head（阻塞级问题、安全类意见、契约/表结构等需拍板的变更，合并前必须先由维护者确认）：
      gh pr merge <编号> --merge --match-head-commit <验证过的 SHA>
-   合并后确认 main 更新、删除本地分支，更新 p2-progress.md。
+   合并后确认 main 更新、删除本地分支；进度写进本地草稿，阶段收尾时随该阶段最后一个 PR 或单独 docs PR 提交（见 §6）。
 10) 继续下一个 ready 任务。每个阶段收尾时更新 p2-progress.md 与 design.md 的 P2 状态，
     并把验收数字填回 p2-rag-plan 的任务行。
 
@@ -102,8 +102,8 @@
 
 ```text
 你是 KurumiStock 仓库的实现子代理，只负责一个任务，交付一个可合并的 PR 分支。
-仓库根：/Users/vodyanitsa/Projects/KurumiStock。工作方式：
-  git -C /Users/vodyanitsa/Projects/KurumiStock worktree add /tmp/p2-{任务号} -b feature/p2-{任务号}-{kebab简述} origin/main
+仓库根：<仓库根>。工作方式：
+  git -C <仓库根> worktree add /tmp/p2-{任务号} -b feature/p2-{任务号}-{kebab简述} origin/main
 不要动主工作区（有用户未提交改动），不要改其它任务的文件，不要 force push，不要打印任何密钥。
 
 先读：AGENTS.md、docs/agent/p2-rag-plan.md 的任务 {任务号} 与 §3 决策、本任务涉及模块的现有代码和测试风格
@@ -138,7 +138,7 @@
 
 ```text
 你是本地 CI 验证子代理。目标：在分支 {分支} 的提交 {SHA} 上，按 AGENTS.md 跑全量本地 CI。
-仓库根 /Users/vodyanitsa/Projects/KurumiStock；在 /tmp/p2-ci 的 worktree 里检出该分支，不要动主工作区。
+仓库根 <仓库根>；在 /tmp/p2-ci 的 worktree 里检出该分支，不要动主工作区。
 命令见 docs/agent/p2-unattended-runbook.md §4，逐套件执行：后端、前端、Agent 评测框架、行情工具、e2e 冒烟。
 只做环境准备（起 PG、source .env）和运行，不改代码；测试失败时保留日志路径并报告失败摘要。
 返回：每个套件的命令、退出码、通过数/失败数与关键数字、总耗时、结论（可合并 / 不可合并与原因）。
@@ -160,9 +160,9 @@
 
 ```bash
 # 0) 通用准备（每个子代理/CI 会话）
-cd /Users/vodyanitsa/Projects/KurumiStock
+cd <仓库根>
 set -a; source .env; set +a                # DEEPSEEK_API_KEY，不打印
-export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH
+export PATH=/opt/homebrew/opt/postgresql@17/bin:$PATH   # 按本机实际版本调整
 pg_isready -h 127.0.0.1 -p 5432            # 没起就按 docs/development.md 或 AGENTS.md 起
 
 # 1) 后端（jOOQ codegen 需要能连 localhost:5432/kurumi）
@@ -178,8 +178,13 @@ cd ..
 # 3) Agent 评测框架（CI 用 uv run；本沙箱里 uv 缓存目录可能被挡，用仓库 venv 等价替代）
 cd agent
 .venv/bin/python -m ruff check .            # 等价 uv run ruff check .
-EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres .venv/bin/python -m evals check --db
-EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres .venv/bin/python -m pytest
+# EVAL_DB_URL 放仓库根 .env（不写进命令、不贴进 PR 评论）：
+set -a; source .env; set +a
+EVAL_DB_URL="${EVAL_DB_URL:?需要 EVAL_DB_URL}" .venv/bin/python -m evals check --db
+EVAL_DB_URL="${EVAL_DB_URL:?需要 EVAL_DB_URL}" .venv/bin/python -m pytest
+# D8 检索指标门禁（需要 pgvector 库 + 真实模型；本机 5432 无 pgvector 时用 docker 5433，见进度文档）
+HF_HOME="$RAG_HF_HOME" RAG_DB_URL="${RAG_DB_URL:?需要 RAG_DB_URL}" \
+    .venv/bin/python -m evals.rag --db --out /tmp/rag-report.md
 cd ..
 # 如果 uv 可用（或设置 UV_CACHE_DIR=$PWD/.uv-cache 并把该目录加进 .gitignore），优先用：
 #   cd agent && uv sync --locked && uv run ruff check . && uv run python -m evals check --db && uv run pytest
@@ -190,7 +195,7 @@ python3 -m unittest discover -s tools/marketdata -v
 # 5) Agent 端到端冒烟（真实调用 deepseek-flash，约 30 轮对话）
 ./mvnw -B -DskipTests package
 cd agent
-EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out /tmp/e2e-smoke.json
+EVAL_DB_URL="${EVAL_DB_URL:?需要 EVAL_DB_URL}" evals/e2e.sh --smoke --out /tmp/e2e-smoke.json
 cd ..
 
 # 6) DeepSeek 审阅（每个 PR 一轮，base 固定 origin/main）
@@ -282,3 +287,9 @@ gh pr merge <编号> --merge --match-head-commit <SHA>
 ## 下一步
 - {下一个 ready 任务}
 ```
+
+## 9. 安全与合并闸门
+
+- 命令/文档里不写数据库口令：连接串只从仓库根 `.env` 读，PR 评论里贴验证命令时用 `${EVAL_DB_URL:?}` 之类的变量名，不贴实际连接串。
+- 合并闸门：阻塞级问题、安全类审阅意见、接口契约/表结构变更、需要维护者拍板的事项，必须在合并前停下报告并取得维护者确认；不要用「自检通过」替代人工闸门。
+- 「无人值守」指的是不需要逐任务盯盘，不豁免上面的闸门与 AGENTS.md 的合并条件。

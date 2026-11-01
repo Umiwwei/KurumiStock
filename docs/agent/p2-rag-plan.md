@@ -80,6 +80,7 @@ P2 退出条件（[design.md](design.md)）：**向量模型定型**（已完成
 ```sql
 -- agent/db/rag/V1__chunk.sql（由 python -m app.rag.migrate 应用，不进 Flyway 主链）
 create extension if not exists vector;
+create schema if not exists rag;
 
 create table if not exists rag.chunk (
     id          text primary key,        -- "文件#节ID"，与 Chunk.id 一致
@@ -93,7 +94,7 @@ create index if not exists chunk_embedding_idx on rag.chunk using hnsw (embeddin
 ```
 
 - 入库文本与标注集切块必须同源：直接调 `evals/retrieval` 的 `load_chunks()`，不另写一套切块（避免指标与线上不一致）。
-- upsert 按 `id` 幂等；`--rebuild` 先清表重建；变更文档时按 `source` 增量。
+- upsert 按 `id` 幂等；`--rebuild` 清空全表重建，**不能与 `--source` 同用**（T3 修复：避免「只重建一篇」误删其它 source 的向量）；`--source` 带文件名边界，变更文档时按 `source` 增量。
 - 模型加载显式 `float32`（ADR 0015：CPU 上 bf16 慢 3–4 倍），batch 编码。
 
 ### 4.2 检索接口（D2、D4）
@@ -106,12 +107,12 @@ create index if not exists chunk_embedding_idx on rag.chunk using hnsw (embeddin
 
 - SSE `done` 事件新增可选字段 `citations`；旧客户端忽略未知字段，向后兼容。
 - 引用编号在拼接给模型的上下文里固定（`[1] [2] ...`），模型输出里的编号必须是返回过的编号；后端做一次校验，出现越界编号时降级为不带引用的回答并记日志。
-- 前端来源卡片：标题 + 摘录（截断）+ 分数（可选显示）；不改现有 Markdown 安全白名单。
+- 前端来源卡片：标题 + 分数（可选显示）；摘录（`snippet`）需要后端扩展 `citations` 字段，T6 开工前单独确认，D5 默认字段保持 `{id, title, score}`；不改现有 Markdown 安全白名单。
 
 ### 4.4 新闻（D7）
 
 - Java 新增内部只读接口（例如 `GET /internal/agent/v1/news/recent?limit=`），返回 `id/title/summary/link/published_at`；按现有模式走 `AgentApi.PREFIX` + 契约 + `tools.yaml` + 越权测试。
-- 新闻切块：标题 + 摘要为一块，`source = news:<id>`；只入库有摘要的条目。
+- 新闻切块：标题 + 摘要为一块，`source = news:<id>`；只入库有摘要的条目。新闻 `limit` 默认 20、上限 100，契约与 `OpenApiSpecIT` 覆盖越界值。
 - 新闻 qrels：新增标注集（≥50 条，覆盖可回答/拒答/时间相关），与帮助文档标注集分开存放，指标口径相同。
 
 ## 5. 阶段与任务（每个任务一个 PR）
@@ -121,7 +122,7 @@ create index if not exists chunk_embedding_idx on rag.chunk using hnsw (embeddin
 | T1 pgvector 基础设施 | `feature/p2-t1-pgvector` | `docker-compose.yml`、`.github/workflows/ci.yml`、`docs/development.md` | `docker compose up -d` 后 `create extension vector` 成功；`./mvnw -B verify` 通过（jOOQ codegen 不受影响） | — |
 | T2 rag schema 与迁移入口 | `feature/p2-t2-rag-schema` | `agent/db/rag/`、`agent/app/rag/`（新建）、`agent/pyproject.toml`（psycopg、pgvector 依赖）、`agent/app/config.py` | 迁移幂等（跑两次）；`pytest` 新增用例；`ruff` | T1 |
 | T3 入库作业 | `feature/p2-t3-ingest` | `agent/app/rag/`、`agent/tests/test_rag_ingest.py` | 75 块全入库、重跑不重复；fake encoder 单测；真实模型一次跑通 | T2 |
-| T4 检索接口与指标口 | `feature/p2-t4-retrieval` | `agent/app/rag/`、`agent/evals/`（`rag` 套件或 `retrieval` 命令）、`agent/evals/retrieval/` | 232 条开发集 R@5 ≥ 96.0%、MRR ≥ 0.90、拒答拦截 ≥ 80%；留出集方向一致 | T3 |
+| T4 检索接口与指标口 | `feature/p2-t4-retrieval` | `agent/app/rag/`、`agent/evals/`（`rag` 套件或 `retrieval` 命令）、`agent/evals/retrieval/` | 开发集 187 条 R@5 ≥ 96.0%、MRR ≥ 0.90、拒答拦截 ≥ 80%；留出集 45 条方向一致 | T3 |
 | T5 混合检索与重排 | `feature/p2-t5-hybrid` | `agent/app/rag/`、`agent/evals/retrieval/compare.py` | 同标注集不劣于纯向量 1 个百分点；留出集方向一致；延迟记录 | T4 |
 | T6 引用 | `feature/p2-t6-citations` | `agent/app/chat.py`、`agent/app/api.py`、`agent/app/graph/turn.py`、`frontend/src/core/services/AgentService.ts`、`frontend/src/views/crafted/Financial/Chat.vue`、`agent/tests/` | 契约测试（事件字段）；引用编号与检索块一致的断言；前端 `build-only` + `check-baseline` | T4 |
 | T7 新闻入库 | `feature/p2-t7-news-rag` | Java 内部接口（controller/repository/契约/生成物）、`agent/app/rag/`、`agent/evals/`（qrels） | 新闻标注集指标；拒答；`OpenApiSpecIT` 与 `test_contract` 通过 | T4 |
@@ -166,6 +167,8 @@ create index if not exists chunk_embedding_idx on rag.chunk using hnsw (embeddin
 D1（向量存独立 `rag` schema、Python 直连）跨了「Agent 不直连业务库」的边界，建议在 T2 开工前补一篇 ADR
 （例如 0016：RAG 向量存储位置与 Agent 访问边界），把同实例独立 schema 的取舍、迁移归属、备份与权限写清楚；
 这篇 ADR 本身只写文档，不阻塞 T1。
+
+> 2026-11-01 补充：T2 已完成（#50），但 ADR 0016（RAG 向量存储位置与 Agent 访问边界）尚未补写，列入 T9 收尾前遗留，不阻塞 T1–T4。
 其余需要拍板、但本计划已给默认值的事项：帮助文档前端落地页（后置）、MCP 的 OAuth 方案（后置）、
 新闻源授权（[design.md](design.md) 待确认事项，接入新新闻源前确认）、论坛语料（协议完成后另说）。
 
@@ -187,7 +190,7 @@ worktree 完成 → Lead 复核 diff/测试/分支基线 → PR → DeepSeek 审
 | T3 入库作业 | [#51](https://github.com/Umiwwei/KurumiStock/pull/51) | 真实模型（Qwen3-Embedding-0.6B，显式 float32，CPU）：首次新增 75、重跑新增 0/更新 75、`--rebuild` 新增 75；库内 `count=75`、7 个 source、`vector_dims=1024`、L2 范数 1.0；全量 pytest 423 passed；e2e 冒烟 12/12、P95 4187 ms、费用 0.00 元 |
 | T4 检索接口与指标口 | [#52](https://github.com/Umiwwei/KurumiStock/pull/52) | 真实索引 232 条标注集：**开发集 R@5 97.4% / MRR@10 0.913 / 拒答拦截 85.7%（12/14）**，均通过 D8 门禁（≥96.0% / ≥0.90 / ≥80%）；留出集 R@5 98.8% / MRR 0.929（方向一致，拒答仅 3 条作参考）；标定阈值 `RAG_MIN_SCORE_HELP=0.535`（开发集可回答问题 top1 的 5% 分位）写进配置；查询侧官方检索指令与 ADR 0015/`compare.py` 逐字节一致；全量 pytest 455 passed；CLI 命中/拒答冒烟通过；查询延迟 p50/p95 159.3/188.7 ms（低负载一轮） |
 
-门禁与决策对应关系：D1（独立 `rag` schema）在 T2 落地；D2（检索在 Python 侧）在 T3/T4 落地；D3（显式 CLI 入库）在 T3 落地且未接服务启动；D4（阈值进配置并写评测报告）在 T4 落地；D8（指标门禁）由 T4 的 `python -m evals.rag --db` 退出码实现；D9 预授权清单内没有超出项。
+门禁与决策对应关系：D1（独立 `rag` schema）在 T2 落地；D2（检索在 Python 侧）在 T3/T4 落地；D3（显式 CLI 入库）在 T3 落地且未接服务启动，D3 的「数据检查」由 `evals check` 的标注集 lint（232 条、覆盖 75 块）与 T4 `evals.rag --db` 的「库内 help 行数 = 75 块」校验覆盖，否则门禁失败；D4（阈值进配置并写评测报告）在 T4 落地；D8（指标门禁）由 T4 的 `python -m evals.rag --db` 退出码实现；D9 预授权清单内没有超出项。
 
 环境与遗留（详见 [p2-progress.md](p2-progress.md)）：
 - 本机开发库是 Homebrew PostgreSQL 17 且无 pgvector，本地验证用 docker `pgvector/pgvector:0.8.7-pg16` 起在 5433；

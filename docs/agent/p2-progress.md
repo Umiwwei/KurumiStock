@@ -6,12 +6,12 @@
 
 ## 已完成
 
-| 任务 | PR | head SHA（合并提交） | 验证数字 |
+| 任务 | PR | 验证过的 head SHA | 合并提交 | 验证数字 |
 |---|---|---|---|
-| T1 pgvector 基础设施 | #49 | 53b8001（main ad88600） | 镜像固定 `pgvector/pgvector:0.8.7-pg16`；容器实测 `create extension vector` 0.8.7（幂等）、`vector(1024)`+hnsw 可用；后端 `mvnw clean verify` 148 测试 0 失败；前端 build + baseline（135 类型 / 9 lint）；agent 376 passed + `evals check --db`；行情工具 18 tests；e2e 冒烟 12/12（3 条设计跳过）pass^k 100%、P95 3282 ms、费用 0.00 元 |
-| T2 rag schema 与迁移入口 | #50 | 78a25c6（main 9c134b6） | 迁移幂等（第二次跳过、`rag.schema_migration` 1 行）；`rag.chunk vector(1024)` + hnsw 余弦索引；pgvector 依赖 + 可选 `rag` extra（默认不装）；20 条 RAG 测试；全量 pytest 395 passed；e2e 冒烟 12/12、P95 4470 ms、费用 0.00 元 |
-| T3 入库作业 | #51 | 765ce74（main 58b3377） | 真实模型（Qwen3-Embedding-0.6B，显式 float32，CPU）：首次新增 75、重跑新增 0/更新 75、`--rebuild` 新增 75；库内 `count=75`、7 个 source、`vector_dims=1024`、L2 范数 1.0；全量 pytest 423 passed；e2e 冒烟 12/12、P95 4187 ms、费用 0.00 元 |
-| T4 检索接口与指标口 | #52 | d78adb4（main 0691c1b） | 真实索引 232 条标注集：**开发集 R@5 97.4% / MRR@10 0.913 / 拒答拦截 85.7%（12/14）**（D8 门禁 ≥96.0%/≥0.90/≥80% 全部通过）；留出集 R@5 98.8% / MRR 0.929（方向一致，拒答仅 3 条作参考）；标定阈值 `RAG_MIN_SCORE_HELP=0.535`；查询侧官方检索指令与 ADR 0015/`compare.py` 逐字节一致；全量 pytest 455 passed；查询 p50/p95 159.3/188.7 ms（低负载一轮） |
+| T1 pgvector 基础设施 | #49 | 53b8001 | ad88600 | 镜像固定 `pgvector/pgvector:0.8.7-pg16`；容器实测 `create extension vector` 0.8.7（幂等）、`vector(1024)`+hnsw 可用；后端 `mvnw clean verify` 148 测试 0 失败；前端 build + baseline（135 类型 / 9 lint）；agent 376 passed + `evals check --db`；行情工具 18 tests；e2e 冒烟 12/12（3 条设计跳过）pass^k 100%、P95 3282 ms、费用 0.00 元 |
+| T2 rag schema 与迁移入口 | #50 | 78a25c6 | 9c134b6 | 迁移幂等（第二次跳过、`rag.schema_migration` 1 行）；`rag.chunk vector(1024)` + hnsw 余弦索引；pgvector 依赖 + 可选 `rag` extra（默认不装）；20 条 RAG 测试；全量 pytest 395 passed；e2e 冒烟 12/12、P95 4470 ms、费用 0.00 元 |
+| T3 入库作业 | #51 | 765ce74 | 58b3377 | 真实模型（Qwen3-Embedding-0.6B，显式 float32，CPU）：首次新增 75、重跑新增 0/更新 75、`--rebuild` 新增 75；库内 `count=75`、7 个 source、`vector_dims=1024`、L2 范数 1.0；全量 pytest 423 passed；e2e 冒烟 12/12、P95 4187 ms、费用 0.00 元 |
+| T4 检索接口与指标口 | #52 | d78adb4 | 0691c1b | 真实索引 232 条标注集：**开发集 R@5 97.4% / MRR@10 0.913 / 拒答拦截 85.7%（12/14）**（D8 门禁 ≥96.0%/≥0.90/≥80% 全部通过）；留出集 R@5 98.8% / MRR 0.929（方向一致，拒答仅 3 条作参考）；标定阈值 `RAG_MIN_SCORE_HELP=0.535`；查询侧官方检索指令与 ADR 0015/`compare.py` 逐字节一致；全量 pytest 455 passed；查询 p50/p95 159.3/188.7 ms（低负载一轮） |
 
 阶段 A/B 验收数字已写进 [p2-rag-plan.md](p2-rag-plan.md) §10 与 [design.md](design.md) 的 P2 行。
 
@@ -44,8 +44,8 @@
 ## 阻塞 / 待维护者
 
 - 无。观察项：PR #48（M3）、#45（历史待办）与本阶段无关，未动。
-- 遗留（不阻塞 B 验收）：新闻阈值仍是占位 0.0（T7 标定）；`rag/app/__init__.py` 的模块说明未列 `search.py`
-  （后续 T5/T9 顺手补）；检索延迟只在高负载机器上测过，部署前需在目标机复测。
+- 遗留（不阻塞 B 验收）：ADR 0016（rag schema 与 Agent 访问边界）待补（不晚于 T9）；新闻阈值仍是占位 0.0（T7 标定）；`rag/app/__init__.py` 的模块说明未列 `search.py`
+  （后续 T5/T9 顺手补）；检索延迟本轮唯一一轮有效测量在低负载时（高负载下 p95 可到秒级，见 #52 评论），部署前需在目标机复测。
 
 ## 下一步
 
