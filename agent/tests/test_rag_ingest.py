@@ -32,6 +32,7 @@ from app.rag.ingest import (
     main,
     select_chunks,
     source_for,
+    write_chunks,
 )
 from app.rag.migrate import migrate
 from evals.retrieval import Chunk, load_chunks
@@ -321,6 +322,20 @@ def test_cli_rebuild_with_source_is_rejected_and_table_untouched(rag_db_url, cle
     assert exc.value.code != 0
     err = capsys.readouterr().err
     assert "--rebuild" in err and "--source" in err and "清空" in err
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 1
+
+
+def test_write_chunks_refuses_empty_rebuild(rag_db_url, clean_chunks):
+    """空 pending + --rebuild 不能清空表：空库清表没有意义，还会删掉别的 source。"""
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+            ("probe#sentinel", "docs/help/probe.md", "探针 > 哨兵", "旧行", ZERO_VECTOR_1024),
+        )
+    with psycopg.connect(rag_db_url) as conn:
+        with pytest.raises(IngestError, match="拒绝清空"):
+            write_chunks(conn, [], rebuild=True)
     with psycopg.connect(rag_db_url) as conn:
         assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 1
 

@@ -199,6 +199,9 @@ def write_chunks(
     """
     if batch_size < 1:
         raise ValueError("batch_size 必须大于 0")
+    if rebuild and not pending:
+        # 空库清表没有意义，还会把别的 source 的数据删掉：直接拒绝
+        raise IngestError("没有可写入的块，拒绝清空 rag.chunk（--rebuild 需要至少一个块）")
     cleared = False
     if rebuild:
         conn.execute("delete from rag.chunk")
