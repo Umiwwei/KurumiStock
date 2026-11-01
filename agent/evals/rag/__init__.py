@@ -68,8 +68,6 @@ CORPUS_MIN_SCORE_ENV: dict[str, str] = {
     "help": "RAG_MIN_SCORE_HELP",
     "news": "RAG_MIN_SCORE_NEWS",
 }
-# 语料 → 基线块数/条数（帮助文档 75 块、新闻 fixture 24 条；变化时需要重新标定阈值）
-CORPUS_BASELINE: dict[str, int] = {"help": BASELINE_HELP_CHUNKS, "news": BASELINE_NEWS_CHUNKS}
 
 
 @dataclass(frozen=True)
@@ -662,9 +660,16 @@ def comparison_to_json(vector: Report, hybrid: Report, comparison: ModeCompariso
 
 
 def report_to_json(report: Report) -> dict[str, Any]:
-    """报告转成可 JSON 序列化的字典（dataclass → dict，元组保留顺序）。"""
+    """报告转成可 JSON 序列化的字典（dataclass → dict，元组保留顺序）。
+
+    字段契约（``schema_version=2``，T7 起）：在 v1 基础上新增 ``schema_version``、``corpus``、
+    ``baseline_news_chunks``，以及**始终为数值**的 ``threshold``（本次评测标定的拒答阈值，下游不用再按
+    语料判断该读哪个字段）；``threshold_help`` / ``threshold_news`` 语义保持不变（help 报告里
+    threshold_help 为数值、threshold_news 为 null，news 报告相反），旧消费方仍可继续用。
+    """
     is_news = report.corpus == "news"
     return {
+        "schema_version": 2,
         "corpus": report.corpus,
         "chunks": report.chunks,
         "chunks_in_db": report.chunks_in_db,
@@ -676,6 +681,8 @@ def report_to_json(report: Report) -> dict[str, Any]:
         "dim": report.dim,
         "model_load_s": report.model_load_s,
         # 阈值键按语料写：help 报告保留原来的 threshold_help，news 报告写 threshold_news
+        # threshold 始终为数值（v2）；threshold_help / threshold_news 保留原有语义（另一个为 null）
+        "threshold": report.dev.threshold,
         "threshold_help": report.dev.threshold if not is_news else None,
         "threshold_news": report.dev.threshold if is_news else None,
         "gate": {
@@ -728,7 +735,7 @@ def build_report(
     eval_s: float,
     config_min_score: float | None = None,
     mode: str = "vector",
-    corpus: str = "help",
+    corpus: Corpus = "help",
 ) -> Report:
     """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。
 

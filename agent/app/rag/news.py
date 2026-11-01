@@ -16,6 +16,8 @@ CLI 在 ``app/rag/news_ingest.py``（``python -m app.rag.news_ingest --fixture|-
 
 from __future__ import annotations
 
+import html
+import re
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -25,7 +27,7 @@ from typing import Any
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.rag.encoder import DEFAULT_BATCH_SIZE, EmbeddingEncoder
 from app.rag.ingest import IngestError
@@ -35,6 +37,30 @@ NEWS_SOURCE_PREFIX = "news:"
 
 # 编码进度回调：(已完成, 总数)；与 app/rag/ingest.py 同一口径
 ProgressCallback = Callable[[int, int], None]
+
+# RSS 的 description/title 常带 HTML 标签（按渲染排版）：script/style 的**内容**要整段去掉，
+# 其余标签换成空格再还原实体，避免「<p>贵州茅台</p>」这种文本直接进向量。
+_SCRIPT_STYLE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+def strip_html(text: str) -> str:
+    """RSS 文本去 HTML：去掉 script/style 内容与所有标签、还原 HTML 实体，并压缩空白。
+
+    真实 RSS 的 description 常是 HTML 片段；只去掉标签不还原实体（``&amp;``/``&#39;``）会让入库文本
+    带噪声。只有标签/空白的文本清洗后为空串（``is_ingestable`` 据此跳过）。
+    """
+    if not text:
+        return ""
+    cleaned = _SCRIPT_STYLE.sub(" ", text)
+    cleaned = _HTML_TAG.sub(" ", cleaned)
+    cleaned = html.unescape(cleaned)
+    return " ".join(cleaned.split())
+
+
+class NewsIngestError(IngestError):
+    """新闻入库失败（配置/数据/接口问题）。message 直接给用户看，不能带令牌或连接串密码。"""
+
 
 # 按 id 幂等 upsert：与 app/rag/ingest.py 的 _UPSERT_SQL 同口径。新闻没有 --rebuild，
 # 也从不 delete，重跑只更新自己的 news 行，帮助文档行不受影响。
@@ -109,13 +135,16 @@ def news_chunk_id(article_id: int) -> str:
 
 
 def is_ingestable(item: NewsItem) -> bool:
-    """只入库标题非空且有摘要的条目（plan §4.4）。"""
-    return bool(item.title.strip() and item.summary.strip())
+    """只入库标题非空且有摘要的条目（plan §4.4）；按去 HTML 后的文本判断。
+
+    真实 RSS 只有 ``<p></p>`` 这种空壳摘要，清洗后为空串，同样跳过。
+    """
+    return bool(strip_html(item.title) and strip_html(item.summary))
 
 
 def news_body(item: NewsItem) -> str:
-    """入库文本：标题 + 摘要（不抓全文）。"""
-    return f"{item.title.strip()}\n{item.summary.strip()}"
+    """入库文本：标题 + 摘要（不抓全文），标题/摘要都先去 HTML。"""
+    return f"{strip_html(item.title)}\n{strip_html(item.summary)}"
 
 
 def chunk_news(items: Iterable[NewsItem]) -> list[NewsChunk]:
@@ -133,7 +162,7 @@ def chunk_news(items: Iterable[NewsItem]) -> list[NewsChunk]:
             raise ValueError(f"新闻 article_id 重复：{item.id}（块 ID {chunk_id}）")
         seen.add(chunk_id)
         chunks.append(
-            NewsChunk(id=chunk_id, article_id=item.id, title=item.title.strip(), body=news_body(item))
+            NewsChunk(id=chunk_id, article_id=item.id, title=strip_html(item.title), body=news_body(item))
         )
     return chunks
 
@@ -264,10 +293,17 @@ def item_from_api(raw: Any) -> NewsItem:
 
     字段名按契约生成物（camelCase）；``summary``/``link``/``publishedAt`` 可能为 null。
     """
-    return NewsItem(
-        id=int(raw.articleId),
-        title=raw.title or "",
-        summary=raw.summary or "",
-        link=raw.link,
-        published_at=raw.publishedAt,
-    )
+    try:
+        return NewsItem(
+            id=int(raw.articleId),
+            title=raw.title or "",
+            summary=raw.summary or "",
+            link=raw.link,
+            published_at=raw.publishedAt,
+        )
+    except (TypeError, ValueError, ValidationError) as exc:
+        # 只报 articleId 的值（Java 数据坏了要能定位），不带任何令牌/请求头。CLI 会打印这条可读错误。
+        article_id = getattr(raw, "articleId", None)
+        raise NewsIngestError(
+            f"Java 接口返回的新闻 articleId={article_id!r} 不合法（必须是正整数）"
+        ) from exc

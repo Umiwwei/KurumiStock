@@ -147,7 +147,7 @@ public final class AgentModels {
             long articleId,
             @Schema(description = "新闻标题") String title,
             @Schema(description = "摘要：description 截断到最多 300 字；没有摘要时为空", nullable = true) String summary,
-            @Schema(description = "原文链接；没有链接时为空", nullable = true) String link,
+            @Schema(description = "原文链接；只返回 http/https 链接，其他 scheme 或没有链接时为空", nullable = true) String link,
             @Schema(description = "发布时间（交易所本地时间，北京时间）；没有发布时间时为空", nullable = true) LocalDateTime publishedAt) {
     }
 
