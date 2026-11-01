@@ -106,6 +106,18 @@ class AgentNewsIT extends IntegrationTest {
     }
 
     @Test
+    void whitespaceOnlyTitlesAreSkipped() throws Exception {
+        // 真实 RSS 里可能抓到只有空格的标题：trim 后为空，同样不能入库（DeepSeek 审阅）
+        article("正常标题", "摘要", "https://example.com/kept", "2026-10-30 10:00");
+        article("   ", "全空格标题", "https://example.com/spaces", "2026-10-31 10:00");
+        article("     ", "多个空格标题", "https://example.com/mixed", "2026-10-31 11:00");
+
+        call("/news/recent")
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].title").value("正常标题"));
+    }
+
+    @Test
     void limitDefaultsToTwenty() throws Exception {
         for (int i = 1; i <= 25; i++) {
             article("新闻 " + i, "摘要", "https://example.com/" + i, "2026-10-30 10:" + String.format("%02d", i));
