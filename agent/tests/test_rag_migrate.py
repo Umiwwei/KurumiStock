@@ -17,6 +17,23 @@ from app.rag.migrate import main, migrate, migration_files
 # vector(1024) 列要求正好 1024 维，造一行合法数据用
 ZERO_VECTOR_1024 = "[" + ",".join(["0"] * 1024) + "]"
 
+# 与 test_rag_config.py 同一套写法：清掉外部 RAG_* 环境变量，避免开发者 shell 里的配置干扰测试
+RAG_ENV_VARS = (
+    "RAG_ENABLED",
+    "RAG_DB_URL",
+    "RAG_TOP_K",
+    "RAG_MIN_SCORE_HELP",
+    "RAG_MIN_SCORE_NEWS",
+    "RAG_EMBEDDING_MODEL",
+    "RAG_EMBEDDING_DIM",
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_rag_env(monkeypatch):
+    for name in RAG_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
 
 @pytest.fixture(scope="module")
 def rag_db_url() -> str:
