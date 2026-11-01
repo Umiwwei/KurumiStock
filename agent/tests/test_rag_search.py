@@ -232,6 +232,14 @@ def test_eval_cli_requires_mrr_depth():
     assert excinfo.value.code == 2
 
 
+def test_query_instruction_matches_compare_prompt():
+    """检索指令与 ADR 0015 选型脚本 compare.py 的 query_prompt 逐字节一致（DeepSeek 审阅）。"""
+    from app.rag import search as search_module
+    from evals.retrieval.compare import MODELS
+
+    assert search_module.QUERY_INSTRUCTION == MODELS["qwen3-0.6b"].query_prompt
+
+
 # ---- 评测指标：构造小数据集（不需要数据库） ----
 
 
