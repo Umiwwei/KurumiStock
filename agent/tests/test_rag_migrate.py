@@ -74,14 +74,27 @@ def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
 
 
 def test_migrate_twice_is_idempotent(rag_db_url):
-    first = migrate(rag_db_url)
-    second = migrate(rag_db_url)
-    assert [p.name for p in second] == [p.name for p in first]
-    # 重复执行不能建出第二个向量索引
+    first_applied, first_skipped = migrate(rag_db_url)
+    second_applied, second_skipped = migrate(rag_db_url)
+    # 不管库是新的还是已经迁过，两次执行的总文件集合一样；第二次全部走「跳过」
+    assert [p.name for p in first_applied + first_skipped] == ["V1__chunk.sql"]
+    assert [p.name for p in second_applied + second_skipped] == ["V1__chunk.sql"]
+    assert second_applied == []
+    assert [p.name for p in second_skipped] == ["V1__chunk.sql"]
+    # 重复执行不能重复记录版本，也不能建出第二个向量索引
+    assert _scalar(rag_db_url, "select count(*) from rag.schema_migration where version = '1'") == 1
     assert _scalar(
         rag_db_url,
         "select count(*) from pg_indexes where schemaname = 'rag' and indexname = 'chunk_embedding_idx'",
     ) == 1
+
+
+def test_version_table_records_applied_migrations(rag_db_url):
+    migrate(rag_db_url)
+    with psycopg.connect(rag_db_url) as conn:
+        rows = conn.execute("select version, applied_at from rag.schema_migration order by version").fetchall()
+    assert [version for version, _ in rows] == ["1"]
+    assert all(applied_at is not None for _, applied_at in rows)
 
 
 def test_schema_table_and_vector_dimension(rag_db_url):
@@ -145,15 +158,18 @@ def test_embedding_column_rejects_wrong_dimension(rag_db_url):
 
 def test_migrate_uses_directory_override(rag_db_url, tmp_path: Path):
     migrate(rag_db_url)  # 先建好 rag schema
-    (tmp_path / "V1__probe.sql").write_text(
+    # 用不会和真实迁移冲突的版本号，测完把版本记录和探针表都删掉，不在共享评测库留痕
+    (tmp_path / "V999__probe.sql").write_text(
         "create table if not exists rag.migrate_probe (id int);", encoding="utf-8"
     )
     try:
-        applied = migrate(rag_db_url, directory=tmp_path)
-        assert [p.name for p in applied] == ["V1__probe.sql"]
+        applied, skipped = migrate(rag_db_url, directory=tmp_path)
+        assert [p.name for p in applied] == ["V999__probe.sql"]
+        assert skipped == []
         assert _scalar(rag_db_url, "select to_regclass('rag.migrate_probe')") is not None
     finally:
         _execute(rag_db_url, "drop table if exists rag.migrate_probe")
+        _execute(rag_db_url, "delete from rag.schema_migration where version = '999'")
 
 
 def test_cli_with_db_url(rag_db_url):

@@ -2,7 +2,8 @@
 
 - 不进 Flyway 主链：Java 侧不读向量表，表结构由这个入口建；
 - 不是服务启动流程的一部分（D3）：发布/部署时显式执行，避免启动时依赖建表与模型下载；
-- 幂等：迁移 SQL 全部用 if not exists 写，重复执行结果相同。
+- 幂等：执行过的版本记在 rag.schema_migration，重复执行时直接跳过；V1 为了兼容没有版本表的旧库，
+  SQL 仍然全部用 if not exists 写，以后的迁移不必再强行 if not exists（同一版本只会执行一次）。
 
 用法：
 
@@ -26,6 +27,15 @@ RAG_MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "db" / "rag"
 
 # 迁移文件名约定：V<数字>__<描述>.sql
 _VERSIONED = re.compile(r"^V(\d+)__.+\.sql$")
+
+# 版本记录表：和向量表放在同一个 rag schema 里，避免依赖业务库的 Flyway 主链（D1）
+_BOOTSTRAP_SQL = """
+create schema if not exists rag;
+create table if not exists rag.schema_migration (
+    version     text primary key,          -- 迁移文件名里的 V<数字>，例如 "1"
+    applied_at  timestamptz not null default now()
+);
+"""
 
 
 def _versioned_files(directory: Path) -> list[tuple[str, Path]]:
@@ -59,18 +69,28 @@ def default_db_url() -> str | None:
     return url.get_secret_value() if url is not None else None
 
 
-def migrate(db_url: str, directory: Path = RAG_MIGRATIONS_DIR) -> list[Path]:
-    """按版本号顺序执行目录里的全部 SQL，返回执行过的文件。
+def migrate(db_url: str, directory: Path = RAG_MIGRATIONS_DIR) -> tuple[list[Path], list[Path]]:
+    """按版本号顺序应用迁移，返回 (本次执行的文件, 已应用而跳过的文件)。
 
-    所有文件在同一个事务里执行：中途失败整批回滚，不会留下半套表结构。
+    所有语句在同一个事务里执行：中途失败整批回滚，不会留下半套表结构或版本记录。
+    已应用的版本记在 rag.schema_migration，重复执行时跳过，所以跑两次结果相同。
     """
     files = _versioned_files(directory)
     if not files:
         raise FileNotFoundError(f"迁移目录里没有 .sql 文件: {directory}")
+    applied: list[Path] = []
+    skipped: list[Path] = []
     with psycopg.connect(db_url) as conn:
-        for _, path in files:
+        conn.execute(_BOOTSTRAP_SQL)
+        done = {row[0] for row in conn.execute("select version from rag.schema_migration").fetchall()}
+        for version, path in files:
+            if version in done:
+                skipped.append(path)
+                continue
             conn.execute(path.read_text(encoding="utf-8"))
-    return [path for _, path in files]
+            conn.execute("insert into rag.schema_migration (version) values (%s)", (version,))
+            applied.append(path)
+    return applied, skipped
 
 
 def _redact(message: str, secret: str) -> str:
@@ -92,10 +112,12 @@ def main(argv: list[str] | None = None) -> int:
         print("错误：没有配置向量库连接串。请设置环境变量 RAG_DB_URL，或用 --db-url 指定。", file=sys.stderr)
         return 2
     try:
-        applied = migrate(db_url, args.dir)
+        applied, skipped = migrate(db_url, args.dir)
     except (psycopg.Error, OSError) as exc:
         print(f"错误：RAG 迁移失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
+    for path in skipped:
+        print(f"跳过（已应用） {path.name}")
     for path in applied:
         print(f"已执行 {path.name}")
     return 0
