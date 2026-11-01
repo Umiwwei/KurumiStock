@@ -199,7 +199,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("--batch-size 必须大于 0")
-    if not 1 <= args.limit <= MAX_NEWS_LIMIT:
+    # --limit 只对 --api 有意义；--fixture 不校验（避免「读 fixture 却被一个无关参数挡下」）
+    if args.api and not 1 <= args.limit <= MAX_NEWS_LIMIT:
         parser.error(f"--limit 必须在 1–{MAX_NEWS_LIMIT} 之间")
 
     # 先校验配置与数据、再加载模型：缺 RAG_DB_URL / 缺表 / 语料为空时不必等模型加载

@@ -1019,3 +1019,14 @@ def test_cli_api_print_does_not_leak_credentials(rag_db_url, clean_chunks, monke
     assert "super-secret" not in captured.out and "super-secret" not in captured.err
     assert "ops" not in captured.err  # userinfo 不打印
     assert "https://kurumi.test:8080" in captured.err
+
+
+def test_cli_fixture_does_not_validate_limit(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """--limit 只对 --api 有意义：--fixture 传越界值也不应挡下入库（DeepSeek 审阅）。"""
+    import app.rag.news_ingest as cli
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    assert news_ingest_main(["--fixture", str(CORPUS_FILE), "--limit", "0"]) == 0
+    assert news_ingest_main(["--fixture", str(CORPUS_FILE), "--limit", "1000"]) == 0
+    assert "24 条" in capsys.readouterr().err
