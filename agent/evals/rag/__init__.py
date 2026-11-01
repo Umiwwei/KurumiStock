@@ -45,7 +45,8 @@ GATE_MRR = 0.90
 GATE_REJECT = 0.80
 # 留出集与开发集相差在 2 个百分点以内算方向一致（ADR 0015 里「方向一致」不看幅度、只看方向）
 DIRECTION_TOLERANCE = 0.02
-# T5 对比门禁：混合模式开发集 R@5 / MRR@10 相对纯向量最多允许低 1 个百分点（0.01）
+# T5 对比门禁：混合模式开发集 R@5 / MRR@10 相对纯向量最多允许低 0.01。这是**绝对差**：
+# R@5 上 0.01 = 1 个百分点，MRR@10 上 0.01 就是绝对差 0.01（不是相对 1%）；文案统一写「1 个百分点」。
 HYBRID_MAX_REGRESSION = 0.01
 
 # 检索模式（与 app/rag/search.py 的 mode 参数一致）：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF
@@ -273,8 +274,8 @@ def direction_consistency(dev: SplitMetrics, holdout: SplitMetrics) -> tuple[boo
 def compare_modes(vector: Report, hybrid: Report) -> ModeComparison:
     """T5 对比门禁：混合模式不劣于纯向量 1 个百分点，且两模式留出集方向一致。
 
-    - 开发集 R@5、MRR@10：``混合 - 纯向量 >= -HYBRID_MAX_REGRESSION``（0.01 容差），任何一项
-      低超过 1 个百分点就失败；
+    - 开发集 R@5、MRR@10：``混合 - 纯向量 >= -HYBRID_MAX_REGRESSION``（0.01 容差；R@5 是 1 个
+      百分点、MRR@10 是 0.01 绝对差），任何一项低超过 1 个百分点就失败；
     - 留出集方向：两模式都要求 ``direction_consistency`` 判定一致（沿用现有口径，留出集比开发集
       掉不超过 2 个百分点）；
     - 纯向量模式的 D8 绝对门禁不在这里重复卡（由 ``gate_failures(vector.dev)`` 单独负责，CLI 合并两者）。
@@ -290,13 +291,13 @@ def compare_modes(vector: Report, hybrid: Report) -> ModeComparison:
         failures.append(
             f"混合模式开发集 R@5 {_pct(hybrid.dev.recall[f'@{KS[-1]}'])} 比纯向量 "
             f"{_pct(vector.dev.recall[f'@{KS[-1]}'])} 低 {abs(r5_delta):.1%}"
-            f"（门禁：不低 {HYBRID_MAX_REGRESSION:.0%} 以上）"
+            f"（门禁：不低 {_percentage_points(HYBRID_MAX_REGRESSION)} 以上）"
         )
     if mrr_delta < -HYBRID_MAX_REGRESSION:
         failures.append(
             f"混合模式开发集 MRR@10 {hybrid.dev.mrr_at_10:.3f} 比纯向量 "
             f"{vector.dev.mrr_at_10:.3f} 低 {abs(mrr_delta):.3f}"
-            f"（门禁：不低 {HYBRID_MAX_REGRESSION:.0%} 以上）"
+            f"（门禁：不低 {_percentage_points(HYBRID_MAX_REGRESSION)} 以上）"
         )
     if not vector.direction_consistent:
         failures.append("纯向量模式留出集方向不一致（见纯向量报告的方向说明）")
@@ -309,6 +310,15 @@ def compare_modes(vector: Report, hybrid: Report) -> ModeComparison:
         hybrid_direction_consistent=hybrid.direction_consistent,
         failures=tuple(failures),
     )
+
+
+def _percentage_points(value: float) -> str:
+    """把比例差写成中文「N 个百分点」。
+
+    门禁容差 ``HYBRID_MAX_REGRESSION=0.01`` 是绝对差：对 R@5 是 1 个百分点、对 MRR@10 是 0.01
+    绝对值。中文语境下写成「1%」容易被理解成相对百分比，所以统一按「个百分点」表述。
+    """
+    return f"{value * 100:g} 个百分点"
 
 
 def _fmt(value: float, is_percent: bool) -> str:
@@ -467,7 +477,7 @@ def comparison_table(vector: Report, hybrid: Report, comparison: ModeComparison)
     """
     direction_ok = comparison.vector_direction_consistent and comparison.hybrid_direction_consistent
     recall_label = f"R@{KS[-1]}"
-    tolerance = f"{HYBRID_MAX_REGRESSION:.0%}"
+    tolerance = _percentage_points(HYBRID_MAX_REGRESSION)
 
     def verdict(delta: float) -> str:
         return f"✓ 不低 {tolerance}" if delta >= -HYBRID_MAX_REGRESSION else f"✗ 低超过 {tolerance}"
@@ -535,7 +545,7 @@ def render_comparison(vector: Report, hybrid: Report, comparison: ModeComparison
         "## 两种模式对比（T5 门禁）",
         "",
         f"- 对比门禁：开发集 R@{KS[-1]}、MRR@10 相对纯向量下降不超过 "
-        f"{HYBRID_MAX_REGRESSION:.0%}（1 个百分点），且两模式留出集方向一致（留出集比开发集掉不超过 "
+        f"{_percentage_points(HYBRID_MAX_REGRESSION)}，且两模式留出集方向一致（留出集比开发集掉不超过 "
         f"{DIRECTION_TOLERANCE:.0%}）。",
         "",
         comparison_table(vector, hybrid, comparison),

@@ -307,7 +307,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             "门禁通过（D8：纯向量开发集 R@5 ≥ 96.0%、MRR@10 ≥ 0.90、拒答拦截 ≥ 80%；"
-            f"T5：混合模式开发集 R@5、MRR@10 相对纯向量下降 ≤ {HYBRID_MAX_REGRESSION:.0%}，"
+            f"T5：混合模式开发集 R@5、MRR@10 相对纯向量下降 ≤ "
+            f"{HYBRID_MAX_REGRESSION * 100:g} 个百分点，"
             "两模式留出集方向一致）",
             file=sys.stderr,
         )

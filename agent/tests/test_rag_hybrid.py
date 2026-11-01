@@ -821,6 +821,10 @@ def test_render_comparison_and_json():
     assert "## 两种模式对比（T5 门禁）" in text
     assert f"k={RRF_K}" in text and str(HYBRID_CANDIDATE_DEPTH) in text
     assert "T5 门禁：**通过**" in text
+    # 门禁文案用「个百分点」而不是「1%」（0.01 是绝对差：R@5 的 1 个百分点、MRR 的 0.01 绝对值）
+    assert "不低 1 个百分点" in text
+    assert "下降不超过 1 个百分点" in text
+    assert "1pp" not in text
     assert "查询 p50 / p95 ms（开发集）" in text  # 延迟口径写进报告
 
     data = comparison_to_json(vector, hybrid, comparison)
@@ -907,7 +911,7 @@ def test_eval_cli_mode_both_writes_json_report(tmp_path, monkeypatch, capsys):
     assert state["modes"].count("hybrid") == 2
     assert "# RAG 混合检索对比评测" in captured.out
     assert "T5 门禁：**通过**" in captured.out
-    assert "门禁通过" in captured.err
+    assert "门禁通过" in captured.err and "1 个百分点" in captured.err
 
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["comparison_gate"]["passed"] is True
