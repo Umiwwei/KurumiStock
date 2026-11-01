@@ -101,7 +101,14 @@ def chunk_title(chunk: Chunk) -> str:
 
 
 def _as_patterns(sources: tuple[str, ...] | list[str]) -> list[str]:
-    return [source.rstrip("/") for source in sources if source.strip()]
+    """规范化 --source：去掉首尾空白和结尾斜杠；空白或只有 / 的前缀报错，不能悄悄当成「全量」。"""
+    patterns: list[str] = []
+    for source in sources:
+        pattern = source.strip().rstrip("/")
+        if not pattern:
+            raise ValueError(f"--source 不能是空字符串或只有 /：{source!r}")
+        patterns.append(pattern)
+    return patterns
 
 
 def _source_matches(source: str, pattern: str) -> bool:
@@ -319,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
             "--rebuild 会清空整个 rag.chunk，不能和 --source 一起用："
             "全量重建用 --rebuild，按文件增量更新用 --source"
         )
+    try:
+        sources = _as_patterns(args.source)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     # 先校验配置与数据，再加载模型：缺 RAG_DB_URL 或 --source 没有匹配块时不必等模型加载
     try:
@@ -335,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     settings = RagSettings()  # default_db_url() 已经做过一次校验，这里取模型名与维度
     try:
-        load_source_chunks(args.source)
+        load_source_chunks(sources)
     except NoChunksError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -358,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
             db_url,
             encoder=encoder,
             rebuild=args.rebuild,
-            sources=args.source,
+            sources=sources,
             batch_size=args.batch_size,
             on_batch=_print_progress,
         )

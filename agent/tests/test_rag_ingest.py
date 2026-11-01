@@ -163,6 +163,23 @@ def test_source_for_rejects_bad_chunk_id():
         source_for("no-section-id")
 
 
+def test_select_chunks_rejects_blank_source():
+    """--source 是空白或只有 / 时报错；旧实现会把它当「没有过滤」而处理全量。"""
+    with pytest.raises(ValueError, match="--source"):
+        select_chunks({}, ["/"])
+    with pytest.raises(ValueError, match="--source"):
+        select_chunks({}, ["   "])
+
+
+def test_cli_blank_source_is_rejected(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--source", "/"])
+    assert exc.value.code != 0
+    err = capsys.readouterr().err
+    assert "--source" in err
+    assert "Traceback" not in err
+
+
 def test_encoder_dtype_check_covers_all_parameters():
     """dtype 检查遍历全部参数（不只看第一个）：任何一个参数不是 float32 都要报出来。"""
 
