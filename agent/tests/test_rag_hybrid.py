@@ -389,6 +389,53 @@ def test_hybrid_search_recomputes_cosine_for_bm25_only_candidate(rag_db_url, cle
     assert target_hit.body.startswith("交易与订单 > 撤单")
 
 
+def test_hybrid_recomputes_cosine_with_production_weights(rag_db_url, clean_chunks):
+    """正式 2:1 权重下补算余弦也能端到端触发：大 k 让 BM25 独有候选落在 top-k 内。
+
+    为什么不用 k=5：2:1 下 BM25 第 1 名的 RRF 分是 1/61≈0.0164，向量第 20 名是 2/80=0.025，
+    BM25 独有候选排在所有向量候选之后，k≤20 时不会出现在结果里（风险 1 描述的边界）。
+    这里取 k=63（候选深度 = max(k, 20) = 63）：向量第 62 名 2/122 = 1/61 与 BM25 第 1 名同分
+    （同分按首次出现，向量在前），第 63 名 2/123 < 1/61，目标块正好落进第 63 名 → top-k 内。
+    """
+    encoder = FakeEncoder()
+    question_vector = encoder._vector(query_text(HYBRID_QUESTION))
+    top_k = 63  # 候选深度 = max(k, 20) = 63；语料 64 块，目标块（余弦 -0.5）在向量候选深度之外
+    rows: list[tuple[str, str, str, list[float]]] = [
+        (
+            f"help#filler-{index:02d}",
+            f"填充 > 第 {index} 节",
+            f"这是无关的说明文字 第 {index} 条",
+            encoder._vector(f"filler-{index}"),
+        )
+        for index in range(top_k)  # 63 个填充块 + 目标块 = 64 块语料
+    ]
+    rows.append(
+        (
+            HYBRID_TARGET,
+            "交易与订单 > 撤单",
+            "交易与订单 > 撤单\n怎么撤单 撤单 挂单列表",
+            _embedding_with_cosine(question_vector, -0.5, encoder._vector("目标块的正交抖动")),
+        )
+    )
+    _insert_rows(rag_db_url, rows)
+
+    vector_ids = [
+        hit.id
+        for hit in search(
+            HYBRID_QUESTION, k=top_k, min_score=-1, encoder=encoder, db_url=rag_db_url
+        )
+    ]
+    assert HYBRID_TARGET not in vector_ids  # 目标块不在向量候选深度内
+
+    hits = search(
+        HYBRID_QUESTION, k=top_k, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="hybrid"
+    )
+    assert len(hits) == top_k
+    assert hits[-1].id == HYBRID_TARGET  # 权重 2:1、正式常量，没有 monkeypatch
+    assert hits[-1].score == pytest.approx(-0.5, abs=1e-4)  # 补算的余弦，不是 BM25 分（正数）
+    assert all(hit.score > -0.5 for hit in hits[:-1])
+
+
 def test_hybrid_equals_vector_when_no_lexical_overlap(rag_db_url, clean_chunks):
     """问句和语料完全没有词法重叠时 BM25 候选为空，hybrid 的排序必须与纯向量完全一致。
 
