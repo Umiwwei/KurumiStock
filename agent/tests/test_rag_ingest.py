@@ -149,6 +149,31 @@ def test_source_for_rejects_bad_chunk_id():
         source_for("no-section-id")
 
 
+def test_encoder_dtype_check_covers_all_parameters():
+    """dtype 检查遍历全部参数（不只看第一个）：任何一个参数不是 float32 都要报出来。"""
+
+    class FakeTorch:
+        float32 = "float32"
+
+    class Param:
+        def __init__(self, dtype):
+            self.dtype = dtype
+
+    class Model:
+        def __init__(self, *dtypes):
+            self._params = [Param(dtype) for dtype in dtypes]
+
+        def parameters(self):
+            return iter(self._params)
+
+    assert SentenceTransformerEncoder._non_float32_parameter_dtypes(
+        Model("float32", "float32"), FakeTorch
+    ) == set()
+    assert SentenceTransformerEncoder._non_float32_parameter_dtypes(
+        Model("float32", "bfloat16"), FakeTorch
+    ) == {"bfloat16"}
+
+
 def test_encode_chunks_rejects_wrong_dimension():
     class ShortEncoder(FakeEncoder):
         def encode(self, texts: Sequence[str], *, batch_size: int | None = None) -> list[list[float]]:

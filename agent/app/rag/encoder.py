@@ -81,9 +81,9 @@ class SentenceTransformerEncoder:
         self.load_s = time.perf_counter() - started
 
     @staticmethod
-    def _dtype(model: Any) -> Any:
-        first = next(model.parameters(), None)
-        return None if first is None else first.dtype
+    def _non_float32_parameter_dtypes(model: Any, torch: Any) -> set[Any]:
+        """模型参数里不是 float32 的 dtype 集合（全量检查：Qwen3-0.6B 只有 300+ 个参数张量，遍历成本可忽略）。"""
+        return {parameter.dtype for parameter in model.parameters() if parameter.dtype != torch.float32}
 
     def _load(self, torch: Any, sentence_transformer: Any) -> Any:
         model = sentence_transformer(
@@ -91,14 +91,15 @@ class SentenceTransformerEncoder:
         )
         # 旧版 transformers 不认 model_kwargs 里的 dtype（只认 torch_dtype）：回退重载一次，和 ADR 0015 的
         # evals/retrieval/compare.py 同口径；避免「以为指定了 float32、实际按 config 的 bfloat16 跑」
-        if self._dtype(model) != torch.float32:
+        if self._non_float32_parameter_dtypes(model, torch):
             model = sentence_transformer(
                 self.model_name, device=self.device, model_kwargs={"torch_dtype": torch.float32}
             )
-        if self._dtype(model) != torch.float32:
+        mismatched = self._non_float32_parameter_dtypes(model, torch)
+        if mismatched:
             raise RuntimeError(
-                f"{self.model_name} 未按 float32 加载（实际 {self._dtype(model)}）："
-                "CPU 上 bf16 会慢 3–4 倍（ADR 0015）"
+                f"{self.model_name} 未按 float32 加载（非 float32 参数 dtype："
+                f"{sorted(str(dtype) for dtype in mismatched)}）：CPU 上 bf16 会慢 3–4 倍（ADR 0015）"
             )
         actual_dim = self._embedding_dim(model)
         if actual_dim is not None and actual_dim != self.dim:
