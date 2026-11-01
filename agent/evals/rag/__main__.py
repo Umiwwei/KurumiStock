@@ -65,6 +65,7 @@ from . import (
     HYBRID_MAX_REGRESSION,
     MODE_LABELS,
     RANK_DEPTH,
+    Corpus,
     ModeComparison,
     Report,
     ScoredQuery,
@@ -113,7 +114,7 @@ def collect(
     encoder,
     rank_depth: int,
     mode: str = "vector",
-    corpus: str = "help",
+    corpus: Corpus = "help",
     depth: int | None = None,
     source_prefix: str | None = None,
 ) -> list[ScoredQuery]:

@@ -68,8 +68,6 @@ CORPUS_MIN_SCORE_ENV: dict[str, str] = {
     "help": "RAG_MIN_SCORE_HELP",
     "news": "RAG_MIN_SCORE_NEWS",
 }
-# 语料 → 基线块数/条数（帮助文档 75 块、新闻 fixture 24 条；变化时需要重新标定阈值）
-CORPUS_BASELINE: dict[str, int] = {"help": BASELINE_HELP_CHUNKS, "news": BASELINE_NEWS_CHUNKS}
 
 
 @dataclass(frozen=True)
@@ -728,7 +726,7 @@ def build_report(
     eval_s: float,
     config_min_score: float | None = None,
     mode: str = "vector",
-    corpus: str = "help",
+    corpus: Corpus = "help",
 ) -> Report:
     """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。
 
