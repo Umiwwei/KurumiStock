@@ -9,8 +9,8 @@
 | Node.js | 22 | 前端 |
 | Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | Agent 服务和评测框架；`tools/marketdata` 的转换脚本只要 Python 3.10+，不用 uv |
 
-本地开发用的 PostgreSQL 由 [docker-compose.yml](../docker-compose.yml) 起，镜像 `pgvector/pgvector:pg16`
-（在官方 `postgres:16` 上加装 [pgvector](https://github.com/pgvector/pgvector) 扩展）。数据目录和连接方式
+本地开发用的 PostgreSQL 由 [docker-compose.yml](../docker-compose.yml) 起，镜像 `pgvector/pgvector:0.8.7-pg16`
+（pgvector 0.8.7 + 官方 `postgres:16`，见 [pgvector](https://github.com/pgvector/pgvector)）。数据目录和连接方式
 和原来的 `postgres:16-alpine` 一样（同为 PostgreSQL 16），已有数据卷可以直接沿用：第一次用新镜像启动时，
 容器会把数据目录的属主改成镜像里的 `postgres` 用户，数据本身不动。
 
@@ -39,6 +39,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 ```
 
 - Docker Compose 里 `kurumi` 是超级用户，能直接建扩展；扩展状态记在库里，换一个数据库（比如 `kurumi_test`）要再执行一次。
+- 镜像固定为 `pgvector/pgvector:0.8.7-pg16`（pgvector 0.8.7）。升级 pgvector 时，`docker-compose.yml` 和 `.github/workflows/ci.yml` 里共 4 处镜像（compose 1 处 + CI 三个 job 各 1 处）要一起改，改完重跑本节的 `select extversion` 确认。
 - P2 的 `rag` schema 和向量表由 Agent 侧迁移入口建，迁移里也写了 `create extension if not exists vector`；这里手动执行是为了本地调试和确认镜像可用。
 - 后端和 jOOQ 代码生成不需要这个扩展，Flyway 主链里也没有它，所以换不换镜像不影响 `./mvnw verify`。
 - 不想用 Docker：给本机 PostgreSQL 16 装 pgvector（`brew install pgvector`），再对目标库执行同样的 `create extension if not exists vector`。
@@ -199,7 +200,7 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 
 | Job | 内容 |
 |---|---|
-| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 `pgvector/pgvector:pg16` 服务容器给 jOOQ 代码生成用（`vector` 扩展不进 Flyway 主链，生成不受影响） |
+| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 `pgvector/pgvector:0.8.7-pg16` 服务容器给 jOOQ 代码生成用（`vector` 扩展不进 Flyway 主链，生成不受影响） |
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
@@ -221,7 +222,7 @@ npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
 
 **编译报 `Connection to localhost:5432 refused`**：jOOQ 代码生成连不上数据库。先 `docker compose up -d`，或用 `-Djooq.codegen.url` 指向别的库。
 
-**`create extension vector` 报 `extension "vector" is not available`**：连的库不是 pgvector 镜像起的，或者本机 PostgreSQL 没装 pgvector 扩展。确认 `docker compose up -d` 起的是 `pgvector/pgvector:pg16`（本机 Homebrew PostgreSQL 也可能占着 5432），本机库用 `brew install pgvector` 装好扩展后重试。
+**`create extension vector` 报 `extension "vector" is not available`**：连的库不是 pgvector 镜像起的，或者本机 PostgreSQL 没装 pgvector 扩展。确认 `docker compose up -d` 起的是 `pgvector/pgvector:0.8.7-pg16`（本机 Homebrew PostgreSQL 也可能占着 5432），本机库用 `brew install pgvector` 装好扩展后重试。
 
 **实体字段查出来是 null**：多半是 snake_case 字段没有映射，见 [database.md](database.md#持久层)。
 

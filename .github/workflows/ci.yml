@@ -2,6 +2,7 @@ name: CI
 
 # GitHub Actions 暂停使用：只保留手动触发。检查步骤照旧写在这里，作为本地验证的依据（见 AGENTS.md）。
 # 恢复自动运行时，把下面换回 push（main）和 pull_request。
+# PostgreSQL service 镜像固定为 pgvector/pgvector:0.8.7-pg16（本文件 3 处）；升级时要和 docker-compose.yml 的 1 处一起改（共 4 处）。
 on:
   workflow_dispatch:
 
@@ -17,10 +18,10 @@ jobs:
     name: 后端（单元 + 集成测试）
     runs-on: ubuntu-latest
     # jOOQ 代码生成要先把 Flyway 迁移跑进一个真实的 PostgreSQL（pom.xml 里 jooq.codegen.* 的默认值就是这个库）
-    # 镜像和本地开发一致（pgvector/pgvector:pg16）；vector 扩展不进 Flyway 主链，代码生成不受影响
+    # 镜像和本地开发一致（pgvector/pgvector:0.8.7-pg16）；vector 扩展不进 Flyway 主链，代码生成不受影响
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg16
         env:
           POSTGRES_USER: kurumi
           POSTGRES_PASSWORD: kurumi
@@ -87,7 +88,7 @@ jobs:
     # 评测库也用带 pgvector 的镜像：P2 的 rag 用例要在评测库上装载带 vector 列的 fixture
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg16
         env:
           POSTGRES_USER: eval
           POSTGRES_PASSWORD: eval
@@ -122,7 +123,7 @@ jobs:
     # 镜像带 pgvector：e2e 起的 Agent 服务走 P2 的 rag 迁移时要在这个库上建 vector 列
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg16
         env:
           POSTGRES_USER: kurumi
           POSTGRES_PASSWORD: kurumi
