@@ -1,0 +1,297 @@
+"""帮助文档入库（app/rag/ingest.py）与编码器（app/rag/encoder.py）。
+
+不依赖模型下载：入库路径全部用确定性 FakeEncoder；真实模型只在 T3 验收时手动跑一次（见 p2-rag-plan §5 T3）。
+数据库用例需要真实 PostgreSQL + pgvector：没有 EVAL_DB_URL 时跳过（沿用 conftest 的 eval_db 口径）。
+为了不在 EVAL_DB_URL 指向的共享库里留数据，测试模块在同一个实例里建一个临时库，用例之间清空 rag.chunk，
+模块结束时删库。
+"""
+
+from __future__ import annotations
+
+import builtins
+import hashlib
+import math
+import random
+import subprocess
+import sys
+import uuid
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+
+import psycopg
+import pytest
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from app.rag.encoder import SentenceTransformerEncoder
+from app.rag.ingest import (
+    IngestError,
+    chunk_title,
+    encode_chunks,
+    ingest,
+    main,
+    select_chunks,
+    source_for,
+)
+from app.rag.migrate import migrate
+from evals.retrieval import Chunk, load_chunks
+
+AGENT_DIR = Path(__file__).resolve().parents[1]
+
+# 与 test_rag_migrate.py / test_rag_config.py 同一套写法：清掉外部 RAG_* 环境变量，避免开发者 shell 的配置干扰测试
+RAG_ENV_VARS = (
+    "RAG_ENABLED",
+    "RAG_DB_URL",
+    "RAG_TOP_K",
+    "RAG_MIN_SCORE_HELP",
+    "RAG_MIN_SCORE_NEWS",
+    "RAG_EMBEDDING_MODEL",
+    "RAG_EMBEDDING_DIM",
+)
+
+# vector(1024) 列要求正好 1024 维，造一行合法数据用
+ZERO_VECTOR_1024 = "[" + ",".join(["0"] * 1024) + "]"
+
+
+@pytest.fixture(autouse=True)
+def _clean_rag_env(monkeypatch):
+    for name in RAG_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+class FakeEncoder:
+    """确定性假编码器：同一文本永远得到同一个归一化向量；文本变了向量就变（能验证 upsert 是否重编码）。"""
+
+    model_name = "fake-encoder"
+    load_s = None
+
+    def __init__(self, dim: int = 1024):
+        self.dim = dim
+        self.calls: list[list[str]] = []
+
+    def encode(self, texts: Sequence[str], *, batch_size: int | None = None) -> list[list[float]]:
+        batch = list(texts)
+        self.calls.append(batch)
+        return [self._vector(text) for text in batch]
+
+    def _vector(self, text: str) -> list[float]:
+        seed = int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big")
+        rng = random.Random(seed)
+        values = [rng.uniform(-1.0, 1.0) for _ in range(self.dim)]
+        norm = math.sqrt(sum(value * value for value in values)) or 1.0
+        return [value / norm for value in values]
+
+
+def _embedding_texts(url: str, ids: Sequence[str]) -> dict[str, str]:
+    """embedding::text 直接比较写入前后的向量文本（不需要 register_vector）。"""
+    with psycopg.connect(url) as conn:
+        rows = conn.execute(
+            "select id, embedding::text from rag.chunk where id = any(%s)", (list(ids),)
+        ).fetchall()
+    return dict(rows)
+
+
+# ---- 数据库夹具：临时库 + 用例间清空 ----
+
+
+@pytest.fixture(scope="module")
+def rag_db_url(eval_db) -> Iterator[str]:
+    """在 EVAL_DB_URL 的实例里建一个临时库并应用 RAG 迁移，模块结束删库。"""
+    name = f"kurumi_rag_ingest_{uuid.uuid4().hex[:10]}"
+    try:
+        with psycopg.connect(eval_db.admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("EVAL_DB_URL 的账号没有 CREATEDB 权限，跳过入库的数据库用例")
+    # eval_db.url() 会带 search_path=biz，但临时库里没有 biz schema（RAG 迁移只建 rag schema 和 public 里的
+    # vector 扩展），所以只换库名、去掉 options，让临时库的行为和真实 RAG 库一致
+    params = conninfo_to_dict(eval_db.admin_url)
+    params["dbname"] = name
+    params.pop("options", None)
+    url = make_conninfo(**params)
+    try:
+        try:
+            migrate(url)
+        except (psycopg.errors.InsufficientPrivilege, psycopg.errors.UndefinedFile):
+            pytest.skip("临时库建不了 vector 扩展（需要 CREATE EXTENSION 权限或 pgvector 已装）")
+        yield url
+    finally:
+        with psycopg.connect(eval_db.admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def clean_chunks(rag_db_url) -> Iterator[None]:
+    """每个用例开始/结束都清空 rag.chunk：用例之间互不影响（临时库只有本模块在用）。"""
+
+    def _clear() -> None:
+        with psycopg.connect(rag_db_url) as conn:
+            conn.execute("delete from rag.chunk")
+
+    _clear()
+    yield
+    _clear()
+
+
+# ---- 不需要数据库的用例 ----
+
+
+def test_select_chunks_by_source_prefix():
+    chunks = load_chunks()
+    assert len(select_chunks(chunks)) == len(chunks) == 75  # 75 块语料基线（p2-rag-plan §1）
+    trading = select_chunks(chunks, ["docs/help/trading"])
+    assert len(trading) == len([chunk_id for chunk_id in chunks if chunk_id.startswith("trading#")])
+    assert {source_for(chunk.id) for chunk in trading} == {"docs/help/trading.md"}
+
+
+def test_source_for_rejects_bad_chunk_id():
+    with pytest.raises(ValueError, match="块 ID"):
+        source_for("no-section-id")
+
+
+def test_encode_chunks_rejects_wrong_dimension():
+    class ShortEncoder(FakeEncoder):
+        def encode(self, texts: Sequence[str], *, batch_size: int | None = None) -> list[list[float]]:
+            return [[0.0] * (self.dim - 1) for _ in texts]
+
+    chunk = Chunk(id="probe#first", doc_title="探针", title="第一节", text="正文")
+    with pytest.raises(IngestError, match="维度"):
+        encode_chunks(ShortEncoder(), [chunk])
+
+
+def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
+    monkeypatch.delenv("RAG_DB_URL", raising=False)
+    assert main([]) != 0
+    err = capsys.readouterr().err
+    assert "错误" in err and "RAG_DB_URL" in err
+    assert "Traceback" not in err
+
+
+def test_cli_invalid_rag_config_exits_nonzero(monkeypatch, capsys):
+    monkeypatch.setenv("RAG_TOP_K", "0")
+    assert main([]) == 2
+    err = capsys.readouterr().err
+    assert "RAG 配置无效" in err and "RAG_TOP_K" in err
+    assert "Traceback" not in err
+
+
+def test_cli_unknown_source_exits_before_loading_model(monkeypatch, capsys):
+    """--source 没有匹配块：在加载模型、连库之前就退出（不需要模型依赖，也不会写库）。"""
+    monkeypatch.setenv("RAG_DB_URL", "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+    assert main(["--source", "docs/help/does-not-exist.md"]) == 2
+    err = capsys.readouterr().err
+    assert "错误" in err and "does-not-exist.md" in err
+    assert "加载向量模型" not in err
+
+
+def test_encoder_module_import_does_not_load_model_dependencies():
+    """import app.rag.encoder 不触发 torch / sentence-transformers：没装 rag extra 也能 import、跑假编码器单测。"""
+    code = (
+        "import sys\n"
+        "import app.rag.encoder\n"
+        "loaded = sorted(name for name in ('torch', 'sentence_transformers') if name in sys.modules)\n"
+        "assert not loaded, f'导入 encoder 时不应加载 {loaded}'\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], cwd=AGENT_DIR, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_encoder_without_rag_extra_raises_clear_error(monkeypatch):
+    """没装 rag extra（sentence-transformers / torch）时，加载模型给带安装提示的 RuntimeError。"""
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name in {"torch", "sentence_transformers"}:
+            raise ModuleNotFoundError(f"No module named {name!r}")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="uv sync --extra rag"):
+        SentenceTransformerEncoder("Qwen/Qwen3-Embedding-0.6B")
+
+
+# ---- 需要 PostgreSQL + pgvector 的用例（临时库，用例之间清空） ----
+
+
+def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
+    chunks = load_chunks()
+    assert len(chunks) == 75
+    encoder = FakeEncoder()
+    stats = ingest(rag_db_url, encoder=encoder, batch_size=16)
+    assert stats.total_chunks == 75 and stats.source_chunks == 75
+    assert stats.encoded == 75 and stats.dim == 1024 and stats.model_name == "fake-encoder"
+    assert (stats.inserted, stats.updated, stats.cleared) == (75, 0, False)
+    # 按 --batch-size 分批编码：16×4 + 11
+    assert [len(batch) for batch in encoder.calls] == [16, 16, 16, 16, 11]
+    with psycopg.connect(rag_db_url) as conn:
+        rows = conn.execute(
+            "select id, source, title, body, vector_dims(embedding) from rag.chunk order by id"
+        ).fetchall()
+    assert len(rows) == 75
+    by_id = {row[0]: row for row in rows}
+    for chunk_id, chunk in chunks.items():
+        _, source, title, body, dims = by_id[chunk_id]
+        assert source == source_for(chunk_id) == f"docs/help/{chunk_id.split('#')[0]}.md"
+        assert title == chunk_title(chunk) == f"{chunk.doc_title} > {chunk.title}"
+        assert body == chunk.context
+        assert dims == 1024  # ADR 0015：Qwen3-Embedding-0.6B，1024 维
+
+
+def test_ingest_rerun_is_idempotent(rag_db_url, clean_chunks):
+    encoder = FakeEncoder()
+    first = ingest(rag_db_url, encoder=encoder, batch_size=16)
+    second = ingest(rag_db_url, encoder=encoder, batch_size=16)
+    assert (first.inserted, first.updated) == (75, 0)
+    assert (second.inserted, second.updated) == (0, 75)
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 75
+
+
+def test_ingest_rebuild_clears_and_rewrites(rag_db_url, clean_chunks):
+    ingest(rag_db_url, encoder=FakeEncoder(), batch_size=16)
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+            ("probe#sentinel", "docs/help/probe.md", "探针 > 哨兵", "重建前的旧行", ZERO_VECTOR_1024),
+        )
+    stats = ingest(rag_db_url, encoder=FakeEncoder(), rebuild=True, batch_size=16)
+    assert stats.cleared is True
+    assert (stats.inserted, stats.updated) == (75, 0)
+    with psycopg.connect(rag_db_url) as conn:
+        ids = {row[0] for row in conn.execute("select id from rag.chunk").fetchall()}
+    assert len(ids) == 75 and "probe#sentinel" not in ids
+
+
+def test_ingest_source_filter_only_touches_that_file(rag_db_url, clean_chunks):
+    chunks = load_chunks()
+    expected = {chunk_id for chunk_id in chunks if chunk_id.startswith("trading#")}
+    stats = ingest(rag_db_url, encoder=FakeEncoder(), sources=["docs/help/trading"], batch_size=16)
+    assert stats.total_chunks == 75 and stats.source_chunks == len(expected)
+    with psycopg.connect(rag_db_url) as conn:
+        rows = conn.execute("select id, source from rag.chunk").fetchall()
+    assert {row[0] for row in rows} == expected
+    assert {row[1] for row in rows} == {"docs/help/trading.md"}
+
+
+def test_ingest_updates_body_and_embedding_when_document_changes(rag_db_url, clean_chunks, tmp_path: Path):
+    doc = tmp_path / "probe.md"
+    doc.write_text("# 探针文档\n\n<!-- section: first -->\n## 第一节\n旧正文\n", encoding="utf-8")
+    first = ingest(rag_db_url, encoder=FakeEncoder(), help_dir=tmp_path, batch_size=16)
+    assert first.source_chunks == 1 and (first.inserted, first.updated) == (1, 0)
+    before = _embedding_texts(rag_db_url, ["probe#first"])["probe#first"]
+
+    doc.write_text("# 探针文档\n\n<!-- section: first -->\n## 第一节\n新正文，回答变了\n", encoding="utf-8")
+    second = ingest(rag_db_url, encoder=FakeEncoder(), help_dir=tmp_path, batch_size=16)
+    assert (second.inserted, second.updated) == (0, 1)
+    after = _embedding_texts(rag_db_url, ["probe#first"])["probe#first"]
+    assert after != before  # 正文变了要重新编码，不能只改 body 不换向量
+
+    with psycopg.connect(rag_db_url) as conn:
+        body, source, title = conn.execute(
+            "select body, source, title from rag.chunk where id = 'probe#first'"
+        ).fetchone()
+        count = conn.execute("select count(*) from rag.chunk").fetchone()[0]
+    assert body == "探针文档 > 第一节\n新正文，回答变了"
+    assert source == "docs/help/probe.md"
+    assert title == "探针文档 > 第一节"
+    assert count == 1
