@@ -330,16 +330,33 @@ def test_build_retriever_does_not_load_the_model_until_the_first_retrieval(monke
 
     monkeypatch.setattr("app.rag_retrieval.SentenceTransformerEncoder", FakeEncoder)
     monkeypatch.setattr("app.rag_retrieval.search", fake_search)
-    retriever = build_retriever(_rag_settings())
+    settings = _rag_settings()
+    retriever = build_retriever(settings)
     # 构造 retriever 不加载模型
     assert FakeEncoder.instances == []
     assert retriever("怎么下市价单") == HITS
     assert len(FakeEncoder.instances) == 1
-    # 检索走只读接口：显式传 encoder / db_url，语料固定 help，k 与阈值用 RagSettings 默认
+    # 检索走只读接口：显式传 encoder / db_url / k / min_score，语料固定 help
     text, kw = calls[0]
     assert text == "怎么下市价单"
-    assert kw == {"encoder": FakeEncoder.instances[0],
+    assert kw == {"k": settings.rag_top_k, "min_score": settings.rag_min_score_help,
+                  "encoder": FakeEncoder.instances[0],
                   "db_url": "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi", "corpus": "help"}
+
+
+def test_build_retriever_passes_k_and_threshold_from_the_given_settings(monkeypatch):
+    # 单一配置源：k / 阈值取传入的 Settings，不是 search() 内部再读环境变量
+    calls = []
+
+    def fake_search(text, **kw):
+        calls.append(kw)
+        return []
+
+    monkeypatch.setattr("app.rag_retrieval.SentenceTransformerEncoder", FakeEncoder)
+    monkeypatch.setattr("app.rag_retrieval.search", fake_search)
+    retriever = build_retriever(_rag_settings(RAG_TOP_K="3", RAG_MIN_SCORE_HELP="0.7"))
+    retriever("怎么下市价单")
+    assert (calls[0]["k"], calls[0]["min_score"]) == (3, 0.7)
 
 
 def test_build_retriever_loads_the_model_once_even_with_concurrent_first_calls(monkeypatch):

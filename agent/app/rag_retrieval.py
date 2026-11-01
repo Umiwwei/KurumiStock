@@ -8,8 +8,9 @@
 直接 await 会卡住事件循环。检索异常向上抛（SearchError / 模型加载失败等），由 runner 捕获后降级为
 「本轮没有资料」，不中断对话。
 
-只读调用 ``app.rag.search.search``（不改 app/rag/ 内部实现）；k 与拒答阈值走 RagSettings 默认值
-（``RAG_TOP_K`` / ``RAG_MIN_SCORE_HELP``），语料固定为帮助文档 ``help``（新闻语料是 T7）。
+只读调用 ``app.rag.search.search``（不改 app/rag/ 内部实现）；k 与拒答阈值**显式取自传入的 settings**
+（``rag_top_k`` / ``rag_min_score_help``，与 Agent 服务单一配置源，不依赖 search() 内部再读一遍环境变量），
+语料固定为帮助文档 ``help``（新闻语料是 T7，接入时再按 corpus 传 news 阈值）。
 """
 
 from __future__ import annotations
@@ -46,7 +47,10 @@ def build_retriever(settings: Settings) -> Callable[[str], list[SearchHit]]:
             return encoder
 
     def retrieve(text: str) -> list[SearchHit]:
-        # k / min_score 不传：走 RagSettings 默认值（与 CLI 的 python -m app.rag.search 同一口径）
-        return search(text, encoder=get_encoder(), db_url=db_url, corpus=CORPUS)
+        # k / 阈值显式传给检索层：与传入的 settings 保持单一配置源。不传的话 search() 会自己再构造一份
+        # RagSettings() 读环境变量，程序化构造 Settings（测试/未来配置中心）时参数会静默不一致。
+        # 帮助语料用 rag_min_score_help；新闻（T7）接入时按 corpus 传 rag_min_score_news。
+        return search(text, k=settings.rag_top_k, min_score=settings.rag_min_score_help,
+                      encoder=get_encoder(), db_url=db_url, corpus=CORPUS)
 
     return retrieve
