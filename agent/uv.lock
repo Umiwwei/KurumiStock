@@ -751,7 +751,7 @@ requires-dist = [
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sentence-transformers", marker = "extra == 'rag'", specifier = ">=3.4" },
-    { name = "transformers", marker = "extra == 'rag'", specifier = ">=4.51" },
+    { name = "transformers", marker = "extra == 'rag'", specifier = ">=4.51,<6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
 provides-extras = ["rag"]

@@ -19,11 +19,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# 向量模型只在入库/检索时需要，默认不装：torch 1–2 GB，普通单测与 CI 不下载（p2-rag-plan §7）。
+# 向量模型只在入库/检索时需要，默认不装（p2-rag-plan §7）：torch 在 macOS 上约 1 GB（实测），
+# Linux 默认解析出的 CUDA 依赖链会大数倍，需要控制体积时用 PyTorch 官方 CPU index。
 # 部署或本地跑真实入库时用 `uv sync --extra rag`。
 rag = [
     "sentence-transformers>=3.4",
-    "transformers>=4.51",
+    # 5.x 是当前解析到的版本，限制上界，避免未来大版本升级带来不兼容（ADR 0015 口径）
+    "transformers>=4.51,<6",
 ]
 
 [dependency-groups]
