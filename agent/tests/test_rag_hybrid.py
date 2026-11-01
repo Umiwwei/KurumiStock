@@ -28,7 +28,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from app.config import MAX_TOP_K
 from app.rag.bm25 import BM25 as AppBM25
 from app.rag.bm25 import tokenize
-from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, RRF_K, bm25_rank, rrf_fuse
+from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K, bm25_rank, rrf_fuse
 from app.rag.ingest import ingest
 from app.rag.migrate import migrate
 from app.rag.search import SearchError, query_text, search
@@ -226,6 +226,38 @@ def test_rrf_limit_truncates_after_fusion():
         rrf_fuse([["a"]], k=0)
 
 
+def test_zero_score_bm25_candidates_never_enter_fusion():
+    """BM25 路只交出有词法命中的候选：零分块不会因为「排在 BM25 路」白拿融合分。"""
+    corpus = [("match#cancel", "怎么撤单 挂单列表"), ("noise#fund", "初始资金 100 万")]
+    assert bm25_rank("撤单", corpus, depth=10) == ["match#cancel"]  # 零分块不是候选
+    fused = [chunk_id for chunk_id, _ in rrf_fuse([["vector#top"], bm25_rank("撤单", corpus, depth=10)])]
+    assert fused == ["vector#top", "match#cancel"]
+    assert "noise#fund" not in fused
+
+
+def test_rrf_weights_scale_rank_contributions():
+    """加权 RRF：分数 = Σ weight/(k+rank)；默认等权，权重能改变两路之间的排序。"""
+    assert dict(rrf_fuse([["a"], ["b"]], k=60)) == {"a": pytest.approx(1 / 61), "b": pytest.approx(1 / 61)}
+    weighted = dict(rrf_fuse([["a"], ["b"]], k=60, weights=(2.0, 1.0)))
+    assert weighted["a"] == pytest.approx(2 / 61)
+    assert weighted["b"] == pytest.approx(1 / 61)
+    # 同一块在两路出现时也按各路权重累加
+    both = dict(rrf_fuse([["x", "y"], ["y", "x"]], k=60, weights=(3.0, 1.0)))
+    assert both["x"] == pytest.approx(3 / 61 + 1 / 62)
+    assert both["y"] == pytest.approx(3 / 62 + 1 / 61)
+    # 等权时 x/y 同分（按首次出现 x 在前），把第二路权重调大后 y 反超
+    assert [chunk_id for chunk_id, _ in rrf_fuse([["x"], ["y"]])] == ["x", "y"]
+    assert [chunk_id for chunk_id, _ in rrf_fuse([["x"], ["y"]], weights=(1.0, 3.0))] == ["y", "x"]
+
+
+def test_rrf_weights_validation():
+    with pytest.raises(ValueError, match="weights 个数"):
+        rrf_fuse([["a"], ["b"]], weights=(1.0,))
+    for bad in (0.0, -1.0, float("inf"), float("nan")):
+        with pytest.raises(ValueError, match="权重"):
+            rrf_fuse([["a"]], weights=(bad,))
+
+
 # ---- search() 的 mode 参数：不需要数据库的校验 ----
 
 
@@ -267,6 +299,26 @@ def _orthogonal(vector: Sequence[float], reference: Sequence[float]) -> list[flo
     return [value / norm for value in residual]
 
 
+def _insert_rows(url: str, rows: Sequence[tuple[str, str, str, list[float]]]) -> None:
+    """把 (块 ID, 标题, 正文, 向量) 直接写进 rag.chunk（绕过 ingest，方便构造确定的相似度）。"""
+    with psycopg.connect(url) as conn:
+        register_vector(conn)
+        for chunk_id, title, body, embedding in rows:
+            conn.execute(
+                "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s)",
+                (chunk_id, f"docs/help/{chunk_id.partition('#')[0]}.md", title, body, Vector(embedding)),
+            )
+
+
+def _embedding_with_cosine(query_vector: Sequence[float], cosine: float, noise: Sequence[float]) -> list[float]:
+    """构造与 query_vector 余弦恰好为 ``cosine`` 的单位向量（噪声向量先对 query 做正交化）。"""
+    orthogonal = _orthogonal(noise, query_vector)
+    return [
+        cosine * base + math.sqrt(1 - cosine * cosine) * extra
+        for base, extra in zip(query_vector, orthogonal, strict=True)
+    ]
+
+
 def _insert_hybrid_chunks(url: str, encoder: FakeEncoder) -> dict[str, list[float]]:
     """插入混合检索用例的数据：目标块 BM25 排第一、余弦固定 -0.5（向量候选深度之外）。
 
@@ -274,11 +326,9 @@ def _insert_hybrid_chunks(url: str, encoder: FakeEncoder) -> dict[str, list[floa
     """
     question_vector = encoder._vector(query_text(HYBRID_QUESTION))
     # 与查询向量正交的抖动 + -0.5 的投影 → 目标块余弦恰好是 -0.5
-    jitter = _orthogonal(encoder._vector("目标块的正交抖动"), question_vector)
-    target_embedding = [
-        -0.5 * base + math.sqrt(0.75) * noise
-        for base, noise in zip(question_vector, jitter, strict=True)
-    ]
+    target_embedding = _embedding_with_cosine(
+        question_vector, -0.5, encoder._vector("目标块的正交抖动")
+    )
     rows: list[tuple[str, str, str, list[float]]] = []
     for index in range(HYBRID_FILLERS):
         rows.append(
@@ -297,18 +347,19 @@ def _insert_hybrid_chunks(url: str, encoder: FakeEncoder) -> dict[str, list[floa
             target_embedding,
         )
     )
-    with psycopg.connect(url) as conn:
-        register_vector(conn)
-        for chunk_id, title, body, embedding in rows:
-            conn.execute(
-                "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s)",
-                (chunk_id, f"docs/help/{chunk_id.partition('#')[0]}.md", title, body, Vector(embedding)),
-            )
+    _insert_rows(url, rows)
     return dict((chunk_id, embedding) for chunk_id, _, _, embedding in rows)
 
 
-def test_hybrid_search_recomputes_cosine_for_bm25_only_candidate(rag_db_url, clean_chunks):
-    """BM25 独有候选进入融合后，SearchHit.score 是补算的余弦（-0.5），不是 BM25 分数。"""
+def test_hybrid_search_recomputes_cosine_for_bm25_only_candidate(rag_db_url, clean_chunks, monkeypatch):
+    """BM25 独有候选进入融合后，SearchHit.score 是补算的余弦（-0.5），不是 BM25 分数。
+
+    用等权 RRF 触发这条路径：正式权重是 2:1（向量:BM25），此时 BM25 独有候选的融合分低于所有
+    向量候选，正常 k 内不会出现；补算余弦的代码路径在等权/更高 BM25 权重下才用得上，这里直接覆盖它。
+    """
+    import app.rag.search as search_module
+
+    monkeypatch.setattr(search_module, "HYBRID_WEIGHTS", (1.0, 1.0))
     encoder = FakeEncoder()
     embeddings = _insert_hybrid_chunks(rag_db_url, encoder)
     question_vector = encoder._vector(query_text(HYBRID_QUESTION))
@@ -334,8 +385,28 @@ def test_hybrid_search_recomputes_cosine_for_bm25_only_candidate(rag_db_url, cle
     assert target_hit.body.startswith("交易与订单 > 撤单")
 
 
-def test_hybrid_search_threshold_filters_on_cosine(rag_db_url, clean_chunks):
-    """阈值仍是余弦口径：BM25 独有候选余弦 -0.5，低于 -0.2 的阈值时被丢弃。"""
+def test_hybrid_equals_vector_when_no_lexical_overlap(rag_db_url, clean_chunks):
+    """问句和语料完全没有词法重叠时 BM25 候选为空，hybrid 的排序必须与纯向量完全一致。
+
+    这是「零分候选不进 RRF」的关键断言：否则 BM25 路会给任意块一个固定的融合分，
+    把纯向量的排名搅乱。
+    """
+    encoder = FakeEncoder()
+    _insert_hybrid_chunks(rag_db_url, encoder)
+    question = "zzz qqq"  # 英文 token，中文语料里一个都没有 → BM25 全部零分、候选为空
+    vector_hits = search(question, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url)
+    hybrid_hits = search(
+        question, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="hybrid"
+    )
+    assert [hit.id for hit in hybrid_hits] == [hit.id for hit in vector_hits]
+    assert [hit.score for hit in hybrid_hits] == pytest.approx([hit.score for hit in vector_hits])
+
+
+def test_hybrid_search_threshold_filters_on_cosine(rag_db_url, clean_chunks, monkeypatch):
+    """阈值仍是余弦口径：BM25 独有候选余弦 -0.5，低于 -0.2 的阈值时被丢弃（等权下才进候选）。"""
+    import app.rag.search as search_module
+
+    monkeypatch.setattr(search_module, "HYBRID_WEIGHTS", (1.0, 1.0))
     encoder = FakeEncoder()
     _insert_hybrid_chunks(rag_db_url, encoder)
 
@@ -371,11 +442,101 @@ def test_search_default_mode_is_vector(rag_db_url, clean_chunks):
     vector_hits = search(
         HYBRID_QUESTION, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="vector"
     )
-    hybrid_hits = search(
+    assert default_hits == vector_hits
+
+
+def test_hybrid_weights_keep_bm25_only_candidate_below_dense(rag_db_url, clean_chunks, monkeypatch):
+    """正式权重 2:1 下 BM25 独有候选排在所有向量候选之后；等权时它会挤进前 5（这就是调权的原因）。"""
+    encoder = FakeEncoder()
+    _insert_hybrid_chunks(rag_db_url, encoder)
+    production_hits = search(
         HYBRID_QUESTION, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="hybrid"
     )
-    assert default_hits == vector_hits
-    assert [hit.id for hit in default_hits] != [hit.id for hit in hybrid_hits]
+    assert HYBRID_WEIGHTS == (2.0, 1.0)
+    assert HYBRID_TARGET not in [hit.id for hit in production_hits]
+
+    import app.rag.search as search_module
+
+    monkeypatch.setattr(search_module, "HYBRID_WEIGHTS", (1.0, 1.0))
+    equal_weight_hits = search(
+        HYBRID_QUESTION, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="hybrid"
+    )
+    assert HYBRID_TARGET in [hit.id for hit in equal_weight_hits]
+
+
+def test_weighted_hybrid_reorders_dense_candidates_with_bm25_signal(rag_db_url, clean_chunks):
+    """加权 RRF 的实际作用：向量排第 2、但 BM25 排第 1 的块被提到融合第 1（等权也是第 1，但 2:1 更稳）。"""
+    encoder = FakeEncoder()
+    question = "怎么撤单"
+    query_vector = encoder._vector(query_text(question))
+    cosines = {
+        "help#dense-a": 0.90,
+        "help#dense-b": 0.80,
+        "help#dense-c": 0.70,
+        "help#dense-d": 0.60,
+        "help#dense-e": 0.50,
+    }
+    bodies = {
+        "help#dense-b": "交易与订单 > 撤单\n怎么撤单 撤单 挂单列表",
+    }
+    rows = [
+        (
+            chunk_id,
+            f"标题 > 第 {index} 节",
+            bodies.get(chunk_id, f"这是无关的说明文字 第 {index} 条"),
+            _embedding_with_cosine(query_vector, cosine, encoder._vector(f"noise-{index}")),
+        )
+        for index, (chunk_id, cosine) in enumerate(cosines.items())
+    ]
+    _insert_rows(rag_db_url, rows)
+
+    vector_ids = [
+        hit.id
+        for hit in search(question, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url)
+    ]
+    assert vector_ids == ["help#dense-a", "help#dense-b", "help#dense-c", "help#dense-d", "help#dense-e"]
+
+    hybrid_ids = [
+        hit.id
+        for hit in search(
+            question, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="hybrid"
+        )
+    ]
+    # 两路都有：dense-a 只拿向量分 2/61；dense-b 拿向量 2/62 + BM25 1/61 → 反超到第 1
+    assert hybrid_ids == ["help#dense-b", "help#dense-a", "help#dense-c", "help#dense-d", "help#dense-e"]
+
+
+def test_hybrid_search_uses_configured_weights(rag_db_url, clean_chunks):
+    """search(mode="hybrid") 的排序 = 用 HYBRID_WEIGHTS 手工 RRF 融合两路候选的结果（权重已接线）。"""
+    encoder = FakeEncoder()
+    _insert_hybrid_chunks(rag_db_url, encoder)
+    # 向量候选 = 纯向量取 20 条（与 hybrid 的候选深度一致）；BM25 候选只有目标块（其余块没有词法重叠）
+    vector_ids = [
+        hit.id
+        for hit in search(
+            HYBRID_QUESTION,
+            k=HYBRID_CANDIDATE_DEPTH,
+            min_score=-1,
+            encoder=encoder,
+            db_url=rag_db_url,
+        )
+    ]
+    fused = [chunk_id for chunk_id, _ in rrf_fuse([vector_ids, [HYBRID_TARGET]], weights=HYBRID_WEIGHTS)]
+    expected = fused[:5]
+    actual = [
+        hit.id
+        for hit in search(
+            HYBRID_QUESTION, k=5, min_score=-1, encoder=encoder, db_url=rag_db_url, mode="hybrid"
+        )
+    ]
+    assert actual == expected
+    # 生产权重是向量为主、BM25 补充信号（等权和加权结果不同：等权时目标块会进前 5）
+    assert HYBRID_WEIGHTS == (2.0, 1.0)
+    equal_weight_order = [
+        chunk_id
+        for chunk_id, _ in rrf_fuse([vector_ids, [HYBRID_TARGET]], weights=(1.0, 1.0))
+    ][:5]
+    assert equal_weight_order != actual
 
 
 def test_hybrid_search_empty_table_returns_empty(rag_db_url, clean_chunks):
@@ -582,7 +743,12 @@ def test_render_comparison_and_json():
     json.dumps(data, ensure_ascii=False)  # 必须能序列化成 JSON（--out 用）
     assert data["comparison_gate"]["passed"] is True
     assert data["comparison_gate"]["max_regression"] == HYBRID_MAX_REGRESSION
-    assert data["hybrid_config"] == {"rrf_k": RRF_K, "candidate_depth": HYBRID_CANDIDATE_DEPTH}
+    assert data["hybrid_config"] == {
+        "rrf_k": RRF_K,
+        "candidate_depth": HYBRID_CANDIDATE_DEPTH,
+        "dense_weight": HYBRID_WEIGHTS[0],
+        "bm25_weight": HYBRID_WEIGHTS[1],
+    }
     assert data["modes"]["vector"]["mode"] == "vector"
     assert data["modes"]["hybrid"]["mode"] == "hybrid"
     assert data["modes"]["hybrid"]["dev"]["recall"]["@5"] == pytest.approx(1.0)
