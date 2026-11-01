@@ -280,6 +280,11 @@ def search(
     ``help`` → ``RagSettings.rag_min_score_help``（T4 标定值），``news`` → ``RagSettings.rag_min_score_news``
     （T7 标定前是占位 0.0）。显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
     编码器已保证返回 float32 归一化向量（app/rag/encoder.py），所以这里的余弦直接对应点积，不再做二次转换。
+
+    异常约定：参数校验失败抛 ``ValueError``（``mode`` 不是 ``vector``/``hybrid``、``corpus`` 不是
+    ``help``/``news``、``k`` 或 ``min_score`` 越界）；检索运行失败抛 ``SearchError``（缺连接串、
+    库层错误、表缺失、查询向量维度不符等）。与 T4 的 corpus/k/min_score 校验保持同一类型，调用方
+    需要同时处理这两种异常。
     """
     if not isinstance(query, str) or not query.strip():
         raise SearchError("检索问题不能为空")
