@@ -230,7 +230,7 @@ worktree 完成 → Lead 复核 diff/测试/分支基线 → PR → DeepSeek 审
   降序（RRF 第一名不一定是余弦最高块）；服务层/拒答取最高余弦用 `max(hit.score for hit in hits)`，
   docstring 已写明。`min_score` 拒答阈值语义不变（仍按 `corpus` 取余弦阈值）。
 - **默认与开关**：混合模式未接服务启动流程、`RAG_ENABLED` 默认 false、无新依赖；`docker-compose.yml`、
-  `ci.yml`、`pyproject.toml`/`uv.lock`、`docs/` 均未改动，D9 预授权清单内没有超出项。
+  `ci.yml`、`pyproject.toml`/`uv.lock`、`docs/` 均未改动（指 T5 实现 PR #54；本收尾 PR 只改 `docs/agent/` 下三个文件），D9 预授权清单内没有超出项。
 - **性能边界**：当前混合检索每请求全表扫描 `rag.chunk` 并重建 BM25 索引，只适合小语料（帮助文档 75 块，
   单次成本可忽略）；接入服务或新闻（T7）前需要缓存或物化，已在 `app/rag/search.py` 与 `hybrid.py` 标注。
 - **审阅处置**：DeepSeek 0 阻塞 / 11 建议 / 无安全类；11 条全部属实并修复（返回顺序与 score 语义文档、
