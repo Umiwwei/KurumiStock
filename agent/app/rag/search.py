@@ -208,6 +208,11 @@ def _hybrid_hits(
 
     阈值和返回分数都是余弦口径（与纯向量模式一致）：RRF 只决定顺序，低于阈值的候选照样丢弃，
     全被丢弃时返回空列表（拒答语义不变）。
+
+    性能边界：当前实现**每个请求都全表扫描 ``rag.chunk`` 并重建 BM25 索引**（tokenize + IDF），
+    只适合小语料（帮助文档 75 块，单次成本可忽略）。接入服务前需要缓存（按语料内容 hash 失效）
+    或物化到单独表；新闻语料（T7）前必须评估——现在 hybrid 未接服务启动流程、RAG_ENABLED 默认关，
+    所以暂不引入缓存。
     """
     depth = max(top_k, HYBRID_CANDIDATE_DEPTH)
     vector_rows = conn.execute(

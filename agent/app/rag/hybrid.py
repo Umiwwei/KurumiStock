@@ -14,6 +14,11 @@
   模式完全一致；
 - 线上路径（``app/rag/search.py`` 的 ``mode="hybrid"``）与评测（``python -m evals.rag --mode both``）
   都走这一份实现，避免两处各写一套融合规则。
+
+性能边界（DeepSeek 审阅）：``bm25_rank`` 每次调用都会重新 tokenize 全部语料、建 BM25 索引，
+而 ``app/rag/search.py`` 的 hybrid 路径每个请求都会全表扫描 ``rag.chunk`` 后调用它。当前只适合
+小语料（帮助文档 75 块）；接入服务前需要缓存（按语料内容 hash 失效）或物化到单独表，
+新闻语料（T7）前必须评估。现在 hybrid 未接服务启动流程、``RAG_ENABLED`` 默认关，所以暂不加缓存。
 """
 
 from __future__ import annotations
