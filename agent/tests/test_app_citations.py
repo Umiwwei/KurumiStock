@@ -22,7 +22,7 @@ from app.graph.turn import TurnLimits
 from app.kurumi.client import KurumiClient
 from app.memory import ConversationStore
 from app.prompts import Prompt
-from app.rag_retrieval import build_retriever
+from app.rag_retrieval import build_retriever, overfetch_k
 from app.runner import TurnRunner
 from app.tools.registry import ToolExecutor
 from app.tracing import NoopTracer
@@ -336,12 +336,17 @@ def test_build_retriever_does_not_load_the_model_until_the_first_retrieval(monke
     assert FakeEncoder.instances == []
     assert retriever("怎么下市价单") == HITS
     assert len(FakeEncoder.instances) == 1
-    # 检索走只读接口：显式传 encoder / db_url / k / min_score，语料固定 help
-    text, kw = calls[0]
-    assert text == "怎么下市价单"
-    assert kw == {"k": settings.rag_top_k, "min_score": settings.rag_min_score_help,
-                  "encoder": FakeEncoder.instances[0],
-                  "db_url": "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi", "corpus": "help"}
+    # 检索走只读接口：显式传 encoder / db_url / k / min_score；帮助文档与新闻各检索一路，
+    # 各自用 settings 里按语料标定的拒答阈值（单一配置源），k 按 overfetch（top_k 的 4 倍）多取候选，
+    # 过滤语料后再合并截断到 top_k
+    assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
+    expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
+    for text, kw in calls:
+        assert text == "怎么下市价单"
+        assert kw["k"] == overfetch_k(settings.rag_top_k) == 20
+        assert kw["min_score"] == expected_min_scores[kw["corpus"]]
+        assert kw["encoder"] is FakeEncoder.instances[0]
+        assert kw["db_url"] == "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi"
 
 
 def test_build_retriever_passes_k_and_threshold_from_the_given_settings(monkeypatch):
@@ -356,7 +361,8 @@ def test_build_retriever_passes_k_and_threshold_from_the_given_settings(monkeypa
     monkeypatch.setattr("app.rag_retrieval.search", fake_search)
     retriever = build_retriever(_rag_settings(RAG_TOP_K="3", RAG_MIN_SCORE_HELP="0.7"))
     retriever("怎么下市价单")
-    assert (calls[0]["k"], calls[0]["min_score"]) == (3, 0.7)
+    # k 是 overfetch 后的检索深度（top_k=3 → 12），min_score 取 settings 里该语料的标定阈值
+    assert (calls[0]["k"], calls[0]["min_score"]) == (12, 0.7)
 
 
 def test_build_retriever_loads_the_model_once_even_with_concurrent_first_calls(monkeypatch):

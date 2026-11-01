@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K
+from evals.rag.news import BASELINE_NEWS_CHUNKS
 from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
@@ -52,6 +53,21 @@ HYBRID_MAX_REGRESSION = 0.01
 # 检索模式（与 app/rag/search.py 的 mode 参数一致）：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF
 RetrievalMode = Literal["vector", "hybrid"]
 MODE_LABELS: dict[str, str] = {"vector": "纯向量", "hybrid": "混合（BM25 + 向量 RRF）"}
+
+# 语料（T7 新增新闻）：帮助文档（docs/help，默认）与新闻（evals/rag/news/ 的 fixture）。
+# 两份语料分开标定拒答阈值、分开评（plan §4.4），报告里的标签/配置字段按语料切换。
+Corpus = Literal["help", "news"]
+CORPUS_LABELS: dict[str, str] = {"help": "帮助文档", "news": "新闻"}
+# 语料 → RagSettings 的拒答阈值字段名（报告里打印标定值/建议回填时用）
+CORPUS_MIN_SCORE_FIELD: dict[str, str] = {
+    "help": "rag_min_score_help",
+    "news": "rag_min_score_news",
+}
+# 语料 → 对应的环境变量名（报告里的「建议回填 RAG_MIN_SCORE_*」）
+CORPUS_MIN_SCORE_ENV: dict[str, str] = {
+    "help": "RAG_MIN_SCORE_HELP",
+    "news": "RAG_MIN_SCORE_NEWS",
+}
 
 
 @dataclass(frozen=True)
@@ -104,8 +120,10 @@ class Report:
     direction_notes: tuple[str, ...]
     gate_failures: tuple[str, ...]
     eval_s: float
-    config_min_score: float | None = None  # 当前 RAG_MIN_SCORE_HELP 生效值，用于报告里对照标定值
+    # 当前配置里该语料阈值的生效值（help → RAG_MIN_SCORE_HELP，news → RAG_MIN_SCORE_NEWS）
+    config_min_score: float | None = None
     mode: str = "vector"  # 检索模式：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF（T5）
+    corpus: str = "help"  # 语料：help=帮助文档（默认）；news=新闻（T7）
 
 
 @dataclass(frozen=True)
@@ -378,9 +396,10 @@ def gate_table(report: Report) -> str:
 
 
 def _threshold_recommendation(report: Report) -> str:
-    """报告里打印建议回填的 RAG_MIN_SCORE_HELP，并对照当前配置默认值。"""
+    """报告里打印建议回填的 RAG_MIN_SCORE_HELP（新闻则是 RAG_MIN_SCORE_NEWS），并对照当前配置默认值。"""
     threshold = report.dev.threshold
-    line = f"- 建议回填 `RAG_MIN_SCORE_HELP={threshold:.4f}`"
+    env_var = CORPUS_MIN_SCORE_ENV.get(report.corpus, "RAG_MIN_SCORE_HELP")
+    line = f"- 建议回填 `{env_var}={threshold:.4f}`"
     default = report.config_min_score
     if default is None:
         return line + "；当前配置默认值未知"
@@ -401,14 +420,46 @@ def _help_chunks_line(report: Report) -> str:
     )
 
 
+def _news_chunks_line(report: Report) -> str:
+    """新闻语料行（T7）：库内只数 source like 'news:%' 行，条数偏离 fixture 基线时提示重新标定阈值。"""
+    baseline = "" if report.chunks == BASELINE_NEWS_CHUNKS else (
+        f"（偏离基线 {BASELINE_NEWS_CHUNKS} 条：新闻拒答阈值需要重新标定）"
+    )
+    return (
+        f"- 新闻语料：{report.chunks} 条 fixture 新闻（评测 fixture，不是真实新闻）{baseline}；"
+        f"库内 `rag.chunk`（source like 'news:%'）{report.chunks_in_db} 行"
+    )
+
+
+def _corpus_chunks_line(report: Report) -> str:
+    """按语料选语料行：help 保持原帮助文档行，news 用新闻语料行（帮助文档报告输出不变）。"""
+    return _news_chunks_line(report) if report.corpus == "news" else _help_chunks_line(report)
+
+
 def render_markdown(report: Report) -> str:
     """整份评测报告（直接写到 --out 的 .md / 打印到 stdout）。"""
     threshold = report.dev.threshold
     mode_label = MODE_LABELS.get(report.mode, report.mode)
-    title = (
-        "# RAG 检索评测（真实向量索引）"
-        if report.mode == "vector"
-        else f"# RAG 检索评测（真实索引，{mode_label}）"
+    is_news = report.corpus == "news"
+    if is_news:
+        title = (
+            "# RAG 检索评测（真实向量索引，新闻语料）"
+            if report.mode == "vector"
+            else f"# RAG 检索评测（真实索引，新闻语料，{mode_label}）"
+        )
+    else:
+        title = (
+            "# RAG 检索评测（真实向量索引）"
+            if report.mode == "vector"
+            else f"# RAG 检索评测（真实索引，{mode_label}）"
+        )
+    threshold_field = CORPUS_MIN_SCORE_FIELD.get(report.corpus, "rag_min_score_help")
+    encoding_line = (
+        "- 查询编码：沿用线上检索路径 `app.rag.search` 的查询指令前缀（该指令按帮助文档场景撰写，"
+        "新闻语料暂未加新闻专用指令）；新闻标题 + 摘要编码不带指令"
+        if is_news
+        else "- 查询编码：Qwen3-Embedding 官方检索指令前缀（与 ADR 0015 的 `evals/retrieval/compare.py` 的 "
+        "`query_prompt` 同一句，sentence-transformers 按 `prompt + text` 拼接）；文档编码不带指令"
     )
     lines = [
         title,
@@ -425,14 +476,13 @@ def render_markdown(report: Report) -> str:
             if report.mode == "hybrid"
             else []
         ),
-        _help_chunks_line(report),
-        "- 查询编码：Qwen3-Embedding 官方检索指令前缀（与 ADR 0015 的 `evals/retrieval/compare.py` 的 "
-        "`query_prompt` 同一句，sentence-transformers 按 `prompt + text` 拼接）；文档编码不带指令",
+        _corpus_chunks_line(report),
+        encoding_line,
         f"- 标注集：开发集 {report.dev.queries} 条（可回答 {report.dev.answerable}、"
         f"拒答 {report.dev.unanswerable}）+ 留出集 {report.holdout.queries} 条"
         f"（可回答 {report.holdout.answerable}、拒答 {report.holdout.unanswerable}），共 "
         f"{report.dev.queries + report.holdout.queries} 条",
-        f"- 拒答阈值 `rag_min_score_help` = **{threshold:.4f}**"
+        f"- 拒答阈值 `{threshold_field}` = **{threshold:.4f}**"
         f"（开发集可回答问题 top1 分数的 {1 - KEEP_ANSWERABLE:.0%} 分位，"
         f"即 {KEEP_ANSWERABLE:.0%} 的可回答问题不被误拒，D4）",
         _threshold_recommendation(report),
@@ -610,17 +660,31 @@ def comparison_to_json(vector: Report, hybrid: Report, comparison: ModeCompariso
 
 
 def report_to_json(report: Report) -> dict[str, Any]:
-    """报告转成可 JSON 序列化的字典（dataclass → dict，元组保留顺序）。"""
+    """报告转成可 JSON 序列化的字典（dataclass → dict，元组保留顺序）。
+
+    字段契约（``schema_version=2``，T7 起）：在 v1 基础上新增 ``schema_version``、``corpus``、
+    ``baseline_news_chunks``，以及**始终为数值**的 ``threshold``（本次评测标定的拒答阈值，下游不用再按
+    语料判断该读哪个字段）；``threshold_help`` / ``threshold_news`` 语义保持不变（help 报告里
+    threshold_help 为数值、threshold_news 为 null，news 报告相反），旧消费方仍可继续用。
+    """
+    is_news = report.corpus == "news"
     return {
+        "schema_version": 2,
+        "corpus": report.corpus,
         "chunks": report.chunks,
         "chunks_in_db": report.chunks_in_db,
         "baseline_help_chunks": BASELINE_HELP_CHUNKS,
+        "baseline_news_chunks": BASELINE_NEWS_CHUNKS,
         "config_min_score": report.config_min_score,
         "model": report.model,
         "mode": report.mode,
         "dim": report.dim,
         "model_load_s": report.model_load_s,
-        "threshold_help": report.dev.threshold,
+        # 阈值键按语料写：help 报告保留原来的 threshold_help，news 报告写 threshold_news
+        # threshold 始终为数值（v2）；threshold_help / threshold_news 保留原有语义（另一个为 null）
+        "threshold": report.dev.threshold,
+        "threshold_help": report.dev.threshold if not is_news else None,
+        "threshold_news": report.dev.threshold if is_news else None,
         "gate": {
             "recall_at_5": GATE_RECALL_AT_5,
             "mrr_at_10": GATE_MRR,
@@ -671,8 +735,13 @@ def build_report(
     eval_s: float,
     config_min_score: float | None = None,
     mode: str = "vector",
+    corpus: Corpus = "help",
 ) -> Report:
-    """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。"""
+    """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。
+
+    ``corpus`` 只影响报告标签/建议回填的配置字段（help → RAG_MIN_SCORE_HELP，
+    news → RAG_MIN_SCORE_NEWS），指标口径两种语料完全相同（D4/D8）。
+    """
     dev = evaluate_split("开发集", dev_scored)
     holdout = evaluate_split("留出集", holdout_scored, threshold=dev.threshold)
     consistent, notes = direction_consistency(dev, holdout)
@@ -690,4 +759,5 @@ def build_report(
         eval_s=eval_s,
         config_min_score=config_min_score,
         mode=mode,
+        corpus=corpus,
     )

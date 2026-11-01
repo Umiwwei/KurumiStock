@@ -64,12 +64,35 @@ _MODES: tuple[RetrievalMode, ...] = ("vector", "hybrid")
 # 与 evals/retrieval/compare.py 的 query_prompt 同一句，两边指标可直接对比）。换模型要重新对照用法。
 QUERY_INSTRUCTION = "Instruct: 根据用户的问题，检索能回答它的帮助文档章节\nQuery:"
 
+
+def _source_condition(source_prefix: str | None) -> tuple[str, tuple[str, ...]]:
+    """source 前缀过滤条件（SQL 片段 + 参数）；None 表示不过滤（默认行为不变）。
+
+    ``rag.chunk`` 同时存帮助文档（``docs/help/xxx.md``）与新闻（``news:<id>``），``corpus`` 参数只选
+    拒答阈值、不过滤语料；需要按语料隔离时（评测 / 只搜一种语料）传 ``source_prefix``，在 SQL 侧过滤，
+    这样向量候选与混合模式的 BM25 语料都不会混入另一份语料。
+    """
+    if source_prefix is None:
+        return "", ()
+    if not isinstance(source_prefix, str) or not source_prefix.strip():
+        raise ValueError("source_prefix 必须是非空字符串（如 docs/help/ 或 news:）")
+    return "source like %s", (f"{source_prefix}%",)
+
+
+def _and_clause(condition: str) -> str:
+    return f"and {condition}" if condition else ""
+
+
+def _where_clause(condition: str) -> str:
+    return f"where {condition}" if condition else ""
+
 # 余弦相似度 `1 - (embedding <=> query_vec)`；where 里重复一次表达式做阈值过滤，order by 用距离升序。
 # 三个向量参数是同一个查询向量（pgvector 的 <=> 返回余弦距离，1 - 距离 = 余弦相似度）。
+# {source_filter} 是可选语料隔离条件（见 search 的 source_prefix 参数），不使用时不拼任何条件。
 _SEARCH_SQL = """
 select id, title, body, 1 - (embedding <=> %s::vector) as score
 from rag.chunk
-where 1 - (embedding <=> %s::vector) >= %s
+where 1 - (embedding <=> %s::vector) >= %s {source_filter}
 order by embedding <=> %s::vector
 limit %s
 """
@@ -81,12 +104,14 @@ limit %s
 _VECTOR_CANDIDATES_SQL = """
 select id, title, body, 1 - (embedding <=> %s::vector) as score
 from rag.chunk
+{source_where}
 order by embedding <=> %s::vector, id
 limit %s
 """
 
-# 混合模式的 BM25 语料：全表扫（帮助文档 75 块，成本可忽略）；body 与向量编码用的是同一段文本
-_CORPUS_SQL = "select id, title, body from rag.chunk"
+# 混合模式的 BM25 语料：按需限定 source 前缀（不限定 = 全表扫；帮助文档 75 块，成本可忽略）；
+# body 与向量编码用的是同一段文本
+_CORPUS_SQL = "select id, title, body from rag.chunk {source_where}"
 
 # BM25 独有候选的余弦补算：一次查回这些块的余弦相似度，SearchHit.score 在混合模式下仍是余弦
 _COSINE_FOR_IDS_SQL = """
@@ -189,11 +214,22 @@ def _resolve_mode(mode: str) -> RetrievalMode:
 
 
 def _vector_hits(
-    conn: psycopg.Connection, query_vector: Vector, *, top_k: int, threshold: float
+    conn: psycopg.Connection,
+    query_vector: Vector,
+    *,
+    top_k: int,
+    threshold: float,
+    source_prefix: str | None = None,
 ) -> list[SearchHit]:
-    """纯向量路径：SQL 里按余弦阈值过滤 + 距离升序取 top-k（T4 行为，未改）。"""
+    """纯向量路径：SQL 里按余弦阈值过滤 + 距离升序取 top-k（T4 行为，未改）。
+
+    ``source_prefix`` 非 None 时在 SQL 里按 ``source like '<前缀>%'`` 限定语料（评测语料隔离用），
+    默认 None 与 T4 完全一致。
+    """
+    condition, condition_params = _source_condition(source_prefix)
     rows = conn.execute(
-        _SEARCH_SQL, (query_vector, query_vector, threshold, query_vector, top_k)
+        _SEARCH_SQL.format(source_filter=_and_clause(condition)),
+        (query_vector, query_vector, threshold, *condition_params, query_vector, top_k),
     ).fetchall()
     return [SearchHit(id=row[0], title=row[1], body=row[2], score=float(row[3])) for row in rows]
 
@@ -205,6 +241,7 @@ def _hybrid_hits(
     *,
     top_k: int,
     threshold: float,
+    source_prefix: str | None = None,
 ) -> list[SearchHit]:
     """混合路径：向量候选 + BM25 候选 → RRF 融合 → 补算余弦 → 余弦阈值过滤 → 取前 top_k。
 
@@ -217,10 +254,16 @@ def _hybrid_hits(
     所以暂不引入缓存。
     """
     depth = max(top_k, HYBRID_CANDIDATE_DEPTH)
+    # 语料隔离（评测/只搜一种语料时传 source_prefix）：向量候选与 BM25 语料都限定 source 前缀，
+    # 否则另一份语料的块会参与 RRF 排名、还会改变 BM25 的 N/df（IDF），把指标带偏。
+    condition, condition_params = _source_condition(source_prefix)
     vector_rows = conn.execute(
-        _VECTOR_CANDIDATES_SQL, (query_vector, query_vector, depth)
+        _VECTOR_CANDIDATES_SQL.format(source_where=_where_clause(condition)),
+        (query_vector, *condition_params, query_vector, depth),
     ).fetchall()
-    corpus_rows = conn.execute(_CORPUS_SQL).fetchall()
+    corpus_rows = conn.execute(
+        _CORPUS_SQL.format(source_where=_where_clause(condition)), condition_params
+    ).fetchall()
 
     # 两路候选各取 depth 个，按块在语料里的顺序无关；BM25 只用来排名，分数不进返回值
     bm25_ids = bm25_rank(question, [(row[0], row[2]) for row in corpus_rows], depth=depth)
@@ -268,6 +311,7 @@ def search(
     db_url: str | None = None,
     corpus: Literal["help", "news"] = "help",
     mode: RetrievalMode = "vector",
+    source_prefix: str | None = None,
 ) -> list[SearchHit]:
     """按余弦相似度检索语料块，返回 ``SearchHit`` 列表。
 
@@ -278,8 +322,12 @@ def search(
 
     ``k`` 默认 ``RagSettings.rag_top_k``；``min_score`` 默认按 ``corpus`` 取配置：
     ``help`` → ``RagSettings.rag_min_score_help``（T4 标定值），``news`` → ``RagSettings.rag_min_score_news``
-    （T7 标定前是占位 0.0）。显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
+    （T7 标定值 0.5842）。显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
     编码器已保证返回 float32 归一化向量（app/rag/encoder.py），所以这里的余弦直接对应点积，不再做二次转换。
+
+    ``corpus`` 只负责选默认阈值，**不过滤语料**（``rag.chunk`` 里帮助文档与新闻混存）；需要语料隔离时
+    传 ``source_prefix``（如 ``docs/help/`` 或 ``news:``），它在 SQL 侧用 ``source like '<前缀>%'``
+    过滤向量候选与混合模式的 BM25 语料。默认 ``None`` 检索全表，行为与 T4/T5 完全一致。
 
     异常约定：参数校验失败抛 ``ValueError``（``mode`` 不是 ``vector``/``hybrid``、``corpus`` 不是
     ``help``/``news``、``k`` 或 ``min_score`` 越界）；检索运行失败抛 ``SearchError``（缺连接串、
@@ -309,9 +357,13 @@ def search(
             register_vector(conn)
             _check_schema(conn)
             if mode == "vector":
-                return _vector_hits(conn, query_vector, top_k=top_k, threshold=threshold)
+                return _vector_hits(
+                    conn, query_vector, top_k=top_k, threshold=threshold,
+                    source_prefix=source_prefix,
+                )
             return _hybrid_hits(
-                conn, query_vector, question, top_k=top_k, threshold=threshold
+                conn, query_vector, question, top_k=top_k, threshold=threshold,
+                source_prefix=source_prefix,
             )
     except psycopg.Error as exc:
         # 库层异常在库函数里统一收敛成 SearchError 并脱敏连接串：调用方（服务/CLI）只处理
