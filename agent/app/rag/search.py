@@ -151,12 +151,17 @@ def search(
         raise SearchError(f"查询向量维度是 {len(values)}，编码器配置的维度是 {active_encoder.dim}")
     query_vector = Vector([float(value) for value in values])
 
-    with psycopg.connect(url) as conn:
-        register_vector(conn)
-        _check_schema(conn)
-        rows = conn.execute(
-            _SEARCH_SQL, (query_vector, query_vector, threshold, query_vector, top_k)
-        ).fetchall()
+    try:
+        with psycopg.connect(url) as conn:
+            register_vector(conn)
+            _check_schema(conn)
+            rows = conn.execute(
+                _SEARCH_SQL, (query_vector, query_vector, threshold, query_vector, top_k)
+            ).fetchall()
+    except psycopg.Error as exc:
+        # 库层异常在库函数里统一收敛成 SearchError 并脱敏连接串：调用方（服务/CLI）只处理
+        # SearchError，避免把带密码的 DSN 打到 stderr 或日志里（DeepSeek 审阅，安全）。
+        raise SearchError(f"检索失败：{_redact(str(exc), url)}") from None
     return [SearchHit(id=row[0], title=row[1], body=row[2], score=float(row[3])) for row in rows]
 
 
@@ -200,9 +205,6 @@ def main(argv: list[str] | None = None) -> int:
         hits = search(args.query, k=args.k, min_score=args.min_score, encoder=encoder, db_url=db_url)
     except SearchError as exc:
         print(f"错误：{exc}", file=sys.stderr)
-        return 2
-    except (psycopg.Error, OSError) as exc:
-        print(f"错误：检索失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
     elapsed_ms = (time.perf_counter() - started) * 1000
 

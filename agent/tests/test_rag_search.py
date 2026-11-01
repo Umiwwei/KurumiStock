@@ -180,6 +180,33 @@ def test_search_hit_is_frozen_dataclass():
         hit.score = 0.6
 
 
+SECRET_DSN = "postgresql://kurumi:super-secret-password@127.0.0.1:1/kurumi"
+
+
+def test_search_wraps_db_error_without_leaking_password(monkeypatch):
+    """库层异常收敛成 SearchError；消息里不能出现 RAG_DB_URL 的密码（DeepSeek 审阅，安全）。"""
+    monkeypatch.setenv("RAG_DB_URL", SECRET_DSN)
+    with pytest.raises(SearchError, match="检索失败") as excinfo:
+        search("问题", encoder=FakeEncoder())
+    message = str(excinfo.value)
+    assert "super-secret-password" not in message
+    assert "postgresql://kurumi:" not in message
+
+
+def test_cli_db_error_exits_nonzero_without_leaking_dsn(monkeypatch, capsys):
+    """指向不存在端口的库：退出非 0、stderr 可读且不含密码/完整连接串、没有 traceback。"""
+    import app.rag.search as search_module
+
+    monkeypatch.setenv("RAG_DB_URL", SECRET_DSN)
+    monkeypatch.setattr(search_module, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    assert search_module.main(["问题"]) != 0
+    err = capsys.readouterr().err
+    assert "检索失败" in err
+    assert "super-secret-password" not in err
+    assert "postgresql://kurumi:" not in err
+    assert "Traceback" not in err
+
+
 def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
     monkeypatch.delenv("RAG_DB_URL", raising=False)
     assert main(["怎么下市价单"]) == 2
