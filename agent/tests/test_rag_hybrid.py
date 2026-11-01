@@ -580,6 +580,42 @@ def test_search_cli_default_mode_is_vector(rag_db_url, clean_chunks, monkeypatch
     assert "命中 3 条" in captured.err
 
 
+class _FakeResult:
+    def __init__(self, rows: Sequence[tuple]):
+        self._rows = list(rows)
+
+    def fetchall(self) -> list[tuple]:
+        return self._rows
+
+
+class _FakeConn:
+    """按调用顺序返回假结果；用来模拟 hybrid 的三段查询（向量候选 → 语料 → 余弦补算）。"""
+
+    def __init__(self, responses: Sequence[Sequence[tuple]]):
+        self._responses = [list(rows) for rows in responses]
+        self.calls = 0
+
+    def execute(self, sql, params=None) -> _FakeResult:
+        rows = self._responses[self.calls]
+        self.calls += 1
+        return _FakeResult(rows)
+
+
+def test_hybrid_hits_skips_chunk_deleted_between_queries():
+    """向量候选与语料是两条独立 SQL：两次查询之间块被删除时，跳过它而不是 KeyError。"""
+    from app.rag.search import _hybrid_hits
+
+    vector_rows = [
+        ("gone#block", "旧标题", "旧正文", 0.9),  # 第二次查询时已删
+        ("kept#block", "标题", "正文", 0.8),
+    ]
+    corpus_rows = [("kept#block", "标题", "正文")]
+    conn = _FakeConn([vector_rows, corpus_rows])
+    hits = _hybrid_hits(conn, Vector([0.0] * 1024), "问题", top_k=5, threshold=-1.0)
+    assert [hit.id for hit in hits] == ["kept#block"]
+    assert conn.calls == 2  # 没有触发余弦补算（两个候选都有向量分数）
+
+
 def _ingest_help_docs(url: str) -> dict[str, Chunk]:
     chunks = load_chunks()
     stats = ingest(url, encoder=FakeEncoder(), batch_size=16)

@@ -239,7 +239,13 @@ def _hybrid_hits(
         score = cosine.get(chunk_id)
         if score is None or score < threshold:
             continue
-        title, body = titles[chunk_id]
+        entry = titles.get(chunk_id)
+        if entry is None:
+            # vector_rows 与 corpus_rows 是两条独立 SQL（READ COMMITTED 各自快照）：两次查询之间
+            # 块被删除并提交时，融合结果里可能还有它、但语料行里已经没有了。跳过即可（下一次
+            # 检索自然一致），不能让这里抛 KeyError（不是 psycopg.Error，会绕过 SearchError 收敛）。
+            continue
+        title, body = entry
         hits.append(SearchHit(id=chunk_id, title=title, body=body, score=score))
         if len(hits) == top_k:
             break
