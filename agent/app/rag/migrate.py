@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -23,10 +24,30 @@ from app.config import RagSettings
 # app/rag/migrate.py -> agent/，与建表 SQL 同仓
 RAG_MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "db" / "rag"
 
+# 迁移文件名约定：V<数字>__<描述>.sql
+_VERSIONED = re.compile(r"^V(\d+)__.+\.sql$")
+
+
+def _versioned_files(directory: Path) -> list[tuple[str, Path]]:
+    """目录里的迁移文件，返回 (版本号, 路径)，按版本号数字排序。
+
+    文件名不合法时直接报错：迁移顺序错了比漏执行更难查。
+    """
+    files: list[tuple[str, Path]] = []
+    for path in directory.glob("*.sql"):
+        if not path.is_file():
+            continue
+        match = _VERSIONED.match(path.name)
+        if match is None:
+            raise ValueError(f"迁移文件名不符合 V<数字>__<描述>.sql：{path.name}")
+        files.append((match.group(1), path))
+    # 按数字而不是字典序：V2 要排在 V10 前面
+    return sorted(files, key=lambda item: int(item[0]))
+
 
 def migration_files(directory: Path = RAG_MIGRATIONS_DIR) -> list[Path]:
-    """迁移目录下的 .sql 文件，按文件名顺序执行（目前只有 V1__chunk.sql）。"""
-    return sorted((p for p in directory.glob("*.sql") if p.is_file()), key=lambda p: p.name)
+    """迁移目录下的 .sql 文件，按版本号数字顺序返回（V2 在 V10 前）。"""
+    return [path for _, path in _versioned_files(directory)]
 
 
 def default_db_url() -> str | None:
@@ -39,17 +60,17 @@ def default_db_url() -> str | None:
 
 
 def migrate(db_url: str, directory: Path = RAG_MIGRATIONS_DIR) -> list[Path]:
-    """按文件名顺序执行目录里的全部 SQL，返回执行过的文件。
+    """按版本号顺序执行目录里的全部 SQL，返回执行过的文件。
 
     所有文件在同一个事务里执行：中途失败整批回滚，不会留下半套表结构。
     """
-    files = migration_files(directory)
+    files = _versioned_files(directory)
     if not files:
         raise FileNotFoundError(f"迁移目录里没有 .sql 文件: {directory}")
     with psycopg.connect(db_url) as conn:
-        for path in files:
+        for _, path in files:
             conn.execute(path.read_text(encoding="utf-8"))
-    return files
+    return [path for _, path in files]
 
 
 def _redact(message: str, secret: str) -> str:

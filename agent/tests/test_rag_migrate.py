@@ -45,10 +45,17 @@ def _execute(url: str, query: str, *params) -> None:
 # ---- 不需要数据库的用例 ----
 
 
-def test_migration_files_sorted_by_name(tmp_path: Path):
-    for name in ("V2__b.sql", "V1__a.sql", "notes.txt"):
+def test_migration_files_sorted_by_version_number(tmp_path: Path):
+    for name in ("V10__b.sql", "V2__a.sql", "V1__c.sql", "notes.txt"):
         (tmp_path / name).write_text("select 1", encoding="utf-8")
-    assert [p.name for p in migration_files(tmp_path)] == ["V1__a.sql", "V2__b.sql"]
+    # 按版本号数字排序：V2 在 V10 前（按文件名排序会反过来）
+    assert [p.name for p in migration_files(tmp_path)] == ["V1__c.sql", "V2__a.sql", "V10__b.sql"]
+
+
+def test_migration_files_rejects_bad_name(tmp_path: Path):
+    (tmp_path / "add-chunk.sql").write_text("select 1", encoding="utf-8")
+    with pytest.raises(ValueError, match="V<数字>__"):
+        migration_files(tmp_path)
 
 
 def test_repository_migrations_include_chunk_table():
