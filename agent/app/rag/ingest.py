@@ -302,6 +302,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("--batch-size 必须大于 0")
+    # --rebuild 会清空整个 rag.chunk，--source 只处理匹配到的文件：一起用会把其它文件的数据删掉，直接拒绝
+    if args.rebuild and args.source:
+        parser.error(
+            "--rebuild 会清空整个 rag.chunk，不能和 --source 一起用："
+            "全量重建用 --rebuild，按文件增量更新用 --source"
+        )
 
     # 先校验配置与数据，再加载模型：缺 RAG_DB_URL 或 --source 没有匹配块时不必等模型加载
     try:

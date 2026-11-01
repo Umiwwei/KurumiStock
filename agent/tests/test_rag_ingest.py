@@ -213,6 +213,22 @@ def test_encoder_without_rag_extra_raises_clear_error(monkeypatch):
 # ---- 需要 PostgreSQL + pgvector 的用例（临时库，用例之间清空） ----
 
 
+def test_cli_rebuild_with_source_is_rejected_and_table_untouched(rag_db_url, clean_chunks, capsys):
+    """阻塞问题回归：--rebuild 清空整表、--source 只处理一个文件，一起用会丢数据，必须在入口拒绝。"""
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+            ("probe#sentinel", "docs/help/probe.md", "探针 > 哨兵", "旧行", ZERO_VECTOR_1024),
+        )
+    with pytest.raises(SystemExit) as exc:
+        main(["--rebuild", "--source", "docs/help/trading.md"])
+    assert exc.value.code != 0
+    err = capsys.readouterr().err
+    assert "--rebuild" in err and "--source" in err and "清空" in err
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 1
+
+
 def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
     chunks = load_chunks()
     assert len(chunks) == 75
