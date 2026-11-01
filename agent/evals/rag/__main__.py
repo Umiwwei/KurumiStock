@@ -100,7 +100,9 @@ def collect(
             ScoredQuery(
                 query=item,
                 ranked=tuple(hit.id for hit in hits),
-                top1=hits[0].score if hits else float("-inf"),
+                # top1 取结果里最高的余弦，而不是 hits[0].score：hybrid 模式按 RRF 排序，
+                # hits[0] 不一定是余弦最高的块；T4 的「top1 余弦分数」口径两种模式保持一致
+                top1=max((hit.score for hit in hits), default=float("-inf")),
                 latency_ms=latency_ms,
             )
         )

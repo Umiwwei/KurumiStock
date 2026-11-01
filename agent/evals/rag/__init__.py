@@ -55,7 +55,11 @@ MODE_LABELS: dict[str, str] = {"vector": "纯向量", "hybrid": "混合（BM25 +
 
 @dataclass(frozen=True)
 class ScoredQuery:
-    """一条查询的真实索引结果：前 k 名的块 ID、top1 分数、单条延迟。"""
+    """一条查询的真实索引结果：前 k 名的块 ID、top1 分数、单条延迟。
+
+    ``top1`` 是**本次返回结果里最高的余弦分数**（不是 ``hits[0].score``：hybrid 模式按 RRF 排序，
+    第一条不一定是余弦最高的块），用于开发集标定拒答阈值与计算拒答拦截。
+    """
 
     query: RetrievalQuery
     ranked: tuple[str, ...]

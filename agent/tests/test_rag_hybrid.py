@@ -681,6 +681,31 @@ def _passing_pair():
     return vector, hybrid
 
 
+def test_collect_top1_is_max_cosine_score(monkeypatch):
+    """hybrid 的 RRF 顺序下 hits[0] 不一定是最高余弦：评测采集的 top1 必须取 max(score)。"""
+    import evals.rag.__main__ as eval_module
+    from app.rag.search import SearchHit
+
+    hits = [
+        SearchHit(id="a#one", title="标题", body="正文", score=0.5),
+        SearchHit(id="b#two", title="标题", body="正文", score=0.9),
+        SearchHit(id="c#three", title="标题", body="正文", score=0.2),
+    ]
+    queries = [_query("rq-001", "问题", ["a#one"])]
+    monkeypatch.setattr(eval_module, "search", lambda *args, **kwargs: hits)
+    scored = eval_module.collect(
+        queries, db_url="postgresql://unused", encoder=FakeEncoder(), rank_depth=3, mode="hybrid"
+    )
+    assert scored[0].ranked == ("a#one", "b#two", "c#three")  # 排名顺序照旧（RRF 顺序）
+    assert scored[0].top1 == pytest.approx(0.9)  # 但 top1 是最高余弦，不是 hits[0].score
+
+    monkeypatch.setattr(eval_module, "search", lambda *args, **kwargs: [])
+    empty = eval_module.collect(
+        queries, db_url="postgresql://unused", encoder=FakeEncoder(), rank_depth=3, mode="hybrid"
+    )
+    assert empty[0].top1 == float("-inf")
+
+
 def test_compare_modes_passes_when_hybrid_matches_vector():
     vector, hybrid = _passing_pair()
     comparison = compare_modes(vector, hybrid)
