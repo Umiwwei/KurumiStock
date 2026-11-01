@@ -20,9 +20,9 @@ import pytest
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from app.config import MAX_TOP_K
 from app.rag.ingest import ingest
 from app.rag.migrate import migrate
-from app.config import MAX_TOP_K
 from app.rag.search import SearchError, SearchHit, main, query_text, search
 from evals.rag import (
     BASELINE_HELP_CHUNKS,
@@ -143,10 +143,10 @@ def clean_chunks(rag_db_url) -> Iterator[None]:
 
 
 def _ingest_help_docs(url: str) -> dict:
-    """把 75 块帮助文档用 FakeEncoder 入库，返回块字典（与真实入库同一路径）。"""
+    """把帮助文档全部块用 FakeEncoder 入库，返回块字典（与真实入库同一路径；块数按 len(chunks) 推导）。"""
     chunks = load_chunks()
     stats = ingest(url, encoder=FakeEncoder(), batch_size=16)
-    assert stats.encoded == len(chunks) == 75
+    assert stats.encoded == len(chunks)
     return chunks
 
 
@@ -329,6 +329,15 @@ def test_write_report_raises_oserror(tmp_path):
         write_report(tmp_path / "不存在目录" / "report.md", report)
 
 
+def test_help_chunks_baseline_snapshot():
+    """块数是拒答阈值的前提：帮助文档块数变化时必须重跑评测重新标定（DeepSeek 审阅）。"""
+    chunks = load_chunks()
+    assert len(chunks) == BASELINE_HELP_CHUNKS, (
+        f"帮助文档块数变了（{len(chunks)} != 基线 {BASELINE_HELP_CHUNKS}），请重跑 "
+        "python -m evals.rag --db 重新标定阈值并回填 RAG_MIN_SCORE_HELP"
+    )
+
+
 # ---- 评测指标：构造小数据集（不需要数据库） ----
 
 
@@ -490,8 +499,8 @@ def test_build_report_and_render():
         for index in range(101, 106)
     ]
     report = build_report(
-        chunks=75,
-        chunks_in_db=75,
+        chunks=BASELINE_HELP_CHUNKS,
+        chunks_in_db=BASELINE_HELP_CHUNKS,
         model="fake-encoder",
         dim=1024,
         model_load_s=None,
@@ -622,7 +631,7 @@ def test_collect_and_report_on_real_index(rag_db_url, clean_chunks):
 
     report = build_report(
         chunks=len(load_chunks()),
-        chunks_in_db=75,
+        chunks_in_db=len(load_chunks()),
         model="fake-encoder",
         dim=1024,
         model_load_s=None,
