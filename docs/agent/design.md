@@ -31,7 +31,7 @@
 | P0 底座 | 删前端模型调用；JWT + bcrypt；Spring Boot 4.1；PostgreSQL + Flyway；Mapper 集成测试；Langfuse；评测框架与冷启动用例 | 评测框架在 CI 跑通；认证改造上线 | ✅ 完成（[#5](https://github.com/Umiwwei/KurumiStock/pull/5)） |
 | P1 只读 Agent | Python Agent；Java 内部 API（jOOQ + OpenAPI）和 3～5 个只读接口；会话记忆；SSE 对话；配额与降级；替换「小祥」 | 冒烟用例全部通过；CI 门禁生效 | 功能完成（[#13](https://github.com/Umiwwei/KurumiStock/pull/13)、[#15](https://github.com/Umiwwei/KurumiStock/pull/15)、[#21](https://github.com/Umiwwei/KurumiStock/pull/21)、[#22](https://github.com/Umiwwei/KurumiStock/pull/22)、[#23](https://github.com/Umiwwei/KurumiStock/pull/23) 和全站月度预算）。退出条件：冒烟用例里能在只读 Agent 上运行的 12 条（含 7 条红队）在真实服务上全部 3/3 通过，3 条写操作用例到 P4 才能运行；CI 门禁已写进 `ci.yml`，但要等 GitHub Actions 恢复、并配置 Actions secret `DEEPSEEK_API_KEY` 后才真正生效，在此之前按 AGENTS.md 在本地跑 |
 | P1.5 长程任务（MVP） | 任务与 HTTP 生命周期解耦、断线重连、取消、任务级限额/预算/续写、长程评测。不落库、不引入 checkpointer、不跨重启恢复；Full 阶段（持久化、恢复、多 worker）另排 | M2 验收：断线 3 秒重连后能收到 snapshot 与后续事件、取消 2 秒内停止发起新调用、跨用户 404、同会话并发被拒绝；M3 验收：MVP 目标全部满足，事件契约有协议测试；Full 待 D4/D5/D6/D9 决策 | M0 代码完成（评测/故障底座；真实服务 e2e 待验证）；D1–D3 已确认（[ADR 0014](../adr/0014-long-horizon-d1-d3-confirmed.md)）；M1-A 限额/预算（#38）、M1-B 纯文本续写（#39）、M1-C 工具结果压缩（#40）已完成，M1 验收通过（真实 Key 长任务用例 1/1，估算约 ¥0.006；续写/预算耗尽仍由 FakeModel 用例覆盖，见[计划](long-horizon-plan.md)）。[计划](long-horizon-plan.md)、[ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md) |
-| P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | 向量模型已定型（[ADR 0015](../adr/0015-embedding-model-selection.md)：Qwen3-Embedding-0.6B，1024 维，CPU）。**A 基础设施 + B 入库与检索已完成**（#49/#50/#51/#52，2026-11-01）：pgvector 镜像、`rag` schema/迁移、75 块帮助文档入库、真实索引检索；开发集 R@5 97.4% / MRR 0.913 / 拒答拦截 85.7%，拒答阈值 0.535。C 混合检索、D 引用、E 新闻、F MCP 未开始 |
+| P2 RAG + 对外 MCP | 先帮助文档、再新闻；混合检索 + 重排序 + 引用；MCP 只读适配器 | 向量模型定型；MCP 越权用例全部通过 | 向量模型已定型（[ADR 0015](../adr/0015-embedding-model-selection.md)：Qwen3-Embedding-0.6B，1024 维，CPU）。**A 基础设施 + B 入库与检索 + C 混合检索已完成**（#49/#50/#51/#52/#54，2026-11-01）：pgvector 镜像、`rag` schema/迁移、75 块帮助文档入库、真实索引检索；开发集 R@5 97.4% / MRR 0.913 / 拒答拦截 85.7%，拒答阈值 0.535。C 混合检索（[#54](https://github.com/Umiwwei/KurumiStock/pull/54)）：BM25 + 向量加权 RRF（2:1），开发集 R@5 96.5%（−0.9pp）/ MRR 0.906（−0.008，未四舍五入值）、留出集 100.0% / 0.940，不劣于纯向量 1 个百分点，默认仍关闭。D 引用、E 新闻、F MCP 未开始 |
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | |
 
@@ -83,6 +83,7 @@ M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通
 - 第三方新闻只存标题、摘要和链接，不抓全文。
 - 向量存在 pgvector。主选 Qwen3-Embedding（有 GPU 用 4B，只有 CPU 用 0.6B），用自建标注集和两个挑战者对比后定型。
 - P2-A/B 已落地（2026-11-01）：`docker-compose.yml`/CI 换 pgvector 镜像；向量存在同一实例的独立 `rag` schema，由 `python -m app.rag.migrate` 建表（不进 Flyway 主链）；`python -m app.rag.ingest` 显式入库（75 块、重跑幂等、显式 float32）；`search()` 做 pgvector 余弦 top-k + 阈值拒答；`python -m evals.rag --db` 是真实索引指标口（D8 门禁：开发集 R@5 ≥ 96.0%、MRR ≥ 0.90、拒答 ≥ 80%）。`RAG_ENABLED` 默认关闭，引用与拒绝文案在 D/E/F 阶段接入。
+- P2-C 混合检索已落地（2026-11-01，[#54](https://github.com/Umiwwei/KurumiStock/pull/54)）：BM25（中文二元组 + 英文按词，`app/rag/bm25.py` 与离线选型共用一份口径）与向量检索做加权 RRF（`rrf_k=60`、候选深度 `max(top_k, 20)`、权重 2:1 向量:BM25），`search(mode="hybrid")` 显式开关、默认仍纯向量；`python -m evals.rag --db --mode both` 输出两种模式对比与 T5 对比门禁（混合开发集 R@5 96.5%、MRR 0.906，相对纯向量 −0.9pp / −0.008，留出集 100.0% / 0.940，方向一致）。2:1 权重下实质是「用 BM25 重排向量候选」、不负责捞回向量漏召；每请求重建 BM25 索引只适合小语料，接入服务前需缓存或物化。详见 [p2-rag-plan.md](p2-rag-plan.md) §11。
 - 记忆分三层：会话、用户画像、长期记忆。只存偏好和对话事实，不存业务数据，用户能查看和删除自己的记忆。
 
 ## 评测
