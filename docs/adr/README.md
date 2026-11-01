@@ -18,5 +18,6 @@
 | [0012](0012-live-asset-valuation-and-linked-limit-orders.md) | 持仓市值读取时实时计算，限价单的订单和成交记录随挂单同步 | 已接受 |
 | [0013](0013-long-horizon-mvp-in-process-tasks.md) | 长程任务先做进程内 MVP：不落库、不跨重启恢复 | 已接受（仅 MVP 范围） |
 | [0014](0014-long-horizon-d1-d3-confirmed.md) | 长程任务 D1–D3 确认：先 MVP、Full 用任务级令牌与独立状态库 | 已接受 |
+| [0015](0015-embedding-model-selection.md) | RAG 向量模型在 CPU 上用自建标注集比较 Qwen3-Embedding-0.6B 和两个挑战者后定型 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
