@@ -23,9 +23,13 @@ def rag_db_url() -> str:
     url = os.environ.get("EVAL_DB_URL")
     if not url:
         pytest.skip("未设置 EVAL_DB_URL（需要带 pgvector 的 PostgreSQL）")
-    with psycopg.connect(url) as conn:
-        available = conn.execute("select count(*) from pg_available_extensions where name = 'vector'").fetchone()[0]
-    if not available:
+    # 先试探建扩展：没装 pgvector 或账号没权限时跳过，而不是让整组用例失败
+    try:
+        with psycopg.connect(url, autocommit=True) as conn:
+            conn.execute("create extension if not exists vector")
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("EVAL_DB_URL 的账号没有 CREATE EXTENSION 权限（需要超级用户或预装 pgvector）")
+    except psycopg.errors.UndefinedFile:
         pytest.skip("EVAL_DB_URL 指向的 PostgreSQL 没装 pgvector 扩展（先完成 T1）")
     return url
 

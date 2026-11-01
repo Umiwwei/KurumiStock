@@ -101,6 +101,7 @@ def migrate(db_url: str, directory: Path = RAG_MIGRATIONS_DIR) -> tuple[list[Pat
 
     所有语句在同一个事务里执行：中途失败整批回滚，不会留下半套表结构或版本记录。
     已应用的版本记在 rag.schema_migration，重复执行时跳过，所以跑两次结果相同。
+    连接账号需要 CREATE EXTENSION / CREATE SCHEMA 权限（V1 会 create extension vector）。
     """
     files = _versioned_files(directory)
     if not files:
