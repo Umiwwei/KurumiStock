@@ -56,6 +56,11 @@ class ChatService:
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
                                   budget=self.budget)
 
+    @property
+    def runner(self) -> TurnRunner:
+        """共享的 TurnRunner，供 M2 后台任务注册表复用（同一套状态图、会话记忆、预算和追踪）。"""
+        return self._runner
+
     def _bound_runner(self) -> TurnRunner:
         """按当前字段生成一个轻量副本：共享编译好的状态图（_graph/_specs），不重建、不改写共享实例。"""
         runner = copy.copy(self._runner)

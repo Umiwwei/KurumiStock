@@ -11,6 +11,9 @@
 - 取消（M2）：配置了 is_cancelled 时，每次发起模型调用/工具调用前检查；已取消则抛 TaskCancelled，
   由 TurnRunner 转成 error(cancelled) 终结事件。/v1/chat 不配置，行为不变。边界检查只能拦住「下一次
   调用」，不能中断正在流式返回的模型调用；任务接口（M2-B）另外取消 asyncio 任务来关闭进行中的上游流。
+- 身份过期（M2）：配置了 auth_deadline（JWT 过期时刻的单调时钟）时，每次发起模型调用/工具调用前检查；
+  到点抛 TaskAuthExpired，由 TurnRunner 转成 error(auth_expired)。同样是边界检查，不中断进行中的调用。
+  边界检查顺序：取消 → 身份过期 → 任务墙钟 → token 预算。
 
 流式输出通过 LangGraph 的 custom stream 发出，事件格式见 app/chat.py。
 """
@@ -71,6 +74,9 @@ class TurnContext:
     meter: ModelUsage
     # 本轮任务的单调时钟截止时间（time.monotonic()）；None = 不限
     deadline: float | None = None
+    # M2 后台任务的 JWT 过期时刻（单调时钟，由调用方从 user.expires_at 换算）；到点后不再发起新的
+    # 模型/工具调用。None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
+    auth_deadline: float | None = None
     # M2 后台任务的取消检查：每次发起模型调用/工具调用前调用，已取消则抛 TaskCancelled。
     # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
     # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
@@ -87,6 +93,8 @@ TASK_BUDGET_EXHAUSTED = "task_budget_exhausted"
 TASK_TIMEOUT = "task_timeout"
 # 任务被取消（M2 后台任务）时的 SSE error 错误码
 CANCELLED = "cancelled"
+# 任务运行期间 JWT 过期（M2 后台任务）时的 SSE error 错误码
+AUTH_EXPIRED = "auth_expired"
 # 剩余总 token 少于这个数时不再发起新的模型调用：新一轮请求的输入本身就不止这么多，发出去也必然超预算
 MIN_MODEL_CALL_TOKENS = 128
 
@@ -117,9 +125,20 @@ class TaskCancelled(Exception):
     code = CANCELLED
 
 
+class TaskAuthExpired(Exception):
+    """任务运行期间用户身份（JWT）过期。在模型/工具调用边界抛出，不是模型故障：不重试、不熔断。"""
+
+    code = AUTH_EXPIRED
+
+
 def _check_cancelled(ctx: TurnContext) -> None:
     if ctx.is_cancelled is not None and ctx.is_cancelled():
         raise TaskCancelled()
+
+
+def _check_auth(ctx: TurnContext) -> None:
+    if ctx.auth_deadline is not None and time.monotonic() >= ctx.auth_deadline:
+        raise TaskAuthExpired()
 
 
 def _check_task_timeout(ctx: TurnContext) -> None:
@@ -258,6 +277,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
 
     while True:
         _check_cancelled(ctx)
+        _check_auth(ctx)
         _check_task_timeout(ctx)
         _check_task_tokens(ctx, usage)
         remaining = _output_remaining(ctx, usage)
@@ -345,6 +365,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     calls = list(state.get("tool_calls", []))
     for call in state.get("pending", []):
         _check_cancelled(ctx)
+        _check_auth(ctx)
         _check_task_timeout(ctx)
         name, args = call["name"], call["args"]
         if len(calls) >= ctx.limits.max_tool_calls:
