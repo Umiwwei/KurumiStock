@@ -148,8 +148,12 @@ def test_tokenize_matches_compare_module(text):
 
 
 def test_compare_module_reexports_shared_bm25():
-    """compare.BM25 / compare._tokens 仍是同一份实现（现有 test_retrieval_compare.py 不用改）。"""
-    assert compare_module.BM25 is AppBM25
+    """compare.BM25 用同一份实现、仍是 Retriever 子类；compare._tokens 仍是同一个函数。"""
+    assert issubclass(compare_module.BM25, AppBM25)
+    assert issubclass(compare_module.BM25, compare_module.Retriever)
+    retriever = compare_module.BM25()
+    assert isinstance(retriever, compare_module.Retriever)
+    assert retriever.name == "bm25"  # 协议属性仍可用
     assert compare_module._tokens is tokenize
 
 

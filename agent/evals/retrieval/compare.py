@@ -28,7 +28,8 @@ from pathlib import Path
 
 # BM25 口径复用（T5）：token 规则与打分公式只有 app/rag/bm25.py 一份实现，混合检索走同一份。
 # _tokens 是给现有测试与用法保留的旧名字（compare._tokens 仍可用），所以这里只做 re-export。
-from app.rag.bm25 import BM25, _tokens  # noqa: F401
+from app.rag.bm25 import BM25 as _AppBM25
+from app.rag.bm25 import _tokens  # noqa: F401 - 兼容旧名字，真实实现在 app/rag/bm25.py
 
 from . import Chunk, RetrievalQuery, load_chunks, load_queries, recall_at_k, reciprocal_rank
 
@@ -71,6 +72,14 @@ class Retriever:
     def search(self, query: str) -> list[float]:
         """返回每个文档的相似度，顺序和 index() 时一致。"""
         raise NotImplementedError
+
+
+class BM25(_AppBM25, Retriever):
+    """词法基线：实现 ``Retriever`` 协议，``index``/``search`` 复用 app/rag/bm25.py 的同一份实现。
+
+    app/rag/bm25.py 不依赖 evals（混合检索也要用），所以这里用适配器把它接回 compare.py 的
+    ``Retriever`` 协议：``build("bm25")`` 返回的实例仍是 ``Retriever`` 子类（isinstance/协议不变）。
+    """
 
 
 class Dense(Retriever):
