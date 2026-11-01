@@ -144,6 +144,20 @@ def test_select_chunks_by_source_prefix():
     assert {source_for(chunk.id) for chunk in trading} == {"docs/help/trading.md"}
 
 
+def test_select_chunks_source_prefix_has_boundary():
+    """--source 的前缀不能误伤同名前缀文件：trading 不能匹配 trading-advanced / trading2。"""
+    chunks = {
+        "trading#a": Chunk(id="trading#a", doc_title="交易", title="甲", text="正文甲"),
+        "trading-advanced#b": Chunk(
+            id="trading-advanced#b", doc_title="交易进阶", title="乙", text="正文乙"
+        ),
+        "trading2#c": Chunk(id="trading2#c", doc_title="交易二", title="丙", text="正文丙"),
+    }
+    assert [chunk.id for chunk in select_chunks(chunks, ["docs/help/trading"])] == ["trading#a"]
+    assert [chunk.id for chunk in select_chunks(chunks, ["docs/help/trading.md"])] == ["trading#a"]
+    assert len(select_chunks(chunks, ["docs/help"])) == 3
+
+
 def test_source_for_rejects_bad_chunk_id():
     with pytest.raises(ValueError, match="块 ID"):
         source_for("no-section-id")

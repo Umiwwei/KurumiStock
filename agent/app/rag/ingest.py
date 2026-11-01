@@ -104,13 +104,24 @@ def _as_patterns(sources: tuple[str, ...] | list[str]) -> list[str]:
     return [source.rstrip("/") for source in sources if source.strip()]
 
 
+def _source_matches(source: str, pattern: str) -> bool:
+    """--source 匹配：精确文件名、省略 .md 的文件名、或目录前缀；文件名必须整段对上。
+
+    例：docs/help/trading 匹配 docs/help/trading.md，但不匹配 docs/help/trading-advanced.md 或
+    docs/help/trading2.md；docs/help 匹配该目录下全部文件。
+    """
+    if source == pattern or source == f"{pattern}.md":
+        return True
+    return source.startswith(f"{pattern}/")
+
+
 def select_chunks(chunks: dict[str, Chunk], sources: tuple[str, ...] | list[str] = ()) -> list[Chunk]:
-    """按 source 前缀过滤块；不传 sources 表示全量。按块 ID 排序，保证输出稳定。"""
+    """按 source 过滤块；不传 sources 表示全量。按块 ID 排序，保证输出稳定。"""
     ordered = [chunks[chunk_id] for chunk_id in sorted(chunks)]
     patterns = _as_patterns(sources)
     if not patterns:
         return ordered
-    return [chunk for chunk in ordered if any(source_for(chunk.id).startswith(p) for p in patterns)]
+    return [chunk for chunk in ordered if any(_source_matches(source_for(chunk.id), p) for p in patterns)]
 
 
 def _no_chunks_message(sources: tuple[str, ...] | list[str]) -> str:
