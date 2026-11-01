@@ -65,6 +65,14 @@ def test_format_context_without_hits_is_empty():
     assert format_context([]) == ""
 
 
+def test_citation_hit_protocol_declares_the_fields_the_functions_read():
+    # format_context 读 title/body，parse_citations 读 id/title/score：四个字段都要在协议里，
+    # 否则只按协议实现的假对象会在 format_context 抛 AttributeError（整轮失败，不在检索降级保护里）
+    from app.citations import CitationHit
+
+    assert {"id", "title", "body", "score"} <= set(CitationHit.__annotations__)
+
+
 # ---- 引用解析 ----
 
 
@@ -98,6 +106,29 @@ def test_parse_citations_without_numbers_returns_empty_list():
     assert parse_citations("没有引用资料的普通回答", HITS) == []
 
 
+def test_parse_citations_ignores_numbers_inside_code_blocks_and_inline_code():
+    # 代码块/行内代码里的 [0]/[9] 是代码，不是引用：不能因此把合法引用整轮降级
+    fenced = "看这段代码：\n```python\narr[0] = arr[9]\n```\n按规则成交[1]。"
+    assert [c["id"] for c in parse_citations(fenced, HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    inline = "在 `arr[0]` 里取第一项；按规则成交[2]。"
+    assert [c["id"] for c in parse_citations(inline, HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    # 只有代码里的数字时：视为没有引用（既不降级也不生成卡片）
+    assert parse_citations("```\narr[9]\n```", HITS) == []
+    assert parse_citations("`arr[0]`", HITS) == []
+
+
+def test_parse_citations_ignores_markdown_links():
+    # [1](url) 是 Markdown 链接不是引用：只有它时视为没有引用，不生成卡片
+    assert parse_citations("详见[1](https://example.com/help)", HITS) == []
+    # 链接与真实引用混排：只认真实引用，[9](url) 不会触发降级
+    assert [c["id"] for c in parse_citations("详见[9](https://example.com)，按规则成交[1]", HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    # 不是链接形式的越界编号仍然降级
+    assert parse_citations("详见[1](https://example.com)，另见[9]", HITS) is None
+
+
 def test_parse_citations_out_of_range_returns_none_and_is_degraded_by_the_runner():
     # 越界编号（本次只返回了 2 条）→ None，调用方降级为不带引用（合法编号混在里面也一样）
     assert parse_citations("按规则成交[3]", HITS) is None
@@ -122,9 +153,9 @@ async def http():
         yield client
 
 
-def make_runner(http, model, *, retriever=None, tracer=None, **kw) -> TurnRunner:
+def make_runner(http, model, *, retriever=None, tracer=None, limits=None, **kw) -> TurnRunner:
     return TurnRunner(model=model, tools=_tools(http), memory=ConversationStore(), prompt=PROMPT,
-                      tracer=tracer or NoopTracer(), limits=TurnLimits(), retriever=retriever, **kw)
+                      tracer=tracer or NoopTracer(), limits=limits or TurnLimits(), retriever=retriever, **kw)
 
 
 async def collect(runner, text="市价单和限价单有什么区别？"):
@@ -213,6 +244,50 @@ async def test_runner_runs_retrieval_off_the_event_loop_thread(http):
     assert seen and main_thread not in seen
 
 
+async def test_retrieval_timeout_degrades_and_the_turn_still_completes(http, monkeypatch, caplog):
+    # 检索挂起不是异常：wait_for 超时后按「本轮没有资料」继续，对话正常完成（不卡住、不带引用）
+    monkeypatch.setattr("app.runner.RAG_RETRIEVAL_TIMEOUT_S", 0.05)
+
+    def hangs(text: str):
+        time.sleep(0.5)
+        return list(HITS)
+
+    model = FakeModel(reply("市价单按最新价成交。"))
+    with caplog.at_level(logging.WARNING, logger="app.runner"):
+        events = await collect(make_runner(http, model, retriever=hangs))
+    assert events[-1]["type"] == "done" and events[-1]["answer"] == "市价单按最新价成交。"
+    assert "citations" not in events[-1]
+    assert any("检索超过" in record.message for record in caplog.records)
+    # 超时按没有资料继续：不插入资料消息
+    assert [m["role"] for m in model.calls[0][0]] == ["system", "user"]
+
+
+async def test_retrieval_time_counts_against_the_wall_clock_budget(http):
+    # 检索耗时算进本轮墙钟（deadline 在检索前计算）：预算在检索阶段就用完时，
+    # 模型调用前就以 task_timeout 结束，而不是先花掉预算再正常回答
+    def slow(text: str):
+        time.sleep(0.2)
+        return list(HITS)
+
+    model = FakeModel(reply("不应答"))
+    runner = make_runner(http, model, retriever=slow, limits=TurnLimits(wall_clock_s=0.05))
+    events = await collect(runner)
+    assert events[-1] == {"type": "error", "code": "task_timeout"}
+    assert model.calls == []
+
+
+async def test_retrieve_skips_when_the_wall_clock_is_already_used_up(http):
+    calls: list[str] = []
+
+    def retriever(text: str):
+        calls.append(text)
+        return list(HITS)
+
+    runner = make_runner(http, FakeModel(), retriever=retriever)
+    assert await runner._retrieve("问题", deadline=time.monotonic() - 1) == []
+    assert calls == []
+
+
 async def test_chat_service_passes_retriever_to_the_bound_runner(http):
     retriever = lambda text: list(HITS)  # noqa: E731 — 测试里不需要抽象
     service = ChatService(model=FakeModel(reply("答[1]")), tools=_tools(http), memory=ConversationStore(),
@@ -255,19 +330,37 @@ def test_build_retriever_does_not_load_the_model_until_the_first_retrieval(monke
 
     monkeypatch.setattr("app.rag_retrieval.SentenceTransformerEncoder", FakeEncoder)
     monkeypatch.setattr("app.rag_retrieval.search", fake_search)
-    retriever = build_retriever(_rag_settings())
+    settings = _rag_settings()
+    retriever = build_retriever(settings)
     # 构造 retriever 不加载模型
     assert FakeEncoder.instances == []
     assert retriever("怎么下市价单") == HITS
     assert len(FakeEncoder.instances) == 1
-    # 检索走只读接口：显式传 encoder / db_url / k，帮助文档与新闻各检索一路；
-    # min_score 不传，走 search() 按 corpus 选的默认阈值（help → RAG_MIN_SCORE_HELP，news → RAG_MIN_SCORE_NEWS）
+    # 检索走只读接口：显式传 encoder / db_url / k / min_score；帮助文档与新闻各检索一路，
+    # 各自用 settings 里按语料标定的拒答阈值（单一配置源，不依赖 search() 内部再读环境变量）
     assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
+    expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
     for text, kw in calls:
         assert text == "怎么下市价单"
-        assert kw == {"encoder": FakeEncoder.instances[0], "k": 5,
-                      "db_url": "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi",
-                      "corpus": kw["corpus"]}
+        assert kw["k"] == settings.rag_top_k
+        assert kw["min_score"] == expected_min_scores[kw["corpus"]]
+        assert kw["encoder"] is FakeEncoder.instances[0]
+        assert kw["db_url"] == "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi"
+
+
+def test_build_retriever_passes_k_and_threshold_from_the_given_settings(monkeypatch):
+    # 单一配置源：k / 阈值取传入的 Settings，不是 search() 内部再读环境变量
+    calls = []
+
+    def fake_search(text, **kw):
+        calls.append(kw)
+        return []
+
+    monkeypatch.setattr("app.rag_retrieval.SentenceTransformerEncoder", FakeEncoder)
+    monkeypatch.setattr("app.rag_retrieval.search", fake_search)
+    retriever = build_retriever(_rag_settings(RAG_TOP_K="3", RAG_MIN_SCORE_HELP="0.7"))
+    retriever("怎么下市价单")
+    assert (calls[0]["k"], calls[0]["min_score"]) == (3, 0.7)
 
 
 def test_build_retriever_loads_the_model_once_even_with_concurrent_first_calls(monkeypatch):

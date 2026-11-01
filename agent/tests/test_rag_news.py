@@ -824,11 +824,14 @@ def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
     hits = retriever("最近白酒板块有什么消息")
     # 两路结果按余弦分数降序合并：新闻命中排在帮助文档命中前面
     assert [hit.id for hit in hits] == ["news:1", "news:2", "trading#limit-order"]
-    # 帮助文档与新闻各检索一路，按顺序调用；k 显式传服务配置，min_score 不传（走按语料标定的默认阈值）
+    # 帮助文档与新闻各检索一路，按顺序调用；k 与每路阈值显式传服务配置（单一配置源）：
+    # help 用 rag_min_score_help、news 用 rag_min_score_news
     assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
+    settings = RagSettings()
+    expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
     for _, kw in calls:
-        assert kw["k"] == 5
-        assert "min_score" not in kw
+        assert kw["k"] == settings.rag_top_k == 5
+        assert kw["min_score"] == expected_min_scores[kw["corpus"]]
         assert kw["db_url"] == "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi"
 
 

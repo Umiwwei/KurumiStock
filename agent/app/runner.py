@@ -11,8 +11,9 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 /v1/chat 不传这两项，可观察行为与抽出前完全一致。
 
 引用（D5，p2-rag-plan §4.3）：构造时可传可选的 retriever（RAG_ENABLED=true 时由 app/main.py 注入）。
-有 retriever 时本轮先检索帮助文档，把带编号的资料作为一条 system 消息插在系统提示词之后；检索异常/空结果
-都按「本轮没有资料」继续，不中断对话。回答结束后校验引用编号：合法时 done 事件多一个可选字段
+有 retriever 时本轮先检索帮助文档，把带编号的资料作为一条 system 消息插在系统提示词之后；检索异常、
+超时（RAG_RETRIEVAL_TIMEOUT_S，且计入本轮墙钟预算）或空结果都按「本轮没有资料」继续，不中断对话。
+回答结束后校验引用编号：合法时 done 事件多一个可选字段
 ``citations``（本轮全部命中、按检索顺序的 [{"id", "title", "score"}]，第 n 个对应正文 [n]），
 越界编号降级为不带引用并记 warning。retriever 为 None 时
 （默认）行为与接入前完全一致：不检索、done 里没有 citations 字段。
@@ -55,6 +56,9 @@ log = logging.getLogger(__name__)
 MODEL_ERROR = "model_error"
 # 每轮带上的会话历史最多这么多字。模型上下文远大于此，限制它是为了控制每轮的 token 消耗
 HISTORY_MAX_CHARS = 16_000
+# 单轮 RAG 检索的超时（秒）。首次检索要在锁内加载向量模型（缓存未命中时还可能有磁盘/下载耗时），
+# 所以比普通查询留足余量；超时按「本轮没有资料」降级，不中断对话。配置了墙钟预算时取两者较小值。
+RAG_RETRIEVAL_TIMEOUT_S = 20.0
 INTERNAL = "internal"
 
 
@@ -87,8 +91,11 @@ class TurnRunner:
         outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
         meter = ModelUsage()
         try:
-            # RAG（D5）：检索失败只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
-            hits = await self._retrieve(text)
+            # 墙钟预算从检索前开始计时：检索也是本轮耗时的一部分（任务接口的 task_wall_clock_s 覆盖它）
+            deadline = (time.monotonic() + self.limits.wall_clock_s
+                        if self.limits.wall_clock_s is not None else None)
+            # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
+            hits = await self._retrieve(text, deadline=deadline)
             history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
             messages = [{"role": "system", "content": self.prompt.text}]
             if hits:
@@ -96,8 +103,6 @@ class TurnRunner:
                 messages.append({"role": "system", "content": format_context(hits)})
             messages += [*({"role": m.role, "content": m.content} for m in history),
                          {"role": "user", "content": text}]
-            deadline = (time.monotonic() + self.limits.wall_clock_s
-                        if self.limits.wall_clock_s is not None else None)
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
                               deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled)
             final: TurnState = {}
@@ -159,16 +164,29 @@ class TurnRunner:
                 self.budget.charge(user.user_id, meter.total)
         yield done
 
-    async def _retrieve(self, text: str) -> list[CitationHit]:
-        """检索帮助文档（D5）。没有 retriever 或检索抛错时返回空列表，本轮按没有资料继续。
+    async def _retrieve(self, text: str, *, deadline: float | None = None) -> list[CitationHit]:
+        """检索帮助文档（D5）。没有 retriever、检索抛错或超时都返回空列表，本轮按没有资料继续。
 
         检索里有模型编码和数据库查询（都是阻塞的），用 asyncio.to_thread 放到工作线程，不阻塞事件循环。
-        异常只记 warning：RAG 是增强，不能因为向量库/模型不可用让本轮对话失败（p2-rag-plan §4.3 降级）。
+        挂起不是异常：向量库慢查询、模型加载卡住时本轮会无限期等待，所以用 asyncio.wait_for 加超时
+        （RAG_RETRIEVAL_TIMEOUT_S；配置了本轮墙钟预算时取剩余预算作为上限，<= 0 直接不检索）。
+        超时/异常只记 warning：RAG 是增强，不能让向量库/模型不可用把整轮对话拖垮或失败
+        （p2-rag-plan §4.3 降级）。
         """
         if self.retriever is None:
             return []
+        timeout = RAG_RETRIEVAL_TIMEOUT_S
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                log.warning("本轮墙钟预算已用完，跳过帮助文档检索")
+                return []
+            timeout = min(timeout, remaining)
         try:
-            return await asyncio.to_thread(self.retriever, text)
+            return await asyncio.wait_for(asyncio.to_thread(self.retriever, text), timeout=timeout)
+        except TimeoutError:
+            log.warning("帮助文档检索超过 %.1fs，本轮按没有资料继续", timeout)
+            return []
         except Exception:
             log.warning("帮助文档检索失败，本轮按没有资料继续", exc_info=True)
             return []
