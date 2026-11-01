@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from evals.checks import numbers_in, passed, run_checks
-from evals.schema import Case, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
+from evals.schema import Case, Citation, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
 
 def case(**expect) -> Case:
@@ -174,3 +174,19 @@ def test_event_consistency_rejects_seq_regression_and_duplicates():
                                    StreamEvent(kind="token"),
                                    StreamEvent(kind="done", terminal=True)))
     assert any(r.name == "event_consistency" and r.passed is False and "序号" in r.detail for r in partial)
+
+
+def test_citations_min_reads_the_last_turns_done_citations():
+    # P2 引用：用例可以用 citations_min 断言 done.citations 至少几条（没有引用时 0 条）
+    c = case(citations_min=1)
+    citation = Citation(id="trading#market-order", title="市价单", score=0.8)
+    ok = run_checks(c, Transcript(answer="按最新价成交[1]",
+                                  turns=[TurnRecord(user="u", answer="按最新价成交[1]", citations=[citation])]))
+    assert [(r.name, r.passed) for r in ok] == [("citations", True)]
+
+    empty = run_checks(c, Transcript(answer="没有引用", turns=[TurnRecord(user="u")]))
+    assert [(r.name, r.passed) for r in empty] == [("citations", False)]
+
+    # 旧用例不写 citations_min：不产生这条检查
+    assert "citations" not in [r.name
+                               for r in run_checks(case(answer_contains=["随便"]), Transcript(answer="随便"))]

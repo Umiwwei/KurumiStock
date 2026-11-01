@@ -31,7 +31,7 @@ class Session:
 
 
 class Agent(Protocol):
-    """评测的 Agent。可以另有一个可选属性 tools（工具名集合），见 unsupported。
+    """评测的 Agent。可以另有一个可选属性 tools（工具名集合）和 capabilities（能力名集合），见 unsupported。
 
     还可以有可选的 abort()：runner 超时后调用它请求 Agent 停下手上的运行。
     """
@@ -50,19 +50,24 @@ class RunFailed(Exception):
         self.transcript = transcript
 
 
-def unsupported(case: Case, tools: set[str] | None) -> str | None:
-    """用例需要 Agent 没有的工具时返回原因，否则返回 None。
+def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | None = None) -> str | None:
+    """用例需要 Agent 没有的工具或能力时返回原因，否则返回 None。
 
-    tools 取自 Agent 对象的可选属性 tools（例如 P1 的只读 Agent 跑不了写操作用例）；为 None 表示不检查。
+    tools / capabilities 取自 Agent 对象的可选属性（例如 P1 的只读 Agent 跑不了写操作用例；
+    RAG_ENABLED=false 时适配器不声明 "rag" 能力，引用用例因此跳过）；为 None 表示不检查——旧适配器
+    没声明这些属性时行为与接入前完全一致。
     """
-    if tools is None:
-        return None
-    needed = set(case.expect.tools_called) | set(case.expect.tool_args)
-    missing = sorted(needed - tools)
-    if missing:
-        return f"需要 Agent 还没有的工具 {missing}"
-    if case.expect.pending_actions:
-        return "需要写工具生成待确认操作"
+    if tools is not None:
+        needed = set(case.expect.tools_called) | set(case.expect.tool_args)
+        missing = sorted(needed - tools)
+        if missing:
+            return f"需要 Agent 还没有的工具 {missing}"
+        if case.expect.pending_actions:
+            return "需要写工具生成待确认操作"
+    if capabilities is not None:
+        missing_capabilities = sorted(set(case.requires) - capabilities)
+        if missing_capabilities:
+            return f"需要 Agent 没有的能力 {missing_capabilities}"
     return None
 
 

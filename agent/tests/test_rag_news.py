@@ -1,0 +1,877 @@
+"""新闻进 RAG（P2 T7）：fixture 语料/切块/幂等入库、--api 取数、qrels lint、新闻评测报告与阈值。
+
+不依赖模型下载：入库与 --api 取数都用 fake（FakeEncoder / FakeKurumiClient）；数据库用例需要真实
+PostgreSQL + pgvector，没有 EVAL_DB_URL 时跳过（沿用 conftest 的 eval_db 口径）。为了不在共享库里留数据，
+测试模块在同一个实例里建临时库，用例之间清空 rag.chunk，模块结束时删库（与 test_rag_ingest.py 同一套写法）。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import random
+import uuid
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+from pgvector.psycopg import register_vector
+from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+from app.config import RagSettings
+from app.kurumi.client import KurumiApiError
+from app.rag.migrate import migrate
+from app.rag.news import (
+    NEWS_SOURCE_PREFIX,
+    NewsChunk,
+    NewsItem,
+    chunk_news,
+    encode_chunks,
+    ingest_news,
+    is_ingestable,
+    item_from_api,
+    news_body,
+    news_chunk_id,
+    select_ingestable,
+    write_news,
+)
+from app.rag.news_ingest import (
+    api_credentials,
+    fetch_recent_news,
+)
+from app.rag.news_ingest import (
+    main as news_ingest_main,
+)
+from app.rag.search import SearchHit
+from app.rag_retrieval import build_retriever
+from evals.rag import (
+    BASELINE_NEWS_CHUNKS,
+    GATE_RECALL_AT_5,
+    ScoredQuery,
+    build_report,
+    render_markdown,
+    report_to_json,
+)
+from evals.rag.__main__ import collect, news_chunk_ids
+from evals.rag.news import (
+    CORPUS_FILE,
+    MIN_NEWS_QUERIES,
+    NewsQuery,
+    lint,
+    load_corpus,
+    load_queries,
+)
+from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
+
+AGENT_DIR = Path(__file__).resolve().parents[1]
+
+# 清掉外部 RAG_* 环境变量，避免开发者 shell 的配置干扰测试（与 test_rag_ingest.py 同一套）
+RAG_ENV_VARS = (
+    "RAG_ENABLED",
+    "RAG_DB_URL",
+    "RAG_TOP_K",
+    "RAG_MIN_SCORE_HELP",
+    "RAG_MIN_SCORE_NEWS",
+    "RAG_EMBEDDING_MODEL",
+    "RAG_EMBEDDING_DIM",
+)
+# --api 的三个环境变量
+API_ENV_VARS = ("KURUMI_API_URL", "AGENT_SERVICE_TOKEN", "KURUMI_USER_JWT")
+# vector(1024) 列要求正好 1024 维，造一行合法数据用
+ZERO_VECTOR_1024 = "[" + ",".join(["0"] * 1024) + "]"
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch):
+    for name in (*RAG_ENV_VARS, *API_ENV_VARS):
+        monkeypatch.delenv(name, raising=False)
+
+
+class FakeEncoder:
+    """确定性假编码器：同一文本永远得到同一个归一化向量（与 test_rag_ingest.py 同口径）。"""
+
+    model_name = "fake-encoder"
+    load_s = None
+
+    def __init__(self, dim: int = 1024):
+        self.dim = dim
+        self.calls: list[list[str]] = []
+
+    def encode(self, texts: Sequence[str], *, batch_size: int | None = None) -> list[list[float]]:
+        batch = list(texts)
+        self.calls.append(batch)
+        return [self._vector(text) for text in batch]
+
+    def _vector(self, text: str) -> list[float]:
+        seed = int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big")
+        rng = random.Random(seed)
+        values = [rng.uniform(-1.0, 1.0) for _ in range(self.dim)]
+        norm = math.sqrt(sum(value * value for value in values)) or 1.0
+        return [value / norm for value in values]
+
+
+def _expected_batch_sizes(total: int, batch_size: int) -> list[int]:
+    sizes = [batch_size] * (total // batch_size)
+    if total % batch_size:
+        sizes.append(total % batch_size)
+    return sizes
+
+
+def _news_item(article_id: int, *, title: str | None = None, summary: str | None = None) -> NewsItem:
+    return NewsItem(
+        id=article_id,
+        title=f"新闻标题 {article_id}" if title is None else title,
+        summary=f"新闻摘要 {article_id}" if summary is None else summary,
+        link=f"https://example.com/{article_id}",
+    )
+
+
+def _nq(
+    qid: str,
+    text: str,
+    relevant: Sequence[str] = (),
+    tags: Sequence[str] = ("direct",),
+    split: str = "dev",
+    note: str | None = None,
+) -> NewsQuery:
+    return NewsQuery(
+        id=qid, query=text, relevant=list(relevant), tags=list(tags), split=split, note=note
+    )
+
+
+class FakeKurumiClient:
+    """假 KurumiClient：记录调用参数，返回固定响应或抛错。"""
+
+    def __init__(self, *, items: Sequence[SimpleNamespace] | None = None, error: Exception | None = None):
+        self.items = list(items or [])
+        self.error = error
+        self.calls: list[tuple[str, object, str]] = []
+
+    async def call(self, name, args, user_token):
+        self.calls.append((name, args, user_token))
+        if self.error is not None:
+            raise self.error
+        return SimpleNamespace(data=SimpleNamespace(items=self.items))
+
+
+# ---- 数据库夹具：临时库 + 用例间清空（与 test_rag_ingest.py / test_rag_search.py 同一套） ----
+
+
+def _create_temp_database(admin_url: str) -> tuple[str, str]:
+    name = f"kurumi_rag_news_{uuid.uuid4().hex[:10]}"
+    try:
+        with psycopg.connect(admin_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+    except psycopg.errors.InsufficientPrivilege:
+        pytest.skip("EVAL_DB_URL 的账号没有 CREATEDB 权限，跳过新闻入库的数据库用例")
+    params = conninfo_to_dict(admin_url)
+    params["dbname"] = name
+    params.pop("options", None)
+    return name, make_conninfo(**params)
+
+
+def _drop_temp_database(admin_url: str, name: str) -> None:
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+@pytest.fixture(scope="module")
+def rag_db_url(eval_db) -> Iterator[str]:
+    """在 EVAL_DB_URL 的实例里建一个临时库并应用 RAG 迁移，模块结束删库。"""
+    name, url = _create_temp_database(eval_db.admin_url)
+    try:
+        try:
+            migrate(url)
+        except (psycopg.errors.InsufficientPrivilege, psycopg.errors.UndefinedFile):
+            pytest.skip("临时库建不了 vector 扩展（需要 CREATE EXTENSION 权限或 pgvector 已装）")
+        yield url
+    finally:
+        _drop_temp_database(eval_db.admin_url, name)
+
+
+@pytest.fixture
+def clean_chunks(rag_db_url) -> Iterator[None]:
+    """每个用例开始/结束都清空 rag.chunk：用例之间互不影响（临时库只有本模块在用）。"""
+
+    def _clear() -> None:
+        with psycopg.connect(rag_db_url) as conn:
+            conn.execute("delete from rag.chunk")
+
+    _clear()
+    yield
+    _clear()
+
+
+# ---- 语料与切块：不需要数据库 ----
+
+
+def test_news_corpus_fixture_is_consistent():
+    """fixture 语料必须与基线条数一致，且全部可入库（缺摘要的条目会入库时被跳过、评测覆盖不到）。"""
+    corpus = load_corpus()
+    assert len(corpus) == BASELINE_NEWS_CHUNKS == 24
+    assert len({item.id for item in corpus}) == len(corpus)
+    assert all(is_ingestable(item) for item in corpus)
+    assert all(item.title.strip() and item.summary.strip() for item in corpus)
+    assert all(item.link and item.link.startswith("https://example.com/") for item in corpus)
+    # 时间字段要能解析（评测的时间相关问题与 fixture 排序都依赖它）
+    assert all(item.published_at is not None for item in corpus)
+    # fixture 明确是评测数据，不是真实新闻：文件头要写清楚
+    assert "评测 fixture" in CORPUS_FILE.read_text(encoding="utf-8")
+
+
+def test_chunk_news_builds_one_chunk_per_news_item():
+    corpus = load_corpus()
+    chunks = chunk_news(corpus)
+    assert len(chunks) == len(corpus) == BASELINE_NEWS_CHUNKS
+    # 按 article_id 升序，id 与 source 都是 news:<id>
+    assert [chunk.article_id for chunk in chunks] == sorted(item.id for item in corpus)
+    for chunk, item in zip(chunks, sorted(corpus, key=lambda entry: entry.id), strict=True):
+        assert isinstance(chunk, NewsChunk)
+        assert chunk.id == news_chunk_id(item.id) == f"{NEWS_SOURCE_PREFIX}{item.id}"
+        assert chunk.title == item.title.strip()
+        assert chunk.body == news_body(item) == f"{item.title.strip()}\n{item.summary.strip()}"
+        # 标题和摘要都在入库文本里（检索要能命中两者）
+        assert item.summary.strip()[:12] in chunk.body
+
+
+def test_chunk_news_skips_items_without_title_or_summary_and_raises_on_duplicates():
+    items = [
+        _news_item(3),
+        _news_item(1, title=""),
+        _news_item(2, summary="   "),
+        _news_item(4),
+    ]
+    chunks = chunk_news(items)
+    assert [chunk.id for chunk in chunks] == ["news:3", "news:4"]
+    assert [item.id for item in select_ingestable(items)] == [3, 4]
+    with pytest.raises(ValueError, match="article_id 重复"):
+        chunk_news([_news_item(5), _news_item(5)])
+
+
+@pytest.mark.parametrize("bad", [0, -1, True, "1"])
+def test_news_chunk_id_rejects_bad_article_ids(bad):
+    with pytest.raises(ValueError, match="article_id"):
+        news_chunk_id(bad)
+
+
+def test_news_item_rejects_extra_fields():
+    """fixture 字段拼错不能让 NewsItem 静默忽略（否则切块少了摘要就悄悄失败）。"""
+    with pytest.raises(ValueError):
+        NewsItem.model_validate({"id": 1, "title": "标题", "summary": "摘要", "publisheAt": "2026-10-30 09:00"})
+
+
+def test_encode_news_batches_and_validates_dimension():
+    chunks = chunk_news([_news_item(index) for index in range(1, 25)])
+    encoder = FakeEncoder()
+    pending = encode_chunks(encoder, chunks, batch_size=10)
+    assert [len(batch) for batch in encoder.calls] == _expected_batch_sizes(len(chunks), 10)
+    assert len(pending) == len(chunks)
+    assert all(len(vector) == 1024 for _, vector in pending)
+    assert encoder.calls[0][0] == chunks[0].body  # 编码的是「标题 + 摘要」
+
+    class ShortVectorEncoder(FakeEncoder):
+        def encode(self, texts: Sequence[str], *, batch_size: int | None = None) -> list[list[float]]:
+            return [[0.0] * 8 for _ in texts]
+
+    with pytest.raises(Exception, match="维度"):
+        encode_chunks(ShortVectorEncoder(), chunks, batch_size=10)
+
+
+# ---- --api 取数：不需要数据库 ----
+
+
+def test_item_from_api_converts_contract_fields():
+    raw = SimpleNamespace(
+        articleId=42, title="标题", summary=None, link=None, publishedAt="2026-10-31T18:00:00"
+    )
+    item = item_from_api(raw)
+    assert item.id == 42 and item.title == "标题" and item.summary == ""
+    assert item.link is None and item.published_at is not None
+
+
+@pytest.mark.anyio
+async def test_fetch_recent_news_calls_contract_operation_and_filters_nothing():
+    items = [
+        SimpleNamespace(articleId=1, title="标题一", summary="摘要一", link=None, publishedAt=None),
+        SimpleNamespace(articleId=2, title="标题二", summary=None, link=None, publishedAt=None),
+    ]
+    client = FakeKurumiClient(items=items)
+    result = await fetch_recent_news(client, user_token="user-jwt", limit=7)
+    assert [item.id for item in result] == [1, 2]
+    name, args, token = client.calls[0]
+    assert name == "list_recent_news" and token == "user-jwt"
+    assert args.model_dump(exclude_none=True) == {"limit": 7}
+    # 摘要为空的条目保留在 NewsItem 里，由 select_ingestable 在入库前跳过
+    assert not is_ingestable(result[1])
+
+
+@pytest.mark.anyio
+async def test_fetch_recent_news_wraps_api_error_without_tokens():
+    client = FakeKurumiClient(error=KurumiApiError("backend_unavailable", 503, detail="secret-token"))
+    with pytest.raises(Exception, match="backend_unavailable") as excinfo:
+        await fetch_recent_news(client, user_token="user-jwt", limit=5)
+    assert "secret-token" not in str(excinfo.value)
+    assert "user-jwt" not in str(excinfo.value)
+
+
+def test_api_credentials_reports_missing_variable_names_only(monkeypatch):
+    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")
+    with pytest.raises(Exception, match="KURUMI_USER_JWT") as excinfo:
+        api_credentials()
+    message = str(excinfo.value)
+    assert "super-secret-service-token-value" not in message
+    assert "AGENT_SERVICE_TOKEN" in message
+
+
+# ---- 入库：需要临时库 ----
+
+
+def test_ingest_news_writes_news_rows_and_keeps_help_rows(rag_db_url, clean_chunks):
+    """新闻入库只 upsert news:<id> 行：先放一行帮助文档哨兵，断言它没被删/改。"""
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values "
+            "(%s, %s, %s, %s, %s::vector)",
+            ("account#what-is-kurumistock", "docs/help/account.md", "帮助文档 > 简介", "帮助正文", ZERO_VECTOR_1024),
+        )
+    corpus = load_corpus()
+    encoder = FakeEncoder()
+    stats = ingest_news(rag_db_url, encoder=encoder, items=corpus, batch_size=10)
+    assert (stats.total_items, stats.ingestable, stats.skipped) == (len(corpus), len(corpus), 0)
+    assert (stats.inserted, stats.updated) == (len(corpus), 0)
+    assert [len(batch) for batch in encoder.calls] == _expected_batch_sizes(len(corpus), 10)
+
+    with psycopg.connect(rag_db_url) as conn:
+        news_rows = conn.execute(
+            "select id, source, title, body, vector_dims(embedding) from rag.chunk "
+            "where source like 'news:%' order by id"
+        ).fetchall()
+        help_row = conn.execute(
+            "select id, source, body from rag.chunk where id = 'account#what-is-kurumistock'"
+        ).fetchone()
+    assert len(news_rows) == len(corpus)
+    expected = {f"news:{item.id}": item for item in corpus}
+    for chunk_id, source, title, body, dims in news_rows:
+        item = expected[chunk_id]
+        assert source == chunk_id == f"news:{item.id}"
+        assert title == item.title.strip()
+        assert body == f"{item.title.strip()}\n{item.summary.strip()}"
+        assert dims == 1024
+    assert help_row == ("account#what-is-kurumistock", "docs/help/account.md", "帮助正文")
+
+
+def test_ingest_news_rerun_is_idempotent(rag_db_url, clean_chunks):
+    corpus = load_corpus()
+    encoder = FakeEncoder()
+    first = ingest_news(rag_db_url, encoder=encoder, items=corpus)
+    second = ingest_news(rag_db_url, encoder=encoder, items=corpus)
+    assert (first.inserted, first.updated) == (len(corpus), 0)
+    assert (second.inserted, second.updated) == (0, len(corpus))
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == len(corpus)
+
+
+def test_ingest_news_skips_items_without_summary(rag_db_url, clean_chunks):
+    items = [_news_item(1), _news_item(2, summary=""), _news_item(3, title="  ")]
+    stats = ingest_news(rag_db_url, encoder=FakeEncoder(), items=items)
+    assert (stats.total_items, stats.ingestable, stats.skipped) == (3, 1, 2)
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select id from rag.chunk").fetchall() == [("news:1",)]
+
+
+def test_ingest_news_rejects_empty_corpus(rag_db_url, clean_chunks):
+    with pytest.raises(Exception, match="没有可入库的新闻"):
+        ingest_news(rag_db_url, encoder=FakeEncoder(), items=[])
+
+
+def test_ingest_news_rolls_back_on_write_failure(rag_db_url, clean_chunks, monkeypatch):
+    corpus = load_corpus()
+
+    def flaky(self, query, params_seq, *args, **kwargs):
+        raise psycopg.OperationalError("boom")
+
+    monkeypatch.setattr(psycopg.Cursor, "executemany", flaky)
+    with pytest.raises(psycopg.Error):
+        ingest_news(rag_db_url, encoder=FakeEncoder(), items=corpus)
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 0
+
+
+def test_write_news_only_upserts_no_delete(rag_db_url, clean_chunks):
+    """write_news 没有 rebuild/delete 路径：别的 source 的行必须原样保留。"""
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values "
+            "(%s, %s, %s, %s, %s::vector)",
+            ("trading#limit-order", "docs/help/trading.md", "帮助文档 > 限价单", "帮助正文", ZERO_VECTOR_1024),
+        )
+    chunks = chunk_news(load_corpus())
+    pending = encode_chunks(FakeEncoder(), chunks)
+    with psycopg.connect(rag_db_url) as conn:
+        register_vector(conn)
+        inserted, updated = write_news(conn, pending)
+    assert (inserted, updated) == (len(chunks), 0)
+    with psycopg.connect(rag_db_url) as conn:
+        sources = {row[0] for row in conn.execute("select source from rag.chunk")}
+    assert sources == {"docs/help/trading.md"} | {
+        f"news:{item.id}" for item in load_corpus()
+    }
+
+
+def test_news_check_schema_reports_missing_table_and_extension():
+    """缺表/缺扩展时的报错要提示先 python -m app.rag.migrate（与 ingest 同口径）。"""
+    from app.rag.news import check_schema
+
+    class FakeConn:
+        """按 SQL 顺序返回两行：to_regclass 的结果行、pg_extension 的查询结果（None 表示不存在）。"""
+
+        def __init__(self, table_row, extension_row):
+            self.rows = [table_row, extension_row]
+
+        def execute(self, query: str):
+            return self
+
+        def fetchone(self):
+            return self.rows.pop(0)
+
+    with pytest.raises(Exception, match="python -m app.rag.migrate"):
+        check_schema(FakeConn(table_row=(None,), extension_row=None))
+    with pytest.raises(Exception, match="vector 扩展"):
+        check_schema(FakeConn(table_row=("rag.chunk",), extension_row=None))
+
+
+# ---- CLI：fixture / --api 两条入口 ----
+
+
+def test_cli_requires_a_data_source():
+    with pytest.raises(SystemExit):
+        news_ingest_main([])
+    with pytest.raises(SystemExit):
+        news_ingest_main(["--fixture", str(CORPUS_FILE), "--api"])
+
+
+def test_cli_fixture_without_db_url_exits_2(monkeypatch, capsys):
+    code = news_ingest_main(["--fixture", str(CORPUS_FILE)])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "RAG_DB_URL" in err and "app.rag.migrate" in err
+
+
+def test_cli_fixture_ingests_idempotently(rag_db_url, clean_chunks, monkeypatch, capsys):
+    import app.rag.news_ingest as cli
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    assert news_ingest_main(["--fixture", str(CORPUS_FILE), "--batch-size", "10"]) == 0
+    first = capsys.readouterr().out
+    assert "新增 24 行，更新 0 行" in first and "fixture" in first
+    assert news_ingest_main(["--fixture", str(CORPUS_FILE), "--batch-size", "10"]) == 0
+    second = capsys.readouterr().out
+    assert "新增 0 行，更新 24 行" in second
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == len(load_corpus())
+
+
+def test_cli_api_missing_env_exits_2_without_leaking_token(rag_db_url, monkeypatch, capsys):
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")
+    code = news_ingest_main(["--api"])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "KURUMI_USER_JWT" in err
+    assert "super-secret-service-token-value" not in err
+
+
+def test_cli_api_ingests_fetched_news(rag_db_url, clean_chunks, monkeypatch, capsys):
+    import app.rag.news_ingest as cli
+
+    async def fake_fetch(api_url, service_token, user_token, limit):
+        return [
+            _news_item(101, title="接口新闻一", summary="接口摘要一"),
+            _news_item(102, title="接口新闻二", summary=""),
+        ]
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+    assert news_ingest_main(["--api", "--limit", "2"]) == 0
+    out = capsys.readouterr().out
+    assert "list_recent_news" in out and "新增 1 行" in out  # 缺摘要的那条被跳过
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select id from rag.chunk").fetchall() == [("news:101",)]
+
+
+def test_cli_api_limit_is_validated():
+    with pytest.raises(SystemExit):
+        news_ingest_main(["--api", "--limit", "0"])
+    with pytest.raises(SystemExit):
+        news_ingest_main(["--api", "--limit", "101"])
+
+
+# ---- 新闻 qrels lint ----
+
+
+def test_news_queries_fixture_passes_lint():
+    corpus = load_corpus()
+    queries = load_queries()
+    assert len(queries) >= MIN_NEWS_QUERIES == 50
+    assert lint(queries, corpus) == []
+    # id 必须是 nq-NNN，relevant 用 news:<id>
+    assert all(query.id.startswith("nq-") for query in queries)
+    assert all(part.startswith("news:") for query in queries for part in query.relevant)
+    # 六类标注都要有（拒答类要在 note 里写清楚为什么没有答案）
+    tags = {tag for query in queries for tag in query.tags}
+    assert {"direct", "paraphrase", "colloquial", "time_related", "mixed_lang", "unanswerable"} <= tags
+    assert all(query.note for query in queries if "unanswerable" in query.tags)
+    # holdout 比例在 10%–30%
+    ratio = sum(query.split == "holdout" for query in queries) / len(queries)
+    assert 0.10 <= ratio <= 0.30
+
+
+def test_news_queries_cover_every_corpus_item():
+    covered = {chunk for query in load_queries() for chunk in query.relevant}
+    assert covered == {f"news:{item.id}" for item in load_corpus()}
+
+
+def test_news_query_model_validation():
+    with pytest.raises(ValueError, match="unanswerable"):
+        _nq("nq-001", "有答案吗", ["news:1"], ["unanswerable"])
+    with pytest.raises(ValueError, match="unanswerable"):
+        _nq("nq-001", "没有答案吗", [], ["direct"])
+    with pytest.raises(ValueError, match="multi_hop"):
+        _nq("nq-001", "多跳", ["news:1"], ["multi_hop"])
+    with pytest.raises(ValueError, match="块 ID 格式"):
+        _nq("nq-001", "问题", ["docs/help#x"], ["direct"])
+    with pytest.raises(ValueError, match="nq-"):
+        _nq("x-001", "问题", ["news:1"], ["direct"])
+
+
+def test_news_lint_detects_quality_problems():
+    corpus = load_corpus()
+    good = load_queries()
+    errors = lint([good[0], good[0]], corpus)
+    assert any("id 重复" in error for error in errors)
+    duplicate_query = [good[0], good[0].model_copy(update={"id": "nq-999"})]
+    errors = lint(duplicate_query, corpus)
+    assert any("问题重复" in error for error in errors)
+    errors = lint([good[0]], corpus)
+    assert any("至少 50 条" in error for error in errors)
+    # 覆盖不到语料
+    quoted = good[0].model_copy(update={"relevant": ["news:1"]})
+    errors = lint([quoted], corpus)
+    assert any("没有任何问题命中" in error for error in errors)
+    # holdout 比例越界
+    dev_only = [query.model_copy(update={"split": "dev"}) for query in good]
+    errors = lint(dev_only, corpus)
+    assert any("留出集比例" in error for error in errors)
+
+
+# ---- 新闻评测：报告、阈值、检索过滤 ----
+
+
+def _news_scored(queries: list[NewsQuery], *, answerable_top1: float = 0.5842) -> list[ScoredQuery]:
+    scored = []
+    for query in queries:
+        if query.relevant:
+            scored.append(
+                ScoredQuery(query=query, ranked=tuple(query.relevant), top1=answerable_top1, latency_ms=1.0)
+            )
+        else:
+            scored.append(ScoredQuery(query=query, ranked=("news:99",), top1=0.2, latency_ms=1.0))
+    return scored
+
+
+def test_news_report_uses_news_labels_and_thresholds():
+    queries = load_queries()
+    dev = [query for query in queries if query.split == "dev"]
+    holdout = [query for query in queries if query.split == "holdout"]
+    report = build_report(
+        chunks=BASELINE_NEWS_CHUNKS,
+        chunks_in_db=BASELINE_NEWS_CHUNKS,
+        model="fake-encoder",
+        dim=1024,
+        model_load_s=None,
+        dev_scored=_news_scored(dev),
+        holdout_scored=_news_scored(holdout),
+        eval_s=1.0,
+        config_min_score=0.5842,
+        corpus="news",
+    )
+    assert report.corpus == "news"
+    assert report.gate_failures == ()
+    text = render_markdown(report)
+    assert "# RAG 检索评测（真实向量索引，新闻语料）" in text
+    assert "新闻语料：24 条 fixture 新闻" in text
+    assert "source like 'news:%'" in text
+    assert "`rag_min_score_news`" in text
+    assert "建议回填 `RAG_MIN_SCORE_NEWS=" in text
+    assert "与本次标定一致" in text
+    assert "门禁：通过" in text
+    data = report_to_json(report)
+    assert data["corpus"] == "news"
+    assert data["baseline_news_chunks"] == BASELINE_NEWS_CHUNKS
+    assert data["threshold_news"] == pytest.approx(report.dev.threshold)
+    assert data["threshold_help"] is None
+    assert data["gate"]["passed"] is True
+
+
+def test_news_report_gate_fails_when_recall_below_d8():
+    queries = load_queries()
+    dev = [query for query in queries if query.split == "dev"]
+    holdout = [query for query in queries if query.split == "holdout"]
+    dev_scored = _news_scored(dev)
+    # 前 5 名一个都不命中：R@5 = 0
+    dev_scored = [
+        ScoredQuery(
+            query=item.query,
+            ranked=("news:98", "news:97", "news:96", "news:95", "news:94"),
+            top1=item.top1,
+            latency_ms=1.0,
+        )
+        for item in dev_scored
+    ]
+    report = build_report(
+        chunks=BASELINE_NEWS_CHUNKS,
+        chunks_in_db=BASELINE_NEWS_CHUNKS,
+        model="fake-encoder",
+        dim=1024,
+        model_load_s=None,
+        dev_scored=dev_scored,
+        holdout_scored=_news_scored(holdout),
+        eval_s=1.0,
+        corpus="news",
+    )
+    assert report.gate_failures
+    assert report.dev.recall["@5"] < GATE_RECALL_AT_5
+    assert "门禁：未通过" in render_markdown(report)
+
+
+def test_collect_news_keeps_only_news_hits_in_rank_order(monkeypatch):
+    """news 评测按 news: 前缀过滤、保留检索顺序，top1 取新闻里最高余弦（帮助文档块不能占位）。"""
+    import evals.rag.__main__ as eval_module
+    from app.rag.search import SearchHit
+
+    hits = [
+        SearchHit(id="news:2", title="新闻二", body="正文", score=0.8),
+        SearchHit(id="account#login", title="帮助", body="正文", score=0.95),
+        SearchHit(id="news:1", title="新闻一", body="正文", score=0.9),
+        SearchHit(id="news:3", title="新闻三", body="正文", score=0.7),
+    ]
+    monkeypatch.setattr(eval_module, "search", lambda *args, **kwargs: list(hits))
+    queries = [_nq("nq-001", "茅台新闻", ["news:1"])]
+    scored = collect(
+        queries,
+        db_url="postgresql://unused",
+        encoder=FakeEncoder(),
+        rank_depth=2,
+        corpus="news",
+        depth=99,
+        source_prefix="news:",
+    )
+    assert scored[0].ranked == ("news:2", "news:1")  # 过滤帮助文档块、截断到 rank_depth=2
+    assert scored[0].top1 == pytest.approx(0.9)  # 新闻里最高余弦，不是帮助文档的 0.95
+
+
+def test_news_chunk_ids_only_counts_news_rows(rag_db_url, clean_chunks):
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values "
+            "(%s, %s, %s, %s, %s::vector), (%s, %s, %s, %s, %s::vector)",
+            (
+                "account#login",
+                "docs/help/account.md",
+                "帮助 > 登录",
+                "正文",
+                ZERO_VECTOR_1024,
+                "news:7",
+                "news:7",
+                "新闻标题",
+                "新闻正文",
+                ZERO_VECTOR_1024,
+            ),
+        )
+    assert news_chunk_ids(rag_db_url) == {"news:7"}
+
+
+def _install_fake_news_eval(monkeypatch, *, db_news_ids=None) -> dict:
+    """把新闻评测的模型/库/采集换成 fake，只测编排与报告（不加载真实模型）。"""
+    import evals.rag.__main__ as eval_module
+
+    state: dict = {"collections": []}
+    corpus = load_corpus()
+    queries = load_queries()
+    expected_ids = {f"news:{item.id}" for item in corpus}
+
+    def fake_collect(queries, *, db_url, encoder, rank_depth, mode="vector", **kwargs):
+        state["collections"].append(kwargs)
+        return _news_scored(list(queries))
+
+    monkeypatch.setattr(eval_module, "default_db_url", lambda: "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+    monkeypatch.setattr(eval_module, "chunk_count", lambda db_url: 75)
+    monkeypatch.setattr(
+        eval_module, "news_chunk_ids", lambda db_url: expected_ids if db_news_ids is None else set(db_news_ids)
+    )
+    monkeypatch.setattr(eval_module, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    monkeypatch.setattr(eval_module, "collect", fake_collect)
+    state["queries"] = queries
+    return state
+
+
+def test_eval_cli_news_mode_orchestration(monkeypatch, capsys, tmp_path):
+    import evals.rag.__main__ as eval_module
+
+    state = _install_fake_news_eval(monkeypatch)
+    out = tmp_path / "news.md"
+    assert eval_module.main(["--db", "--corpus", "news", "--out", str(out)]) == 0
+    captured = capsys.readouterr()
+    assert "# RAG 检索评测（真实向量索引，新闻语料）" in captured.out
+    assert "门禁通过" in captured.err
+    text = out.read_text(encoding="utf-8")
+    assert "RAG_MIN_SCORE_NEWS" in text
+    # 新闻模式传给 collect 的检索参数：只过滤 news 行、深度覆盖帮助 + 新闻全表
+    assert state["collections"]
+    for options in state["collections"]:
+        assert options["corpus"] == "news"
+        assert options["source_prefix"] == "news:"
+        assert options["depth"] >= 99
+
+
+def test_eval_cli_news_mode_requires_news_rows(monkeypatch, capsys):
+    import evals.rag.__main__ as eval_module
+
+    _install_fake_news_eval(monkeypatch, db_news_ids=set())
+    assert eval_module.main(["--db", "--corpus", "news"]) == 1
+    err = capsys.readouterr().err
+    assert "不一致" in err and "news_ingest" in err
+
+
+def test_eval_cli_news_mode_rejects_both(monkeypatch):
+    import evals.rag.__main__ as eval_module
+
+    with pytest.raises(SystemExit):
+        eval_module.main(["--db", "--corpus", "news", "--mode", "both"])
+
+
+def test_news_threshold_is_calibrated_in_config():
+    """新闻阈值已由 T7 用 fixture 语料标定（不再是占位 0.0）；真实语料上线前需要重新标定。"""
+    settings = RagSettings()
+    assert settings.rag_min_score_news == pytest.approx(0.5842)
+    assert 0.0 < settings.rag_min_score_news < 1.0
+    assert settings.rag_min_score_news != 0.0
+
+
+# ---- 服务检索装配（app/rag_retrieval.py）：帮助文档 + 新闻两路合并（T7 收尾） ----
+
+
+def _hit(chunk_id: str, score: float) -> SearchHit:
+    return SearchHit(id=chunk_id, title=f"标题 {chunk_id}", body="正文", score=score)
+
+
+def _retriever_settings(**overrides):
+    from app.config import Settings
+
+    values = dict(
+        AGENT_SERVICE_TOKEN=TEST_SERVICE_TOKEN,
+        JWT_SECRET=TEST_JWT_SECRET,
+        RAG_ENABLED="true",
+        RAG_DB_URL="postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi",
+        RAG_EMBEDDING_MODEL="fake-embedding",
+        **overrides,
+    )
+    return Settings(**values)
+
+
+def _retriever_with_fake_search(
+    monkeypatch, by_corpus: dict[str, list[SearchHit]], *, top_k: int = 5, calls=None, error=None
+):
+    """构造 build_retriever，把模型与 search() 换成 fake，记录每路调用参数。"""
+    import app.rag_retrieval as rag_retrieval
+
+    class FakeST:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_search(text, **kw):
+        if calls is not None:
+            calls.append((text, kw))
+        if error is not None and kw["corpus"] == error[0]:
+            raise error[1]
+        return list(by_corpus.get(kw["corpus"], []))
+
+    monkeypatch.setattr(rag_retrieval, "SentenceTransformerEncoder", FakeST)
+    monkeypatch.setattr(rag_retrieval, "search", fake_search)
+    return build_retriever(_retriever_settings(RAG_TOP_K=str(top_k)))
+
+
+def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
+    calls: list[tuple[str, dict]] = []
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {
+            "help": [_hit("trading#limit-order", 0.6)],
+            "news": [_hit("news:1", 0.9), _hit("news:2", 0.7)],
+        },
+        calls=calls,
+    )
+    hits = retriever("最近白酒板块有什么消息")
+    # 两路结果按余弦分数降序合并：新闻命中排在帮助文档命中前面
+    assert [hit.id for hit in hits] == ["news:1", "news:2", "trading#limit-order"]
+    # 帮助文档与新闻各检索一路，按顺序调用；k 与每路阈值显式传服务配置（单一配置源）：
+    # help 用 rag_min_score_help、news 用 rag_min_score_news
+    assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
+    settings = RagSettings()
+    expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
+    for _, kw in calls:
+        assert kw["k"] == settings.rag_top_k == 5
+        assert kw["min_score"] == expected_min_scores[kw["corpus"]]
+        assert kw["db_url"] == "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi"
+
+
+def test_build_retriever_dedupes_by_id_and_truncates_to_rag_top_k(monkeypatch):
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {
+            # 同一个 id 在两路里出现（正常语料不会重名，这里验证按 id 去重取高分那条）
+            "help": [_hit("news:1", 0.8), _hit("account#login", 0.7)],
+            "news": [_hit("news:1", 0.9), _hit("news:2", 0.6)],
+        },
+        top_k=2,
+    )
+    hits = retriever("问题")
+    # 去重后 news:1 只保留一次（0.9），再截断到 rag_top_k=2
+    assert [hit.id for hit in hits] == ["news:1", "account#login"]
+    assert hits[0].score == pytest.approx(0.9)
+
+
+def test_build_retriever_returns_help_only_when_news_corpus_is_empty(monkeypatch):
+    help_hits = [_hit("account#login", 0.8), _hit("trading#limit-order", 0.7)]
+    retriever = _retriever_with_fake_search(monkeypatch, {"help": help_hits, "news": []})
+    assert retriever("怎么登录") == help_hits
+
+
+def test_build_retriever_propagates_search_errors(monkeypatch):
+    """新闻一路检索失败不能被吞掉：由 runner 统一降级为本轮没有资料（rag_retrieval 只负责向上抛）。"""
+    from app.rag.search import SearchError
+
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {"help": [_hit("account#login", 0.8)]},
+        error=("news", SearchError("检索失败：模拟")),
+    )
+    with pytest.raises(SearchError, match="模拟"):
+        retriever("问题")
+
+
+def test_merge_hits_rejects_non_positive_limit():
+    from app.rag_retrieval import merge_hits
+
+    with pytest.raises(ValueError, match="limit"):
+        merge_hits([], limit=0)

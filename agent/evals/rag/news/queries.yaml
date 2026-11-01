@@ -1,0 +1,79 @@
+# 新闻检索评测标注集（P2 T7）：用户问题 → 应命中的新闻块（`news:<corpus.yaml 的 id>`）。
+#
+# - **评测 fixture，不是真实新闻**（语料见同目录 corpus.yaml）；
+# - 与帮助文档标注集（evals/retrieval/queries.yaml）分开存放、分开评：两份语料阈值不同、块结构不同；
+# - `relevant` 为空 = 新闻语料里没有答案，检索应拒答；拒答类必须写 `note` 说明为什么没有答案；
+# - `split`：dev 标定/调参，holdout 只确认方向（10%–30% 留出）；
+# - `tags`：direct 直问、paraphrase 同义改写、colloquial 口语、time_related 时间相关、
+#   mixed_lang 中英混用、multi_hop 多跳（可选）、unanswerable 拒答；
+# - lint 见同目录 `__init__.py`，`tests/test_rag_news.py` 与 `python -m evals.rag --db --corpus news`
+#   都会检查（≥50 条、覆盖全部语料、id/query 不重复、留出比例、拒答与 relevant 一致）。
+
+# ---------- 直问 ----------
+- {id: nq-001, query: 贵州茅台前三季度营业收入是多少？, relevant: [news:1], tags: [direct]}
+- {id: nq-002, query: 平安银行三季度净息差和不良贷款率怎么样？, relevant: [news:4], tags: [direct]}
+- {id: nq-003, query: 宁德时代三季度净利润增长多少？, relevant: [news:9], tags: [direct], split: holdout}
+- {id: nq-004, query: 中芯国际三季度产能利用率是多少？, relevant: [news:13], tags: [direct]}
+- {id: nq-005, query: 恒瑞医药三季度研发投入多少？, relevant: [news:16], tags: [direct]}
+- {id: nq-006, query: 中国国航三季度客座率多少？, relevant: [news:22], tags: [direct]}
+- {id: nq-007, query: 比亚迪10月新能源汽车销量是多少？, relevant: [news:10], tags: [direct], split: holdout}
+- {id: nq-008, query: 中国平安前三季度新业务价值增长多少？, relevant: [news:8], tags: [direct]}
+- {id: nq-009, query: 立讯精密三季度营业收入是多少？, relevant: [news:14], tags: [direct]}
+- {id: nq-010, query: 10月汽车经销商库存预警指数是多少？, relevant: [news:12], tags: [direct]}
+- {id: nq-044, query: 算力租赁和数据中心资本开支有什么新消息？, relevant: [news:15], tags: [direct], split: holdout}
+- {id: nq-046, query: 生猪价格最近下跌了多少？, relevant: [news:18], tags: [direct]}
+
+# ---------- 同义改写 ----------
+- {id: nq-011, query: 茅台今年前九个月赚了多少钱？, relevant: [news:1], tags: [paraphrase]}
+- {id: nq-012, query: 平安银行资产质量有没有改善？, relevant: [news:4], tags: [paraphrase], split: holdout}
+- {id: nq-013, query: 宁德时代储能业务表现如何？, relevant: [news:9], tags: [paraphrase]}
+- {id: nq-014, query: 芯片代工龙头的产能利用率回升了吗？, relevant: [news:13], tags: [paraphrase]}
+- {id: nq-015, query: 恒瑞医药的创新药收入占比怎么样？, relevant: [news:16], tags: [paraphrase]}
+- {id: nq-016, query: 航空公司国际航线恢复得怎么样？, relevant: [news:22], tags: [paraphrase]}
+- {id: nq-017, query: 新能源车企10月交付数据怎么样？, relevant: [news:10], tags: [paraphrase], split: holdout}
+- {id: nq-018, query: 白酒行业最近需求端什么情况？, relevant: [news:2, news:3], tags: [paraphrase]}
+- {id: nq-019, query: 光伏组件价格最近有变化吗？, relevant: [news:11], tags: [paraphrase]}
+- {id: nq-020, query: 券商股为什么大涨？, relevant: [news:7], tags: [paraphrase]}
+- {id: nq-045, query: 房地产销售和房贷利率有什么新变化？, relevant: [news:17], tags: [paraphrase]}
+- {id: nq-047, query: 家电以旧换新对美的的销售有什么影响？, relevant: [news:23], tags: [paraphrase]}
+
+# ---------- 口语 ----------
+- {id: nq-021, query: 茅台财报咋样啊, relevant: [news:1], tags: [colloquial], split: holdout}
+- {id: nq-022, query: 平安银行不良率降了没, relevant: [news:4], tags: [colloquial]}
+- {id: nq-023, query: 宁德时代储能卖得好不好, relevant: [news:9], tags: [colloquial]}
+- {id: nq-024, query: 中芯国际产能利用率上来了吗, relevant: [news:13], tags: [colloquial]}
+- {id: nq-025, query: 恒瑞研发投入多不多, relevant: [news:16], tags: [colloquial], split: holdout}
+- {id: nq-026, query: 国航上座率怎么样, relevant: [news:22], tags: [colloquial]}
+
+# ---------- 时间相关 ----------
+- {id: nq-027, query: 10月31日有哪些银行和流动性相关的新闻？, relevant: [news:5], tags: [time_related]}
+- {id: nq-028, query: 10月最后一天白酒板块表现如何？, relevant: [news:2], tags: [time_related], split: holdout}
+- {id: nq-029, query: 10月30日券商板块和成交额有什么消息？, relevant: [news:7], tags: [time_related]}
+- {id: nq-030, query: 最近一周国际油价走势怎么样？, relevant: [news:19], tags: [time_related]}
+- {id: nq-031, query: 10月29日动力煤价格和港口库存情况？, relevant: [news:20], tags: [time_related]}
+- {id: nq-032, query: 11月1日新能源汽车销量新闻？, relevant: [news:10], tags: [time_related], split: holdout}
+- {id: nq-033, query: 10月31日港股和南向资金情况？, relevant: [news:24], tags: [time_related]}
+
+# ---------- 中英混用 ----------
+- {id: nq-034, query: 宁德时代 Q3 业绩怎么样？, relevant: [news:9], tags: [mixed_lang]}
+- {id: nq-035, query: 平安银行 NIM 和 NPL 情况如何？, relevant: [news:4], tags: [mixed_lang], split: holdout}
+- {id: nq-036, query: 中芯国际 utilization rate 回升了吗？, relevant: [news:13], tags: [mixed_lang]}
+- {id: nq-037, query: 比亚迪 10 月 EV 销量多少？, relevant: [news:10], tags: [mixed_lang]}
+- {id: nq-038, query: 恒瑞医药 innovative drug 收入占比多少？, relevant: [news:16], tags: [mixed_lang]}
+- {id: nq-039, query: 港股 Hang Seng Index 收复 26000 点了吗？, relevant: [news:24], tags: [mixed_lang], split: holdout}
+
+# ---------- 多跳（可选，至少 2 条新闻） ----------
+- {id: nq-040, query: 白酒板块走弱和茅台业绩之间有什么关系？, relevant: [news:1, news:2], tags: [multi_hop]}
+- {id: nq-041, query: 新能源车和光伏最近的行业景气度怎么样？, relevant: [news:9, news:10, news:11], tags: [multi_hop], split: holdout}
+- {id: nq-042, query: 央行流动性和人民币汇率这周有什么消息？, relevant: [news:5, news:6], tags: [multi_hop]}
+- {id: nq-043, query: 钢铁和煤炭价格最近走势如何？, relevant: [news:20, news:21], tags: [multi_hop]}
+
+# ---------- 拒答（新闻语料里没有答案） ----------
+- {id: nq-048, query: 美联储下次议息会议会降息吗？, relevant: [], tags: [unanswerable], note: 语料只有 A 股/港股财经新闻，没有美联储议息会议内容}
+- {id: nq-049, query: 英伟达最新财报怎么样？, relevant: [], tags: [unanswerable], note: 语料没有英伟达或美股公司的财报}
+- {id: nq-050, query: 比特币现在价格多少？, relevant: [], tags: [unanswerable], split: holdout, note: 语料没有加密货币行情}
+- {id: nq-051, query: 港交所交易费是多少？, relevant: [], tags: [unanswerable], note: 语料没有交易所收费标准}
+- {id: nq-052, query: 怎么开通科创板交易权限？, relevant: [], tags: [unanswerable], note: 语料没有开户/权限办理流程（那是帮助文档的内容，不是新闻）}
+- {id: nq-053, query: 明天上海天气怎么样？, relevant: [], tags: [unanswerable], split: holdout, note: 语料没有天气数据}
+- {id: nq-054, query: 世界杯比赛结果如何？, relevant: [], tags: [unanswerable], note: 语料没有体育赛事内容}
+- {id: nq-055, query: 今天涨停的股票有哪些？, relevant: [], tags: [unanswerable], note: 语料没有当日涨停板个股名单}

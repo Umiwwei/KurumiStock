@@ -12,6 +12,14 @@
     RAG_DB_URL=... python -m evals.rag --db --mode hybrid              # 只评 T5 混合检索
     RAG_DB_URL=... python -m evals.rag --db --mode both --out report.md  # 对比向量 vs 混合（模型只加载一次）
 
+新闻语料（T7，评测 fixture，先 ``python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml`` 入库）：
+
+    RAG_DB_URL=... python -m evals.rag --db --corpus news --out /tmp/news-report.md
+    RAG_DB_URL=... python -m evals.rag --db --corpus news --mode hybrid
+
+新闻模式只统计库内 ``source like 'news:%'`` 的行、只评单模式（``--mode both`` 只支持帮助文档），
+指标口径与帮助文档相同（D8 阈值），报告里建议回填 ``RAG_MIN_SCORE_NEWS``。
+
 门禁（D8，开发集，默认 ``--mode vector`` 与单模式 ``hybrid``）：R@5 ≥ 96.0%、MRR@10 ≥ 0.90、
 拒答拦截 ≥ 80%；不达标 exit 非 0。``--mode both`` 时纯向量模式的 D8 绝对门禁保持原样，另外加 T5 对比门禁：
 混合模式开发集 R@5、MRR@10 相对纯向量下降不超过 1 个百分点，且两模式留出集方向一致，否则 exit 非 0。
@@ -35,11 +43,24 @@ from pydantic import ValidationError
 from app.config import MAX_TOP_K, RagSettings
 from app.rag.encoder import SentenceTransformerEncoder
 from app.rag.migrate import ConfigError, _invalid_fields, _redact, default_db_url
+from app.rag.news import NEWS_SOURCE_PREFIX, chunk_news
 from app.rag.search import SearchError, search
+from evals.rag.news import (
+    BASELINE_NEWS_CHUNKS,
+    NewsQuery,
+    load_corpus,
+)
+from evals.rag.news import (
+    lint as lint_news,
+)
+from evals.rag.news import (
+    load_queries as load_news_queries,
+)
 from evals.retrieval import RetrievalQuery, load_chunks, load_queries
 
 from . import (
     BASELINE_HELP_CHUNKS,
+    CORPUS_LABELS,
     DISABLE_MIN_SCORE,
     HYBRID_MAX_REGRESSION,
     MODE_LABELS,
@@ -69,13 +90,32 @@ def chunk_count(db_url: str) -> int:
         ).fetchone()[0]
 
 
+def news_chunk_ids(db_url: str) -> set[str]:
+    """库内新闻块的 id 集合（source like 'news:%'）：与新闻 fixture 语料逐条对照。
+
+    只数 news 行：帮助文档行（source = docs/help/*.md）不算新闻覆盖度（T7）。
+    """
+    with psycopg.connect(db_url) as conn:
+        if conn.execute("select to_regclass('rag.chunk')").fetchone()[0] is None:
+            raise SearchError("向量表 rag.chunk 不存在：先运行 python -m app.rag.migrate 建表")
+        return {
+            row[0]
+            for row in conn.execute(
+                "select id from rag.chunk where source like %s", (f"{NEWS_SOURCE_PREFIX}%",)
+            )
+        }
+
+
 def collect(
-    queries: list[RetrievalQuery],
+    queries: list[RetrievalQuery] | list[NewsQuery],
     *,
     db_url: str,
     encoder,
     rank_depth: int,
     mode: str = "vector",
+    corpus: str = "help",
+    depth: int | None = None,
+    source_prefix: str | None = None,
 ) -> list[ScoredQuery]:
     """对一批标注问题跑真实检索，返回每条的排名/top1/延迟。
 
@@ -83,23 +123,33 @@ def collect(
     阈值只在统计拒答拦截时用（否则 R@5 会被「阈值先剪掉结果」污染）。
 
     ``mode`` 透传给 ``app.rag.search.search()``：``vector``（默认，T4 口径）或 ``hybrid``（T5）。
+
+    ``corpus`` 只用于选默认阈值（这里显式关阈值，不影响）；新闻评测（T7）传
+    ``corpus="news"`` 并给出 ``depth``/``source_prefix``：检索深度要覆盖「帮助文档 + 新闻」全表，
+    再按 ``source_prefix``（``news:``）过滤，这样 news 排名不会被帮助文档块占位，
+    帮助文档的默认调用（不传这三个参数）行为与 T4/T5 完全一致。
     """
     results: list[ScoredQuery] = []
     for item in queries:
         started = time.perf_counter()
         hits = search(
             item.query,
-            k=rank_depth,
+            k=rank_depth if depth is None else depth,
             min_score=DISABLE_MIN_SCORE,
             encoder=encoder,
             db_url=db_url,
             mode=mode,
+            corpus=corpus,
         )
         latency_ms = (time.perf_counter() - started) * 1000
+        if source_prefix is not None:
+            # 只保留该语料的命中（保留检索顺序）：news 评测里帮助文档块不能占新闻的名次
+            hits = [hit for hit in hits if hit.id.startswith(source_prefix)]
         results.append(
             ScoredQuery(
                 query=item,
-                ranked=tuple(hit.id for hit in hits),
+                # 排名只保留前 rank_depth 名：MRR@10 只看前 10 名（新闻模式检索深度可能更大）
+                ranked=tuple(hit.id for hit in hits)[:rank_depth],
                 # top1 取结果里最高的余弦，而不是 hits[0].score：hybrid 模式按 RRF 排序，
                 # hits[0] 不一定是余弦最高的块；T4 的「top1 余弦分数」口径两种模式保持一致
                 top1=max((hit.score for hit in hits), default=float("-inf")),
@@ -136,8 +186,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m evals.rag",
         description=(
-            "在真实 pgvector 索引上复跑 232 条检索标注集"
-            "（docs/agent/p2-rag-plan.md §5 T4/T5、D8）"
+            "在真实 pgvector 索引上复跑检索标注集（帮助文档 232 条 / 新闻 fixture；"
+            "docs/agent/p2-rag-plan.md §5 T4/T5/T7、D8）"
         ),
     )
     parser.add_argument(
@@ -162,12 +212,21 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--corpus",
+        choices=("help", "news"),
+        default="help",
+        help=(
+            "评测哪份语料：help=帮助文档（默认，T4/T5/D8 口径）；news=新闻 fixture（T7，"
+            "需先 python -m app.rag.news_ingest --fixture 入库，只统计 source like 'news:%' 行）"
+        ),
+    )
+    parser.add_argument(
         "--mode",
         choices=("vector", "hybrid", "both"),
         default="vector",
         help=(
             "检索模式：vector=纯向量（默认，T4/D8 口径）；hybrid=BM25 + 向量 RRF（T5）；"
-            "both=同一进程只加载一次模型、依次评估两种模式并输出对比报告（T5 对比门禁）"
+            "both=同一进程只加载一次模型、依次评估两种模式并输出对比报告（T5 对比门禁，仅帮助文档）"
         ),
     )
     parser.add_argument(
@@ -187,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.k < RANK_DEPTH or args.k > MAX_TOP_K:
         # MRR@10 只保留前 10 名，--k 小于 10 会让 MRR@10 与 ADR 0015 口径不可比
         parser.error(f"--k 至少 {RANK_DEPTH}（MRR@10 需要前 {RANK_DEPTH} 名）、最大 {MAX_TOP_K}")
+    if args.corpus == "news" and args.mode == "both":
+        # 新闻评测只跑单模式：T5 的「混合不劣于纯向量」对比门禁只对帮助文档定义
+        parser.error("--mode both 只支持帮助文档语料；新闻评测请用单模式 --mode vector 或 --mode hybrid")
 
     try:
         db_url = default_db_url()
@@ -206,36 +268,98 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：RAG 配置无效：{_invalid_fields(exc)}", file=sys.stderr)
         return 2
 
-    try:
-        chunks = load_chunks()
-        queries = load_queries()
-    except (OSError, ValueError) as exc:
-        print(f"错误：读取帮助文档或标注集失败：{exc}", file=sys.stderr)
-        return 1
-    if len(chunks) != BASELINE_HELP_CHUNKS:
-        print(
-            f"提醒：帮助文档切出 {len(chunks)} 块（基线 {BASELINE_HELP_CHUNKS} 块）："
-            "块数变了，拒答阈值需要重新标定。",
-            file=sys.stderr,
-        )
+    # 语料准备：help 沿用 T4/T5 的切块与标注集；news 用 evals/rag/news/ 的 fixture 语料与 qrels（T7）。
+    # 两边都要「库内行数/ID 与语料一一对应」，否则召回指标评的不是全量语料，直接按门禁失败处理。
+    search_options: dict[str, object] = {}
+    if args.corpus == "news":
+        try:
+            news_corpus = load_corpus()
+            queries = load_news_queries()
+        except (OSError, ValueError) as exc:
+            print(f"错误：读取新闻语料或标注集失败：{exc}", file=sys.stderr)
+            return 1
+        news_chunks = chunk_news(news_corpus)
+        lint_errors = lint_news(queries, news_corpus)
+        if lint_errors:
+            print("错误：新闻标注集 lint 未通过：" + "；".join(lint_errors), file=sys.stderr)
+            return 1
+        if len(news_chunks) != BASELINE_NEWS_CHUNKS:
+            print(
+                f"提醒：新闻 fixture 可入库 {len(news_chunks)} 个块（基线 {BASELINE_NEWS_CHUNKS} 条）："
+                "条数变了，新闻拒答阈值需要重新标定。",
+                file=sys.stderr,
+            )
+        try:
+            help_rows = chunk_count(db_url)
+            db_news_ids = news_chunk_ids(db_url)
+        except SearchError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+        except (psycopg.Error, OSError) as exc:
+            print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
+            return 1
+        expected_ids = {chunk.id for chunk in news_chunks}
+        if db_news_ids != expected_ids:
+            missing = sorted(expected_ids - db_news_ids)
+            extra = sorted(db_news_ids - expected_ids)
+            print(
+                f"错误：库内 source like 'news:%' 的行与新闻 fixture 不一致"
+                f"（缺 {len(missing)} 条、多 {len(extra)} 条）：先运行 python -m app.rag.migrate 建表、"
+                "python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml 按 id 幂等入库"
+                f"（门禁不通过）。缺: {missing[:5]} 多: {extra[:5]}",
+                file=sys.stderr,
+            )
+            return 1
+        chunks_count = len(news_chunks)
+        chunks_in_db = len(db_news_ids)
+        # 新闻评测在「帮助文档 + 新闻」全表上取前 total 行再过滤 news: 前缀：这样过滤后的顺序就是纯新闻
+        # 排名，帮助文档块不会占走新闻名次（帮助文档默认评测不传这些参数，行为不变）。
+        total_rows = help_rows + chunks_in_db
+        if total_rows > MAX_TOP_K:
+            print(
+                f"提醒：库内帮助文档 {help_rows} 行 + 新闻 {chunks_in_db} 行超过 {MAX_TOP_K}，"
+                "新闻排名可能被帮助文档块占位（fixture 评测建议总行数不超过检索上限）。",
+                file=sys.stderr,
+            )
+        search_options = {
+            "corpus": "news",
+            "depth": min(MAX_TOP_K, max(total_rows, args.k)),
+            "source_prefix": NEWS_SOURCE_PREFIX,
+        }
+        config_min_score = settings.rag_min_score_news
+    else:
+        try:
+            chunks = load_chunks()
+            queries = load_queries()
+        except (OSError, ValueError) as exc:
+            print(f"错误：读取帮助文档或标注集失败：{exc}", file=sys.stderr)
+            return 1
+        if len(chunks) != BASELINE_HELP_CHUNKS:
+            print(
+                f"提醒：帮助文档切出 {len(chunks)} 块（基线 {BASELINE_HELP_CHUNKS} 块）："
+                "块数变了，拒答阈值需要重新标定。",
+                file=sys.stderr,
+            )
 
-    try:
-        chunks_in_db = chunk_count(db_url)
-    except SearchError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 1
-    except (psycopg.Error, OSError) as exc:
-        print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
-        return 1
-    if chunks_in_db != len(chunks):
-        # 库内帮助文档行数和标注集的块数必须一一对应，否则召回指标评的不是全量语料：
-        # 直接按门禁失败处理（退出码 1），不再只打 warning 继续跑。
-        print(
-            f"错误：库内 docs/help 行 {chunks_in_db} 与帮助文档 {len(chunks)} 块不一致："
-            "先运行 python -m app.rag.migrate 建表、python -m app.rag.ingest 补齐入库（门禁不通过）。",
-            file=sys.stderr,
-        )
-        return 1
+        try:
+            chunks_in_db = chunk_count(db_url)
+        except SearchError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+        except (psycopg.Error, OSError) as exc:
+            print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
+            return 1
+        if chunks_in_db != len(chunks):
+            # 库内帮助文档行数和标注集的块数必须一一对应，否则召回指标评的不是全量语料：
+            # 直接按门禁失败处理（退出码 1），不再只打 warning 继续跑。
+            print(
+                f"错误：库内 docs/help 行 {chunks_in_db} 与帮助文档 {len(chunks)} 块不一致："
+                "先运行 python -m app.rag.migrate 建表、python -m app.rag.ingest 补齐入库（门禁不通过）。",
+                file=sys.stderr,
+            )
+            return 1
+        chunks_count = len(chunks)
+        config_min_score = settings.rag_min_score_help
 
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
@@ -263,10 +387,20 @@ def main(argv: list[str] | None = None) -> int:
         started = time.perf_counter()
         try:
             dev_scored = collect(
-                dev_queries, db_url=db_url, encoder=encoder, rank_depth=args.k, mode=retrieval_mode
+                dev_queries,
+                db_url=db_url,
+                encoder=encoder,
+                rank_depth=args.k,
+                mode=retrieval_mode,
+                **search_options,
             )
             holdout_scored = collect(
-                holdout_queries, db_url=db_url, encoder=encoder, rank_depth=args.k, mode=retrieval_mode
+                holdout_queries,
+                db_url=db_url,
+                encoder=encoder,
+                rank_depth=args.k,
+                mode=retrieval_mode,
+                **search_options,
             )
         except SearchError as exc:
             print(f"错误：{exc}", file=sys.stderr)
@@ -276,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         eval_s = time.perf_counter() - started
         reports[retrieval_mode] = build_report(
-            chunks=len(chunks),
+            chunks=chunks_count,
             chunks_in_db=chunks_in_db,
             model=model_name,
             dim=settings.rag_embedding_dim,
@@ -284,8 +418,9 @@ def main(argv: list[str] | None = None) -> int:
             dev_scored=dev_scored,
             holdout_scored=holdout_scored,
             eval_s=eval_s,
-            config_min_score=settings.rag_min_score_help,
+            config_min_score=config_min_score,
             mode=retrieval_mode,
+            corpus=args.corpus,
         )
 
     if args.mode == "both":
@@ -329,8 +464,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"门禁未通过：{'；'.join(report.gate_failures)}", file=sys.stderr)
         return 1
     mode_note = "" if args.mode == "vector" else f"（{MODE_LABELS[args.mode]}）"
+    corpus_note = "" if args.corpus == "help" else f"（{CORPUS_LABELS[args.corpus]}语料）"
     print(
-        f"门禁通过{mode_note}（D8：开发集 R@5 ≥ 96.0%、MRR@10 ≥ 0.90、拒答拦截 ≥ 80%）",
+        f"门禁通过{corpus_note}{mode_note}"
+        "（D8：开发集 R@5 ≥ 96.0%、MRR@10 ≥ 0.90、拒答拦截 ≥ 80%）",
         file=sys.stderr,
     )
     return 0

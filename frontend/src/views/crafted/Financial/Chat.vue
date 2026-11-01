@@ -12,6 +12,21 @@
           <div class="message-content">
             <div v-if="message.status" class="message-status">{{ message.status }}</div>
             <div class="message-text" v-html="renderMarkdown(message.text)"></div>
+            <!-- RAG 来源卡片（P2，D5）：只在 done 带回 citations 时出现；全部用插值渲染，不过 v-html -->
+            <div v-if="message.citations && message.citations.length" class="message-citations">
+              <div class="message-citations-title">参考来源</div>
+              <div
+                  v-for="(citation, citationIndex) in message.citations"
+                  :key="`${citation.id}-${citationIndex}`"
+                  class="message-citation"
+              >
+                <span class="message-citation-index">[{{ citationIndex + 1 }}]</span>
+                <span class="message-citation-title">{{ citation.title }}</span>
+                <span v-if="typeof citation.score === 'number'" class="message-citation-score">
+                  {{ citation.score.toFixed(2) }}
+                </span>
+              </div>
+            </div>
           </div>
         </template>
 
@@ -74,6 +89,7 @@ import {
   streamTaskEvents,
 } from '@/core/services/AgentService'
 import type {
+  AgentCitation,
   AgentTaskCreated,
   AgentTaskDetail,
   AgentTaskProgress,
@@ -100,6 +116,8 @@ interface AIMessage {
   text: string
   // 回答生成过程中的进度提示（例如「正在查询持仓…」），结束后清空
   status?: string
+  // RAG 回答的来源（P2，D5）：done.citations 原样保存，渲染成回答下方的来源卡片；没有引用时为空
+  citations?: AgentCitation[]
   messageType?: 'text' | 'stock'
   stockInfo?: {
     code: string
@@ -450,6 +468,8 @@ export default defineComponent({
                 reply.status = ''
                 // 兜底：没有收到任何 delta 时用 done 里的完整回答
                 if (!reply.text) reply.text = data.answer
+                // RAG（P2）：done.citations 是可选字段，没有时保持 undefined（界面不出现来源卡片）
+                if (data.citations?.length) reply.citations = data.citations
                 const note = AGENT_STOP_NOTES[data.stop]
                 if (note) reply.text += `\n\n${note}`
               },
@@ -557,6 +577,8 @@ export default defineComponent({
           reply.status = ''
           // 兜底：没有收到任何 delta 时用 done 里的完整回答
           if (!reply.text) reply.text = data.answer
+          // RAG（P2）：done.citations 是可选字段，没有时保持 undefined（界面不出现来源卡片）
+          if (data.citations?.length) reply.citations = data.citations
           const note = AGENT_STOP_NOTES[data.stop]
           if (note) reply.text += `\n\n${note}`
         },
@@ -905,5 +927,40 @@ export default defineComponent({
 
 .message-text ul, .message-text ol {
   padding-left: 20px;
+}
+
+/* RAG 来源卡片（P2，D5）：回答下方的引用列表；标题和编号用插值渲染，不经过 Markdown/HTML */
+.message-citations {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #ddd;
+  font-size: 0.85em;
+  color: #555;
+}
+
+.message-citations-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.message-citation {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.message-citation-index {
+  color: #888;
+  flex-shrink: 0;
+}
+
+.message-citation-title {
+  flex-grow: 1;
+}
+
+.message-citation-score {
+  color: #999;
+  flex-shrink: 0;
 }
 </style>

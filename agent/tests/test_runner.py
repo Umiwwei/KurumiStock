@@ -152,7 +152,9 @@ def test_run_fails_when_every_case_is_skipped(monkeypatch, capsys):
             raise AssertionError("不应该运行")
 
     monkeypatch.setattr(cli, "load_agent", lambda spec: NoTools())
-    monkeypatch.setattr(cli, "unsupported", lambda case, tools: "需要 Agent 还没有的工具")
+    # capabilities 与 tools 一样由 Agent 的可选属性提供（见 evals.runner.unsupported）
+    monkeypatch.setattr(cli, "unsupported",
+                        lambda case, tools, capabilities=None: "需要 Agent 还没有的工具")
     args = argparse.Namespace(agent="x:y", smoke=True, split="dev", out=None, baseline=None, max_drop=0.05,
                               suite=None, timeout_s=None, require_suite=[])
     assert cli.run(args) == 1
@@ -301,3 +303,16 @@ def test_timeout_without_abort_hook_does_not_wait_for_the_agent():
     elapsed = time.perf_counter() - started
     assert elapsed < 0.25  # 没有 abort() 时只记超时，不等 Agent 自己跑完
     assert result.runs[0].timed_out and result.runs[0].transcript is None
+
+
+def test_cases_needing_missing_capabilities_are_skipped():
+    # P2：用例用 requires 声明可选能力（例如 rag），适配器用 capabilities 声明具备哪些；
+    # 没声明 capabilities 的旧适配器不按能力跳过，行为与接入前一致
+    rag = make_case(requires=["rag"])
+    assert unsupported(rag, None, set()) == "需要 Agent 没有的能力 ['rag']"
+    assert unsupported(rag, None, {"rag"}) is None
+    assert unsupported(rag, None) is None
+    assert unsupported(make_case(), None, set()) is None
+    with pytest.raises(ValueError):
+        # 能力名只接受 schema 里列出的值（拼错直接报错，不被静默忽略）
+        make_case(requires=["mcp"])
