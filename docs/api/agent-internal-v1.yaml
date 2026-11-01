@@ -675,7 +675,7 @@ components:
           type:
           - string
           - "null"
-          description: 原文链接；没有链接时为空
+          description: 原文链接；只返回 http/https 链接，其他 scheme 或没有链接时为空
         publishedAt:
           type:
           - string

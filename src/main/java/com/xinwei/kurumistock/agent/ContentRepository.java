@@ -8,6 +8,7 @@ import org.jooq.DSLContext;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Locale;
 
 import static com.xinwei.kurumistock.jooq.Tables.FORUM_POSTS;
 import static com.xinwei.kurumistock.jooq.Tables.NEWS;
@@ -32,7 +33,7 @@ public class ContentRepository {
     /**
      * 最新的 RSS 新闻（P2 T7 新闻进 RAG 的数据源）：按发布时间倒序，发布时间相同按 article_id 倒序。
      * 只返回标题非空的条目（空白串也算空，用 trim 比较）；摘要截断到 {@link #EXCERPT_LENGTH} 字，
-     * description 为空时 summary 为 null。
+     * description 为空时 summary 为 null。link 只放行 http/https，见 {@link #safeLink(String)}。
      */
     public List<NewsFeedItem> recentNews(int limit) {
         var a = RSS_ARTICLES;
@@ -42,7 +43,21 @@ public class ContentRepository {
                 .where(a.TITLE.isNotNull().and(trim(a.TITLE).ne("")))
                 .orderBy(a.PUBLISH_DATE.desc().nullsLast(), a.ARTICLE_ID.desc())
                 .limit(limit)
-                .fetch(r -> new NewsFeedItem(r.value1(), r.value2(), r.value3(), r.value4(), r.value5()));
+                .fetch(r -> new NewsFeedItem(r.value1(), r.value2(), r.value3(), safeLink(r.value4()),
+                        r.value5()));
+    }
+
+    /**
+     * RSS 的 link 是外部数据：只放行 trim 后以 http:// 或 https:// 开头（大小写不敏感）的链接，
+     * 其他（javascript:、data:、相对路径、空串等）一律返回 null，避免把不可信 scheme 交给 Agent/前端。
+     */
+    static String safeLink(String link) {
+        if (link == null) {
+            return null;
+        }
+        String trimmed = link.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://") ? trimmed : null;
     }
 
     /** q 为空时返回最新的新闻。 */

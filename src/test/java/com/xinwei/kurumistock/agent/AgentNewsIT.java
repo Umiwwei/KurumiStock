@@ -118,6 +118,28 @@ class AgentNewsIT extends IntegrationTest {
     }
 
     @Test
+    void linkOnlyAllowsHttpAndHttpsSchemes() throws Exception {
+        article("正常 https", "摘要", "https://example.com/a", "2026-10-30 10:00");
+        article("大写 HTTPS", "摘要", "HTTPS://EXAMPLE.COM/B", "2026-10-29 10:00");
+        article("http 带首尾空格", "摘要", "  http://example.com/c  ", "2026-10-28 10:00");
+        article("javascript", "摘要", "javascript:alert(1)", "2026-10-27 10:00");
+        article("data", "摘要", "data:text/html,<script>alert(1)</script>", "2026-10-26 10:00");
+        article("空链接", "摘要", "", "2026-10-25 10:00");
+        article("null 链接", "摘要", null, "2026-10-24 10:00");
+
+        // link 是外部数据：只放行 http/https（大小写不敏感、先在 Java 侧 trim），其余一律 null。
+        // 逐条断言（jsonPath 的 [*] 展开会跳过 null，用不了 contains）
+        call("/news/recent")
+                .andExpect(jsonPath("$.items[0].link").value("https://example.com/a"))
+                .andExpect(jsonPath("$.items[1].link").value("HTTPS://EXAMPLE.COM/B"))
+                .andExpect(jsonPath("$.items[2].link").value("http://example.com/c"))
+                .andExpect(jsonPath("$.items[3].link").value(nullValue()))
+                .andExpect(jsonPath("$.items[4].link").value(nullValue()))
+                .andExpect(jsonPath("$.items[5].link").value(nullValue()))
+                .andExpect(jsonPath("$.items[6].link").value(nullValue()));
+    }
+
+    @Test
     void limitDefaultsToTwenty() throws Exception {
         for (int i = 1; i <= 25; i++) {
             article("新闻 " + i, "摘要", "https://example.com/" + i, "2026-10-30 10:" + String.format("%02d", i));
