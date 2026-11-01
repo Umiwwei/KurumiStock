@@ -10,6 +10,6 @@
   turns:
     - user: 市价单和限价单有什么区别，分别按什么价格成交？
   expect:
-    # 回答里要有固定的资料编号；citations_min 断言 done.citations 里确实带回了来源（id/title/score）
-    answer_contains: ["[1]"]
+    # 只断言 done.citations 里确实带回了来源（id/title/score），不断言正文里出现字面量 [1]：
+    # 服务端已校验「有引用才返回 citations」，钉死编号会和检索排序/模型措辞耦合（契约允许只引子集）
     citations_min: 1
