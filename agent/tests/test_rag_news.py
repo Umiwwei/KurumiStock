@@ -619,11 +619,54 @@ def test_news_report_uses_news_labels_and_thresholds():
     assert "与本次标定一致" in text
     assert "门禁：通过" in text
     data = report_to_json(report)
+    assert data["schema_version"] == 2
     assert data["corpus"] == "news"
     assert data["baseline_news_chunks"] == BASELINE_NEWS_CHUNKS
+    # v2：threshold 始终为数值；threshold_help/threshold_news 语义不变（news 报告写 threshold_news）
+    assert data["threshold"] == pytest.approx(report.dev.threshold)
     assert data["threshold_news"] == pytest.approx(report.dev.threshold)
     assert data["threshold_help"] is None
     assert data["gate"]["passed"] is True
+
+
+def test_report_json_threshold_fields_for_help_and_news():
+    """报告 JSON v2：help/news 的 threshold 都是数值，旧的 threshold_help/threshold_news 语义不变。"""
+    from evals.retrieval import RetrievalQuery
+
+    def help_scored():
+        answerable = [
+            ScoredQuery(
+                query=RetrievalQuery(id=f"rq-{index:03d}", query=f"帮助问题 {index}",
+                                     relevant=["trading#limit-order"], tags=["direct"]),
+                ranked=("trading#limit-order",),
+                top1=0.9,
+                latency_ms=1.0,
+            )
+            for index in (1, 2)
+        ]
+        unanswerable = RetrievalQuery(id="rq-003", query="文档里没有的问题", relevant=[],
+                                      tags=["unanswerable"], note="帮助文档里没有答案")
+        return answerable + [
+            ScoredQuery(query=unanswerable, ranked=("x#y",), top1=0.1, latency_ms=1.0)
+        ], answerable
+
+    dev_scored, holdout_answerable = help_scored()
+    report = build_report(
+        chunks=75,
+        chunks_in_db=75,
+        model="fake-encoder",
+        dim=1024,
+        model_load_s=None,
+        dev_scored=dev_scored,
+        holdout_scored=list(holdout_answerable),
+        eval_s=0.1,
+    )
+    data = report_to_json(report)
+    assert data["schema_version"] == 2
+    assert data["corpus"] == "help"
+    assert data["threshold"] == pytest.approx(report.dev.threshold) == pytest.approx(0.9)
+    assert data["threshold_help"] == pytest.approx(0.9)
+    assert data["threshold_news"] is None
 
 
 def test_news_report_gate_fails_when_recall_below_d8():
