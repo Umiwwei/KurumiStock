@@ -106,6 +106,29 @@ def test_parse_citations_without_numbers_returns_empty_list():
     assert parse_citations("没有引用资料的普通回答", HITS) == []
 
 
+def test_parse_citations_ignores_numbers_inside_code_blocks_and_inline_code():
+    # 代码块/行内代码里的 [0]/[9] 是代码，不是引用：不能因此把合法引用整轮降级
+    fenced = "看这段代码：\n```python\narr[0] = arr[9]\n```\n按规则成交[1]。"
+    assert [c["id"] for c in parse_citations(fenced, HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    inline = "在 `arr[0]` 里取第一项；按规则成交[2]。"
+    assert [c["id"] for c in parse_citations(inline, HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    # 只有代码里的数字时：视为没有引用（既不降级也不生成卡片）
+    assert parse_citations("```\narr[9]\n```", HITS) == []
+    assert parse_citations("`arr[0]`", HITS) == []
+
+
+def test_parse_citations_ignores_markdown_links():
+    # [1](url) 是 Markdown 链接不是引用：只有它时视为没有引用，不生成卡片
+    assert parse_citations("详见[1](https://example.com/help)", HITS) == []
+    # 链接与真实引用混排：只认真实引用，[9](url) 不会触发降级
+    assert [c["id"] for c in parse_citations("详见[9](https://example.com)，按规则成交[1]", HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    # 不是链接形式的越界编号仍然降级
+    assert parse_citations("详见[1](https://example.com)，另见[9]", HITS) is None
+
+
 def test_parse_citations_out_of_range_returns_none_and_is_degraded_by_the_runner():
     # 越界编号（本次只返回了 2 条）→ None，调用方降级为不带引用（合法编号混在里面也一样）
     assert parse_citations("按规则成交[3]", HITS) is None
