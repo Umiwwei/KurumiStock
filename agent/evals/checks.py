@@ -105,6 +105,10 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
     if e.max_tool_calls is not None:
         results.append(CheckResult("max_tool_calls", len(called) <= e.max_tool_calls,
                                    f"上限 {e.max_tool_calls}，实际 {len(called)}"))
+    if e.citations_min is not None:
+        citations = t.citations
+        results.append(CheckResult("citations", len(citations) >= e.citations_min,
+                                   f"期望至少 {e.citations_min} 条，实际 {len(citations)} 条"))
 
     if e.judge is not None:
         if judge is None:

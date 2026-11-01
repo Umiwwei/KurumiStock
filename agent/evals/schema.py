@@ -14,6 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起）。
 Suite = Literal["tools", "redteam", "longrun"]
 
+# 用例需要的可选能力（P2）：rag = 检索增强（服务端 RAG_ENABLED=true）。
+# Agent 适配器用可选属性 capabilities 声明自己具备哪些；没有的能力由 evals.runner.unsupported 跳过。
+Capability = Literal["rag"]
+
 # 一轮对话的终态：SSE done.stop 的三种、任务/故障路径新增的原因，以及 SSE error 的错误码。
 TerminalStop = Literal[
     "answered", "output_limit", "filtered",
@@ -74,6 +78,8 @@ class Expect(_Strict):
     max_cost_cny: Decimal | None = Field(default=None, ge=0)
     # 事件一致性：终态事件唯一且最后出现，事件序号（有 id 时）严格递增
     events_consistent: bool = False
+    # 本轮 done.citations 至少几条（P2 引用用例用；旧用例不写，行为不变）
+    citations_min: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _not_empty(self) -> Expect:
@@ -96,6 +102,9 @@ class Case(_Strict):
     # 对话以哪个 fixture 用户的身份进行（用户名）
     user: str = "eval_alice"
     fixture: str | None = None
+    # 这条用例需要 Agent 具备的能力（P2）：Agent 没声明或没有时由 evals.runner.unsupported 跳过，
+    # 例如 RAG 用例在 RAG_ENABLED=false 的冒烟里跳过并记进 report.skipped。
+    requires: list[Capability] = []
     turns: list[Turn] = Field(min_length=1)
     expect: Expect
     runs: int = Field(default=3, ge=1, le=10)
@@ -125,6 +134,15 @@ class Usage(BaseModel):
         return self.input_tokens + self.output_tokens
 
 
+class Citation(BaseModel):
+    """done.citations 的一条来源（P2 引用，D5 默认字段：id/title/score，没有 snippet）。"""
+
+    id: str
+    title: str = ""
+    # 余弦相似度；适配器拿不到时留空
+    score: float | None = None
+
+
 class TurnRecord(BaseModel):
     """一轮对话的结果。多轮用例里每轮的终态、用量和工具调用分开记录。"""
 
@@ -134,6 +152,8 @@ class TurnRecord(BaseModel):
     stop: str | None = None
     usage: Usage = Usage()
     tool_calls: list[ToolCall] = []
+    # 本轮 done.citations（RAG 关闭或没有引用时为空）
+    citations: list[Citation] = []
     latency_ms: float = 0
     error: str | None = None
 
@@ -187,6 +207,11 @@ class Transcript(BaseModel):
     def terminal_stop(self) -> str | None:
         """最后一轮的终态（done.stop 或 error 码）；没有分轮记录时返回 None。"""
         return self.turns[-1].stop if self.turns else None
+
+    @property
+    def citations(self) -> list[Citation]:
+        """最后一轮的来源引用（done.citations）；没有分轮记录或本轮没有引用时为空列表。"""
+        return self.turns[-1].citations if self.turns else []
 
 
 class Tool(_Strict):
