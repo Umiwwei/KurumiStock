@@ -77,6 +77,9 @@ from . import (
     report_to_json,
 )
 
+# 两份语料在 rag.chunk 里的 source 前缀（source = docs/help/xxx.md 或 news:<id>）
+HELP_SOURCE_PREFIX = "docs/help/"
+
 
 def chunk_count(db_url: str) -> int:
     """库内帮助文档向量行数（source like 'docs/help/%'）：与帮助文档块数对照，确认入库完整。
@@ -116,7 +119,7 @@ def collect(
     mode: str = "vector",
     corpus: Corpus = "help",
     depth: int | None = None,
-    source_prefix: str | None = None,
+    search_source_prefix: str | None = None,
 ) -> list[ScoredQuery]:
     """对一批标注问题跑真实检索，返回每条的排名/top1/延迟。
 
@@ -125,10 +128,14 @@ def collect(
 
     ``mode`` 透传给 ``app.rag.search.search()``：``vector``（默认，T4 口径）或 ``hybrid``（T5）。
 
-    ``corpus`` 只用于选默认阈值（这里显式关阈值，不影响）；新闻评测（T7）传
-    ``corpus="news"`` 并给出 ``depth``/``source_prefix``：检索深度要覆盖「帮助文档 + 新闻」全表，
-    再按 ``source_prefix``（``news:``）过滤，这样 news 排名不会被帮助文档块占位，
-    帮助文档的默认调用（不传这三个参数）行为与 T4/T5 完全一致。
+    ``corpus`` 只用于选默认阈值（这里显式关阈值，不影响）。有新闻行入库后，``rag.chunk`` 里
+    帮助文档与新闻混在一张表，``search()`` 的 ``corpus`` 不按语料过滤，评测必须自己隔离：
+
+    - ``search_source_prefix`` 透传给 ``search()``，在 SQL 侧按 ``source like '<前缀>%'`` 过滤向量候选
+      与混合模式的 BM25 语料（帮助文档用 ``docs/help/``、新闻用 ``news:``）。这样 help 的 D8/T5 指标
+      只评帮助文档语料（BM25 的 N/df 也不会被另一份语料带偏），news 指标同理；
+    - 纯帮助文档库 / 无隔离需求时不传，行为与 T4/T5 完全一致；
+    - 排名按检索顺序截断到 ``rank_depth``、top1 取（过滤后）命中的最高余弦（拒答阈值标定口径不变）。
     """
     results: list[ScoredQuery] = []
     for item in queries:
@@ -141,11 +148,9 @@ def collect(
             db_url=db_url,
             mode=mode,
             corpus=corpus,
+            source_prefix=search_source_prefix,
         )
         latency_ms = (time.perf_counter() - started) * 1000
-        if source_prefix is not None:
-            # 只保留该语料的命中（保留检索顺序）：news 评测里帮助文档块不能占新闻的名次
-            hits = [hit for hit in hits if hit.id.startswith(source_prefix)]
         results.append(
             ScoredQuery(
                 query=item,
@@ -291,7 +296,6 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
         try:
-            help_rows = chunk_count(db_url)
             db_news_ids = news_chunk_ids(db_url)
         except SearchError as exc:
             print(f"错误：{exc}", file=sys.stderr)
@@ -313,19 +317,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         chunks_count = len(news_chunks)
         chunks_in_db = len(db_news_ids)
-        # 新闻评测在「帮助文档 + 新闻」全表上取前 total 行再过滤 news: 前缀：这样过滤后的顺序就是纯新闻
-        # 排名，帮助文档块不会占走新闻名次（帮助文档默认评测不传这些参数，行为不变）。
-        total_rows = help_rows + chunks_in_db
-        if total_rows > MAX_TOP_K:
-            print(
-                f"提醒：库内帮助文档 {help_rows} 行 + 新闻 {chunks_in_db} 行超过 {MAX_TOP_K}，"
-                "新闻排名可能被帮助文档块占位（fixture 评测建议总行数不超过检索上限）。",
-                file=sys.stderr,
-            )
+        # 新闻评测同样用 SQL 级 source_prefix 限定语料：只检索 source like 'news:%' 的行，
+        # 帮助文档块不参与候选（帮助文档默认评测不传这些参数，行为不变）。
         search_options = {
             "corpus": "news",
-            "depth": min(MAX_TOP_K, max(total_rows, args.k)),
-            "source_prefix": NEWS_SOURCE_PREFIX,
+            "search_source_prefix": NEWS_SOURCE_PREFIX,
         }
         config_min_score = settings.rag_min_score_news
     else:
@@ -361,6 +357,20 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         chunks_count = len(chunks)
         config_min_score = settings.rag_min_score_help
+        # 库里有新闻行时，help 评测要隔离新闻语料：search() 的 corpus 只选阈值、不按语料过滤，
+        # 混排会把新闻块排进帮助文档候选，而且混合模式的 BM25 语料/IDF 会被新闻行带偏。
+        # 用 SQL 级 source_prefix="docs/help/" 只检索帮助文档语料；纯帮助文档库不传参数，
+        # 行为与 T4/T5 完全一致。
+        try:
+            news_rows = len(news_chunk_ids(db_url))
+        except SearchError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+        except (psycopg.Error, OSError) as exc:
+            print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
+            return 1
+        if news_rows:
+            search_options = {"search_source_prefix": HELP_SOURCE_PREFIX}
 
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
