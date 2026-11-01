@@ -83,7 +83,7 @@ M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通
 - 第三方新闻只存标题、摘要和链接，不抓全文。
 - 向量存在 pgvector。主选 Qwen3-Embedding（有 GPU 用 4B，只有 CPU 用 0.6B），用自建标注集和两个挑战者对比后定型。
 - P2-A/B 已落地（2026-11-01）：`docker-compose.yml`/CI 换 pgvector 镜像；向量存在同一实例的独立 `rag` schema，由 `python -m app.rag.migrate` 建表（不进 Flyway 主链）；`python -m app.rag.ingest` 显式入库（75 块、重跑幂等、显式 float32）；`search()` 做 pgvector 余弦 top-k + 阈值拒答；`python -m evals.rag --db` 是真实索引指标口（D8 门禁：开发集 R@5 ≥ 96.0%、MRR ≥ 0.90、拒答 ≥ 80%）。`RAG_ENABLED` 默认关闭，引用与拒绝文案在 D/E/F 阶段接入。
-- P2-C 混合检索已落地（2026-11-01，[#54](https://github.com/Umiwwei/KurumiStock/pull/54)）：BM25（中文二元组 + 英文按词，`app/rag/bm25.py` 与离线选型共用一份口径）与向量检索做加权 RRF（k=60、候选深度 20、权重 2:1 向量:BM25），`search(mode="hybrid")` 显式开关、默认仍纯向量；`python -m evals.rag --db --mode both` 输出两种模式对比与 T5 对比门禁（混合开发集 R@5 96.5%、MRR 0.906，相对纯向量 −0.9pp / −0.008，留出集 100.0% / 0.940，方向一致）。2:1 权重下实质是「用 BM25 重排向量候选」、不负责捞回向量漏召；每请求重建 BM25 索引只适合小语料，接入服务前需缓存或物化。详见 [p2-rag-plan.md](p2-rag-plan.md) §11。
+- P2-C 混合检索已落地（2026-11-01，[#54](https://github.com/Umiwwei/KurumiStock/pull/54)）：BM25（中文二元组 + 英文按词，`app/rag/bm25.py` 与离线选型共用一份口径）与向量检索做加权 RRF（`rrf_k=60`、候选深度 `max(top_k, 20)`、权重 2:1 向量:BM25），`search(mode="hybrid")` 显式开关、默认仍纯向量；`python -m evals.rag --db --mode both` 输出两种模式对比与 T5 对比门禁（混合开发集 R@5 96.5%、MRR 0.906，相对纯向量 −0.9pp / −0.008，留出集 100.0% / 0.940，方向一致）。2:1 权重下实质是「用 BM25 重排向量候选」、不负责捞回向量漏召；每请求重建 BM25 索引只适合小语料，接入服务前需缓存或物化。详见 [p2-rag-plan.md](p2-rag-plan.md) §11。
 - 记忆分三层：会话、用户画像、长期记忆。只存偏好和对话事实，不存业务数据，用户能查看和删除自己的记忆。
 
 ## 评测
