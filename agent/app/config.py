@@ -9,13 +9,47 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_SECRET_BYTES = 32
 
 
-class Settings(BaseSettings):
+class RagSettings(BaseSettings):
+    """RAG（P2）配置，见 docs/agent/p2-rag-plan.md §4。
+
+    单独成一组：迁移入口（python -m app.rag.migrate）只需要这些配置，
+    不需要 Agent 服务的必填密钥（AGENT_SERVICE_TOKEN / JWT_SECRET），因此可以单独构造。
+    """
+
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
+
+    # 检索总开关：默认关闭，引用（D 阶段）完成前不影响现有对话（p2-rag-plan §7）。
+    # 服务启动时不会因为打开它就去迁移或编码（D3），这些只在显式 CLI 里做。
+    rag_enabled: bool = Field(default=False, alias="RAG_ENABLED")
+    # 向量库连接串。向量存在同一个 PostgreSQL 实例的独立 rag schema 里，不进 Flyway 主链（D1），
+    # 由 python -m app.rag.migrate 显式建表；默认不配，打开 RAG 时才必填。
+    rag_db_url: SecretStr | None = Field(default=None, alias="RAG_DB_URL")
+    # 检索返回条数（p2-rag-plan §4.2 的 search(query, k=5)）
+    rag_top_k: int = Field(default=5, ge=1, alias="RAG_TOP_K")
+    # 拒答阈值（D4，余弦相似度）：低于阈值的检索结果视为没有答案，触发拒答文案。
+    # 帮助文档与新闻分别标定；当前是占位默认值 0（暂不拒答），T4 标定后回填并写进评测报告。
+    rag_min_score_help: float = Field(default=0.0, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_HELP")
+    rag_min_score_news: float = Field(default=0.0, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
+    # 向量模型与维度（ADR 0015：Qwen3-Embedding-0.6B，float32，1024 维）。
+    # 改维度要同步改 agent/db/rag 里 rag.chunk.embedding 的列宽。
+    rag_embedding_model: str = Field(default="Qwen/Qwen3-Embedding-0.6B", alias="RAG_EMBEDDING_MODEL")
+    rag_embedding_dim: int = Field(default=1024, gt=0, alias="RAG_EMBEDDING_DIM")
+
+    @model_validator(mode="after")
+    def _enabled_needs_db_url(self) -> RagSettings:
+        if self.rag_enabled and self.rag_db_url is None:
+            raise ValueError("RAG_ENABLED=true 时必须配置 RAG_DB_URL（向量库连接串）")
+        return self
+
+
+# 服务配置 = RAG 配置（RagSettings，独立成组是为了迁移 CLI 不需要 Agent 服务的必填密钥）+ 下面这些
+class Settings(RagSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
 
     # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）
