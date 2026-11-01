@@ -790,9 +790,18 @@ def _retriever_settings(**overrides):
 
 
 def _retriever_with_fake_search(
-    monkeypatch, by_corpus: dict[str, list[SearchHit]], *, top_k: int = 5, calls=None, error=None
+    monkeypatch,
+    by_corpus: dict[str, list[SearchHit]],
+    *,
+    top_k: int = 5,
+    calls=None,
+    errors: dict[str, Exception] | None = None,
 ):
-    """构造 build_retriever，把模型与 search() 换成 fake，记录每路调用参数。"""
+    """构造 build_retriever，把模型与 search() 换成 fake，记录每路调用参数。
+
+    ``by_corpus`` 是 search() 的**原始返回**（可以混排 help / news 块），用来验证 rag_retrieval
+    自己按 id 前缀过滤语料。
+    """
     import app.rag_retrieval as rag_retrieval
 
     class FakeST:
@@ -802,13 +811,21 @@ def _retriever_with_fake_search(
     def fake_search(text, **kw):
         if calls is not None:
             calls.append((text, kw))
-        if error is not None and kw["corpus"] == error[0]:
-            raise error[1]
+        if errors and kw["corpus"] in errors:
+            raise errors[kw["corpus"]]
         return list(by_corpus.get(kw["corpus"], []))
 
     monkeypatch.setattr(rag_retrieval, "SentenceTransformerEncoder", FakeST)
     monkeypatch.setattr(rag_retrieval, "search", fake_search)
     return build_retriever(_retriever_settings(RAG_TOP_K=str(top_k)))
+
+
+def test_overfetch_k_takes_four_times_top_k_with_cap():
+    from app.rag_retrieval import overfetch_k
+
+    assert overfetch_k(5) == 20
+    assert overfetch_k(1) == 4
+    assert overfetch_k(30) == 100  # 30 * 4 > MAX_TOP_K(100)，封顶
 
 
 def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
@@ -824,31 +841,51 @@ def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
     hits = retriever("最近白酒板块有什么消息")
     # 两路结果按余弦分数降序合并：新闻命中排在帮助文档命中前面
     assert [hit.id for hit in hits] == ["news:1", "news:2", "trading#limit-order"]
-    # 帮助文档与新闻各检索一路，按顺序调用；k 与每路阈值显式传服务配置（单一配置源）：
-    # help 用 rag_min_score_help、news 用 rag_min_score_news
+    # 帮助文档与新闻各检索一路，按顺序调用；每路 k 是 overfetch 后的深度（top_k=5 → 20），
+    # 阈值显式取各语料标定值（help 0.535 / news 0.5842）
     assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
     settings = RagSettings()
     expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
     for _, kw in calls:
-        assert kw["k"] == settings.rag_top_k == 5
+        assert kw["k"] == 20
         assert kw["min_score"] == expected_min_scores[kw["corpus"]]
         assert kw["db_url"] == "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi"
 
 
-def test_build_retriever_dedupes_by_id_and_truncates_to_rag_top_k(monkeypatch):
+def test_build_retriever_filters_mixed_corpus_ids_per_path(monkeypatch):
+    """search(corpus=...) 只选阈值、不过滤语料：两路返回的混排 id 必须按前缀各自过滤。"""
     retriever = _retriever_with_fake_search(
         monkeypatch,
         {
-            # 同一个 id 在两路里出现（正常语料不会重名，这里验证按 id 去重取高分那条）
-            "help": [_hit("news:1", 0.8), _hit("account#login", 0.7)],
-            "news": [_hit("news:1", 0.9), _hit("news:2", 0.6)],
+            # 帮助文档一路的原始结果里混进了新闻块
+            "help": [_hit("news:9", 0.99), _hit("trading#limit-order", 0.6)],
+            # 新闻一路的原始结果里混进了帮助文档块
+            "news": [_hit("news:1", 0.9), _hit("account#login", 0.95)],
         },
+    )
+    hits = retriever("问题")
+    assert [hit.id for hit in hits] == ["news:1", "trading#limit-order"]
+
+
+def test_build_retriever_truncates_to_rag_top_k(monkeypatch):
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {"help": [], "news": [_hit("news:1", 0.9), _hit("news:2", 0.8), _hit("news:3", 0.7)]},
+        top_k=2,
+    )
+    assert [hit.id for hit in retriever("问题")] == ["news:1", "news:2"]
+
+
+def test_build_retriever_keeps_one_help_hit_when_news_scores_higher(monkeypatch):
+    """语料配额：新闻分数整体更高时，用最高分帮助文档命中替换最后一条，帮助文档不被挤掉。"""
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {"help": [_hit("account#login", 0.3)], "news": [_hit("news:1", 0.9), _hit("news:2", 0.8)]},
         top_k=2,
     )
     hits = retriever("问题")
-    # 去重后 news:1 只保留一次（0.9），再截断到 rag_top_k=2
+    assert len(hits) == 2
     assert [hit.id for hit in hits] == ["news:1", "account#login"]
-    assert hits[0].score == pytest.approx(0.9)
 
 
 def test_build_retriever_returns_help_only_when_news_corpus_is_empty(monkeypatch):
@@ -857,17 +894,39 @@ def test_build_retriever_returns_help_only_when_news_corpus_is_empty(monkeypatch
     assert retriever("怎么登录") == help_hits
 
 
-def test_build_retriever_propagates_search_errors(monkeypatch):
-    """新闻一路检索失败不能被吞掉：由 runner 统一降级为本轮没有资料（rag_retrieval 只负责向上抛）。"""
+def test_build_retriever_isolates_corpus_search_errors(monkeypatch):
+    """两路异常隔离：某一路失败只降级这一路，另一路照常返回；两路都失败返回空列表。"""
     from app.rag.search import SearchError
 
-    retriever = _retriever_with_fake_search(
+    help_hits = [_hit("account#login", 0.8)]
+    news_raise = _retriever_with_fake_search(
         monkeypatch,
-        {"help": [_hit("account#login", 0.8)]},
-        error=("news", SearchError("检索失败：模拟")),
+        {"help": help_hits},
+        errors={"news": SearchError("检索失败：模拟新闻")},
     )
-    with pytest.raises(SearchError, match="模拟"):
-        retriever("问题")
+    assert news_raise("问题") == help_hits
+
+    news_hits = [_hit("news:1", 0.9)]
+    help_raise = _retriever_with_fake_search(
+        monkeypatch,
+        {"news": news_hits},
+        errors={"help": SearchError("检索失败：模拟帮助")},
+    )
+    assert help_raise("问题") == news_hits
+
+    both_raise = _retriever_with_fake_search(
+        monkeypatch,
+        {},
+        errors={"help": SearchError("失败"), "news": RuntimeError("失败")},
+    )
+    assert both_raise("问题") == []
+
+
+def test_merge_hits_dedupes_by_id_and_sorts_by_score():
+    from app.rag_retrieval import merge_hits
+
+    merged = merge_hits([_hit("a", 0.5), _hit("a", 0.9), _hit("b", 0.7)], limit=5)
+    assert [(hit.id, hit.score) for hit in merged] == [("a", 0.9), ("b", 0.7)]
 
 
 def test_merge_hits_rejects_non_positive_limit():
