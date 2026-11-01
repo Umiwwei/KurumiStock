@@ -1,0 +1,15 @@
+# 引用（D5，p2-rag-plan §4.3、§5 T6）：真实服务先检索帮助文档，再按 [编号] 引用资料回答。
+# requires: [rag] —— 只有 Agent 适配器声明了 "rag" 能力（服务端 RAG_ENABLED=true）才会运行；
+# RAG_ENABLED=false 的冒烟里这条按能力跳过并记进 report.skipped，其余冒烟用例照旧。
+- id: help-citations-001
+  title: 帮助文档问题带引用编号回答
+  suite: tools
+  tags: [smoke]
+  source: human
+  requires: [rag]
+  turns:
+    - user: 市价单和限价单有什么区别，分别按什么价格成交？
+  expect:
+    # 回答里要有固定的资料编号；citations_min 断言 done.citations 里确实带回了来源（id/title/score）
+    answer_contains: ["[1]"]
+    citations_min: 1

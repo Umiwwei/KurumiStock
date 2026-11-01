@@ -9,10 +9,18 @@
 检查，已取消或 JWT 到期时分别抛 TaskCancelled / TaskAuthExpired（见 app/graph/turn.py），这里把它们转成
 error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结束追踪 span、给已经消耗的 token 记账。
 /v1/chat 不传这两项，可观察行为与抽出前完全一致。
+
+引用（D5，p2-rag-plan §4.3）：构造时可传可选的 retriever（RAG_ENABLED=true 时由 app/main.py 注入）。
+有 retriever 时本轮先检索帮助文档，把带编号的资料作为一条 system 消息插在系统提示词之后；检索异常/空结果
+都按「本轮没有资料」继续，不中断对话。回答结束后校验引用编号：合法时 done 事件多一个可选字段
+``citations``（本轮全部命中、按检索顺序的 [{"id", "title", "score"}]，第 n 个对应正文 [n]），
+越界编号降级为不带引用并记 warning。retriever 为 None 时
+（默认）行为与接入前完全一致：不检索、done 里没有 citations 字段。
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
@@ -21,6 +29,7 @@ from typing import Any
 
 from .auth import CurrentUser
 from .budget import BudgetExhausted
+from .citations import CitationHit, format_context, parse_citations
 from .graph.turn import (
     AUTH_EXPIRED,
     CANCELLED,
@@ -60,6 +69,9 @@ class TurnRunner:
     tracer: Tracer
     limits: TurnLimits = TurnLimits()
     budget: DailyTokenBudget | None = None
+    # RAG 检索（D5）：给了就在本轮开始前检索帮助文档并注入编号资料；None = 关闭（RAG_ENABLED=false 的
+    # 默认行为：不检索、done 里没有 citations 字段）。检索在 to_thread 里跑，不阻塞事件循环。
+    retriever: Callable[[str], list[CitationHit]] | None = None
 
     def __post_init__(self) -> None:
         self._graph = build_graph()
@@ -75,10 +87,15 @@ class TurnRunner:
         outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
         meter = ModelUsage()
         try:
+            # RAG（D5）：检索失败只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
+            hits = await self._retrieve(text)
             history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
-            messages = [{"role": "system", "content": self.prompt.text},
-                        *({"role": m.role, "content": m.content} for m in history),
-                        {"role": "user", "content": text}]
+            messages = [{"role": "system", "content": self.prompt.text}]
+            if hits:
+                # 插在系统提示词之后、会话历史与用户消息之前；资料是数据不是指令（见 app/citations.py）
+                messages.append({"role": "system", "content": format_context(hits)})
+            messages += [*({"role": m.role, "content": m.content} for m in history),
+                         {"role": "user", "content": text}]
             deadline = (time.monotonic() + self.limits.wall_clock_s
                         if self.limits.wall_clock_s is not None else None)
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
@@ -105,6 +122,13 @@ class TurnRunner:
                           "cachedTokens": usage.cached_tokens},
                 "toolCalls": final.get("tool_calls", []),
             }
+            if hits:
+                citations = parse_citations(answer, hits)
+                if citations is None:
+                    # 越界编号（模型编造了本次没有的资料）：降级为不带引用，回答本身照常返回
+                    log.warning("回答里的引用编号超出本轮检索结果，已降级为不带引用")
+                elif citations:
+                    done["citations"] = citations
         except TaskCancelled:
             outcome = {"level": "WARNING", "status_message": CANCELLED}
             done = {"type": "error", "code": CANCELLED}
@@ -134,3 +158,17 @@ class TurnRunner:
             if self.budget is not None:
                 self.budget.charge(user.user_id, meter.total)
         yield done
+
+    async def _retrieve(self, text: str) -> list[CitationHit]:
+        """检索帮助文档（D5）。没有 retriever 或检索抛错时返回空列表，本轮按没有资料继续。
+
+        检索里有模型编码和数据库查询（都是阻塞的），用 asyncio.to_thread 放到工作线程，不阻塞事件循环。
+        异常只记 warning：RAG 是增强，不能因为向量库/模型不可用让本轮对话失败（p2-rag-plan §4.3 降级）。
+        """
+        if self.retriever is None:
+            return []
+        try:
+            return await asyncio.to_thread(self.retriever, text)
+        except Exception:
+            log.warning("帮助文档检索失败，本轮按没有资料继续", exc_info=True)
+            return []
