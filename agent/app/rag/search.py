@@ -46,7 +46,7 @@ from pydantic import ValidationError
 
 from app.config import MAX_TOP_K, RagSettings
 from app.rag.encoder import EmbeddingEncoder, SentenceTransformerEncoder
-from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, RRF_K, bm25_rank, rrf_fuse
+from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K, bm25_rank, rrf_fuse
 
 # 同包内部工具：复用 migrate 的脱敏/配置错误口径（与 app/rag/ingest.py 相同；公共抽象留后续重构，
 # DeepSeek 审阅第 9 条按「与 T3 一致、不修」处理）
@@ -207,7 +207,10 @@ def _hybrid_hits(
 
     # 两路候选各取 depth 个，按块在语料里的顺序无关；BM25 只用来排名，分数不进返回值
     bm25_ids = bm25_rank(question, [(row[0], row[2]) for row in corpus_rows], depth=depth)
-    fused = rrf_fuse([[row[0] for row in vector_rows], bm25_ids], k=RRF_K)
+    # 两路权重：向量为主、BM25 补充（HYBRID_WEIGHTS 的取值理由见 app/rag/hybrid.py）
+    fused = rrf_fuse(
+        [[row[0] for row in vector_rows], bm25_ids], k=RRF_K, weights=HYBRID_WEIGHTS
+    )
     if not fused:
         return []
 

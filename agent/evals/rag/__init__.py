@@ -26,7 +26,7 @@ import statistics
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, RRF_K
+from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K
 from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
@@ -404,8 +404,9 @@ def render_markdown(report: Report) -> str:
         f"- 检索模式：**{mode_label}**（`mode={report.mode}`）",
         *(
             [
-                f"- 混合检索：BM25（中文字二元组 + 英文按词，k1=1.5、b=0.75）+ 向量余弦 RRF（k={RRF_K}），"
-                f"两路候选深度 max(k, {HYBRID_CANDIDATE_DEPTH})；`SearchHit.score` 仍是余弦相似度"
+                f"- 混合检索：BM25（中文字二元组 + 英文按词，k1=1.5、b=0.75）+ 向量余弦 RRF（k={RRF_K}，"
+                f"权重 {HYBRID_WEIGHTS[0]:g}:{HYBRID_WEIGHTS[1]:g} 向量:BM25），两路候选深度 "
+                f"max(k, {HYBRID_CANDIDATE_DEPTH})；`SearchHit.score` 仍是余弦相似度"
             ]
             if report.mode == "hybrid"
             else []
@@ -496,8 +497,8 @@ def render_comparison(vector: Report, hybrid: Report, comparison: ModeComparison
         f"{'—' if vector.model_load_s is None else f'{vector.model_load_s:.1f} s'}（两种模式同一进程只加载一次）",
         _help_chunks_line(vector),
         f"- 检索模式：`vector` = 纯向量余弦 top-k（T4/D8 口径）；`hybrid` = BM25（中文字二元组 + 英文按词，"
-        f"k1=1.5、b=0.75）+ 向量余弦 RRF（k={RRF_K}），两路候选深度 max(k, {HYBRID_CANDIDATE_DEPTH})，"
-        "最终分数仍是余弦相似度",
+        f"k1=1.5、b=0.75）+ 向量余弦 RRF（k={RRF_K}，权重 {HYBRID_WEIGHTS[0]:g}:{HYBRID_WEIGHTS[1]:g} "
+        f"向量:BM25），两路候选深度 max(k, {HYBRID_CANDIDATE_DEPTH})，最终分数仍是余弦相似度",
         f"- 标注集：开发集 {vector.dev.queries} 条（可回答 {vector.dev.answerable}、"
         f"拒答 {vector.dev.unanswerable}）+ 留出集 {vector.holdout.queries} 条"
         f"（可回答 {vector.holdout.answerable}、拒答 {vector.holdout.unanswerable}），共 "
@@ -564,6 +565,8 @@ def comparison_to_json(vector: Report, hybrid: Report, comparison: ModeCompariso
         "hybrid_config": {
             "rrf_k": RRF_K,
             "candidate_depth": HYBRID_CANDIDATE_DEPTH,
+            "dense_weight": HYBRID_WEIGHTS[0],
+            "bm25_weight": HYBRID_WEIGHTS[1],
         },
         "comparison_gate": {
             "max_regression": HYBRID_MAX_REGRESSION,
