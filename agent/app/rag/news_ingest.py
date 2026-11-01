@@ -39,6 +39,7 @@ from app.rag.ingest import IngestError
 from app.rag.migrate import ConfigError, _redact, default_db_url
 from app.rag.news import (
     NEWS_SOURCE_PREFIX,
+    NewsIngestError,
     NewsIngestStats,
     NewsItem,
     check_schema,

@@ -27,6 +27,7 @@ from app.rag.migrate import migrate
 from app.rag.news import (
     NEWS_SOURCE_PREFIX,
     NewsChunk,
+    NewsIngestError,
     NewsItem,
     chunk_news,
     encode_chunks,
@@ -972,3 +973,21 @@ def test_ingest_news_skips_html_only_summaries(rag_db_url, clean_chunks):
     assert (stats.total_items, stats.ingestable, stats.skipped) == (2, 1, 1)
     with psycopg.connect(rag_db_url) as conn:
         assert conn.execute("select id from rag.chunk").fetchall() == [("news:1",)]
+
+
+def test_item_from_api_reports_invalid_article_id_without_tokens():
+    raw = SimpleNamespace(articleId=0, title="标题", summary="摘要", link=None, publishedAt=None)
+    with pytest.raises(NewsIngestError, match="articleId=0") as excinfo:
+        item_from_api(raw)
+    message = str(excinfo.value)
+    assert "jwt" not in message.lower() and "token" not in message.lower()
+
+
+@pytest.mark.anyio
+async def test_fetch_recent_news_reports_invalid_article_id():
+    client = FakeKurumiClient(
+        items=[SimpleNamespace(articleId=0, title="标题", summary="摘要", link=None, publishedAt=None)]
+    )
+    with pytest.raises(NewsIngestError, match="articleId=0") as excinfo:
+        await fetch_recent_news(client, user_token="secret-jwt", limit=5)
+    assert "secret-jwt" not in str(excinfo.value)

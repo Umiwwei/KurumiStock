@@ -27,7 +27,7 @@ from typing import Any
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.rag.encoder import DEFAULT_BATCH_SIZE, EmbeddingEncoder
 from app.rag.ingest import IngestError
@@ -293,10 +293,17 @@ def item_from_api(raw: Any) -> NewsItem:
 
     字段名按契约生成物（camelCase）；``summary``/``link``/``publishedAt`` 可能为 null。
     """
-    return NewsItem(
-        id=int(raw.articleId),
-        title=raw.title or "",
-        summary=raw.summary or "",
-        link=raw.link,
-        published_at=raw.publishedAt,
-    )
+    try:
+        return NewsItem(
+            id=int(raw.articleId),
+            title=raw.title or "",
+            summary=raw.summary or "",
+            link=raw.link,
+            published_at=raw.publishedAt,
+        )
+    except (TypeError, ValueError, ValidationError) as exc:
+        # 只报 articleId 的值（Java 数据坏了要能定位），不带任何令牌/请求头。CLI 会打印这条可读错误。
+        article_id = getattr(raw, "articleId", None)
+        raise NewsIngestError(
+            f"Java 接口返回的新闻 articleId={article_id!r} 不合法（必须是正整数）"
+        ) from exc
