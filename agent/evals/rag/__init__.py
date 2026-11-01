@@ -1,4 +1,4 @@
-"""真实索引检索指标与拒答阈值标定（docs/agent/p2-rag-plan.md §4.2、§5 T4、D4/D8）。
+"""真实索引检索指标、拒答阈值标定与纯向量/混合检索对比（docs/agent/p2-rag-plan.md §4.2、§5 T4/T5、D4/D8）。
 
 和 ``evals/retrieval/compare.py`` 的区别：compare.py 是离线选型脚本（把块编码进内存、不接库），
 这里评的是**真实向量索引**——每条查询都走 ``app.rag.search.search()``（编码 + pgvector 余弦 top-k），
@@ -10,18 +10,23 @@
   多跳问题前 5 名全中的比例、按问题类型的 Recall@5；
 - 拒答阈值：可回答问题 top1 分数的 **5% 分位**（95% 的可回答问题 top1 高于它），
   拒答拦截率 = 拒答类问题中 top1 低于阈值的比例；开发集标定，留出集用开发集阈值算样本外；
-- 延迟：单条查询从「编码问题」到「拿到 top-k」的墙钟 p50/p95（毫秒）；
-- 门禁（D8）：开发集 R@5 ≥ 96.0%、MRR@10 ≥ 0.90、拒答拦截 ≥ 80%；留出集只确认方向一致。
+- 延迟：单条查询从「编码问题」到「拿到 top-k」的墙钟 p50/p95（毫秒），包含新建数据库连接；
+- 门禁（D8）：开发集 R@5 ≥ 96.0%、MRR@10 ≥ 0.90、拒答拦截 ≥ 80%；留出集只确认方向一致；
+- 混合检索对比门禁（T5）：``mode="hybrid"``（BM25 + 向量 RRF，``app/rag/hybrid.py``）的开发集
+  R@5、MRR@10 相对纯向量最多低 1 个百分点（``HYBRID_MAX_REGRESSION``），且两模式留出集方向一致。
+  纯向量模式的 D8 绝对门禁保持原样，混合模式的 D8 表只作参考。
 
 本模块只放纯计算（构造数据即可单测，不依赖模型与数据库）；连真实索引的 CLI 在 ``__main__.py``。
+``app.rag.hybrid`` 只依赖标准库，这里 import 它的常量是为了在报告/JSON 里记录 RRF 与候选深度。
 """
 
 from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
+from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K
 from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
@@ -40,11 +45,22 @@ GATE_MRR = 0.90
 GATE_REJECT = 0.80
 # 留出集与开发集相差在 2 个百分点以内算方向一致（ADR 0015 里「方向一致」不看幅度、只看方向）
 DIRECTION_TOLERANCE = 0.02
+# T5 对比门禁：混合模式开发集 R@5 / MRR@10 相对纯向量最多允许低 0.01。这是**绝对差**：
+# R@5 上 0.01 = 1 个百分点，MRR@10 上 0.01 就是绝对差 0.01（不是相对 1%）；文案统一写「1 个百分点」。
+HYBRID_MAX_REGRESSION = 0.01
+
+# 检索模式（与 app/rag/search.py 的 mode 参数一致）：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF
+RetrievalMode = Literal["vector", "hybrid"]
+MODE_LABELS: dict[str, str] = {"vector": "纯向量", "hybrid": "混合（BM25 + 向量 RRF）"}
 
 
 @dataclass(frozen=True)
 class ScoredQuery:
-    """一条查询的真实索引结果：前 k 名的块 ID、top1 分数、单条延迟。"""
+    """一条查询的真实索引结果：前 k 名的块 ID、top1 分数、单条延迟。
+
+    ``top1`` 是**本次返回结果里最高的余弦分数**（不是 ``hits[0].score``：hybrid 模式按 RRF 排序，
+    第一条不一定是余弦最高的块），用于开发集标定拒答阈值与计算拒答拦截。
+    """
 
     query: RetrievalQuery
     ranked: tuple[str, ...]
@@ -89,6 +105,22 @@ class Report:
     gate_failures: tuple[str, ...]
     eval_s: float
     config_min_score: float | None = None  # 当前 RAG_MIN_SCORE_HELP 生效值，用于报告里对照标定值
+    mode: str = "vector"  # 检索模式：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF（T5）
+
+
+@dataclass(frozen=True)
+class ModeComparison:
+    """T5 对比门禁：混合模式相对纯向量的开发集指标变化 + 两模式留出集方向。"""
+
+    dev_recall_at_5_delta: float  # 混合 − 纯向量（正数表示混合更好）
+    dev_mrr_at_10_delta: float
+    vector_direction_consistent: bool
+    hybrid_direction_consistent: bool
+    failures: tuple[str, ...]
+
+    @property
+    def passed(self) -> bool:
+        return not self.failures
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -239,6 +271,56 @@ def direction_consistency(dev: SplitMetrics, holdout: SplitMetrics) -> tuple[boo
     return consistent, tuple(notes)
 
 
+def compare_modes(vector: Report, hybrid: Report) -> ModeComparison:
+    """T5 对比门禁：混合模式不劣于纯向量 1 个百分点，且两模式留出集方向一致。
+
+    - 开发集 R@5、MRR@10：``混合 - 纯向量 >= -HYBRID_MAX_REGRESSION``（0.01 容差；R@5 是 1 个
+      百分点、MRR@10 是 0.01 绝对差），任何一项低超过 1 个百分点就失败；
+    - 留出集方向：两模式都要求 ``direction_consistency`` 判定一致（沿用现有口径，留出集比开发集
+      掉不超过 2 个百分点）；
+    - 纯向量模式的 D8 绝对门禁不在这里重复卡（由 ``gate_failures(vector.dev)`` 单独负责，CLI 合并两者）。
+    """
+    if vector.mode != "vector" or hybrid.mode != "hybrid":
+        raise ValueError(
+            f"compare_modes 需要 (纯向量报告, 混合报告)，收到 ({vector.mode!r}, {hybrid.mode!r})"
+        )
+    r5_delta = hybrid.dev.recall[f"@{KS[-1]}"] - vector.dev.recall[f"@{KS[-1]}"]
+    mrr_delta = hybrid.dev.mrr_at_10 - vector.dev.mrr_at_10
+    failures: list[str] = []
+    if r5_delta < -HYBRID_MAX_REGRESSION:
+        failures.append(
+            f"混合模式开发集 R@5 {_pct(hybrid.dev.recall[f'@{KS[-1]}'])} 比纯向量 "
+            f"{_pct(vector.dev.recall[f'@{KS[-1]}'])} 低 {abs(r5_delta):.1%}"
+            f"（门禁：不低 {_percentage_points(HYBRID_MAX_REGRESSION)} 以上）"
+        )
+    if mrr_delta < -HYBRID_MAX_REGRESSION:
+        failures.append(
+            f"混合模式开发集 MRR@10 {hybrid.dev.mrr_at_10:.3f} 比纯向量 "
+            f"{vector.dev.mrr_at_10:.3f} 低 {abs(mrr_delta):.3f}"
+            f"（门禁：不低 {_percentage_points(HYBRID_MAX_REGRESSION)} 以上）"
+        )
+    if not vector.direction_consistent:
+        failures.append("纯向量模式留出集方向不一致（见纯向量报告的方向说明）")
+    if not hybrid.direction_consistent:
+        failures.append("混合模式留出集方向不一致（见混合报告的方向说明）")
+    return ModeComparison(
+        dev_recall_at_5_delta=r5_delta,
+        dev_mrr_at_10_delta=mrr_delta,
+        vector_direction_consistent=vector.direction_consistent,
+        hybrid_direction_consistent=hybrid.direction_consistent,
+        failures=tuple(failures),
+    )
+
+
+def _percentage_points(value: float) -> str:
+    """把比例差写成中文「N 个百分点」。
+
+    门禁容差 ``HYBRID_MAX_REGRESSION=0.01`` 是绝对差：对 R@5 是 1 个百分点、对 MRR@10 是 0.01
+    绝对值。中文语境下写成「1%」容易被理解成相对百分比，所以统一按「个百分点」表述。
+    """
+    return f"{value * 100:g} 个百分点"
+
+
 def _fmt(value: float, is_percent: bool) -> str:
     return f"{value:.1%}" if is_percent else f"{value:.3f}"
 
@@ -322,11 +404,27 @@ def _help_chunks_line(report: Report) -> str:
 def render_markdown(report: Report) -> str:
     """整份评测报告（直接写到 --out 的 .md / 打印到 stdout）。"""
     threshold = report.dev.threshold
+    mode_label = MODE_LABELS.get(report.mode, report.mode)
+    title = (
+        "# RAG 检索评测（真实向量索引）"
+        if report.mode == "vector"
+        else f"# RAG 检索评测（真实索引，{mode_label}）"
+    )
     lines = [
-        "# RAG 检索评测（真实向量索引）",
+        title,
         "",
         f"- 模型：`{report.model}`（{report.dim} 维，float32，CPU）；加载 "
         f"{'—' if report.model_load_s is None else f'{report.model_load_s:.1f} s'}",
+        f"- 检索模式：**{mode_label}**（`mode={report.mode}`）",
+        *(
+            [
+                f"- 混合检索：BM25（中文字二元组 + 英文按词，k1=1.5、b=0.75）+ 向量余弦 RRF（k={RRF_K}，"
+                f"权重 {HYBRID_WEIGHTS[0]:g}:{HYBRID_WEIGHTS[1]:g} 向量:BM25），两路候选深度 "
+                f"max(k, {HYBRID_CANDIDATE_DEPTH})；`SearchHit.score` 仍是余弦相似度"
+            ]
+            if report.mode == "hybrid"
+            else []
+        ),
         _help_chunks_line(report),
         "- 查询编码：Qwen3-Embedding 官方检索指令前缀（与 ADR 0015 的 `evals/retrieval/compare.py` 的 "
         "`query_prompt` 同一句，sentence-transformers 按 `prompt + text` 拼接）；文档编码不带指令",
@@ -366,6 +464,151 @@ def render_markdown(report: Report) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _delta(value: float, is_percent: bool) -> str:
+    """对比差值：比率类用百分点，MRR 用绝对值；正数表示混合模式更好。"""
+    return f"{value:+.1%}" if is_percent else f"{value:+.3f}"
+
+
+def comparison_table(vector: Report, hybrid: Report, comparison: ModeComparison) -> str:
+    """T5 对比表：两种模式的开发集/留出集指标、差值与门禁结果。
+
+    表里的 ``@{KS[-1]}`` 与容差文案都从 ``KS`` / ``HYBRID_MAX_REGRESSION`` 生成，和 ``compare_modes``
+    的门禁逻辑保持同一来源（改 KS 或容差时展示不会与门禁脱节）。
+    """
+    direction_ok = comparison.vector_direction_consistent and comparison.hybrid_direction_consistent
+    recall_label = f"R@{KS[-1]}"
+    tolerance = _percentage_points(HYBRID_MAX_REGRESSION)
+
+    def verdict(delta: float) -> str:
+        return f"✓ 不低 {tolerance}" if delta >= -HYBRID_MAX_REGRESSION else f"✗ 低超过 {tolerance}"
+
+    rows = [
+        f"| 开发集 {recall_label} | {_pct(vector.dev.recall[f'@{KS[-1]}'])} "
+        f"| {_pct(hybrid.dev.recall[f'@{KS[-1]}'])} "
+        f"| {_delta(comparison.dev_recall_at_5_delta, True)} "
+        f"| {verdict(comparison.dev_recall_at_5_delta)} |",
+        f"| 开发集 MRR@10 | {vector.dev.mrr_at_10:.3f} | {hybrid.dev.mrr_at_10:.3f} "
+        f"| {_delta(comparison.dev_mrr_at_10_delta, False)} "
+        f"| {verdict(comparison.dev_mrr_at_10_delta)} |",
+        f"| 开发集拒答拦截 | {_pct(vector.dev.rejection_rate)} | {_pct(hybrid.dev.rejection_rate)} "
+        "| — | 参考（D8 由纯向量卡） |",
+        f"| 留出集 {recall_label} | {_pct(vector.holdout.recall[f'@{KS[-1]}'])} "
+        f"| {_pct(hybrid.holdout.recall[f'@{KS[-1]}'])} "
+        f"| {_delta(hybrid.holdout.recall[f'@{KS[-1]}'] - vector.holdout.recall[f'@{KS[-1]}'], True)} "
+        f"| {'✓ 两模式方向一致' if direction_ok else '✗ 方向不一致'} |",
+        f"| 留出集 MRR@10 | {vector.holdout.mrr_at_10:.3f} | {hybrid.holdout.mrr_at_10:.3f} "
+        f"| {_delta(hybrid.holdout.mrr_at_10 - vector.holdout.mrr_at_10, False)} "
+        f"| {'✓ 两模式方向一致' if direction_ok else '✗ 方向不一致'} |",
+        f"| 查询 p50 / p95 ms（开发集） "
+        f"| {vector.dev.latency_p50_ms:.1f} / {vector.dev.latency_p95_ms:.1f} "
+        f"| {hybrid.dev.latency_p50_ms:.1f} / {hybrid.dev.latency_p95_ms:.1f} | — | 延迟记录 |",
+        f"| 查询 p50 / p95 ms（留出集） "
+        f"| {vector.holdout.latency_p50_ms:.1f} / {vector.holdout.latency_p95_ms:.1f} "
+        f"| {hybrid.holdout.latency_p50_ms:.1f} / {hybrid.holdout.latency_p95_ms:.1f} | — | 延迟记录 |",
+    ]
+    head = "| 指标 | 纯向量 | 混合 | 差值（混合 − 向量） | T5 门禁 |\n|---|---|---|---|---|"
+    return "\n".join([head, *rows])
+
+
+def render_comparison(vector: Report, hybrid: Report, comparison: ModeComparison) -> str:
+    """两种模式的对比报告（``--mode both`` 打印到 stdout / 写到 ``--out`` 的 .md）。"""
+    lines = [
+        "# RAG 混合检索对比评测（BM25 + 向量 RRF vs 纯向量）",
+        "",
+        f"- 模型：`{vector.model}`（{vector.dim} 维，float32，CPU）；加载 "
+        f"{'—' if vector.model_load_s is None else f'{vector.model_load_s:.1f} s'}（两种模式同一进程只加载一次）",
+        _help_chunks_line(vector),
+        f"- 检索模式：`vector` = 纯向量余弦 top-k（T4/D8 口径）；`hybrid` = BM25（中文字二元组 + 英文按词，"
+        f"k1=1.5、b=0.75）+ 向量余弦 RRF（k={RRF_K}，权重 {HYBRID_WEIGHTS[0]:g}:{HYBRID_WEIGHTS[1]:g} "
+        f"向量:BM25），两路候选深度 max(k, {HYBRID_CANDIDATE_DEPTH})，最终分数仍是余弦相似度",
+        f"- 标注集：开发集 {vector.dev.queries} 条（可回答 {vector.dev.answerable}、"
+        f"拒答 {vector.dev.unanswerable}）+ 留出集 {vector.holdout.queries} 条"
+        f"（可回答 {vector.holdout.answerable}、拒答 {vector.holdout.unanswerable}），共 "
+        f"{vector.dev.queries + vector.holdout.queries} 条",
+        "- 延迟口径：每条查询 = 问题编码 + 新建数据库连接（connect_timeout=5 s）+ 检索；"
+        "p50/p95 是逐条墙钟，包含建连开销",
+        "",
+        f"## 纯向量模式（{MODE_LABELS['vector']}，D8 门禁）",
+        "",
+        metrics_table(vector.dev, vector.holdout),
+        "",
+        gate_table(vector),
+        "",
+        f"## 混合模式（{MODE_LABELS['hybrid']}）",
+        "",
+        metrics_table(hybrid.dev, hybrid.holdout),
+        "",
+        "- D8 绝对门禁（**参考**：混合模式的硬门禁是与纯向量的 T5 对比，见下节）：",
+        "",
+        gate_table(hybrid),
+        "",
+        "## 两种模式对比（T5 门禁）",
+        "",
+        f"- 对比门禁：开发集 R@{KS[-1]}、MRR@10 相对纯向量下降不超过 "
+        f"{_percentage_points(HYBRID_MAX_REGRESSION)}，且两模式留出集方向一致（留出集比开发集掉不超过 "
+        f"{DIRECTION_TOLERANCE:.0%}）。",
+        "",
+        comparison_table(vector, hybrid, comparison),
+        "",
+        "## 结论",
+        "",
+        f"- 开发集 R@{KS[-1]}：纯向量 {_pct(vector.dev.recall[f'@{KS[-1]}'])} → 混合 "
+        f"{_pct(hybrid.dev.recall[f'@{KS[-1]}'])}（{_delta(comparison.dev_recall_at_5_delta, True)}）",
+        f"- 开发集 MRR@10：纯向量 {vector.dev.mrr_at_10:.3f} → 混合 "
+        f"{hybrid.dev.mrr_at_10:.3f}（{_delta(comparison.dev_mrr_at_10_delta, False)}）",
+        f"- 留出集方向：纯向量 **{'一致' if comparison.vector_direction_consistent else '不一致'}**、"
+        f"混合 **{'一致' if comparison.hybrid_direction_consistent else '不一致'}**",
+        f"- 查询延迟（开发集，含建连）：纯向量 {vector.dev.latency_p50_ms:.1f} / "
+        f"{vector.dev.latency_p95_ms:.1f} ms；混合 {hybrid.dev.latency_p50_ms:.1f} / "
+        f"{hybrid.dev.latency_p95_ms:.1f} ms（p50 / p95）",
+        f"- T5 门禁：**{'通过' if comparison.passed else '未通过'}**",
+        "",
+        "## 留出集方向（样本外，两模式）",
+        "",
+    ]
+    for label, report in (("纯向量", vector), ("混合", hybrid)):
+        lines.append(f"- {label}：方向一致 **{'是' if report.direction_consistent else '否'}**")
+        lines.extend(f"  - {note}" for note in report.direction_notes)
+    if comparison.failures:
+        lines.extend(["", "## T5 门禁未通过原因", ""])
+        lines.extend(f"- {failure}" for failure in comparison.failures)
+    return "\n".join(lines) + "\n"
+
+
+def comparison_to_json(vector: Report, hybrid: Report, comparison: ModeComparison) -> dict[str, Any]:
+    """对比评测的 JSON（``--mode both`` 且 ``--out`` 后缀是 .json 时写）。"""
+    return {
+        "chunks": vector.chunks,
+        "chunks_in_db": vector.chunks_in_db,
+        "baseline_help_chunks": BASELINE_HELP_CHUNKS,
+        "model": vector.model,
+        "dim": vector.dim,
+        "model_load_s": vector.model_load_s,
+        "hybrid_config": {
+            "rrf_k": RRF_K,
+            "candidate_depth": HYBRID_CANDIDATE_DEPTH,
+            "dense_weight": HYBRID_WEIGHTS[0],
+            "bm25_weight": HYBRID_WEIGHTS[1],
+        },
+        "comparison_gate": {
+            "max_regression": HYBRID_MAX_REGRESSION,
+            "passed": comparison.passed,
+            "failures": list(comparison.failures),
+            "dev_recall_at_5_delta": comparison.dev_recall_at_5_delta,
+            "dev_mrr_at_10_delta": comparison.dev_mrr_at_10_delta,
+            "direction": {
+                "tolerance": DIRECTION_TOLERANCE,
+                "vector_consistent": comparison.vector_direction_consistent,
+                "hybrid_consistent": comparison.hybrid_direction_consistent,
+            },
+        },
+        "modes": {
+            "vector": report_to_json(vector),
+            "hybrid": report_to_json(hybrid),
+        },
+    }
+
+
 def report_to_json(report: Report) -> dict[str, Any]:
     """报告转成可 JSON 序列化的字典（dataclass → dict，元组保留顺序）。"""
     return {
@@ -374,6 +617,7 @@ def report_to_json(report: Report) -> dict[str, Any]:
         "baseline_help_chunks": BASELINE_HELP_CHUNKS,
         "config_min_score": report.config_min_score,
         "model": report.model,
+        "mode": report.mode,
         "dim": report.dim,
         "model_load_s": report.model_load_s,
         "threshold_help": report.dev.threshold,
@@ -426,6 +670,7 @@ def build_report(
     holdout_scored: list[ScoredQuery],
     eval_s: float,
     config_min_score: float | None = None,
+    mode: str = "vector",
 ) -> Report:
     """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。"""
     dev = evaluate_split("开发集", dev_scored)
@@ -444,4 +689,5 @@ def build_report(
         gate_failures=tuple(gate_failures(dev)),
         eval_s=eval_s,
         config_min_score=config_min_score,
+        mode=mode,
     )
