@@ -168,6 +168,11 @@ def test_search_rejects_invalid_k_and_min_score():
         search("问题", min_score=2.0, encoder=FakeEncoder())
 
 
+def test_search_rejects_invalid_corpus():
+    with pytest.raises(ValueError, match="corpus"):
+        search("问题", encoder=FakeEncoder(), corpus="forum")
+
+
 def test_search_rejects_empty_query():
     with pytest.raises(SearchError, match="不能为空"):
         search("   ", encoder=FakeEncoder())
@@ -474,6 +479,20 @@ def test_search_min_score_filters(rag_db_url, clean_chunks, monkeypatch):
     # 默认阈值取 RAG_MIN_SCORE_HELP
     monkeypatch.setenv("RAG_MIN_SCORE_HELP", "1.0")
     assert search(question, k=5, encoder=encoder, db_url=rag_db_url) == []
+
+
+def test_search_corpus_selects_default_threshold(rag_db_url, clean_chunks, monkeypatch):
+    """corpus=help/news 分别取 RAG_MIN_SCORE_HELP / RAG_MIN_SCORE_NEWS 作默认阈值（DeepSeek 审阅）。"""
+    _ingest_help_docs(rag_db_url)
+    encoder = FakeEncoder()
+    question = "怎么充值"
+    # 帮助文档阈值调到 1.0 -> 全部被拒；新闻阈值 -1 -> 不拒答，返回命中
+    monkeypatch.setenv("RAG_MIN_SCORE_HELP", "1.0")
+    monkeypatch.setenv("RAG_MIN_SCORE_NEWS", "-1")
+    assert search(question, k=3, encoder=encoder, db_url=rag_db_url) == []
+    assert search(question, k=3, encoder=encoder, db_url=rag_db_url, corpus="help") == []
+    news_hits = search(question, k=3, encoder=encoder, db_url=rag_db_url, corpus="news")
+    assert len(news_hits) == 3
 
 
 def test_search_empty_table_returns_empty(rag_db_url, clean_chunks):

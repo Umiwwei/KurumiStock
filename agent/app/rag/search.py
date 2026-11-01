@@ -3,8 +3,9 @@
 口径：
 
 - 相似度用 pgvector 余弦距离：``score = 1 - (embedding <=> query_vec)``，按距离升序返回；
-- 默认 k 取 ``RagSettings.rag_top_k``（默认 5），默认阈值取 ``RagSettings.rag_min_score_help``
-  （D4 的「95% 可回答问题 top1 分数」标定值，见 agent/evals/rag/）；显式传参可覆盖；
+- 默认 k 取 ``RagSettings.rag_top_k``（默认 5）；默认阈值按 ``corpus`` 选：``help`` 用
+  ``RagSettings.rag_min_score_help``（D4 的「95% 可回答问题 top1 分数」标定值，见 agent/evals/rag/），
+  ``news`` 用 ``RagSettings.rag_min_score_news``（T7 标定前是占位 0.0）；显式传参可覆盖；
 - 低于 ``min_score`` 的结果全部丢弃，返回空列表：拒答文案由引用/服务层决定，这里不生成（T4 不越界）；
 - 查询向量用与入库同一个编码器（app/rag/encoder.py，显式 float32，ADR 0015），
   pgvector 参数用 ``pgvector.psycopg.register_vector`` 注册（与入库同一套写法）；
@@ -25,6 +26,7 @@ import argparse
 import sys
 import time
 from dataclasses import dataclass
+from typing import Literal
 
 import psycopg
 from pgvector import Vector
@@ -99,8 +101,15 @@ def _resolve_k(k: int | None, settings: RagSettings) -> int:
     return value
 
 
-def _resolve_min_score(min_score: float | None, settings: RagSettings) -> float:
-    value = settings.rag_min_score_help if min_score is None else float(min_score)
+# 语料 → 默认拒答阈值字段（帮助文档 T4 已标定，新闻等 T7 标定；两条语料分开配阈值，D4）
+_CORPUS_MIN_SCORE = {"help": "rag_min_score_help", "news": "rag_min_score_news"}
+
+
+def _resolve_min_score(min_score: float | None, settings: RagSettings, corpus: str) -> float:
+    if corpus not in _CORPUS_MIN_SCORE:
+        raise ValueError(f"corpus 只能是 'help' 或 'news'：{corpus!r}")
+    default = getattr(settings, _CORPUS_MIN_SCORE[corpus])
+    value = default if min_score is None else float(min_score)
     if not -1.0 <= value <= 1.0:
         raise ValueError(f"min_score 必须在 [-1, 1] 之间（余弦相似度的范围）：{value}")
     return value
@@ -129,20 +138,24 @@ def search(
     *,
     encoder: EmbeddingEncoder | None = None,
     db_url: str | None = None,
+    corpus: Literal["help", "news"] = "help",
 ) -> list[SearchHit]:
-    """按余弦相似度检索帮助文档块，返回按分数降序（距离升序）的 ``SearchHit`` 列表。
+    """按余弦相似度检索语料块，返回按分数降序（距离升序）的 ``SearchHit`` 列表。
 
-    ``k`` 默认 ``RagSettings.rag_top_k``，``min_score`` 默认 ``RagSettings.rag_min_score_help``；
-    显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
+    ``k`` 默认 ``RagSettings.rag_top_k``；``min_score`` 默认按 ``corpus`` 取配置：
+    ``help`` → ``RagSettings.rag_min_score_help``（T4 标定值），``news`` → ``RagSettings.rag_min_score_news``
+    （T7 标定前是占位 0.0）。显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
     编码器已保证返回 float32 归一化向量（app/rag/encoder.py），所以这里的余弦直接对应点积，不再做二次转换。
     """
     if not isinstance(query, str) or not query.strip():
         raise SearchError("检索问题不能为空")
     question = query.strip()
+    if corpus not in _CORPUS_MIN_SCORE:
+        raise ValueError(f"corpus 只能是 'help' 或 'news'：{corpus!r}")
 
     settings = _load_settings()
     top_k = _resolve_k(k, settings)
-    threshold = _resolve_min_score(min_score, settings)
+    threshold = _resolve_min_score(min_score, settings, corpus)
     url = _resolve_db_url(settings, db_url)
     active_encoder = encoder if encoder is not None else _build_encoder(settings)
 
@@ -187,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         settings = _load_settings()
         top_k = _resolve_k(args.k, settings)
-        threshold = _resolve_min_score(args.min_score, settings)
+        threshold = _resolve_min_score(args.min_score, settings, "help")
         db_url = _resolve_db_url(settings, None)
     except (SearchError, ValueError) as exc:
         print(f"错误：{exc}", file=sys.stderr)
