@@ -231,6 +231,21 @@ def test_cli_invalid_rag_config_exits_nonzero(monkeypatch, capsys):
     assert "Traceback" not in err
 
 
+def test_cli_model_load_oserror_prints_message(monkeypatch, capsys):
+    """模型目录不存在等 OSError 要给可读错误，而不是 traceback（退出码 1）。"""
+    monkeypatch.setenv("RAG_DB_URL", "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+
+    class BrokenEncoder:
+        def __init__(self, *args, **kwargs):
+            raise OSError("模型目录不存在：/tmp/not-a-model")
+
+    monkeypatch.setattr("app.rag.ingest.SentenceTransformerEncoder", BrokenEncoder)
+    assert main([]) == 1
+    err = capsys.readouterr().err
+    assert "加载向量模型失败" in err and "模型目录不存在" in err
+    assert "Traceback" not in err
+
+
 def test_cli_settings_validation_after_db_url_exits_2(monkeypatch, capsys):
     """default_db_url 通过后构造 RagSettings 仍可能失败：清晰报配置错误、退出 2，不打 traceback。"""
     monkeypatch.setattr(

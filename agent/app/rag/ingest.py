@@ -365,7 +365,8 @@ def main(argv: list[str] | None = None) -> int:
         encoder = SentenceTransformerEncoder(
             model_name, dim=settings.rag_embedding_dim, batch_size=args.batch_size
         )
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
+        # OSError：本地模型目录不存在/读不了；RuntimeError：缺 rag extra、dtype/维度不符
         print(f"错误：加载向量模型失败：{exc}", file=sys.stderr)
         return 1
 
