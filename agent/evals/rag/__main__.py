@@ -101,7 +101,10 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=RANK_DEPTH,
         metavar="N",
-        help=f"排名截断深度，默认 {RANK_DEPTH}（MRR@10 需要 10，R@5 需要至少 5，最大 {MAX_TOP_K}）",
+        help=(
+            f"排名截断深度，默认并至少为 {RANK_DEPTH}（MRR@10 需要前 10 名、R@5 需要前 5 名），"
+            f"最大 {MAX_TOP_K}"
+        ),
     )
     parser.add_argument(
         "--model",
@@ -117,8 +120,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    if args.k < 5 or args.k > MAX_TOP_K:
-        parser.error(f"--k 必须在 5–{MAX_TOP_K} 之间（R@5 指标与检索接口上限）")
+    if args.k < RANK_DEPTH or args.k > MAX_TOP_K:
+        # MRR@10 只保留前 10 名，--k 小于 10 会让 MRR@10 与 ADR 0015 口径不可比
+        parser.error(f"--k 至少 {RANK_DEPTH}（MRR@10 需要前 {RANK_DEPTH} 名）、最大 {MAX_TOP_K}")
 
     try:
         db_url = default_db_url()
@@ -218,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     if report.gate_failures:
         print(f"门禁未通过：{'；'.join(report.gate_failures)}", file=sys.stderr)
         return 1
-    print("门禁通过（D8：开发集 R@5 ≥ 96.0%、MRR ≥ 0.90、拒答拦截 ≥ 80%）", file=sys.stderr)
+    print("门禁通过（D8：开发集 R@5 ≥ 96.0%、MRR@10 ≥ 0.90、拒答拦截 ≥ 80%）", file=sys.stderr)
     return 0
 
 

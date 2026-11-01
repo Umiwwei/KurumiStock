@@ -223,6 +223,15 @@ def test_cli_invalid_k_exits_before_loading_model(monkeypatch, capsys):
     assert "加载向量模型" not in err
 
 
+def test_eval_cli_requires_mrr_depth():
+    """MRR@10 只保留前 10 名：--k < RANK_DEPTH 直接 parser.error（DeepSeek 审阅）。"""
+    from evals.rag.__main__ import main as eval_main
+
+    with pytest.raises(SystemExit) as excinfo:
+        eval_main(["--db", "--k", str(RANK_DEPTH - 1)])
+    assert excinfo.value.code == 2
+
+
 # ---- 评测指标：构造小数据集（不需要数据库） ----
 
 
