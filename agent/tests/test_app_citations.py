@@ -260,11 +260,14 @@ def test_build_retriever_does_not_load_the_model_until_the_first_retrieval(monke
     assert FakeEncoder.instances == []
     assert retriever("怎么下市价单") == HITS
     assert len(FakeEncoder.instances) == 1
-    # 检索走只读接口：显式传 encoder / db_url，语料固定 help，k 与阈值用 RagSettings 默认
-    text, kw = calls[0]
-    assert text == "怎么下市价单"
-    assert kw == {"encoder": FakeEncoder.instances[0],
-                  "db_url": "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi", "corpus": "help"}
+    # 检索走只读接口：显式传 encoder / db_url / k，帮助文档与新闻各检索一路；
+    # min_score 不传，走 search() 按 corpus 选的默认阈值（help → RAG_MIN_SCORE_HELP，news → RAG_MIN_SCORE_NEWS）
+    assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
+    for text, kw in calls:
+        assert text == "怎么下市价单"
+        assert kw == {"encoder": FakeEncoder.instances[0], "k": 5,
+                      "db_url": "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi",
+                      "corpus": kw["corpus"]}
 
 
 def test_build_retriever_loads_the_model_once_even_with_concurrent_first_calls(monkeypatch):

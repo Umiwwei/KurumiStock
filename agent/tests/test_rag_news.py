@@ -45,6 +45,8 @@ from app.rag.news_ingest import (
 from app.rag.news_ingest import (
     main as news_ingest_main,
 )
+from app.rag.search import SearchHit
+from app.rag_retrieval import build_retriever
 from evals.rag import (
     BASELINE_NEWS_CHUNKS,
     GATE_RECALL_AT_5,
@@ -62,6 +64,7 @@ from evals.rag.news import (
     load_corpus,
     load_queries,
 )
+from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
 
@@ -763,3 +766,109 @@ def test_news_threshold_is_calibrated_in_config():
     assert settings.rag_min_score_news == pytest.approx(0.5842)
     assert 0.0 < settings.rag_min_score_news < 1.0
     assert settings.rag_min_score_news != 0.0
+
+
+# ---- 服务检索装配（app/rag_retrieval.py）：帮助文档 + 新闻两路合并（T7 收尾） ----
+
+
+def _hit(chunk_id: str, score: float) -> SearchHit:
+    return SearchHit(id=chunk_id, title=f"标题 {chunk_id}", body="正文", score=score)
+
+
+def _retriever_settings(**overrides):
+    from app.config import Settings
+
+    values = dict(
+        AGENT_SERVICE_TOKEN=TEST_SERVICE_TOKEN,
+        JWT_SECRET=TEST_JWT_SECRET,
+        RAG_ENABLED="true",
+        RAG_DB_URL="postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi",
+        RAG_EMBEDDING_MODEL="fake-embedding",
+        **overrides,
+    )
+    return Settings(**values)
+
+
+def _retriever_with_fake_search(
+    monkeypatch, by_corpus: dict[str, list[SearchHit]], *, top_k: int = 5, calls=None, error=None
+):
+    """构造 build_retriever，把模型与 search() 换成 fake，记录每路调用参数。"""
+    import app.rag_retrieval as rag_retrieval
+
+    class FakeST:
+        def __init__(self, *args, **kwargs):
+            pass
+
+    def fake_search(text, **kw):
+        if calls is not None:
+            calls.append((text, kw))
+        if error is not None and kw["corpus"] == error[0]:
+            raise error[1]
+        return list(by_corpus.get(kw["corpus"], []))
+
+    monkeypatch.setattr(rag_retrieval, "SentenceTransformerEncoder", FakeST)
+    monkeypatch.setattr(rag_retrieval, "search", fake_search)
+    return build_retriever(_retriever_settings(RAG_TOP_K=str(top_k)))
+
+
+def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
+    calls: list[tuple[str, dict]] = []
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {
+            "help": [_hit("trading#limit-order", 0.6)],
+            "news": [_hit("news:1", 0.9), _hit("news:2", 0.7)],
+        },
+        calls=calls,
+    )
+    hits = retriever("最近白酒板块有什么消息")
+    # 两路结果按余弦分数降序合并：新闻命中排在帮助文档命中前面
+    assert [hit.id for hit in hits] == ["news:1", "news:2", "trading#limit-order"]
+    # 帮助文档与新闻各检索一路，按顺序调用；k 显式传服务配置，min_score 不传（走按语料标定的默认阈值）
+    assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
+    for _, kw in calls:
+        assert kw["k"] == 5
+        assert "min_score" not in kw
+        assert kw["db_url"] == "postgresql://kurumi:kurumi@127.0.0.1:5433/kurumi"
+
+
+def test_build_retriever_dedupes_by_id_and_truncates_to_rag_top_k(monkeypatch):
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {
+            # 同一个 id 在两路里出现（正常语料不会重名，这里验证按 id 去重取高分那条）
+            "help": [_hit("news:1", 0.8), _hit("account#login", 0.7)],
+            "news": [_hit("news:1", 0.9), _hit("news:2", 0.6)],
+        },
+        top_k=2,
+    )
+    hits = retriever("问题")
+    # 去重后 news:1 只保留一次（0.9），再截断到 rag_top_k=2
+    assert [hit.id for hit in hits] == ["news:1", "account#login"]
+    assert hits[0].score == pytest.approx(0.9)
+
+
+def test_build_retriever_returns_help_only_when_news_corpus_is_empty(monkeypatch):
+    help_hits = [_hit("account#login", 0.8), _hit("trading#limit-order", 0.7)]
+    retriever = _retriever_with_fake_search(monkeypatch, {"help": help_hits, "news": []})
+    assert retriever("怎么登录") == help_hits
+
+
+def test_build_retriever_propagates_search_errors(monkeypatch):
+    """新闻一路检索失败不能被吞掉：由 runner 统一降级为本轮没有资料（rag_retrieval 只负责向上抛）。"""
+    from app.rag.search import SearchError
+
+    retriever = _retriever_with_fake_search(
+        monkeypatch,
+        {"help": [_hit("account#login", 0.8)]},
+        error=("news", SearchError("检索失败：模拟")),
+    )
+    with pytest.raises(SearchError, match="模拟"):
+        retriever("问题")
+
+
+def test_merge_hits_rejects_non_positive_limit():
+    from app.rag_retrieval import merge_hits
+
+    with pytest.raises(ValueError, match="limit"):
+        merge_hits([], limit=0)
