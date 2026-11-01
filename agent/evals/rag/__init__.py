@@ -88,6 +88,7 @@ class Report:
     direction_notes: tuple[str, ...]
     gate_failures: tuple[str, ...]
     eval_s: float
+    config_min_score: float | None = None  # 当前 RAG_MIN_SCORE_HELP 生效值，用于报告里对照标定值
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -294,6 +295,19 @@ def gate_table(report: Report) -> str:
     return "\n".join([head, *rows, "", verdict])
 
 
+def _threshold_recommendation(report: Report) -> str:
+    """报告里打印建议回填的 RAG_MIN_SCORE_HELP，并对照当前配置默认值。"""
+    threshold = report.dev.threshold
+    line = f"- 建议回填 `RAG_MIN_SCORE_HELP={threshold:.4f}`"
+    default = report.config_min_score
+    if default is None:
+        return line + "；当前配置默认值未知"
+    delta = threshold - default
+    if abs(delta) < 1e-9:
+        return line + f"；当前配置默认值 {default:.4f}，与本次标定一致"
+    return line + f"；当前配置默认值 {default:.4f}，与本次标定相差 {delta:+.4f}"
+
+
 def _help_chunks_line(report: Report) -> str:
     """帮助文档块数行：库内只数 docs/help 行，块数偏离基线时提示需要重新标定阈值。"""
     baseline = "" if report.chunks == BASELINE_HELP_CHUNKS else (
@@ -323,6 +337,7 @@ def render_markdown(report: Report) -> str:
         f"- 拒答阈值 `rag_min_score_help` = **{threshold:.4f}**"
         f"（开发集可回答问题 top1 分数的 {1 - KEEP_ANSWERABLE:.0%} 分位，"
         f"即 {KEEP_ANSWERABLE:.0%} 的可回答问题不被误拒，D4）",
+        _threshold_recommendation(report),
         f"- 评测耗时：{report.eval_s:.1f} s（逐条查询）",
         "- 延迟口径：每条查询 = 问题编码 + 新建数据库连接（connect_timeout=5 s）+ pgvector 检索；"
         "p50/p95 是逐条墙钟，包含建连开销",
@@ -357,6 +372,7 @@ def report_to_json(report: Report) -> dict[str, Any]:
         "chunks": report.chunks,
         "chunks_in_db": report.chunks_in_db,
         "baseline_help_chunks": BASELINE_HELP_CHUNKS,
+        "config_min_score": report.config_min_score,
         "model": report.model,
         "dim": report.dim,
         "model_load_s": report.model_load_s,
@@ -409,6 +425,7 @@ def build_report(
     dev_scored: list[ScoredQuery],
     holdout_scored: list[ScoredQuery],
     eval_s: float,
+    config_min_score: float | None = None,
 ) -> Report:
     """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。"""
     dev = evaluate_split("开发集", dev_scored)
@@ -426,4 +443,5 @@ def build_report(
         direction_notes=notes,
         gate_failures=tuple(gate_failures(dev)),
         eval_s=eval_s,
+        config_min_score=config_min_score,
     )

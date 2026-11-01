@@ -229,6 +229,7 @@ def main(argv: list[str] | None = None) -> int:
         dev_scored=dev_scored,
         holdout_scored=holdout_scored,
         eval_s=eval_s,
+        config_min_score=settings.rag_min_score_help,
     )
     text = render_markdown(report)
     print(text)

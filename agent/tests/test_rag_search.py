@@ -498,6 +498,7 @@ def test_build_report_and_render():
         dev_scored=dev_scored,
         holdout_scored=holdout_scored,
         eval_s=1.5,
+        config_min_score=0.5,
     )
     assert report.holdout.threshold == report.dev.threshold  # 留出集用开发集阈值（样本外）
     assert report.gate_failures == ()
@@ -505,6 +506,8 @@ def test_build_report_and_render():
     assert "# RAG 检索评测" in text
     assert "门禁：通过" in text
     assert "拒答阈值" in text and f"{report.dev.threshold:.4f}" in text
+    assert "建议回填 `RAG_MIN_SCORE_HELP=" in text
+    assert "与本次标定一致" in text  # config_min_score=0.5 等于标定阈值
     data = report_to_json(report)
     assert data["dev"]["recall"]["@5"] == pytest.approx(1.0)
     assert data["gate"]["passed"] is True
@@ -626,6 +629,7 @@ def test_collect_and_report_on_real_index(rag_db_url, clean_chunks):
         dev_scored=dev_scored,
         holdout_scored=holdout_scored,
         eval_s=0.1,
+        config_min_score=0.535,
     )
     assert isinstance(report.dev, SplitMetrics)
     assert report.holdout.threshold == report.dev.threshold
