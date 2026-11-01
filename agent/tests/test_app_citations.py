@@ -65,6 +65,14 @@ def test_format_context_without_hits_is_empty():
     assert format_context([]) == ""
 
 
+def test_citation_hit_protocol_declares_the_fields_the_functions_read():
+    # format_context 读 title/body，parse_citations 读 id/title/score：四个字段都要在协议里，
+    # 否则只按协议实现的假对象会在 format_context 抛 AttributeError（整轮失败，不在检索降级保护里）
+    from app.citations import CitationHit
+
+    assert {"id", "title", "body", "score"} <= set(CitationHit.__annotations__)
+
+
 # ---- 引用解析 ----
 
 

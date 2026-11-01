@@ -38,13 +38,17 @@ CONTEXT_INSTRUCTIONS = """\
 
 
 class CitationHit(Protocol):
-    """一条检索命中需要的最小字段（app.rag.search.SearchHit 结构上满足它，这里不 import 检索模块）。
+    """一条检索命中的最小字段（app.rag.search.SearchHit 结构上满足它，这里不 import 检索模块）。
 
-    依赖的是结构化字段而不是具体类型：单测可以直接用假对象，服务层也不需要依赖 psycopg。
+    ``format_context`` 注入上下文时读 ``title`` + ``body``，``parse_citations`` 生成 citations 时读
+    ``id`` / ``title`` / ``score``，所以四个字段都属于「检索命中需要的最小字段」——少声明 ``body``
+    会让只按协议实现的假对象在 format_context 抛 AttributeError（那行不在检索降级保护里，会整轮失败）。
+    依赖结构化字段而不是具体类型：单测可以直接用假对象，服务层也不依赖 psycopg。
     """
 
     id: str
     title: str
+    body: str
     score: float
 
 
