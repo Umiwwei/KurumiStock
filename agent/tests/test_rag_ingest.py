@@ -83,6 +83,14 @@ class FakeEncoder:
         return [value / norm for value in values]
 
 
+def _expected_batch_sizes(total: int, batch_size: int) -> list[int]:
+    """按 batch_size 分批编码时应有的每批条数（末批可能不足）。"""
+    sizes = [batch_size] * (total // batch_size)
+    if total % batch_size:
+        sizes.append(total % batch_size)
+    return sizes
+
+
 def _embedding_texts(url: str, ids: Sequence[str]) -> dict[str, str]:
     """embedding::text 直接比较写入前后的向量文本（不需要 register_vector）。"""
     with psycopg.connect(url) as conn:
@@ -355,19 +363,22 @@ def test_ingest_uses_preloaded_chunks_without_rereading_docs(rag_db_url, clean_c
 
 def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
     chunks = load_chunks()
-    assert len(chunks) == 75
+    total = len(chunks)
     encoder = FakeEncoder()
     stats = ingest(rag_db_url, encoder=encoder, batch_size=16)
-    assert stats.total_chunks == 75 and stats.source_chunks == 75
-    assert stats.encoded == 75 and stats.dim == 1024 and stats.model_name == "fake-encoder"
-    assert (stats.inserted, stats.updated, stats.cleared) == (75, 0, False)
-    # 按 --batch-size 分批编码：16×4 + 11
-    assert [len(batch) for batch in encoder.calls] == [16, 16, 16, 16, 11]
+    assert stats.total_chunks == total and stats.source_chunks == total
+    assert stats.encoded == total and stats.dim == 1024 and stats.model_name == "fake-encoder"
+    assert (stats.inserted, stats.updated, stats.cleared) == (total, 0, False)
+    # 按 --batch-size 分批编码，末批可以不足
+    assert [len(batch) for batch in encoder.calls] == _expected_batch_sizes(total, 16)
     with psycopg.connect(rag_db_url) as conn:
         rows = conn.execute(
             "select id, source, title, body, vector_dims(embedding) from rag.chunk order by id"
         ).fetchall()
-    assert len(rows) == 75
+        min_norm, max_norm = conn.execute(
+            "select min(vector_norm(embedding)), max(vector_norm(embedding)) from rag.chunk"
+        ).fetchone()
+    assert len(rows) == total
     by_id = {row[0]: row for row in rows}
     for chunk_id, chunk in chunks.items():
         _, source, title, body, dims = by_id[chunk_id]
@@ -375,19 +386,24 @@ def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
         assert title == chunk_title(chunk) == f"{chunk.doc_title} > {chunk.title}"
         assert body == chunk.context
         assert dims == 1024  # ADR 0015：Qwen3-Embedding-0.6B，1024 维
+    # FakeEncoder 输出单位向量；真实模型 encode 也设了 normalize_embeddings=True，入库后 L2 范数应≈1
+    assert abs(min_norm - 1.0) < 1e-3 and abs(max_norm - 1.0) < 1e-3
 
 
 def test_ingest_rerun_is_idempotent(rag_db_url, clean_chunks):
+    chunks = load_chunks()
+    total = len(chunks)
     encoder = FakeEncoder()
     first = ingest(rag_db_url, encoder=encoder, batch_size=16)
     second = ingest(rag_db_url, encoder=encoder, batch_size=16)
-    assert (first.inserted, first.updated) == (75, 0)
-    assert (second.inserted, second.updated) == (0, 75)
+    assert (first.inserted, first.updated) == (total, 0)
+    assert (second.inserted, second.updated) == (0, total)
     with psycopg.connect(rag_db_url) as conn:
-        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 75
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == total
 
 
 def test_ingest_rebuild_clears_and_rewrites(rag_db_url, clean_chunks):
+    total = len(load_chunks())
     ingest(rag_db_url, encoder=FakeEncoder(), batch_size=16)
     with psycopg.connect(rag_db_url) as conn:
         conn.execute(
@@ -396,10 +412,10 @@ def test_ingest_rebuild_clears_and_rewrites(rag_db_url, clean_chunks):
         )
     stats = ingest(rag_db_url, encoder=FakeEncoder(), rebuild=True, batch_size=16)
     assert stats.cleared is True
-    assert (stats.inserted, stats.updated) == (75, 0)
+    assert (stats.inserted, stats.updated) == (total, 0)
     with psycopg.connect(rag_db_url) as conn:
         ids = {row[0] for row in conn.execute("select id from rag.chunk").fetchall()}
-    assert len(ids) == 75 and "probe#sentinel" not in ids
+    assert len(ids) == total and "probe#sentinel" not in ids
 
 
 def test_ingest_source_filter_only_touches_that_file(rag_db_url, clean_chunks):
