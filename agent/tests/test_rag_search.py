@@ -527,3 +527,28 @@ def test_collect_and_report_on_real_index(rag_db_url, clean_chunks):
     assert isinstance(report.dev, SplitMetrics)
     assert report.holdout.threshold == report.dev.threshold
     json.dumps(report_to_json(report), ensure_ascii=False)
+
+
+def test_chunk_count_only_counts_help_rows(rag_db_url, clean_chunks):
+    """库内行数对照只统计 docs/help：新闻等其他语料行不算帮助文档覆盖度（DeepSeek 审阅）。"""
+    from evals.rag.__main__ import chunk_count
+
+    chunks = _ingest_help_docs(rag_db_url)
+    zero_vector = "[" + ",".join(["0"] * 1024) + "]"
+    with psycopg.connect(rag_db_url) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values "
+            "(%s, %s, %s, %s, %s::vector)",
+            ("news:probe", "news:probe", "新闻 > 探针", "新闻正文", zero_vector),
+        )
+    assert chunk_count(rag_db_url) == len(chunks)
+
+
+def test_eval_cli_fails_when_db_row_count_mismatches(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """库内 docs/help 行数 != 帮助文档块数：评测直接门禁失败（exit 1），不再只警告后继续跑。"""
+    from evals.rag.__main__ import main as eval_main
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    assert eval_main(["--db"]) == 1
+    err = capsys.readouterr().err
+    assert "不一致" in err and "python -m app.rag.ingest" in err

@@ -34,6 +34,7 @@ from app.rag.search import MAX_TOP_K, SearchError, search
 from evals.retrieval import RetrievalQuery, load_chunks, load_queries
 
 from . import (
+    BASELINE_HELP_CHUNKS,
     DISABLE_MIN_SCORE,
     RANK_DEPTH,
     Report,
@@ -45,11 +46,16 @@ from . import (
 
 
 def chunk_count(db_url: str) -> int:
-    """库内向量行数：用来确认入库是否完成、报告里与帮助文档块数对照。"""
+    """库内帮助文档向量行数（source like 'docs/help/%'）：与帮助文档块数对照，确认入库完整。
+
+    只数 help 行：新闻（source = news:<id>，T7）或其他语料行不能算进帮助文档的覆盖度。
+    """
     with psycopg.connect(db_url) as conn:
         if conn.execute("select to_regclass('rag.chunk')").fetchone()[0] is None:
             raise SearchError("向量表 rag.chunk 不存在：先运行 python -m app.rag.migrate 建表")
-        return conn.execute("select count(*) from rag.chunk").fetchone()[0]
+        return conn.execute(
+            "select count(*) from rag.chunk where source like 'docs/help/%'"
+        ).fetchone()[0]
 
 
 def collect(queries: list[RetrievalQuery], *, db_url: str, encoder, rank_depth: int) -> list[ScoredQuery]:
@@ -142,8 +148,12 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"错误：读取帮助文档或标注集失败：{exc}", file=sys.stderr)
         return 1
-    if len(chunks) != 75:
-        print(f"提示：帮助文档切出 {len(chunks)} 块（基线 75 块），指标口径没变，仅供对照。", file=sys.stderr)
+    if len(chunks) != BASELINE_HELP_CHUNKS:
+        print(
+            f"提醒：帮助文档切出 {len(chunks)} 块（基线 {BASELINE_HELP_CHUNKS} 块）："
+            "块数变了，拒答阈值需要重新标定。",
+            file=sys.stderr,
+        )
 
     try:
         chunks_in_db = chunk_count(db_url)
@@ -153,17 +163,15 @@ def main(argv: list[str] | None = None) -> int:
     except (psycopg.Error, OSError) as exc:
         print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
-    if chunks_in_db == 0:
+    if chunks_in_db != len(chunks):
+        # 库内帮助文档行数和标注集的块数必须一一对应，否则召回指标评的不是全量语料：
+        # 直接按门禁失败处理（退出码 1），不再只打 warning 继续跑。
         print(
-            "错误：向量表 rag.chunk 是空的。先运行 python -m app.rag.migrate 与 python -m app.rag.ingest 入库。",
+            f"错误：库内 docs/help 行 {chunks_in_db} 与帮助文档 {len(chunks)} 块不一致："
+            "先运行 python -m app.rag.migrate 建表、python -m app.rag.ingest 补齐入库（门禁不通过）。",
             file=sys.stderr,
         )
         return 1
-    if chunks_in_db != len(chunks):
-        print(
-            f"提示：库内 {chunks_in_db} 行，帮助文档 {len(chunks)} 块，数量不一致（入库可能未完成）。",
-            file=sys.stderr,
-        )
 
     settings = RagSettings()
     model_name = args.model or settings.rag_embedding_model

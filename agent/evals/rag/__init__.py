@@ -27,6 +27,9 @@ from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
 KS = (1, 3, 5)
 RANK_DEPTH = 10
+# 帮助文档基线块数（docs/help 当前 75 块，ADR 0015 的标定与门禁都基于它）。块数变化时拒答阈值
+# 需要重新标定：报告、评测 CLI 与测试都用这个常量对照（不再散落硬编码 75）。
+BASELINE_HELP_CHUNKS = 75
 # 拒答阈值保留 95% 的可回答问题 → 取 top1 分数的 5% 分位（D4 / ADR 0015）
 KEEP_ANSWERABLE = 0.95
 # 评测要原始排名：显式关掉阈值过滤（余弦相似度下限就是 -1）
@@ -291,6 +294,17 @@ def gate_table(report: Report) -> str:
     return "\n".join([head, *rows, "", verdict])
 
 
+def _help_chunks_line(report: Report) -> str:
+    """帮助文档块数行：库内只数 docs/help 行，块数偏离基线时提示需要重新标定阈值。"""
+    baseline = "" if report.chunks == BASELINE_HELP_CHUNKS else (
+        f"（偏离基线 {BASELINE_HELP_CHUNKS} 块：拒答阈值需要重新标定）"
+    )
+    return (
+        f"- 帮助文档：{report.chunks} 块{baseline}；"
+        f"库内 `rag.chunk`（source like 'docs/help/%'）{report.chunks_in_db} 行"
+    )
+
+
 def render_markdown(report: Report) -> str:
     """整份评测报告（直接写到 --out 的 .md / 打印到 stdout）。"""
     threshold = report.dev.threshold
@@ -299,7 +313,7 @@ def render_markdown(report: Report) -> str:
         "",
         f"- 模型：`{report.model}`（{report.dim} 维，float32，CPU）；加载 "
         f"{'—' if report.model_load_s is None else f'{report.model_load_s:.1f} s'}",
-        f"- 帮助文档：{report.chunks} 块；库内 `rag.chunk` {report.chunks_in_db} 行",
+        _help_chunks_line(report),
         "- 查询编码：Qwen3-Embedding 官方检索指令前缀（与 ADR 0015 的 `evals/retrieval/compare.py` 的 "
         "`query_prompt` 同一句，sentence-transformers 按 `prompt + text` 拼接）；文档编码不带指令",
         f"- 标注集：开发集 {report.dev.queries} 条（可回答 {report.dev.answerable}、"
@@ -340,6 +354,7 @@ def report_to_json(report: Report) -> dict[str, Any]:
     return {
         "chunks": report.chunks,
         "chunks_in_db": report.chunks_in_db,
+        "baseline_help_chunks": BASELINE_HELP_CHUNKS,
         "model": report.model,
         "dim": report.dim,
         "model_load_s": report.model_load_s,
