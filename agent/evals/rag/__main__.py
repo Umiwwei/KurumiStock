@@ -26,10 +26,11 @@ import time
 from pathlib import Path
 
 import psycopg
+from pydantic import ValidationError
 
 from app.config import RagSettings
 from app.rag.encoder import SentenceTransformerEncoder
-from app.rag.migrate import ConfigError, _redact, default_db_url
+from app.rag.migrate import ConfigError, _invalid_fields, _redact, default_db_url
 from app.rag.search import MAX_TOP_K, SearchError, search
 from evals.retrieval import RetrievalQuery, load_chunks, load_queries
 
@@ -84,6 +85,16 @@ def collect(queries: list[RetrievalQuery], *, db_url: str, encoder, rank_depth: 
             )
         )
     return results
+
+
+def write_report(path: Path, report: Report) -> None:
+    """写报告：.json 后缀写 JSON，其他后缀写 markdown；IO 失败向上抛 OSError 由 CLI 转退出码 1。"""
+    if path.suffix == ".json":
+        path.write_text(
+            json.dumps(report_to_json(report), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+    else:
+        path.write_text(render_markdown(report), encoding="utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -141,6 +152,12 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    try:
+        settings = RagSettings()
+    except ValidationError as exc:
+        # 配置校验错误（例如 RAG_TOP_K=0）：可读错误 + 退出码 2，不打印 traceback
+        print(f"错误：RAG 配置无效：{_invalid_fields(exc)}", file=sys.stderr)
+        return 2
 
     try:
         chunks = load_chunks()
@@ -173,14 +190,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    settings = RagSettings()
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
     try:
         encoder = SentenceTransformerEncoder(
             model_name, dim=settings.rag_embedding_dim
         )
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
         print(f"错误：加载向量模型失败：{exc}", file=sys.stderr)
         return 1
     model_load_s = getattr(encoder, "load_s", None)
@@ -218,13 +234,11 @@ def main(argv: list[str] | None = None) -> int:
     print(text)
 
     if args.out:
-        if args.out.suffix == ".json":
-            args.out.write_text(
-                json.dumps(report_to_json(report), ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
-        else:
-            args.out.write_text(text, encoding="utf-8")
+        try:
+            write_report(args.out, report)
+        except OSError as exc:
+            print(f"错误：报告写入 {args.out} 失败：{exc}", file=sys.stderr)
+            return 1
         print(f"报告已写入 {args.out}", file=sys.stderr)
 
     if report.gate_failures:

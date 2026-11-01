@@ -212,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"加载向量模型 {settings.rag_embedding_model}（CPU，float32）…", file=sys.stderr, flush=True)
     try:
         encoder = _build_encoder(settings)
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
         print(f"错误：加载向量模型失败：{exc}", file=sys.stderr)
         return 1
 

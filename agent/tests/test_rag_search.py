@@ -24,6 +24,7 @@ from app.rag.ingest import ingest
 from app.rag.migrate import migrate
 from app.rag.search import MAX_TOP_K, SearchError, SearchHit, main, query_text, search
 from evals.rag import (
+    BASELINE_HELP_CHUNKS,
     DISABLE_MIN_SCORE,
     RANK_DEPTH,
     ScoredQuery,
@@ -260,6 +261,32 @@ def test_cli_invalid_k_exits_before_loading_model(monkeypatch, capsys):
     assert "加载向量模型" not in err
 
 
+def test_cli_encoder_oserror_exits_nonzero(monkeypatch, capsys):
+    """模型目录不可读等 OSError：可读错误 + 退出码 1，不打印 traceback（DeepSeek 审阅）。"""
+    import app.rag.search as search_module
+
+    def broken_encoder(*args, **kwargs):
+        raise OSError("模型目录不可读")
+
+    monkeypatch.setenv("RAG_DB_URL", "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+    monkeypatch.setattr(search_module, "SentenceTransformerEncoder", broken_encoder)
+    assert search_module.main(["问题"]) == 1
+    err = capsys.readouterr().err
+    assert "加载向量模型失败" in err and "Traceback" not in err
+
+
+def test_eval_cli_invalid_rag_config_exits_2(monkeypatch, capsys):
+    """RagSettings 校验失败（ValidationError）：可读错误 + 退出码 2，不加载模型（DeepSeek 审阅）。"""
+    import evals.rag.__main__ as eval_module
+
+    monkeypatch.setenv("RAG_TOP_K", "0")
+    monkeypatch.setattr(eval_module, "default_db_url", lambda: "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+    assert eval_module.main(["--db"]) == 2
+    err = capsys.readouterr().err
+    assert "RAG 配置无效" in err and "RAG_TOP_K" in err
+    assert "Traceback" not in err
+
+
 def test_eval_cli_requires_mrr_depth():
     """MRR@10 只保留前 10 名：--k < RANK_DEPTH 直接 parser.error（DeepSeek 审阅）。"""
     from evals.rag.__main__ import main as eval_main
@@ -275,6 +302,30 @@ def test_query_instruction_matches_compare_prompt():
     from evals.retrieval.compare import MODELS
 
     assert search_module.QUERY_INSTRUCTION == MODELS["qwen3-0.6b"].query_prompt
+
+
+def test_write_report_raises_oserror(tmp_path):
+    """--out 写盘失败抛 OSError，由 CLI 转退出码 1（DeepSeek 审阅）。"""
+    from evals.rag.__main__ import write_report
+
+    dev_scored = [
+        _scored(_query("rq-001", "问题一", ["a#one"]), ["a#one"], 0.9),
+    ]
+    holdout_scored = [
+        _scored(_query("rq-101", "留出一", ["a#one"], split="holdout"), ["a#one"], 0.8),
+    ]
+    report = build_report(
+        chunks=BASELINE_HELP_CHUNKS,
+        chunks_in_db=BASELINE_HELP_CHUNKS,
+        model="fake-encoder",
+        dim=1024,
+        model_load_s=None,
+        dev_scored=dev_scored,
+        holdout_scored=holdout_scored,
+        eval_s=0.1,
+    )
+    with pytest.raises(OSError):
+        write_report(tmp_path / "不存在目录" / "report.md", report)
 
 
 # ---- 评测指标：构造小数据集（不需要数据库） ----
