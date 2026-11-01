@@ -460,23 +460,31 @@ def _delta(value: float, is_percent: bool) -> str:
 
 
 def comparison_table(vector: Report, hybrid: Report, comparison: ModeComparison) -> str:
-    """T5 对比表：两种模式的开发集/留出集指标、差值与门禁结果。"""
-    direction_ok = comparison.vector_direction_consistent and comparison.hybrid_direction_consistent
+    """T5 对比表：两种模式的开发集/留出集指标、差值与门禁结果。
 
-    def verdict(delta: float, tolerance: float) -> str:
-        return "✓ 不低 1pp" if delta >= -tolerance else "✗ 低超过 1pp"
+    表里的 ``@{KS[-1]}`` 与容差文案都从 ``KS`` / ``HYBRID_MAX_REGRESSION`` 生成，和 ``compare_modes``
+    的门禁逻辑保持同一来源（改 KS 或容差时展示不会与门禁脱节）。
+    """
+    direction_ok = comparison.vector_direction_consistent and comparison.hybrid_direction_consistent
+    recall_label = f"R@{KS[-1]}"
+    tolerance = f"{HYBRID_MAX_REGRESSION:.0%}"
+
+    def verdict(delta: float) -> str:
+        return f"✓ 不低 {tolerance}" if delta >= -HYBRID_MAX_REGRESSION else f"✗ 低超过 {tolerance}"
 
     rows = [
-        f"| 开发集 R@5 | {_pct(vector.dev.recall['@5'])} | {_pct(hybrid.dev.recall['@5'])} "
+        f"| 开发集 {recall_label} | {_pct(vector.dev.recall[f'@{KS[-1]}'])} "
+        f"| {_pct(hybrid.dev.recall[f'@{KS[-1]}'])} "
         f"| {_delta(comparison.dev_recall_at_5_delta, True)} "
-        f"| {verdict(comparison.dev_recall_at_5_delta, HYBRID_MAX_REGRESSION)} |",
+        f"| {verdict(comparison.dev_recall_at_5_delta)} |",
         f"| 开发集 MRR@10 | {vector.dev.mrr_at_10:.3f} | {hybrid.dev.mrr_at_10:.3f} "
         f"| {_delta(comparison.dev_mrr_at_10_delta, False)} "
-        f"| {verdict(comparison.dev_mrr_at_10_delta, HYBRID_MAX_REGRESSION)} |",
+        f"| {verdict(comparison.dev_mrr_at_10_delta)} |",
         f"| 开发集拒答拦截 | {_pct(vector.dev.rejection_rate)} | {_pct(hybrid.dev.rejection_rate)} "
         "| — | 参考（D8 由纯向量卡） |",
-        f"| 留出集 R@5 | {_pct(vector.holdout.recall['@5'])} | {_pct(hybrid.holdout.recall['@5'])} "
-        f"| {_delta(hybrid.holdout.recall['@5'] - vector.holdout.recall['@5'], True)} "
+        f"| 留出集 {recall_label} | {_pct(vector.holdout.recall[f'@{KS[-1]}'])} "
+        f"| {_pct(hybrid.holdout.recall[f'@{KS[-1]}'])} "
+        f"| {_delta(hybrid.holdout.recall[f'@{KS[-1]}'] - vector.holdout.recall[f'@{KS[-1]}'], True)} "
         f"| {'✓ 两模式方向一致' if direction_ok else '✗ 方向不一致'} |",
         f"| 留出集 MRR@10 | {vector.holdout.mrr_at_10:.3f} | {hybrid.holdout.mrr_at_10:.3f} "
         f"| {_delta(hybrid.holdout.mrr_at_10 - vector.holdout.mrr_at_10, False)} "
@@ -526,16 +534,16 @@ def render_comparison(vector: Report, hybrid: Report, comparison: ModeComparison
         "",
         "## 两种模式对比（T5 门禁）",
         "",
-        f"- 对比门禁：开发集 R@5、MRR@10 相对纯向量下降不超过 {HYBRID_MAX_REGRESSION:.0%}（1 个百分点），"
-        "且两模式留出集方向一致（留出集比开发集掉不超过 "
+        f"- 对比门禁：开发集 R@{KS[-1]}、MRR@10 相对纯向量下降不超过 "
+        f"{HYBRID_MAX_REGRESSION:.0%}（1 个百分点），且两模式留出集方向一致（留出集比开发集掉不超过 "
         f"{DIRECTION_TOLERANCE:.0%}）。",
         "",
         comparison_table(vector, hybrid, comparison),
         "",
         "## 结论",
         "",
-        f"- 开发集 R@5：纯向量 {_pct(vector.dev.recall['@5'])} → 混合 "
-        f"{_pct(hybrid.dev.recall['@5'])}（{_delta(comparison.dev_recall_at_5_delta, True)}）",
+        f"- 开发集 R@{KS[-1]}：纯向量 {_pct(vector.dev.recall[f'@{KS[-1]}'])} → 混合 "
+        f"{_pct(hybrid.dev.recall[f'@{KS[-1]}'])}（{_delta(comparison.dev_recall_at_5_delta, True)}）",
         f"- 开发集 MRR@10：纯向量 {vector.dev.mrr_at_10:.3f} → 混合 "
         f"{hybrid.dev.mrr_at_10:.3f}（{_delta(comparison.dev_mrr_at_10_delta, False)}）",
         f"- 留出集方向：纯向量 **{'一致' if comparison.vector_direction_consistent else '不一致'}**、"
