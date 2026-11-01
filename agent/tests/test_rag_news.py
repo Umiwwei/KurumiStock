@@ -700,18 +700,23 @@ def test_news_report_gate_fails_when_recall_below_d8():
     assert "门禁：未通过" in render_markdown(report)
 
 
-def test_collect_news_keeps_only_news_hits_in_rank_order(monkeypatch):
-    """news 评测按 news: 前缀过滤、保留检索顺序，top1 取新闻里最高余弦（帮助文档块不能占位）。"""
+def test_collect_news_passes_sql_source_prefix_and_truncates(monkeypatch):
+    """news 评测把 source_prefix 透传给 search（SQL 侧隔离语料），排名按检索顺序截断、top1 取最高余弦。"""
     import evals.rag.__main__ as eval_module
     from app.rag.search import SearchHit
 
     hits = [
         SearchHit(id="news:2", title="新闻二", body="正文", score=0.8),
-        SearchHit(id="account#login", title="帮助", body="正文", score=0.95),
         SearchHit(id="news:1", title="新闻一", body="正文", score=0.9),
         SearchHit(id="news:3", title="新闻三", body="正文", score=0.7),
     ]
-    monkeypatch.setattr(eval_module, "search", lambda *args, **kwargs: list(hits))
+    calls: list[dict] = []
+
+    def fake_search(text, **kwargs):
+        calls.append(kwargs)
+        return list(hits)
+
+    monkeypatch.setattr(eval_module, "search", fake_search)
     queries = [_nq("nq-001", "茅台新闻", ["news:1"])]
     scored = collect(
         queries,
@@ -719,11 +724,12 @@ def test_collect_news_keeps_only_news_hits_in_rank_order(monkeypatch):
         encoder=FakeEncoder(),
         rank_depth=2,
         corpus="news",
-        depth=99,
-        source_prefix="news:",
+        search_source_prefix=NEWS_SOURCE_PREFIX,
     )
-    assert scored[0].ranked == ("news:2", "news:1")  # 过滤帮助文档块、截断到 rank_depth=2
-    assert scored[0].top1 == pytest.approx(0.9)  # 新闻里最高余弦，不是帮助文档的 0.95
+    assert calls[0]["source_prefix"] == NEWS_SOURCE_PREFIX
+    assert calls[0]["corpus"] == "news"
+    assert scored[0].ranked == ("news:2", "news:1")  # 截断到 rank_depth=2
+    assert scored[0].top1 == pytest.approx(0.9)  # 取最高余弦，不是 hits[0].score
 
 
 def test_news_chunk_ids_only_counts_news_rows(rag_db_url, clean_chunks):
@@ -782,12 +788,11 @@ def test_eval_cli_news_mode_orchestration(monkeypatch, capsys, tmp_path):
     assert "门禁通过" in captured.err
     text = out.read_text(encoding="utf-8")
     assert "RAG_MIN_SCORE_NEWS" in text
-    # 新闻模式传给 collect 的检索参数：只过滤 news 行、深度覆盖帮助 + 新闻全表
+    # 新闻模式传给 collect 的检索参数：SQL 级 source_prefix 只检索 news: 语料
     assert state["collections"]
     for options in state["collections"]:
         assert options["corpus"] == "news"
-        assert options["source_prefix"] == "news:"
-        assert options["depth"] >= 99
+        assert options["search_source_prefix"] == NEWS_SOURCE_PREFIX
 
 
 def test_eval_cli_news_mode_requires_news_rows(monkeypatch, capsys):
@@ -1073,3 +1078,89 @@ def test_cli_fixture_does_not_validate_limit(rag_db_url, clean_chunks, monkeypat
     assert news_ingest_main(["--fixture", str(CORPUS_FILE), "--limit", "0"]) == 0
     assert news_ingest_main(["--fixture", str(CORPUS_FILE), "--limit", "1000"]) == 0
     assert "24 条" in capsys.readouterr().err
+
+
+# ---- help 评测的语料隔离（库里同时有 help+news 行时只评帮助文档） ----
+
+
+def test_help_eval_isolates_news_chunks(rag_db_url, clean_chunks):
+    """库里有新闻行时，help 评测要排除 news: 块：否则新闻块会挤进帮助文档候选、污染 D8/T5 指标。"""
+    from pgvector import Vector
+
+    from app.rag.ingest import ingest
+    from app.rag.search import query_text
+    from evals.rag import RANK_DEPTH
+    from evals.retrieval import RetrievalQuery
+
+    ingest(rag_db_url, encoder=FakeEncoder(), batch_size=16)
+    question = "怎么下市价单"
+    query = RetrievalQuery(id="rq-001", query=question, relevant=["trading#market-order"], tags=["direct"])
+    encoder = FakeEncoder()
+    help_only = collect([query], db_url=rag_db_url, encoder=encoder, rank_depth=RANK_DEPTH)
+
+    # 插入一条与查询向量完全相同的新闻行（余弦 1.0）：不隔离时必然排第一，证明需要隔离
+    vector = encoder.encode([query_text(question)])[0]
+    with psycopg.connect(rag_db_url) as conn:
+        register_vector(conn)
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s)",
+            ("news:1", "news:1", "新闻标题", "新闻正文", Vector(vector)),
+        )
+    polluted = collect([query], db_url=rag_db_url, encoder=encoder, rank_depth=RANK_DEPTH)
+    assert polluted[0].ranked[0] == "news:1"
+
+    isolated = collect(
+        [query],
+        db_url=rag_db_url,
+        encoder=encoder,
+        rank_depth=RANK_DEPTH,
+        search_source_prefix="docs/help/",
+    )
+    assert all(not chunk_id.startswith("news:") for chunk_id in isolated[0].ranked)
+    # 隔离后的排名/top1 与只有帮助文档时完全一致（指标不被新闻语料污染）
+    assert isolated[0].ranked == help_only[0].ranked
+    assert isolated[0].top1 == pytest.approx(help_only[0].top1)
+
+
+def test_eval_cli_help_isolates_news_chunks_when_news_rows_present(monkeypatch, capsys):
+    """help CLI 在有新闻行时把 depth=全表行数、exclude_prefix=news: 传给 collect；无新闻行时行为不变。"""
+    import evals.rag.__main__ as eval_module
+    from evals.retrieval import load_chunks
+
+    state: dict = {"collections": []}
+
+    def fake_collect(queries, *, db_url, encoder, rank_depth, mode="vector", **kwargs):
+        state["collections"].append(kwargs)
+        results = []
+        for item in queries:
+            if item.relevant:
+                ranked = tuple(item.relevant) + tuple(f"zzz#filler{i}" for i in range(rank_depth))
+                results.append(
+                    ScoredQuery(query=item, ranked=ranked[:rank_depth], top1=0.9, latency_ms=1.0)
+                )
+            else:
+                results.append(
+                    ScoredQuery(
+                        query=item, ranked=("zzz#filler",) * rank_depth, top1=0.1, latency_ms=1.0
+                    )
+                )
+        return results
+
+    monkeypatch.setattr(eval_module, "default_db_url", lambda: "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+    monkeypatch.setattr(eval_module, "chunk_count", lambda db_url: len(load_chunks()))
+    monkeypatch.setattr(eval_module, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    monkeypatch.setattr(eval_module, "collect", fake_collect)
+
+    # 库内有 1 条新闻行：help 两模式都用 SQL 级 source_prefix="docs/help/" 隔离语料
+    monkeypatch.setattr(eval_module, "news_chunk_ids", lambda db_url: {"news:1"})
+    state["collections"].clear()
+    assert eval_module.main(["--db", "--mode", "both"]) == 0
+    assert state["collections"]
+    for kwargs in state["collections"]:
+        assert kwargs == {"search_source_prefix": "docs/help/"}
+
+    # 纯帮助文档库：不传隔离参数（T4/T5 默认行为不变）
+    monkeypatch.setattr(eval_module, "news_chunk_ids", lambda db_url: set())
+    state["collections"].clear()
+    assert eval_module.main(["--db"]) == 0
+    assert state["collections"] == [{}, {}]  # 开发集 + 留出集各一次，均不带额外参数
