@@ -172,28 +172,27 @@ def test_embedding_index_is_hnsw_cosine(rag_db_url):
 
 
 def test_rerun_keeps_rows(rag_db_url):
-    """迁移不是重建表：重跑一次不能清掉已入库的块。"""
+    """迁移 SQL 不是重建表：重复执行不会清掉已入库的块。"""
     migrate(rag_db_url)
-    with psycopg.connect(rag_db_url, autocommit=True) as conn:
+    with psycopg.connect(rag_db_url) as conn, conn.transaction(force_rollback=True):
         conn.execute(
-            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)"
-            " on conflict (id) do nothing",
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
             ("probe#rerun", "docs/help/probe.md", "探针 > 重跑", "迁移幂等测试行", ZERO_VECTOR_1024),
         )
-    try:
-        migrate(rag_db_url)
-        assert _scalar(rag_db_url, "select count(*) from rag.chunk where id = 'probe#rerun'") == 1
-    finally:
-        _execute(rag_db_url, "delete from rag.chunk where id = 'probe#rerun'")
+        for path in migration_files():  # 迁移 SQL 再执行一遍，模拟重跑
+            conn.execute(path.read_text(encoding="utf-8"))
+        count = conn.execute("select count(*) from rag.chunk where id = 'probe#rerun'").fetchone()[0]
+        assert count == 1
 
 
 def test_embedding_column_rejects_wrong_dimension(rag_db_url):
     migrate(rag_db_url)
-    with psycopg.connect(rag_db_url, autocommit=True) as conn, pytest.raises(psycopg.errors.DataException):
-        conn.execute(
-            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
-            ("probe#dim", "docs/help/probe.md", "探针 > 维度", "维度测试行", "[0.1,0.2]"),
-        )
+    with psycopg.connect(rag_db_url) as conn:
+        with pytest.raises(psycopg.errors.DataException), conn.transaction(force_rollback=True):
+            conn.execute(
+                "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+                ("probe#dim", "docs/help/probe.md", "探针 > 维度", "维度测试行", "[0.1,0.2]"),
+            )
 
 
 def test_migrate_uses_directory_override(rag_db_url, tmp_path: Path):
