@@ -103,21 +103,31 @@ def _embedding_texts(url: str, ids: Sequence[str]) -> dict[str, str]:
 # ---- 数据库夹具：临时库 + 用例间清空 ----
 
 
-@pytest.fixture(scope="module")
-def rag_db_url(eval_db) -> Iterator[str]:
-    """在 EVAL_DB_URL 的实例里建一个临时库并应用 RAG 迁移，模块结束删库。"""
+def _create_temp_database(admin_url: str) -> tuple[str, str]:
+    """在 EVAL_DB_URL 的实例里建一个临时库，返回 (库名, 连接串)；账号没有 CREATEDB 时跳过。"""
     name = f"kurumi_rag_ingest_{uuid.uuid4().hex[:10]}"
     try:
-        with psycopg.connect(eval_db.admin_url, autocommit=True) as admin:
+        with psycopg.connect(admin_url, autocommit=True) as admin:
             admin.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
     except psycopg.errors.InsufficientPrivilege:
         pytest.skip("EVAL_DB_URL 的账号没有 CREATEDB 权限，跳过入库的数据库用例")
     # eval_db.url() 会带 search_path=biz，但临时库里没有 biz schema（RAG 迁移只建 rag schema 和 public 里的
     # vector 扩展），所以只换库名、去掉 options，让临时库的行为和真实 RAG 库一致
-    params = conninfo_to_dict(eval_db.admin_url)
+    params = conninfo_to_dict(admin_url)
     params["dbname"] = name
     params.pop("options", None)
-    url = make_conninfo(**params)
+    return name, make_conninfo(**params)
+
+
+def _drop_temp_database(admin_url: str, name: str) -> None:
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+
+
+@pytest.fixture(scope="module")
+def rag_db_url(eval_db) -> Iterator[str]:
+    """在 EVAL_DB_URL 的实例里建一个临时库并应用 RAG 迁移，模块结束删库。"""
+    name, url = _create_temp_database(eval_db.admin_url)
     try:
         try:
             migrate(url)
@@ -125,8 +135,7 @@ def rag_db_url(eval_db) -> Iterator[str]:
             pytest.skip("临时库建不了 vector 扩展（需要 CREATE EXTENSION 权限或 pgvector 已装）")
         yield url
     finally:
-        with psycopg.connect(eval_db.admin_url, autocommit=True) as admin:
-            admin.execute(sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name)))
+        _drop_temp_database(eval_db.admin_url, name)
 
 
 @pytest.fixture
@@ -236,6 +245,34 @@ def test_encode_chunks_rejects_wrong_dimension():
         encode_chunks(ShortEncoder(), [chunk])
 
 
+class _SchemaProbeConnection:
+    """_check_schema 只用 execute(...).fetchone()：按 SQL 关键字返回「表/扩展是否存在」的假连接。"""
+
+    def __init__(self, *, table_exists: bool, extension_exists: bool):
+        self.table_exists = table_exists
+        self.extension_exists = extension_exists
+        self._query = ""
+
+    def execute(self, query: str):
+        self._query = query
+        return self
+
+    def fetchone(self):
+        if "pg_extension" in self._query:
+            return (1,) if self.extension_exists else None
+        return ("rag.chunk",) if self.table_exists else (None,)
+
+
+def test_check_schema_reports_missing_table_and_extension():
+    """缺 rag.chunk / 缺 vector 扩展都提示先跑 python -m app.rag.migrate，而不是 psycopg 原始报错。"""
+    from app.rag.ingest import _check_schema
+
+    with pytest.raises(IngestError, match="app.rag.migrate"):
+        _check_schema(_SchemaProbeConnection(table_exists=False, extension_exists=False))
+    with pytest.raises(IngestError, match="vector"):
+        _check_schema(_SchemaProbeConnection(table_exists=True, extension_exists=False))
+
+
 def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
     monkeypatch.delenv("RAG_DB_URL", raising=False)
     assert main([]) != 0
@@ -280,7 +317,7 @@ def test_cli_settings_validation_after_db_url_exits_2(monkeypatch, capsys):
     assert "Traceback" not in err
 
 
-def test_cli_unknown_source_exits_before_loading_model(monkeypatch, capsys):
+def test_cli_unknown_source_exits_before_model_load(monkeypatch, capsys):
     """--source 没有匹配块：在加载模型、连库之前就退出（不需要模型依赖，也不会写库）。"""
     monkeypatch.setenv("RAG_DB_URL", "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
     assert main(["--source", "docs/help/does-not-exist.md"]) == 2
@@ -289,7 +326,7 @@ def test_cli_unknown_source_exits_before_loading_model(monkeypatch, capsys):
     assert "加载向量模型" not in err
 
 
-def test_encoder_module_import_does_not_load_model_dependencies():
+def test_importing_encoder_does_not_import_torch_or_sentence_transformers():
     """import app.rag.encoder 不触发 torch / sentence-transformers：没装 rag extra 也能 import、跑假编码器单测。"""
     code = (
         "import sys\n"
@@ -348,6 +385,35 @@ def test_write_chunks_refuses_empty_rebuild(rag_db_url, clean_chunks):
         assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 1
 
 
+def test_ingest_without_rag_table_reports_migrate_hint(eval_db):
+    """临时库没跑 RAG 迁移：入库报「先运行 python -m app.rag.migrate」，而不是 psycopg 原始错误。"""
+    name, url = _create_temp_database(eval_db.admin_url)
+    try:
+        with pytest.raises(IngestError, match="app.rag.migrate"):
+            ingest(url, encoder=FakeEncoder(), batch_size=16)
+    finally:
+        _drop_temp_database(eval_db.admin_url, name)
+
+
+def test_ingest_rolls_back_when_write_fails_midway(rag_db_url, clean_chunks, monkeypatch):
+    """第 2 批写库失败：整个事务回滚，第 1 批也不会留在表里（不会半套数据）。"""
+    real_executemany = psycopg.Cursor.executemany
+    calls = {"n": 0}
+
+    def flaky(self, query, params_seq, *args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("模拟写库中途失败")
+        return real_executemany(self, query, params_seq, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "executemany", flaky)
+    with pytest.raises(RuntimeError, match="模拟写库中途失败"):
+        ingest(rag_db_url, encoder=FakeEncoder(), batch_size=2)
+    assert calls["n"] >= 2
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 0
+
+
 def test_ingest_uses_preloaded_chunks_without_rereading_docs(rag_db_url, clean_chunks, monkeypatch):
     """CLI 预检读一次后把 chunks 传给 ingest：入库阶段不再重新解析帮助文档（避免 TOCTOU）。"""
     chunks = load_chunks()
@@ -361,7 +427,7 @@ def test_ingest_uses_preloaded_chunks_without_rereading_docs(rag_db_url, clean_c
     assert stats.source_chunks == len(chunks)
 
 
-def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
+def test_ingest_writes_every_help_chunk(rag_db_url, clean_chunks):
     chunks = load_chunks()
     total = len(chunks)
     encoder = FakeEncoder()
@@ -390,7 +456,7 @@ def test_ingest_loads_all_help_chunks(rag_db_url, clean_chunks):
     assert abs(min_norm - 1.0) < 1e-3 and abs(max_norm - 1.0) < 1e-3
 
 
-def test_ingest_rerun_is_idempotent(rag_db_url, clean_chunks):
+def test_ingest_rerun_updates_rows_instead_of_duplicating(rag_db_url, clean_chunks):
     chunks = load_chunks()
     total = len(chunks)
     encoder = FakeEncoder()
@@ -419,14 +485,22 @@ def test_ingest_rebuild_clears_and_rewrites(rag_db_url, clean_chunks):
 
 
 def test_ingest_source_filter_only_touches_that_file(rag_db_url, clean_chunks):
+    """--source 只更新匹配文件；先放一行别的 source 的哨兵，断言它没被删/改。"""
     chunks = load_chunks()
     expected = {chunk_id for chunk_id in chunks if chunk_id.startswith("trading#")}
-    stats = ingest(rag_db_url, encoder=FakeEncoder(), sources=["docs/help/trading"], batch_size=16)
-    assert stats.total_chunks == 75 and stats.source_chunks == len(expected)
     with psycopg.connect(rag_db_url) as conn:
-        rows = conn.execute("select id, source from rag.chunk").fetchall()
-    assert {row[0] for row in rows} == expected
-    assert {row[1] for row in rows} == {"docs/help/trading.md"}
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+            ("probe#sentinel", "docs/help/account.md", "哨兵 > 其它文件", "别的 source 的行", ZERO_VECTOR_1024),
+        )
+    stats = ingest(rag_db_url, encoder=FakeEncoder(), sources=["docs/help/trading"], batch_size=16)
+    assert stats.total_chunks == len(chunks) and stats.source_chunks == len(expected)
+    with psycopg.connect(rag_db_url) as conn:
+        rows = conn.execute("select id, source, body from rag.chunk").fetchall()
+    assert {row[0] for row in rows} == expected | {"probe#sentinel"}
+    assert {row[1] for row in rows} == {"docs/help/trading.md", "docs/help/account.md"}
+    sentinel = next(row for row in rows if row[0] == "probe#sentinel")
+    assert sentinel[2] == "别的 source 的行"
 
 
 def test_ingest_updates_body_and_embedding_when_document_changes(rag_db_url, clean_chunks, tmp_path: Path):
