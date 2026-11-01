@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     # jOOQ 代码生成要先把 Flyway 迁移跑进一个真实的 PostgreSQL（pom.xml 里 jooq.codegen.* 的默认值就是这个库）
     # 镜像和本地开发一致（pgvector/pgvector:0.8.7-pg16）；vector 扩展不进 Flyway 主链，代码生成不受影响
+    # vector 扩展由 Agent 侧 `python -m app.rag.migrate`（agent/db/rag/V1__chunk.sql 的 `create extension if not exists vector`）自建；
+    # 本 job 的库只给 jOOQ codegen 用，保留同一镜像是不想让各 job 的库镜像漂移。不要删 service 镜像、也不要额外加步骤（p2-rag-plan §5 T1 只换镜像）。
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16
@@ -86,6 +88,8 @@ jobs:
       run:
         working-directory: agent
     # 评测库也用带 pgvector 的镜像：P2 的 rag 用例要在评测库上装载带 vector 列的 fixture
+    # vector 扩展由 Agent 侧 `python -m app.rag.migrate`（agent/db/rag/V1__chunk.sql 的 `create extension if not exists vector`）自建；
+    # T2 起本 job 的 `uv run pytest`（EVAL_DB_URL 指向这个 service）会实际覆盖扩展可用性，所以不要删 service 镜像、也不要额外加步骤（p2-rag-plan §5 T1 只换镜像）。
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16
@@ -121,6 +125,8 @@ jobs:
     # 真实调用模型：需要仓库的 Actions secret DEEPSEEK_API_KEY。没有配置时跳过并给出警告。
     # 密钥只挂在跑评测的那一步上：checkout、setup-*、Maven、uv sync 这些步骤会执行第三方代码，不能让它们读到
     # 镜像带 pgvector：e2e 起的 Agent 服务走 P2 的 rag 迁移时要在这个库上建 vector 列
+    # vector 扩展由 Agent 侧 `python -m app.rag.migrate`（agent/db/rag/V1__chunk.sql 的 `create extension if not exists vector`）自建；
+    # 本 job 的 evals/e2e.sh 起真实 Agent 服务时会在这个库上执行 rag 迁移。不要删 service 镜像、也不要额外加步骤（p2-rag-plan §5 T1 只换镜像）。
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16
