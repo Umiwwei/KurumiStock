@@ -1,0 +1,153 @@
+"""RAG 迁移入口（app/rag/migrate.py）：文件顺序、幂等、表/索引/扩展与向量维度、CLI 报错。
+
+需要真实 PostgreSQL + pgvector：没有 EVAL_DB_URL 或扩展不可用时跳过（与 conftest 的 eval_db 口径一致）。
+迁移 SQL 全部 if not exists，所以可以直接对 EVAL_DB_URL 指向的库重复执行。
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from app.rag.migrate import main, migrate, migration_files
+
+# vector(1024) 列要求正好 1024 维，造一行合法数据用
+ZERO_VECTOR_1024 = "[" + ",".join(["0"] * 1024) + "]"
+
+
+@pytest.fixture(scope="module")
+def rag_db_url() -> str:
+    url = os.environ.get("EVAL_DB_URL")
+    if not url:
+        pytest.skip("未设置 EVAL_DB_URL（需要带 pgvector 的 PostgreSQL）")
+    with psycopg.connect(url) as conn:
+        available = conn.execute("select count(*) from pg_available_extensions where name = 'vector'").fetchone()[0]
+    if not available:
+        pytest.skip("EVAL_DB_URL 指向的 PostgreSQL 没装 pgvector 扩展（先完成 T1）")
+    return url
+
+
+def _scalar(url: str, query: str, *params) -> object:
+    with psycopg.connect(url) as conn:
+        row = conn.execute(query, params).fetchone()
+    assert row is not None, query
+    return row[0]
+
+
+def _execute(url: str, query: str, *params) -> None:
+    with psycopg.connect(url) as conn:
+        conn.execute(query, params)
+
+
+# ---- 不需要数据库的用例 ----
+
+
+def test_migration_files_sorted_by_name(tmp_path: Path):
+    for name in ("V2__b.sql", "V1__a.sql", "notes.txt"):
+        (tmp_path / name).write_text("select 1", encoding="utf-8")
+    assert [p.name for p in migration_files(tmp_path)] == ["V1__a.sql", "V2__b.sql"]
+
+
+def test_repository_migrations_include_chunk_table():
+    names = [p.name for p in migration_files()]
+    assert "V1__chunk.sql" in names
+
+
+def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
+    monkeypatch.delenv("RAG_DB_URL", raising=False)
+    assert main([]) != 0
+    err = capsys.readouterr().err
+    assert "错误" in err and "RAG_DB_URL" in err
+
+
+# ---- 需要 PostgreSQL + pgvector 的用例 ----
+
+
+def test_migrate_twice_is_idempotent(rag_db_url):
+    first = migrate(rag_db_url)
+    second = migrate(rag_db_url)
+    assert [p.name for p in second] == [p.name for p in first]
+    # 重复执行不能建出第二个向量索引
+    assert _scalar(
+        rag_db_url,
+        "select count(*) from pg_indexes where schemaname = 'rag' and indexname = 'chunk_embedding_idx'",
+    ) == 1
+
+
+def test_schema_table_and_vector_dimension(rag_db_url):
+    migrate(rag_db_url)
+    ext_version = _scalar(rag_db_url, "select extversion from pg_extension where extname = 'vector'")
+    assert ext_version is not None
+    with psycopg.connect(rag_db_url) as conn:
+        columns = dict(conn.execute(
+            """
+            select a.attname, format_type(a.atttypid, a.atttypmod)
+            from pg_attribute a
+            join pg_class c on c.oid = a.attrelid
+            join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'rag' and c.relname = 'chunk' and a.attnum > 0 and not a.attisdropped
+            order by a.attnum
+            """
+        ).fetchall())
+    assert list(columns) == ["id", "source", "title", "body", "embedding", "updated_at"]
+    assert columns["id"] == "text"
+    assert columns["embedding"] == "vector(1024)"  # ADR 0015 定 1024 维
+
+
+def test_embedding_index_is_hnsw_cosine(rag_db_url):
+    migrate(rag_db_url)
+    rows = _scalar(
+        rag_db_url,
+        """
+        select indexdef from pg_indexes
+        where schemaname = 'rag' and tablename = 'chunk' and indexname = 'chunk_embedding_idx'
+        """,
+    )
+    assert rows is not None
+    assert "using hnsw" in rows.lower()
+    assert "vector_cosine_ops" in rows
+
+
+def test_rerun_keeps_rows(rag_db_url):
+    """迁移不是重建表：重跑一次不能清掉已入库的块。"""
+    migrate(rag_db_url)
+    with psycopg.connect(rag_db_url, autocommit=True) as conn:
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)"
+            " on conflict (id) do nothing",
+            ("probe#rerun", "docs/help/probe.md", "探针 > 重跑", "迁移幂等测试行", ZERO_VECTOR_1024),
+        )
+    try:
+        migrate(rag_db_url)
+        assert _scalar(rag_db_url, "select count(*) from rag.chunk where id = 'probe#rerun'") == 1
+    finally:
+        _execute(rag_db_url, "delete from rag.chunk where id = 'probe#rerun'")
+
+
+def test_embedding_column_rejects_wrong_dimension(rag_db_url):
+    migrate(rag_db_url)
+    with psycopg.connect(rag_db_url, autocommit=True) as conn, pytest.raises(psycopg.errors.DataException):
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+            ("probe#dim", "docs/help/probe.md", "探针 > 维度", "维度测试行", "[0.1,0.2]"),
+        )
+
+
+def test_migrate_uses_directory_override(rag_db_url, tmp_path: Path):
+    migrate(rag_db_url)  # 先建好 rag schema
+    (tmp_path / "V1__probe.sql").write_text(
+        "create table if not exists rag.migrate_probe (id int);", encoding="utf-8"
+    )
+    try:
+        applied = migrate(rag_db_url, directory=tmp_path)
+        assert [p.name for p in applied] == ["V1__probe.sql"]
+        assert _scalar(rag_db_url, "select to_regclass('rag.migrate_probe')") is not None
+    finally:
+        _execute(rag_db_url, "drop table if exists rag.migrate_probe")
+
+
+def test_cli_with_db_url(rag_db_url):
+    assert main(["--db-url", rag_db_url]) == 0
