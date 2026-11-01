@@ -76,10 +76,12 @@ limit %s
 
 # 混合模式的向量候选：与 _SEARCH_SQL 同一个余弦表达式和排序，但不按阈值过滤——阈值是余弦口径，
 # 要等 RRF 排完、BM25 独有候选补算余弦之后再统一过滤（否则 BM25 候选会被提前剪掉）。
+# 第二排序键 id：RRF 的 rank 直接依赖候选顺序，余弦同分（或 pgvector 浮点比较相同）时必须有稳定
+# 顺序才能复现结果；与 bm25_rank 的「同分按块 ID」一致。
 _VECTOR_CANDIDATES_SQL = """
 select id, title, body, 1 - (embedding <=> %s::vector) as score
 from rag.chunk
-order by embedding <=> %s::vector
+order by embedding <=> %s::vector, id
 limit %s
 """
 

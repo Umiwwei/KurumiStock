@@ -539,6 +539,29 @@ def test_hybrid_search_uses_configured_weights(rag_db_url, clean_chunks):
     assert equal_weight_order != actual
 
 
+def test_vector_candidates_tie_break_by_chunk_id(rag_db_url, clean_chunks):
+    """余弦同分时按块 ID 升序，保证 hybrid 的 RRF rank 可复现（与 bm25_rank 的同分口径一致）。"""
+    from app.rag.search import _VECTOR_CANDIDATES_SQL
+
+    encoder = FakeEncoder()
+    query_vector = encoder._vector(query_text("固定问题"))
+    tied_embedding = encoder._vector("所有块共用同一个向量")
+    rows = [
+        (f"help#tie-{index:02d}", f"标题 {index}", f"正文 {index}", tied_embedding)
+        for index in range(5)
+    ]
+    _insert_rows(rag_db_url, rows)
+    with psycopg.connect(rag_db_url) as conn:
+        register_vector(conn)
+        candidates = conn.execute(
+            _VECTOR_CANDIDATES_SQL, (Vector(query_vector), Vector(query_vector), 20)
+        ).fetchall()
+    ids = [row[0] for row in candidates]
+    assert ids == sorted(ids)
+    assert ids == [f"help#tie-{index:02d}" for index in range(5)]
+    assert len({row[3] for row in candidates}) == 1  # 确认确实是同分，测的是 tie-breaker
+
+
 def test_hybrid_search_empty_table_returns_empty(rag_db_url, clean_chunks):
     assert (
         search(HYBRID_QUESTION, min_score=-1, encoder=FakeEncoder(), db_url=rag_db_url, mode="hybrid")
