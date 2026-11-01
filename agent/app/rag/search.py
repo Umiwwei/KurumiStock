@@ -100,7 +100,17 @@ class SearchError(Exception):
 
 @dataclass(frozen=True)
 class SearchHit:
-    """一条检索命中：块 ID、标题（文件标题 > 节标题）、入库正文（Chunk.context）与余弦相似度分数。"""
+    """一条检索命中：块 ID、标题（文件标题 > 节标题）、入库正文（Chunk.context）与余弦相似度分数。
+
+    ``score`` 在两种检索模式下**都是余弦相似度**，但列表顺序不同：
+
+    - ``mode="vector"``：按 ``score`` 降序（余弦距离升序）；
+    - ``mode="hybrid"``：按 RRF（BM25 + 向量）融合顺序，``score`` 仍是该命中的余弦，但**不保证列表按
+      ``score`` 降序**（RRF 第一名不一定是余弦最高的块）。
+
+    服务层/拒答判断如果要「本次结果里最高的余弦」，用 ``max(hit.score for hit in hits)``，不要假设
+    ``hits[0].score`` 最大（这是混合模式与 T4 纯向量模式的一个明确差异）。
+    """
 
     id: str
     title: str
@@ -249,8 +259,9 @@ def search(
     """按余弦相似度检索语料块，返回 ``SearchHit`` 列表。
 
     默认 ``mode="vector"``：按余弦分数降序（距离升序）返回，与 T4 完全一致（D8 门禁口径）；
-    ``mode="hybrid"``（T5）：BM25 + 向量 RRF 融合排序，``SearchHit.score`` 仍是余弦相似度，
-    因此 ``min_score`` 的余弦阈值语义与纯向量模式一致。
+    ``mode="hybrid"``（T5）：按 RRF（BM25 + 向量）融合顺序返回，``SearchHit.score`` 仍是该命中的
+    余弦相似度，因此 ``min_score`` 的余弦阈值语义与纯向量模式一致；但**列表不保证按 score 降序**
+    （RRF 排序与余弦排序不同），需要最高余弦时用 ``max(hit.score for hit in hits)``。
 
     ``k`` 默认 ``RagSettings.rag_top_k``；``min_score`` 默认按 ``corpus`` 取配置：
     ``help`` → ``RagSettings.rag_min_score_help``（T4 标定值），``news`` → ``RagSettings.rag_min_score_news``
