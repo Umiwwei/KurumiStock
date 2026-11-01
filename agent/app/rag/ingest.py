@@ -29,6 +29,7 @@ from pathlib import Path
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
+from pydantic import ValidationError
 
 from app.config import RagSettings
 from app.rag.encoder import DEFAULT_BATCH_SIZE, EmbeddingEncoder, SentenceTransformerEncoder
@@ -101,16 +102,34 @@ def chunk_title(chunk: Chunk) -> str:
 
 
 def _as_patterns(sources: tuple[str, ...] | list[str]) -> list[str]:
-    return [source.rstrip("/") for source in sources if source.strip()]
+    """规范化 --source：去掉首尾空白和结尾斜杠；空白或只有 / 的前缀报错，不能悄悄当成「全量」。"""
+    patterns: list[str] = []
+    for source in sources:
+        pattern = source.strip().rstrip("/")
+        if not pattern:
+            raise ValueError(f"--source 不能是空字符串或只有 /：{source!r}")
+        patterns.append(pattern)
+    return patterns
+
+
+def _source_matches(source: str, pattern: str) -> bool:
+    """--source 匹配：精确文件名、省略 .md 的文件名、或目录前缀；文件名必须整段对上。
+
+    例：docs/help/trading 匹配 docs/help/trading.md，但不匹配 docs/help/trading-advanced.md 或
+    docs/help/trading2.md；docs/help 匹配该目录下全部文件。
+    """
+    if source == pattern or source == f"{pattern}.md":
+        return True
+    return source.startswith(f"{pattern}/")
 
 
 def select_chunks(chunks: dict[str, Chunk], sources: tuple[str, ...] | list[str] = ()) -> list[Chunk]:
-    """按 source 前缀过滤块；不传 sources 表示全量。按块 ID 排序，保证输出稳定。"""
+    """按 source 过滤块；不传 sources 表示全量。按块 ID 排序，保证输出稳定。"""
     ordered = [chunks[chunk_id] for chunk_id in sorted(chunks)]
     patterns = _as_patterns(sources)
     if not patterns:
         return ordered
-    return [chunk for chunk in ordered if any(source_for(chunk.id).startswith(p) for p in patterns)]
+    return [chunk for chunk in ordered if any(_source_matches(source_for(chunk.id), p) for p in patterns)]
 
 
 def _no_chunks_message(sources: tuple[str, ...] | list[str]) -> str:
@@ -120,17 +139,6 @@ def _no_chunks_message(sources: tuple[str, ...] | list[str]) -> str:
             "可以只写到文件名前缀，例如 docs/help/trading.md 或 docs/help/trading"
         )
     return f"帮助文档里没有可入库的块：检查 {SOURCE_PREFIX}/*.md 是否按 docs/help/README.md 的约定写了节注释"
-
-
-def load_source_chunks(
-    sources: tuple[str, ...] | list[str] = (), help_dir: Path | None = None
-) -> list[Chunk]:
-    """读取帮助文档切块并按 --source 过滤；没有可入库的块时抛 NoChunksError。"""
-    all_chunks = load_chunks(help_dir) if help_dir is not None else load_chunks()
-    selected = select_chunks(all_chunks, sources)
-    if not selected:
-        raise NoChunksError(_no_chunks_message(sources))
-    return selected
 
 
 def encode_chunks(
@@ -147,7 +155,14 @@ def encode_chunks(
     total = len(chunks)
     for start in range(0, total, batch_size):
         batch = chunks[start : start + batch_size]
-        vectors = encoder.encode([chunk.context for chunk in batch], batch_size=batch_size)
+        try:
+            vectors = encoder.encode([chunk.context for chunk in batch], batch_size=batch_size)
+        except RuntimeError as exc:
+            # 带批次和块范围，main 能给出可读错误（否则只看到模型内部的 RuntimeError）
+            first, last = start + 1, start + len(batch)
+            raise IngestError(
+                f"编码第 {first}–{last} 块失败（第 {start // batch_size + 1} 批，batch_size={batch_size}）：{exc}"
+            ) from exc
         if len(vectors) != len(batch):
             raise IngestError(f"编码器返回 {len(vectors)} 个向量，本批有 {len(batch)} 块")
         for chunk, vector in zip(batch, vectors, strict=True):
@@ -184,6 +199,9 @@ def write_chunks(
     """
     if batch_size < 1:
         raise ValueError("batch_size 必须大于 0")
+    if rebuild and not pending:
+        # 空库清表没有意义，还会把别的 source 的数据删掉：直接拒绝
+        raise IngestError("没有可写入的块，拒绝清空 rag.chunk（--rebuild 需要至少一个块）")
     cleared = False
     if rebuild:
         conn.execute("delete from rag.chunk")
@@ -213,14 +231,18 @@ def ingest(
     sources: tuple[str, ...] | list[str] = (),
     batch_size: int = DEFAULT_BATCH_SIZE,
     help_dir: Path | None = None,
+    chunks: dict[str, Chunk] | None = None,
     on_batch: ProgressCallback | None = None,
 ) -> IngestStats:
     """切块 → 编码 → 一个事务里幂等写入 rag.chunk；返回统计（数量与耗时）。
 
     连接串由调用方解析（CLI 取 RAG_DB_URL）。编码在事务外先做完：编码失败不会碰库；
     写库失败整体回滚（含 --rebuild 的 delete）。
+
+    chunks：已经读取好的全部帮助文档块。CLI 预检时读一次、把同一份数据传进来，避免二次解析
+    （TOCTOU：两次读取之间文件可能被改，导致预检与实际入库的块不一致）；不传则按 help_dir 现读。
     """
-    all_chunks = load_chunks(help_dir) if help_dir is not None else load_chunks()
+    all_chunks = chunks if chunks is not None else (load_chunks(help_dir) if help_dir is not None else load_chunks())
     selected = select_chunks(all_chunks, sources)
     if not selected:
         raise NoChunksError(_no_chunks_message(sources))
@@ -261,7 +283,8 @@ def _print_stats(stats: IngestStats, batch_size: int) -> None:
         timings.append(f"依赖 import {stats.model_import_s:.2f} s")
     if stats.model_load_s is not None:
         timings.append(f"加载 {stats.model_load_s:.2f} s")
-    timing_text = f"（{'，'.join(timings)}，float32，CPU）" if timings else "（float32，CPU）"
+    # 只有真实模型才有 import/加载耗时；fake encoder 没有这些数字，不要打「float32，CPU」误导
+    timing_text = f"（{'，'.join(timings)}，float32，CPU）" if timings else ""
     if stats.cleared:
         print("重建：已清空 rag.chunk（同一事务，失败回滚）")
     print(f"模型：{stats.model_name}{timing_text}")
@@ -302,6 +325,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("--batch-size 必须大于 0")
+    # --rebuild 会清空整个 rag.chunk，--source 只处理匹配到的文件：一起用会把其它文件的数据删掉，直接拒绝
+    if args.rebuild and args.source:
+        parser.error(
+            "--rebuild 会清空整个 rag.chunk，不能和 --source 一起用："
+            "全量重建用 --rebuild，按文件增量更新用 --source"
+        )
+    try:
+        sources = _as_patterns(args.source)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     # 先校验配置与数据，再加载模型：缺 RAG_DB_URL 或 --source 没有匹配块时不必等模型加载
     try:
@@ -316,15 +349,19 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    settings = RagSettings()  # default_db_url() 已经做过一次校验，这里取模型名与维度
     try:
-        load_source_chunks(args.source)
-    except NoChunksError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
+        settings = RagSettings()  # default_db_url() 已校验过一次；这里取模型名与维度，仍按配置错误处理
+    except ValidationError as exc:
+        print(f"错误：RAG 配置无效：{exc}", file=sys.stderr)
         return 2
+    try:
+        all_chunks = load_chunks()
     except (OSError, ValueError) as exc:
         print(f"错误：读取帮助文档失败：{exc}", file=sys.stderr)
         return 1
+    if not select_chunks(all_chunks, sources):
+        print(f"错误：{_no_chunks_message(sources)}", file=sys.stderr)
+        return 2
 
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
@@ -332,7 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         encoder = SentenceTransformerEncoder(
             model_name, dim=settings.rag_embedding_dim, batch_size=args.batch_size
         )
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
+        # OSError：本地模型目录不存在/读不了；RuntimeError：缺 rag extra、dtype/维度不符
         print(f"错误：加载向量模型失败：{exc}", file=sys.stderr)
         return 1
 
@@ -341,8 +379,9 @@ def main(argv: list[str] | None = None) -> int:
             db_url,
             encoder=encoder,
             rebuild=args.rebuild,
-            sources=args.source,
+            sources=sources,
             batch_size=args.batch_size,
+            chunks=all_chunks,
             on_batch=_print_progress,
         )
     except IngestError as exc:
