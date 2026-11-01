@@ -9,12 +9,18 @@
 | Node.js | 22 | 前端 |
 | Python + [uv](https://docs.astral.sh/uv/) | 3.12+ | Agent 服务和评测框架；`tools/marketdata` 的转换脚本只要 Python 3.10+，不用 uv |
 
-不想装 Docker 的话，也可以用本机 PostgreSQL 16，建库 `kurumi`、账号 `kurumi/kurumi`。
+本地开发用的 PostgreSQL 由 [docker-compose.yml](../docker-compose.yml) 起，镜像 `pgvector/pgvector:pg16`
+（在官方 `postgres:16` 上加装 [pgvector](https://github.com/pgvector/pgvector) 扩展）。数据目录和连接方式
+和原来的 `postgres:16-alpine` 一样（同为 PostgreSQL 16），已有数据卷可以直接沿用：第一次用新镜像启动时，
+容器会把数据目录的属主改成镜像里的 `postgres` 用户，数据本身不动。
+
+不想装 Docker 的话，也可以用本机 PostgreSQL 16，建库 `kurumi`、账号 `kurumi/kurumi`；要跑 RAG 时再按
+[启用 pgvector](#启用-pgvector) 给这个库装扩展。
 
 ## 启动
 
 ```bash
-docker compose up -d                  # PostgreSQL
+docker compose up -d                  # PostgreSQL（带 pgvector 扩展）
 ./mvnw spring-boot:run                # 后端 http://localhost:8080，dev profile 自动建表并装入演示数据
 cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 ```
@@ -22,6 +28,20 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 要用智能助手「小祥」，再按 [agent/README.md](../agent/README.md#agent-服务) 启动 Agent 服务（:8000，需要 `DEEPSEEK_API_KEY`）。
 
 演示账号：`demo@kurumi.local / demo123`（普通用户），`admin@kurumi.local / admin123`（管理员）。
+
+## 启用 pgvector
+
+镜像自带 `vector` 扩展文件，但扩展要按库启用，所以第一次起库后手动执行一次（幂等，可重复执行）：
+
+```bash
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "create extension if not exists vector"
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion from pg_extension where extname='vector'"
+```
+
+- Docker Compose 里 `kurumi` 是超级用户，能直接建扩展；扩展状态记在库里，换一个数据库（比如 `kurumi_test`）要再执行一次。
+- P2 的 `rag` schema 和向量表由 Agent 侧迁移入口建，迁移里也写了 `create extension if not exists vector`；这里手动执行是为了本地调试和确认镜像可用。
+- 后端和 jOOQ 代码生成不需要这个扩展，Flyway 主链里也没有它，所以换不换镜像不影响 `./mvnw verify`。
+- 不想用 Docker：给本机 PostgreSQL 16 装 pgvector（`brew install pgvector`），再对目标库执行同样的 `create extension if not exists vector`。
 
 ## 环境变量
 
@@ -130,6 +150,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 
 - 编译前要先有 PostgreSQL：jOOQ 代码从迁移后的表结构生成，默认连 `docker compose` 起的库。
   连别的库用 `-Djooq.codegen.url=… -Djooq.codegen.user=… -Djooq.codegen.password=…`，见 [database.md](database.md#jooq)。
+  镜像带 pgvector 不影响代码生成：`vector` 扩展不在 Flyway 主链里，jOOQ 只从业务 schema（`jooq_codegen`）生成。
 
 - 集成测试默认用 Testcontainers 启动 PostgreSQL。没有 Docker 时，指向一个**空库**：
   `TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw verify`
@@ -178,7 +199,7 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 
 | Job | 内容 |
 |---|---|
-| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 PostgreSQL 服务容器给 jOOQ 代码生成用 |
+| 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 `pgvector/pgvector:pg16` 服务容器给 jOOQ 代码生成用（`vector` 扩展不进 Flyway 主链，生成不受影响） |
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
@@ -199,6 +220,8 @@ npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
 ```
 
 **编译报 `Connection to localhost:5432 refused`**：jOOQ 代码生成连不上数据库。先 `docker compose up -d`，或用 `-Djooq.codegen.url` 指向别的库。
+
+**`create extension vector` 报 `extension "vector" is not available`**：连的库不是 pgvector 镜像起的，或者本机 PostgreSQL 没装 pgvector 扩展。确认 `docker compose up -d` 起的是 `pgvector/pgvector:pg16`（本机 Homebrew PostgreSQL 也可能占着 5432），本机库用 `brew install pgvector` 装好扩展后重试。
 
 **实体字段查出来是 null**：多半是 snake_case 字段没有映射，见 [database.md](database.md#持久层)。
 
