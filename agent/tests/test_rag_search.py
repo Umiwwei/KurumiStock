@@ -168,6 +168,38 @@ def test_search_rejects_invalid_k_and_min_score():
         search("问题", min_score=2.0, encoder=FakeEncoder())
 
 
+def test_search_connect_has_bounded_timeout(monkeypatch):
+    """检索路径建连必须带超时，库不可用时不无限挂起（DeepSeek 审阅）。"""
+    import app.rag.search as search_module
+
+    captured: dict = {}
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, *args, **kwargs):
+            class FakeResult:
+                def fetchone(self):
+                    return (None,)  # 没有 rag.chunk -> _check_schema 报可读错误
+
+            return FakeResult()
+
+    def fake_connect(url, **kwargs):
+        captured.update(kwargs)
+        return FakeConnection()
+
+    monkeypatch.setenv("RAG_DB_URL", "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
+    monkeypatch.setattr(search_module.psycopg, "connect", fake_connect)
+    monkeypatch.setattr(search_module, "register_vector", lambda conn: None)
+    with pytest.raises(SearchError, match="rag.chunk 不存在"):
+        search("问题", encoder=FakeEncoder())
+    assert captured["connect_timeout"] == search_module.CONNECT_TIMEOUT_S
+
+
 def test_search_rejects_invalid_corpus():
     with pytest.raises(ValueError, match="corpus"):
         search("问题", encoder=FakeEncoder(), corpus="forum")

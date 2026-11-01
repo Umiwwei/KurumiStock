@@ -323,7 +323,9 @@ def render_markdown(report: Report) -> str:
         f"- 拒答阈值 `rag_min_score_help` = **{threshold:.4f}**"
         f"（开发集可回答问题 top1 分数的 {1 - KEEP_ANSWERABLE:.0%} 分位，"
         f"即 {KEEP_ANSWERABLE:.0%} 的可回答问题不被误拒，D4）",
-        f"- 评测耗时：{report.eval_s:.1f} s（逐条查询，延迟含问题编码 + pgvector 检索）",
+        f"- 评测耗时：{report.eval_s:.1f} s（逐条查询）",
+        "- 延迟口径：每条查询 = 问题编码 + 新建数据库连接（connect_timeout=5 s）+ pgvector 检索；"
+        "p50/p95 是逐条墙钟，包含建连开销",
         "",
         "## 排名与拒答指标",
         "",

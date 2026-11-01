@@ -40,6 +40,9 @@ from app.rag.migrate import _invalid_fields, _redact
 # 单次检索的条数上限：k 来自请求/配置，挡住误传的巨大值（评测只需要前 10 名）
 MAX_TOP_K = 100
 
+# 建连超时（秒）：检索是请求路径，库连不上时不能无限挂起（DeepSeek 审阅）
+CONNECT_TIMEOUT_S = 5
+
 # Qwen3-Embedding 官方检索用法：查询加任务指令、文档不加（ADR 0015「问题按各模型官方的检索用法编码」；
 # 与 evals/retrieval/compare.py 的 query_prompt 同一句，两边指标可直接对比）。换模型要重新对照用法。
 QUERY_INSTRUCTION = "Instruct: 根据用户的问题，检索能回答它的帮助文档章节\nQuery:"
@@ -165,7 +168,7 @@ def search(
     query_vector = Vector([float(value) for value in values])
 
     try:
-        with psycopg.connect(url) as conn:
+        with psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT_S) as conn:
             register_vector(conn)
             _check_schema(conn)
             rows = conn.execute(
