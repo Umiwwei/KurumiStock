@@ -5,7 +5,9 @@
 
 - migrate.py：应用 rag schema 迁移（幂等）；
 - encoder.py：EmbeddingEncoder 协议 + CPU 上的 sentence-transformers 编码器（显式 float32，ADR 0015）；
-- ingest.py：切块 → 编码 → 幂等 upsert 进 rag.chunk 的 CLI（`python -m app.rag.ingest`）。
+- ingest.py：切块 → 编码 → 幂等 upsert 进 rag.chunk 的 CLI（`python -m app.rag.ingest`）；
+- search.py：检索（默认纯向量；`mode="hybrid"` 为 BM25 + 向量 RRF，`python -m app.rag.search --mode hybrid`）；
+- bm25.py / hybrid.py：BM25 词法口径（与 evals/retrieval/compare.py 共用）与 RRF 融合的纯函数。
 
 入库与检索都只在显式 CLI / 请求路径里加载模型，不在服务启动流程里加载。
 """
