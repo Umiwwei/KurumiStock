@@ -231,6 +231,19 @@ def test_cli_invalid_rag_config_exits_nonzero(monkeypatch, capsys):
     assert "Traceback" not in err
 
 
+def test_cli_settings_validation_after_db_url_exits_2(monkeypatch, capsys):
+    """default_db_url 通过后构造 RagSettings 仍可能失败：清晰报配置错误、退出 2，不打 traceback。"""
+    monkeypatch.setattr(
+        "app.rag.ingest.default_db_url",
+        lambda: "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi",
+    )
+    monkeypatch.setenv("RAG_TOP_K", "0")
+    assert main([]) == 2
+    err = capsys.readouterr().err
+    assert "RAG 配置无效" in err
+    assert "Traceback" not in err
+
+
 def test_cli_unknown_source_exits_before_loading_model(monkeypatch, capsys):
     """--source 没有匹配块：在加载模型、连库之前就退出（不需要模型依赖，也不会写库）。"""
     monkeypatch.setenv("RAG_DB_URL", "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")

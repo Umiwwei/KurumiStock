@@ -29,6 +29,7 @@ from pathlib import Path
 import psycopg
 from pgvector import Vector
 from pgvector.psycopg import register_vector
+from pydantic import ValidationError
 
 from app.config import RagSettings
 from app.rag.encoder import DEFAULT_BATCH_SIZE, EmbeddingEncoder, SentenceTransformerEncoder
@@ -344,7 +345,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    settings = RagSettings()  # default_db_url() 已经做过一次校验，这里取模型名与维度
+    try:
+        settings = RagSettings()  # default_db_url() 已校验过一次；这里取模型名与维度，仍按配置错误处理
+    except ValidationError as exc:
+        print(f"错误：RAG 配置无效：{exc}", file=sys.stderr)
+        return 2
     try:
         load_source_chunks(sources)
     except NoChunksError as exc:
