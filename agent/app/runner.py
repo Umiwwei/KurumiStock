@@ -13,7 +13,8 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 引用（D5，p2-rag-plan §4.3）：构造时可传可选的 retriever（RAG_ENABLED=true 时由 app/main.py 注入）。
 有 retriever 时本轮先检索帮助文档，把带编号的资料作为一条 system 消息插在系统提示词之后；检索异常/空结果
 都按「本轮没有资料」继续，不中断对话。回答结束后校验引用编号：合法时 done 事件多一个可选字段
-``citations``（[{"id", "title", "score"}]），越界编号降级为不带引用并记 warning。retriever 为 None 时
+``citations``（本轮全部命中、按检索顺序的 [{"id", "title", "score"}]，第 n 个对应正文 [n]），
+越界编号降级为不带引用并记 warning。retriever 为 None 时
 （默认）行为与接入前完全一致：不检索、done 里没有 citations 字段。
 """
 

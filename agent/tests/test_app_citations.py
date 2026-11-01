@@ -68,7 +68,9 @@ def test_format_context_without_hits_is_empty():
 # ---- 引用解析 ----
 
 
-def test_parse_citations_returns_d5_fields_in_first_appearance_order():
+def test_parse_citations_returns_all_hits_in_retrieval_order_when_numbers_are_valid():
+    # 只要回答里有合法引用，就返回本轮全部命中（检索顺序）：第 n 个元素对应正文编号 [n]，
+    # 前端按数组下标编号即可与正文一致（未引用的来源也在列表里，D5 口径）
     answer = "市价单按最新价成交[1]，限价单撮合时也按最新价[2]。"
     assert parse_citations(answer, HITS) == [
         {"id": "trading#market-order", "title": "市价单是怎么成交的？", "score": 0.82},
@@ -76,9 +78,20 @@ def test_parse_citations_returns_d5_fields_in_first_appearance_order():
     ]
 
 
-def test_parse_citations_dedupes_repeated_numbers_and_keeps_first_order():
+def test_parse_citations_keeps_retrieval_order_when_the_model_cites_a_subset():
+    # 模型只引用 [2]：仍然返回全部命中、按检索顺序，所以卡片第 2 个才是正文里的 [2]
+    citations = parse_citations("限价单撮合时也按最新价成交[2]。", HITS)
+    assert [c["id"] for c in citations or []] == ["trading#market-order", "trading#limit-order"]
+    # 只引用 [1] 也是一样：列表长度与正文编号空间一致，不随回答引用了哪几条而变
+    assert [c["id"] for c in parse_citations("市价单按最新价成交[1]。", HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+
+
+def test_parse_citations_ignores_repeated_numbers():
+    # 重复编号不影响结果：一次合法引用就返回全部命中
     answer = "先看[2]，再看[1]，最后又提到[2]。"
-    assert [c["id"] for c in parse_citations(answer, HITS) or []] == ["trading#limit-order", "trading#market-order"]
+    assert [c["id"] for c in parse_citations(answer, HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
 
 
 def test_parse_citations_without_numbers_returns_empty_list():
@@ -86,10 +99,11 @@ def test_parse_citations_without_numbers_returns_empty_list():
 
 
 def test_parse_citations_out_of_range_returns_none_and_is_degraded_by_the_runner():
-    # 越界编号（本次只返回了 2 条）→ None，调用方降级为不带引用
+    # 越界编号（本次只返回了 2 条）→ None，调用方降级为不带引用（合法编号混在里面也一样）
     assert parse_citations("按规则成交[3]", HITS) is None
     assert parse_citations("按规则成交[0]", HITS) is None
     assert parse_citations("按规则成交[12]", HITS) is None
+    assert parse_citations("先看[1]，再看[3]", HITS) is None
     # 没有检索结果时任何编号都越界
     assert parse_citations("按规则成交[1]", []) is None
 
@@ -130,6 +144,14 @@ async def test_runner_injects_numbered_context_before_history_and_user(http):
     assert messages[0] == {"role": "system", "content": "系统提示"}
     assert messages[1]["role"] == "system" and "[1] 市价单是怎么成交的？" in messages[1]["content"]
     assert messages[2] == {"role": "user", "content": "市价单和限价单有什么区别？"}
+
+
+async def test_runner_returns_all_hits_in_retrieval_order_when_answered_with_a_subset(http):
+    # 模型只引用 [2]：done.citations 仍是本轮全部命中、检索顺序 —— 数组下标编号 = 正文编号
+    model = FakeModel(reply("限价单撮合时也按最新价成交[2]。"))
+    events = await collect(make_runner(http, model, retriever=lambda text: list(HITS)))
+    assert events[-1]["type"] == "done"
+    assert [c["id"] for c in events[-1]["citations"]] == ["trading#market-order", "trading#limit-order"]
 
 
 async def test_runner_without_retriever_has_no_citations_field(http):
