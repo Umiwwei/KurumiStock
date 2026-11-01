@@ -42,6 +42,7 @@ from app.rag.news import (
 )
 from app.rag.news_ingest import (
     api_credentials,
+    display_api_url,
     fetch_recent_news,
 )
 from app.rag.news_ingest import (
@@ -991,3 +992,30 @@ async def test_fetch_recent_news_reports_invalid_article_id():
     with pytest.raises(NewsIngestError, match="articleId=0") as excinfo:
         await fetch_recent_news(client, user_token="secret-jwt", limit=5)
     assert "secret-jwt" not in str(excinfo.value)
+
+
+def test_display_api_url_strips_userinfo_and_path():
+    shown = display_api_url("https://ops:secret-pass@kurumi.internal:8443/internal/agent/v1?x=1")
+    assert shown == "https://kurumi.internal:8443"
+    assert "ops" not in shown and "secret-pass" not in shown
+    # 解析不了的 URL 不回显原始值
+    assert display_api_url("not a url") == "<invalid-url>"
+
+
+def test_cli_api_print_does_not_leak_credentials(rag_db_url, clean_chunks, monkeypatch, capsys):
+    import app.rag.news_ingest as cli
+
+    async def fake_fetch(api_url, service_token, user_token, limit):
+        return [_news_item(101, title="接口新闻", summary="接口摘要")]
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "https://ops:super-secret@kurumi.test:8080/internal/agent/v1")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+    assert news_ingest_main(["--api", "--limit", "2"]) == 0
+    captured = capsys.readouterr()
+    assert "super-secret" not in captured.out and "super-secret" not in captured.err
+    assert "ops" not in captured.err  # userinfo 不打印
+    assert "https://kurumi.test:8080" in captured.err

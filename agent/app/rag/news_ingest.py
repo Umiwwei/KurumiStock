@@ -17,7 +17,10 @@
   绝不删除帮助文档（``docs/help/%``）的 75 行，也不碰其它 source 的行；
 - 连接串只走环境变量 ``RAG_DB_URL``（与 app/rag/migrate.py、app/rag/ingest.py 一致），
   缺表时提示先运行 ``python -m app.rag.migrate``；
-- ``--api`` 的三个环境变量缺失时给可读错误（只报变量名，不打印令牌内容）。
+- ``--api`` 的三个环境变量缺失时给可读错误（只报变量名，不打印令牌内容）；
+  ``KURUMI_API_URL`` 可能含 ``user:pass@``，终端/日志只打印 ``scheme://host[:port]``（去 userinfo/path）；
+- ``--api`` 只取「最近 N 条」（``--limit``，契约上限 100，没有分页/游标）：两次运行之间新增超过 N 条
+  新闻会漏，真实上线前需要接口扩展 ``beforeId``/``since`` 游标或定时任务（P2 非目标，已在 PR 风险记录）。
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 import psycopg
@@ -58,8 +62,16 @@ MAX_NEWS_LIMIT = 100
 DEFAULT_NEWS_LIMIT = 20
 
 
-class NewsIngestError(IngestError):
-    """新闻入库失败（配置/数据/接口问题）。message 直接给用户看，不能带令牌或连接串密码。"""
+def display_api_url(url: str) -> str:
+    """日志/终端里只显示 ``scheme://host[:port]``：``KURUMI_API_URL`` 可能含 ``user:pass@``。
+
+    解析失败或没有 scheme/host 时返回占位符（不回显原始值，避免把凭据打进日志）。
+    """
+    parsed = urlparse(url)
+    if not parsed.scheme or not parsed.hostname:
+        return "<invalid-url>"
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme}://{parsed.hostname}{port}"
 
 
 def api_credentials() -> tuple[str, str, str]:
@@ -227,7 +239,11 @@ def main(argv: list[str] | None = None) -> int:
         except NewsIngestError as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
-        print(f"从 Java 后端取最新新闻（{api_url}，limit={args.limit}）…", file=sys.stderr, flush=True)
+        print(
+            f"从 Java 后端取最新新闻（{display_api_url(api_url)}，limit={args.limit}）…",
+            file=sys.stderr,
+            flush=True,
+        )
         try:
             items = asyncio.run(
                 _fetch_via_api(api_url, service_token, user_jwt, args.limit)
