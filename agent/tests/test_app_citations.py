@@ -122,9 +122,9 @@ async def http():
         yield client
 
 
-def make_runner(http, model, *, retriever=None, tracer=None, **kw) -> TurnRunner:
+def make_runner(http, model, *, retriever=None, tracer=None, limits=None, **kw) -> TurnRunner:
     return TurnRunner(model=model, tools=_tools(http), memory=ConversationStore(), prompt=PROMPT,
-                      tracer=tracer or NoopTracer(), limits=TurnLimits(), retriever=retriever, **kw)
+                      tracer=tracer or NoopTracer(), limits=limits or TurnLimits(), retriever=retriever, **kw)
 
 
 async def collect(runner, text="市价单和限价单有什么区别？"):
@@ -211,6 +211,50 @@ async def test_runner_runs_retrieval_off_the_event_loop_thread(http):
     events = await collect(make_runner(http, FakeModel(reply("答[1]")), retriever=retriever))
     assert events[-1]["type"] == "done"
     assert seen and main_thread not in seen
+
+
+async def test_retrieval_timeout_degrades_and_the_turn_still_completes(http, monkeypatch, caplog):
+    # 检索挂起不是异常：wait_for 超时后按「本轮没有资料」继续，对话正常完成（不卡住、不带引用）
+    monkeypatch.setattr("app.runner.RAG_RETRIEVAL_TIMEOUT_S", 0.05)
+
+    def hangs(text: str):
+        time.sleep(0.5)
+        return list(HITS)
+
+    model = FakeModel(reply("市价单按最新价成交。"))
+    with caplog.at_level(logging.WARNING, logger="app.runner"):
+        events = await collect(make_runner(http, model, retriever=hangs))
+    assert events[-1]["type"] == "done" and events[-1]["answer"] == "市价单按最新价成交。"
+    assert "citations" not in events[-1]
+    assert any("检索超过" in record.message for record in caplog.records)
+    # 超时按没有资料继续：不插入资料消息
+    assert [m["role"] for m in model.calls[0][0]] == ["system", "user"]
+
+
+async def test_retrieval_time_counts_against_the_wall_clock_budget(http):
+    # 检索耗时算进本轮墙钟（deadline 在检索前计算）：预算在检索阶段就用完时，
+    # 模型调用前就以 task_timeout 结束，而不是先花掉预算再正常回答
+    def slow(text: str):
+        time.sleep(0.2)
+        return list(HITS)
+
+    model = FakeModel(reply("不应答"))
+    runner = make_runner(http, model, retriever=slow, limits=TurnLimits(wall_clock_s=0.05))
+    events = await collect(runner)
+    assert events[-1] == {"type": "error", "code": "task_timeout"}
+    assert model.calls == []
+
+
+async def test_retrieve_skips_when_the_wall_clock_is_already_used_up(http):
+    calls: list[str] = []
+
+    def retriever(text: str):
+        calls.append(text)
+        return list(HITS)
+
+    runner = make_runner(http, FakeModel(), retriever=retriever)
+    assert await runner._retrieve("问题", deadline=time.monotonic() - 1) == []
+    assert calls == []
 
 
 async def test_chat_service_passes_retriever_to_the_bound_runner(http):
