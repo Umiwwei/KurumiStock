@@ -36,6 +36,7 @@ from app.rag.news import (
     news_body,
     news_chunk_id,
     select_ingestable,
+    strip_html,
     write_news,
 )
 from app.rag.news_ingest import (
@@ -934,3 +935,40 @@ def test_merge_hits_rejects_non_positive_limit():
 
     with pytest.raises(ValueError, match="limit"):
         merge_hits([], limit=0)
+
+
+# ---- 安全与可用性（DeepSeek 审阅） ----
+
+
+def test_strip_html_removes_tags_entities_and_script_content():
+    assert strip_html("<p>贵州茅台 <b>营收</b>增长</p>") == "贵州茅台 营收 增长"
+    assert strip_html("A &amp; B &lt;tag&gt; &#39;x&#39;") == "A & B <tag> 'x'"
+    # script/style 的「内容」要整段去掉，不能把代码/样式当正文喂给模型
+    assert strip_html("<script>alert('x')</script>正文<style>p{color:red}</style>更多") == "正文 更多"
+    assert strip_html("<p>   </p>") == ""
+    assert strip_html("") == ""
+    assert strip_html(None) == ""
+
+
+def test_news_body_and_is_ingestable_use_html_cleaned_text():
+    item = NewsItem(id=1, title="<b>标题</b>", summary="<p>摘要 &amp; 正文</p>")
+    assert is_ingestable(item) is True
+    assert news_body(item) == "标题\n摘要 & 正文"
+    chunk = chunk_news([item])[0]
+    assert (chunk.id, chunk.title, chunk.body) == ("news:1", "标题", "标题\n摘要 & 正文")
+
+    # 只有标签/空白的摘要清洗后为空 → 跳过（只有标签的标题同理）
+    assert is_ingestable(NewsItem(id=2, title="标题", summary="<p> </p>")) is False
+    assert is_ingestable(NewsItem(id=3, title="<br>", summary="摘要")) is False
+    assert chunk_news([NewsItem(id=3, title="<br>", summary="摘要")]) == []
+
+
+def test_ingest_news_skips_html_only_summaries(rag_db_url, clean_chunks):
+    items = [
+        _news_item(1),
+        NewsItem(id=2, title="只有标签的摘要", summary="<p><br></p>"),
+    ]
+    stats = ingest_news(rag_db_url, encoder=FakeEncoder(), items=items)
+    assert (stats.total_items, stats.ingestable, stats.skipped) == (2, 1, 1)
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select id from rag.chunk").fetchall() == [("news:1",)]
