@@ -8,8 +8,13 @@
 | delta | text | 回答的一段文字，按顺序拼起来就是完整回答 |
 | tool_call | name, args | 开始调用一个工具 |
 | tool_result | name, ok, error | 工具调用结束；error 是错误码 |
-| done | answer, stop, usage, toolCalls | 最后一条事件。stop: answered / output_limit / filtered |
+| done | answer, stop, usage, toolCalls, citations? | 最后一条事件。stop: answered / output_limit / filtered |
 | error | code | 出错时代替 done 作为最后一条事件。给用户看的文案由前端按 code 映射 |
+
+done 的 ``citations`` 是可选字段（D5，p2-rag-plan §4.3）：RAG 开启且有检索命中、回答里的引用编号又都能在
+本次检索结果里找到时才出现，内容为 ``[{"id", "title", "score"}]``——本轮全部命中、按检索顺序，第 n 个
+元素对应正文里的编号 [n]（前端按数组下标编号即可与正文一致）。没有命中、回答没写编号、模型编了越界编号
+（降级并记日志）或 RAG 关闭时都没有这个字段——旧客户端忽略未知字段，行为与 P1 一致。
 
 error 的 code：model_error（模型调用失败，已重试一次）、agent_unavailable（熔断中）、
 budget_daily_exhausted / budget_monthly_exhausted（全站额度用尽，见 app/budget.py）、
@@ -26,11 +31,12 @@ M2 后台任务被取消时还会以 error(cancelled) 结束；/v1/chat 不配�
 from __future__ import annotations
 
 import copy
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from .auth import CurrentUser
+from .citations import CitationHit
 from .graph.turn import TurnLimits
 from .memory import ConversationStore
 from .model import ChatModel
@@ -50,11 +56,14 @@ class ChatService:
     tracer: Tracer
     limits: TurnLimits = TurnLimits()
     budget: DailyTokenBudget | None = None
+    # RAG 检索（D5）：RAG_ENABLED=true 时由 app/main.py 注入 build_retriever 的结果；None = 关闭。
+    # 字段与 TurnRunner 一一对应，/v1/chat 与 M2 后台任务共用同一套行为。
+    retriever: Callable[[str], list[CitationHit]] | None = None
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
-                                  budget=self.budget)
+                                  budget=self.budget, retriever=self.retriever)
 
     @property
     def runner(self) -> TurnRunner:
@@ -67,6 +76,7 @@ class ChatService:
         runner.model, runner.tools, runner.memory = self.model, self.tools, self.memory
         runner.prompt, runner.tracer = self.prompt, self.tracer
         runner.limits, runner.budget = self.limits, self.budget
+        runner.retriever = self.retriever
         return runner
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:

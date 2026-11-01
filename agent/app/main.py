@@ -24,6 +24,7 @@ from .kurumi.client import KurumiClient
 from .memory import ConversationStore
 from .model import ChatModel, OpenAICompatibleModel, close_model
 from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
+from .rag_retrieval import build_retriever
 from .task_api import router as task_router
 from .tasks import TaskRegistry
 from .tools.registry import ToolExecutor
@@ -58,6 +59,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             app.state.monthly_budget = monthly_budget or MonthlyBudget(
                 s.monthly_budget_cny, Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny),
                 s.state_dir / "budget.json")
+            # RAG（D5）：只在 RAG_ENABLED=true 时构造检索器；关闭时既不构造也不加载向量模型，
+            # 对话行为与 P1 完全一致（done 里没有 citations）。构造本身不加载模型（首次检索才加载）。
+            retriever = build_retriever(s) if s.rag_enabled else None
             app.state.chat = ChatService(
                 # 先查全站额度再调模型；重试和熔断在里层
                 model=BudgetedModel(ResilientModel(chat_model, app.state.breaker), app.state.monthly_budget),
@@ -77,6 +81,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                                   wall_clock_s=s.task_wall_clock_s,
                                   tool_result_max_chars=s.tool_result_max_chars),
                 budget=app.state.budget,
+                retriever=retriever,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
             # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。

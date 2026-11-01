@@ -72,9 +72,12 @@ def run(args: argparse.Namespace) -> int:
             return 1
     agent = load_agent(args.agent)
     tools = getattr(agent, "tools", None)
+    # 可选能力集合（例如 {"rag"}）：Agent 没声明 capabilities 属性时不按能力跳过（旧适配器行为不变）
+    capabilities = getattr(agent, "capabilities", None)
     cases, skipped = [], {}
     for case in ds.select(smoke=args.smoke, split=args.split, suite=args.suite):
-        reason = unsupported(case, set(tools) if tools is not None else None)
+        reason = unsupported(case, set(tools) if tools is not None else None,
+                             set(capabilities) if capabilities is not None else None)
         if reason:
             skipped[case.id] = reason
         else:

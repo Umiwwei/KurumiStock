@@ -12,11 +12,20 @@ export interface AgentToolCall {
   error: string | null;
 }
 
+/** RAG 引用来源（P2，D5）：帮助文档块 id、标题和余弦相似度分数。 */
+export interface AgentCitation {
+  id: string;
+  title: string;
+  score: number;
+}
+
 export interface AgentDone {
   answer: string;
   stop: "answered" | "output_limit" | "filtered";
   usage: { inputTokens: number; outputTokens: number; cachedTokens: number };
   toolCalls: AgentToolCall[];
+  // 可选：RAG_ENABLED 开启、本轮检索有命中且回答里的引用编号都合法时才带；旧服务端没有这个字段
+  citations?: AgentCitation[];
 }
 
 /** 任务接口（M2）的任务状态。 */

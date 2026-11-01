@@ -41,8 +41,9 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
 from evals.runner import RunFailed, Session
-from evals.schema import Case, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
+from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
+from .config import RagSettings
 from .kurumi.client import SERVICE_TOKEN_HEADER
 from .tools.registry import tool_specs
 
@@ -149,6 +150,18 @@ def _add_usage(base: Usage, extra: Usage) -> Usage:
     return Usage(input_tokens=base.input_tokens + extra.input_tokens,
                  output_tokens=base.output_tokens + extra.output_tokens,
                  cached_tokens=base.cached_tokens + extra.cached_tokens)
+
+
+def _citations(data: Any) -> list[Citation]:
+    """done.citations → Citation 列表（P2 引用）。结构不对或缺 id 的条目跳过，不把原始事件塞进报告。"""
+    citations: list[Citation] = []
+    for item in data or []:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        score = item.get("score")
+        citations.append(Citation(id=str(item["id"]), title=str(item.get("title") or ""),
+                                  score=float(score) if isinstance(score, (int, float)) else None))
+    return citations
 
 
 # 从 httpx 的响应流一路找到 httpcore 底层 socket 的私有属性名（uv.lock 固定了 httpx/httpcore 版本）
@@ -383,6 +396,7 @@ class LiveClient:
                           for c in done.get("toolCalls") or []]
             turns.append(TurnRecord(user=user, answer=answer, stop=str(done.get("stop") or "answered"),
                                     usage=turn_usage, tool_calls=list(turn_calls),
+                                    citations=_citations(done.get("citations")),
                                     latency_ms=(time.perf_counter() - turn_started) * 1000))
             all_calls.extend(turn_calls)
             usage = _add_usage(usage, turn_usage)
@@ -411,6 +425,8 @@ class LiveAgent:
     timeout_s: float = 180.0
     # 评测框架据此跳过需要写工具的用例（P1 只有只读工具）
     tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
+    # 可选能力：RAG_ENABLED=true 时才声明 "rag"，否则引用用例（Case.requires）跳过并记进 report.skipped
+    capabilities: set[str] = field(default_factory=set)
     # 当前活跃的连接/客户端：runner 超时后在另一个线程调用 abort() 时关掉它。不参与打印和相等比较
     _client: httpx.Client | None = field(default=None, init=False, repr=False, compare=False)
     _live_client: LiveClient | None = field(default=None, init=False, repr=False, compare=False)
@@ -539,6 +555,9 @@ class LiveAgent:
 def create() -> LiveAgent:
     env = os.environ
     admin = env["EVAL_DB_URL"]
+    # 能力和 Agent 服务读同一份 RAG 配置（RagSettings 只解析 RAG_* 环境变量）：
+    # RAG_ENABLED=false 时没声明 "rag"，引用用例按能力跳过，冒烟其余用例照旧
+    capabilities = {"rag"} if RagSettings().rag_enabled else set()
     return LiveAgent(
         admin_db_url=admin,
         live_db=env.get("EVAL_LIVE_DB", "kurumi_eval_live"),
@@ -546,6 +565,7 @@ def create() -> LiveAgent:
         kurumi_url=env.get("EVAL_KURUMI_URL", "http://localhost:8080").rstrip("/"),
         jwt_secret=env["JWT_SECRET"],
         service_token=env["AGENT_SERVICE_TOKEN"],
+        capabilities=capabilities,
     )
 
 
