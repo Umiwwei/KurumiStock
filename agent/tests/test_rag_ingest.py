@@ -273,6 +273,52 @@ def test_check_schema_reports_missing_table_and_extension():
         _check_schema(_SchemaProbeConnection(table_exists=True, extension_exists=False))
 
 
+def test_print_stats_omits_float32_without_real_model_timings(capsys):
+    """fake encoder 没有模型 import/加载耗时：统计输出不应打「float32，CPU」。"""
+    from app.rag.ingest import IngestStats, _print_stats
+
+    stats = IngestStats(
+        model_name="fake-encoder",
+        dim=1024,
+        model_import_s=None,
+        model_load_s=None,
+        total_chunks=3,
+        source_chunks=3,
+        encoded=3,
+        encode_s=0.3,
+        inserted=3,
+        updated=0,
+        cleared=False,
+    )
+    _print_stats(stats, 16)
+    out = capsys.readouterr().out
+    assert "fake-encoder" in out and "float32" not in out
+    assert "编码：3 块" in out and "新增 3 行" in out
+
+
+def test_print_stats_shows_timings_for_real_model(capsys):
+    from app.rag.ingest import IngestStats, _print_stats
+
+    stats = IngestStats(
+        model_name="Qwen/Qwen3-Embedding-0.6B",
+        dim=1024,
+        model_import_s=1.5,
+        model_load_s=2.0,
+        total_chunks=3,
+        source_chunks=3,
+        encoded=3,
+        encode_s=0.3,
+        inserted=0,
+        updated=3,
+        cleared=True,
+    )
+    _print_stats(stats, 16)
+    out = capsys.readouterr().out
+    assert "float32，CPU" in out
+    assert "依赖 import 1.50 s" in out and "加载 2.00 s" in out
+    assert "重建：已清空" in out
+
+
 def test_cli_without_db_url_exits_nonzero(monkeypatch, capsys):
     monkeypatch.delenv("RAG_DB_URL", raising=False)
     assert main([]) != 0

@@ -283,7 +283,8 @@ def _print_stats(stats: IngestStats, batch_size: int) -> None:
         timings.append(f"依赖 import {stats.model_import_s:.2f} s")
     if stats.model_load_s is not None:
         timings.append(f"加载 {stats.model_load_s:.2f} s")
-    timing_text = f"（{'，'.join(timings)}，float32，CPU）" if timings else "（float32，CPU）"
+    # 只有真实模型才有 import/加载耗时；fake encoder 没有这些数字，不要打「float32，CPU」误导
+    timing_text = f"（{'，'.join(timings)}，float32，CPU）" if timings else ""
     if stats.cleared:
         print("重建：已清空 rag.chunk（同一事务，失败回滚）")
     print(f"模型：{stats.model_name}{timing_text}")
