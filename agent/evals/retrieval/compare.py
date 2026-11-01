@@ -1,7 +1,8 @@
 """离线比较向量模型在检索标注集上的效果和速度（P2 向量模型选型，ADR 0015）。
 
-不接数据库、不改 app/：把 docs/help 的全部块编码进内存，对标注集里每个问题算余弦相似度排序，
+不接数据库：把 docs/help 的全部块编码进内存，对标注集里每个问题算余弦相似度排序，
 统计 Recall@k、MRR@10、多跳全命中率、拒答区分度和 CPU 上的速度。
+BM25 的词法口径与混合检索共用 `app/rag/bm25.py` 的实现（T5，纯标准库、不接库、不加载模型）。
 
 模型依赖不在 pyproject 里（torch 很大，只有选型时用一次），运行时临时装：
 
@@ -19,14 +20,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
-import re
 import statistics
 import time
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+
+# BM25 口径复用（T5）：token 规则与打分公式只有 app/rag/bm25.py 一份实现，混合检索走同一份。
+# _tokens 是给现有测试与用法保留的旧名字（compare._tokens 仍可用），所以这里只做 re-export。
+from app.rag.bm25 import BM25, _tokens  # noqa: F401
 
 from . import Chunk, RetrievalQuery, load_chunks, load_queries, recall_at_k, reciprocal_rank
 
@@ -69,46 +71,6 @@ class Retriever:
     def search(self, query: str) -> list[float]:
         """返回每个文档的相似度，顺序和 index() 时一致。"""
         raise NotImplementedError
-
-
-def _tokens(text: str) -> list[str]:
-    """中文按字的二元组，英文和数字按词，统一小写。不依赖分词库，只当词法基线。"""
-    out: list[str] = []
-    for run in re.findall(r"[一-鿿]+|[A-Za-z0-9+]+", text.lower()):
-        if run[0].isascii():
-            out.append(run)
-        else:
-            out.extend(run[i:i + 2] for i in range(max(len(run) - 1, 1)))
-    return out
-
-
-class BM25(Retriever):
-    """词法基线：给向量模型定一个下限，也是以后混合检索里的那一路。"""
-
-    name = "bm25"
-
-    def __init__(self, k1: float = 1.5, b: float = 0.75):
-        self.k1, self.b = k1, b
-
-    def index(self, docs: list[str]) -> None:
-        self._docs = [Counter(_tokens(d)) for d in docs]
-        self._lens = [sum(d.values()) for d in self._docs]
-        self._avg = sum(self._lens) / len(self._lens)
-        df = Counter(t for d in self._docs for t in d)
-        n = len(docs)
-        self._idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
-
-    def search(self, query: str) -> list[float]:
-        terms = _tokens(query)
-        scores = []
-        for d, length in zip(self._docs, self._lens, strict=True):
-            s = 0.0
-            for t in terms:
-                tf = d.get(t, 0)
-                if tf:
-                    s += self._idf[t] * tf * (self.k1 + 1) / (tf + self.k1 * (1 - self.b + self.b * length / self._avg))
-            scores.append(s)
-        return scores
 
 
 class Dense(Retriever):
