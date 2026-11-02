@@ -36,7 +36,7 @@ _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _CITATION = re.compile(r"\[(\d+)\](?!\()")
 
 
-_CODE = re.compile(f"{_FENCED_CODE.pattern}|{_INLINE_CODE.pattern}", re.DOTALL)
+_CODE = re.compile(f"(?:{_FENCED_CODE.pattern})|(?:{_INLINE_CODE.pattern})", re.DOTALL)
 
 
 def _strip_code(answer: str) -> str:
