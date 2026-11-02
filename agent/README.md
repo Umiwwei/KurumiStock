@@ -367,6 +367,14 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 
 `requires` 是能力门禁（P2）：适配器用可选属性 `capabilities` 声明自己具备的能力，真实服务适配器只在 `RAG_ENABLED=true` 时声明 `rag`；用例需要的能力没有声明时，整条用例记入报告 `skipped`、不计入通过率。RAG 引用用例（`agent/evals/cases/rag/`）因此只在 `RAG_ENABLED=true` 的真实服务冒烟里运行，默认冒烟跳过。`expect.citations_min` 断言 `done.citations` 至少几条，引用用例写 `1` 表示「至少带回来一个来源」；它不钉死编号（`[1]` 不一定出现在正文），编号与检索排序/模型措辞解耦。`help-no-info-001` 是「资料里没有」的近似负例：检索能命中相关章节、问的细节资料里没写，用 `answer_matches` 断言模型说明文档/资料没写、`answer_not_matches` 拦「没有上限」「最多 N 张」一类的编造，`citations_min: 1` 要求同时引用资料里写了的相关内容。
 
+默认冒烟（`RAG_ENABLED` 不开）会跳过 RAG 用例，所以它们没有自动回归保护。改了 RAG 相关的提示词（`app/citations.py`
+的资料使用指令、系统提示词）、换模型、调检索阈值或改检索/引用逻辑时，手动跑一次 RAG 开的冒烟，在 PR 评论里写结果。
+先按「RAG 检索与引用」一节准备好已入库的向量库，再在 `agent/` 下（需要装了 `rag` extra 的环境）：
+
+```bash
+RAG_ENABLED=true RAG_DB_URL=<已入库的向量库> EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out <结果文件>
+```
+
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
 合成用例超过一半、冒烟用例超过 40 条、保留集比例不在 10%–30%（用例满 20 条后才检查）。

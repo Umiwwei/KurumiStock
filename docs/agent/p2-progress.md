@@ -108,7 +108,8 @@
 - 已解决：缺一条带引用的「资料里没有」e2e 用例（→ `agent/evals/cases/rag/citations.yaml` 的 `help-no-info-001`，
   冒烟、`requires: [rag]`）。问「限价单最多能同时挂多少张」：检索 top-5 全是交易章节（余弦 0.68–0.73，过阈值 0.535），
   帮助文档没写挂单上限；断言回答说明资料没写、不出现「没有上限」「最多 N 张」类编造（新的正则断言 `answer_matches` / `answer_not_matches`）、
-  `citations_min: 1`。真实服务 RAG 开冒烟 3/3。
+  `citations_min: 1`。真实服务 RAG 开冒烟 3/3。默认冒烟（RAG 关）会跳过它，改 RAG 提示词/模型/阈值/检索与引用逻辑时
+  按 `agent/README.md` 手动跑 RAG 开冒烟。
 - 已缓解（靠部署的定时命令，`deploy/app/docker-compose.yml` 的 `news-ingest` 每 10 分钟跑一次
   `python -m app.rag.news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`）：过时文章不清理
   （→ `--prune-older-than-days`，不在部署栈里跑的话要自己配这条命令）；`--api` 漏取（→ 高频 `--limit 100` + 漏取告警，
