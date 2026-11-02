@@ -304,6 +304,20 @@ def test_item_from_api_converts_contract_fields():
     assert item.link is None and item.published_at is not None
 
 
+def test_item_from_api_carries_published_at_from_contract_model():
+    """--api 的发布时间映射：契约生成物 NewsFeedItem.publishedAt（北京时间、无时区）→ 带时区的 published_at。"""
+    from app.contract.generated import NewsFeedItem
+
+    raw = NewsFeedItem.model_validate(
+        {"articleId": 7, "title": "标题", "summary": "摘要", "publishedAt": "2026-10-31T15:40:00"}
+    )
+    item = item_from_api(raw)
+    assert item.published_at == datetime(2026, 10, 31, 15, 40, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert chunk_news([item])[0].published_at == item.published_at
+    undated = item_from_api(NewsFeedItem.model_validate({"articleId": 8, "title": "标题", "publishedAt": None}))
+    assert undated.published_at is None
+
+
 @pytest.mark.anyio
 async def test_fetch_recent_news_calls_contract_operation_and_filters_nothing():
     items = [
