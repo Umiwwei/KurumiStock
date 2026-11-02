@@ -343,6 +343,21 @@ async def test_fetch_recent_news_wraps_api_error_without_tokens():
     assert "user-jwt" not in str(excinfo.value)
 
 
+@pytest.mark.anyio
+async def test_fetch_recent_news_401_hints_stale_jwt():
+    client = FakeKurumiClient(error=KurumiApiError("unauthorized", 401))
+    with pytest.raises(NewsIngestError, match="HTTP 401") as excinfo:
+        await fetch_recent_news(client, user_token="user-jwt", limit=5)
+    message = str(excinfo.value)
+    assert "已过期" in message and "KURUMI_INGEST_EMAIL" in message
+    assert "user-jwt" not in message
+    # 别的错误不带这段提示
+    client = FakeKurumiClient(error=KurumiApiError("backend_unavailable", 503))
+    with pytest.raises(NewsIngestError) as excinfo:
+        await fetch_recent_news(client, user_token="user-jwt", limit=5)
+    assert "已过期" not in str(excinfo.value)
+
+
 def test_api_credentials_reports_missing_variable_names_only(monkeypatch):
     monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")

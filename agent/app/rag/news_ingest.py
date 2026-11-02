@@ -172,9 +172,17 @@ async def fetch_recent_news(
     try:
         result = await client.call("list_recent_news", args, user_token)
     except KurumiApiError as exc:
+        # 401 多半是用户 JWT 过期（12 小时）：定时任务环境里残留了手动验证用的 KURUMI_USER_JWT 时，它优先于
+        # 账号密码登录，每轮都会 401，提示怎么改
+        hint = (
+            f"；用户 JWT 无效或已过期：手动跑时重新登录取 {USER_JWT_ENV}，定时任务不要设 {USER_JWT_ENV}、"
+            f"改用 {INGEST_EMAIL_ENV} + {INGEST_PASSWORD_ENV}"
+            if exc.status == 401
+            else ""
+        )
         raise NewsIngestError(
             f"调用 Java 内部接口 list_recent_news 失败：{exc.code}"
-            f"（HTTP {exc.status if exc.status is not None else '—'}）"
+            f"（HTTP {exc.status if exc.status is not None else '—'}）{hint}"
         ) from None
     return [item_from_api(raw) for raw in result.data.items]
 
