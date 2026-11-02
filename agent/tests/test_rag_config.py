@@ -35,7 +35,7 @@ def test_rag_defaults_are_off():
     # 帮助文档阈值：T4 用真实索引标定（开发集可回答问题 top1 分数的 5% 分位，p2-rag-plan D4）；
     # 新闻阈值：T7 用新闻 fixture 语料（evals/rag/news/）标定（2026-11-02）
     assert settings.rag_min_score_help == 0.535
-    assert settings.rag_min_score_news == 0.5842
+    assert settings.rag_min_score_news == 0.5442  # 上线收口按真实 RSS 快照重标（T7 fixture 标定值 0.5842）
     # ADR 0015 定型的向量模型与维度
     assert settings.rag_embedding_model == "Qwen/Qwen3-Embedding-0.6B"
     assert settings.rag_embedding_dim == 1024

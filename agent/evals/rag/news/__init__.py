@@ -5,6 +5,7 @@
 互相污染。两边的指标口径相同（R@1/3/5、MRR@10、拒答拦截，见 ``evals/rag/__init__.py``）。
 
 - ``corpus.yaml``：24 条中文财经新闻 fixture（**评测 fixture，不是真实新闻**），字段见 ``NewsItem``；
+- ``real/``：真实 RSS 快照（BBC Business + Hacker News 66 条）与 93 条标注，线上新闻阈值按它标定；
 - ``queries.yaml``：≥50 条标注查询，``id`` 形如 ``nq-001``，``relevant`` 用 ``news:<corpus id>``；
   覆盖直问/同义改写/口语/时间相关/中英混用/拒答（拒答要写 ``note`` 说明为什么语料里没有答案），
   dev/holdout 按 10%–30% 留出，多跳可选；
@@ -18,6 +19,7 @@ lint 与 ``evals/retrieval.lint`` 同风格：返回错误列表，空列表表�
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -32,6 +34,39 @@ QUERIES_FILE = NEWS_DIR / "queries.yaml"
 
 # 语料条数基线：corpus.yaml 里 24 条（tests/test_rag_news.py 会断言两者一致）
 BASELINE_NEWS_CHUNKS = 24
+
+# 真实 RSS 快照（P2 上线收口）：real/corpus.yaml 是 BBC Business + Hacker News 的 66 条快照，real/queries.yaml
+# 是对应的 93 条标注（中文问英文新闻为主，量跨语言检索；拒答含 8 条近似负例 hard_negative）；
+# 新闻拒答阈值 RAG_MIN_SCORE_NEWS 按这份标定
+REAL_DIR = NEWS_DIR / "real"
+REAL_CORPUS_FILE = REAL_DIR / "corpus.yaml"
+REAL_QUERIES_FILE = REAL_DIR / "queries.yaml"
+BASELINE_REAL_NEWS_CHUNKS = 66
+
+NewsSet = Literal["fixture", "real"]
+
+
+@dataclass(frozen=True)
+class NewsSetSpec:
+    """一份新闻评测语料（python -m evals.rag --corpus news --news-set ...）：文件、条数基线、报告里的说明。"""
+
+    corpus_file: Path
+    queries_file: Path
+    baseline_chunks: int
+    label: str  # 报告「新闻语料」行里接在条数后面的说明（快照刷新时连同抓取日期一起改这里）
+
+
+NEWS_SETS: dict[NewsSet, NewsSetSpec] = {
+    "fixture": NewsSetSpec(
+        CORPUS_FILE, QUERIES_FILE, BASELINE_NEWS_CHUNKS, " fixture 新闻（评测 fixture，不是真实新闻）"
+    ),
+    "real": NewsSetSpec(
+        REAL_CORPUS_FILE,
+        REAL_QUERIES_FILE,
+        BASELINE_REAL_NEWS_CHUNKS,
+        "真实 RSS 快照（BBC Business + Hacker News，2026-11-02 抓取）",
+    ),
+}
 # 标注集下限（plan §4.4：新闻 qrels ≥50 条）
 MIN_NEWS_QUERIES = 50
 # 留出集比例（与 evals/retrieval 的 10%–30% 同口径）
@@ -49,7 +84,7 @@ MIN_NEWS_PER_TAG: dict[str, int] = {
 NEWS_CHUNK_ID_RE = r"^news:\d+$"
 
 NewsTag = Literal[
-    "direct", "paraphrase", "colloquial", "time_related", "mixed_lang", "multi_hop", "unanswerable"
+    "direct", "paraphrase", "colloquial", "time_related", "mixed_lang", "multi_hop", "unanswerable", "hard_negative"
 ]
 
 
@@ -82,6 +117,8 @@ class NewsQuery(BaseModel):
             raise ValueError("multi_hop 至少要有 2 条应命中的新闻")
         if "unanswerable" in self.tags and not self.note:
             raise ValueError("unanswerable 要在 note 里写明为什么新闻语料里没有答案")
+        if "hard_negative" in self.tags and "unanswerable" not in self.tags:
+            raise ValueError("hard_negative（近似负例）必须同时是 unanswerable")
         return self
 
 

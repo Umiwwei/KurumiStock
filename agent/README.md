@@ -165,7 +165,7 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 | `RAG_DB_URL` | 向量库连接串，只从环境变量读（`SecretStr`），不写日志/提交；缺表先跑迁移 | 打开时必填 |
 | `RAG_TOP_K` | 每轮最终返回条数：帮助与新闻两路各按 4×k 过取（封顶 100）后按余弦分数合并、按 id 去重、截断到 k；帮助文档有配额，不会被新闻全部挤掉 | `5` |
 | `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
-| `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（余弦相似度，T7 用 24 条 fixture 语料 + 55 条标注标定；真实 RSS 语料上线前要重标） | `0.5842` |
+| `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（余弦相似度；上线收口用真实 RSS 快照 66 条 + 85 条标注标定，见下文「新闻检索评测」；RSS 源或语料规模变化时重标） | `0.5442` |
 | `RAG_NEWS_MAX_AGE_DAYS` | 新闻时间窗口（天）：服务只用发布时间在最近 N 天内的新闻，`0` 不限；没有发布时间的新闻（rag 迁移 V2 前入库、未回填）在窗口打开时不参与检索。窗口在检索结果上过滤（每路 4×k 过取），依赖定时 `news_ingest --prune-older-than-days`（≥ 窗口天数）清掉过期新闻，否则过期新闻会占掉候选 | `30` |
 | `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 的列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
 
@@ -196,6 +196,7 @@ KURUMI_API_URL="${KURUMI_API_URL:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:
 uv run --extra rag python -m app.rag.search "怎么下市价单" --k 3 --min-score 0.6 --mode hybrid
 uv run --extra rag python -m evals.rag --db                     # 帮助文档 D8 门禁
 uv run --extra rag python -m evals.rag --db --corpus news       # 新闻指标（先入库 fixture 语料）
+uv run --extra rag python -m evals.rag --db --corpus news --news-set real   # 真实 RSS 快照（先入库 evals/rag/news/real/corpus.yaml）
 uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档：向量 vs 混合对比
 ```
 
@@ -210,7 +211,7 @@ uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档�
   资料上下文里给新闻标出「（发布于 …）」；升级后重跑一次新闻入库回填发布时间。
 - 发布顺序：先迁移、再入库；服务启动不迁移、不编码（D3）。帮助文档与新闻的入库命令互不影响：新闻入库只按 id
   upsert `news:` 行，唯一的删除是显式的 `--prune-older-than-days`（只删过期的 `news:` 行），不碰帮助文档的 75 行。
-- 新闻阈值来自 fixture 小语料，不能直接当线上 SLA；真实 RSS 语料上线前重新标定。
+- 新闻阈值按真实 RSS 快照标定（BBC Business + Hacker News，中文问英文新闻为主）；换 RSS 源或语料规模明显变化时按 `--news-set real` 的口径重标。
 - 入库/检索延迟对机器负载敏感，部署前在目标机复测。
 
 ### MCP 只读适配器（P2）
@@ -409,7 +410,21 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR@10 = 前 10 名里第一个应命中块排名倒数的平均（脚本排序后只保留前 10 名）。
 两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
 
-新闻检索评测（T7）在 `evals/rag/news/`：24 条中文财经新闻 fixture（文件头写明「评测 fixture，不是真实新闻」）+ 55 条标注查询（dev 41 / holdout 14），与帮助文档标注集分开存放、分开评。`python -m evals.rag --db --corpus news` 只统计库内 `source like 'news:%'` 的行、按 `news:` 前缀过滤检索结果；`--mode both` 只支持帮助文档。新闻阈值 `RAG_MIN_SCORE_NEWS=0.5842` 用这份 fixture 标定，真实 RSS 新闻语料上线前要按同一口径重新标定（语料条数变化时也要重标）。
+新闻检索评测（T7）在 `evals/rag/news/`：24 条中文财经新闻 fixture（文件头写明「评测 fixture，不是真实新闻」）+ 55 条标注查询（dev 41 / holdout 14），与帮助文档标注集分开存放、分开评。`python -m evals.rag --db --corpus news` 只统计库内 `source like 'news:%'` 的行、按 `news:` 前缀过滤检索结果；`--mode both` 只支持帮助文档。这份 fixture 当初标定出的新闻阈值是 `0.5842`，现在只作历史参考；线上 `RAG_MIN_SCORE_NEWS` 用下面真实 RSS 快照标定的 `0.5442`。
+
+真实 RSS 快照在 `evals/rag/news/real/`（上线收口）：2026-11-02 从 BBC Business 与 Hacker News 抓取、按链接去重后 66 条，只存标题/摘要/链接/发布时间；93 条标注（dev 76 / holdout 17），问题以中文为主，量的是「中文问英文新闻」的跨语言检索。拒答分两类：简单负例 8 条（语料主题之外，进 D8 门禁），近似负例 8 条（`hard_negative`：语料里有相关报道、但标题和摘要里没有问到的细节，单独报告、不进门禁——它们检索到的正是相关报道，余弦阈值拦不住，要靠模型回答时说明资料里没有）。
+
+线上 `RAG_MIN_SCORE_NEWS=0.5442` 按它标定。真实模型、纯向量的结果：
+
+| 集合 | R@1 | R@5 | MRR@10 | 简单负例拦截 | 近似负例拦截（参考） | 可回答误拒 |
+|---|---|---|---|---|---|---|
+| 开发集 | 95.2% | 99.2% | 0.992 | 7/7 | 3/6 | 4/63 |
+| 留出集 | 92.9% | 100.0% | 0.952 | 1/1 | 1/2 | 2/14 |
+
+- D8 门禁通过。留出集误拒偏高（样本只有 14 条），作为已知取舍记下。
+- 沿用 fixture 标定的 0.5842 会误拒 11/77 条可回答问题；简单负例的 top1 最高 0.411。
+- 快照里有 6 条新闻（id 32、37–41）比抓取时间早 30 天以上，评测直接调 `search()`、不套 `RAG_NEWS_MAX_AGE_DAYS` 窗口；问到它们的 6 条可回答问题（nq-025/036/037/040/043/044）在线上会被窗口过滤掉，所以线上新闻召回会比表里略低。
+- 评测库里同一时间只能有一份新闻语料（`--news-set` 会核对库内 `news:%` 行与语料一一对应），换语料前先删掉 `news:%` 行。
 
 向量模型选型（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)）：`evals/retrieval/compare.py` 离线比较各模型在标注集上的
 Recall@k、MRR@10、多跳全命中率、拒答拦截率和 CPU 速度，不接数据库。torch 等依赖不进 pyproject，运行时临时装：

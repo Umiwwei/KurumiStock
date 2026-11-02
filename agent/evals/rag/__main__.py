@@ -46,7 +46,7 @@ from app.rag.migrate import ConfigError, _invalid_fields, _redact, default_db_ur
 from app.rag.news import NEWS_SOURCE_PREFIX, chunk_news
 from app.rag.search import SearchError, search
 from evals.rag.news import (
-    BASELINE_NEWS_CHUNKS,
+    NEWS_SETS,
     NewsQuery,
     load_corpus,
 )
@@ -76,6 +76,17 @@ from . import (
     render_markdown,
     report_to_json,
 )
+
+# agent/ 目录：错误提示里给出相对 agent/ 的语料路径（CLI 在 agent/ 下运行）
+AGENT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _display_path(path: Path) -> str:
+    """错误提示里的语料路径：能算出相对 agent/ 的路径就用相对路径，否则（符号链接、别处安装）用绝对路径。"""
+    try:
+        return str(path.resolve().relative_to(AGENT_ROOT))
+    except ValueError:
+        return str(path)
 
 # 两份语料在 rag.chunk 里的 source 前缀（source = docs/help/xxx.md 或 news:<id>）
 HELP_SOURCE_PREFIX = "docs/help/"
@@ -227,6 +238,15 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--news-set",
+        choices=("fixture", "real"),
+        default="fixture",
+        help=(
+            "--corpus news 时用哪份新闻语料：fixture=24 条中文评测 fixture（默认，T7 口径）；"
+            "real=BBC Business + Hacker News 真实快照 66 条（上线收口，线上 RAG_MIN_SCORE_NEWS 按它标定）"
+        ),
+    )
+    parser.add_argument(
         "--mode",
         choices=("vector", "hybrid", "both"),
         default="vector",
@@ -278,9 +298,11 @@ def main(argv: list[str] | None = None) -> int:
     # 两边都要「库内行数/ID 与语料一一对应」，否则召回指标评的不是全量语料，直接按门禁失败处理。
     search_options: dict[str, object] = {}
     if args.corpus == "news":
+        news_set = NEWS_SETS[args.news_set]
+        corpus_file, queries_file, baseline_news = news_set.corpus_file, news_set.queries_file, news_set.baseline_chunks
         try:
-            news_corpus = load_corpus()
-            queries = load_news_queries()
+            news_corpus = load_corpus(corpus_file)
+            queries = load_news_queries(queries_file)
         except (OSError, ValueError) as exc:
             print(f"错误：读取新闻语料或标注集失败：{exc}", file=sys.stderr)
             return 1
@@ -289,9 +311,9 @@ def main(argv: list[str] | None = None) -> int:
         if lint_errors:
             print("错误：新闻标注集 lint 未通过：" + "；".join(lint_errors), file=sys.stderr)
             return 1
-        if len(news_chunks) != BASELINE_NEWS_CHUNKS:
+        if len(news_chunks) != baseline_news:
             print(
-                f"提醒：新闻 fixture 可入库 {len(news_chunks)} 个块（基线 {BASELINE_NEWS_CHUNKS} 条）："
+                f"提醒：新闻语料可入库 {len(news_chunks)} 个块（基线 {baseline_news} 条）："
                 "条数变了，新闻拒答阈值需要重新标定。",
                 file=sys.stderr,
             )
@@ -307,10 +329,14 @@ def main(argv: list[str] | None = None) -> int:
         if db_news_ids != expected_ids:
             missing = sorted(expected_ids - db_news_ids)
             extra = sorted(db_news_ids - expected_ids)
+            # 修复指引要能照着执行：多出来的行（例如换了另一份新闻语料）upsert 删不掉，要先清掉再入库
+            steps = "先运行 python -m app.rag.migrate 建表，"
+            if extra:
+                steps += "再删掉库里的旧新闻行（delete from rag.chunk where source like 'news:%'），"
+            steps += f"然后 python -m app.rag.news_ingest --fixture {_display_path(corpus_file)} 按 id 幂等入库"
             print(
-                f"错误：库内 source like 'news:%' 的行与新闻 fixture 不一致"
-                f"（缺 {len(missing)} 条、多 {len(extra)} 条）：先运行 python -m app.rag.migrate 建表、"
-                "python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml 按 id 幂等入库"
+                f"错误：库内 source like 'news:%' 的行与新闻语料（--news-set {args.news_set}）不一致"
+                f"（缺 {len(missing)} 条、多 {len(extra)} 条）：{steps}"
                 f"（门禁不通过）。缺: {missing[:5]} 多: {extra[:5]}",
                 file=sys.stderr,
             )
@@ -432,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
             config_min_score=config_min_score,
             mode=retrieval_mode,
             corpus=args.corpus,
+            news_set=args.news_set,
         )
 
     if args.mode == "both":

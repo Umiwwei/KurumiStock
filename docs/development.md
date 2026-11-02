@@ -154,7 +154,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `RAG_DB_URL` | 向量库连接串（同一 PostgreSQL 实例的 `rag` schema）；只从环境变量读，生产/CI 不写进命令 | 打开时必填 |
 | `RAG_TOP_K` | 每轮检索返回条数（帮助与新闻两路合并后截断） | `5` |
 | `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
-| `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（T7 用 24 条 fixture 语料标定；真实 RSS 语料上线前重标） | `0.5842` |
+| `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（余弦相似度；上线收口用真实 RSS 快照 66 条 + 85 条标注标定，`evals/rag/news/real/`；RSS 源或语料规模变化时重标） | `0.5442` |
 | `RAG_NEWS_MAX_AGE_DAYS` | 新闻时间窗口（天）：服务只用发布时间在最近 N 天内的新闻，`0` 不限；没有发布时间的新闻（rag 迁移 V2 前入库、未回填）在窗口打开时不参与检索。窗口在检索结果上过滤（每路 4×k 过取），依赖定时 `news_ingest --prune-older-than-days`（≥ 窗口天数）清掉过期新闻，否则过期新闻会占掉候选 | `30` |
 | `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
 

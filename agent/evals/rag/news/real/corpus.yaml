@@ -1,0 +1,486 @@
+# 真实 RSS 新闻快照（P2 上线收口）：2026-11-02 19:50（北京时间）从后端配置的两个 RSS 源抓取——
+# BBC Business（https://feeds.bbci.co.uk/news/business/rss.xml）47 条、Hacker News（https://hnrss.org/frontpage）20 条，
+# 按链接去重后 66 条（BBC 同一篇文章在 feed 里出现了两次）。
+#
+# **这是第三方新闻内容的评测快照**：只存标题、摘要（RSS description 原文）、链接和发布时间，不抓全文——与线上入库
+# 同一口径（维护者 2026-11-02 确认沿用这两个源、只存标题/摘要/链接）。仓库是私有的；只用于检索评测与阈值标定，
+# 不要当事实引用，也不要在别处转载。新闻会过时：快照固定在抓取时刻，不随 RSS 更新。
+#
+# 字段与 evals/rag/news/corpus.yaml 相同（app/rag/news.py 的 NewsItem）：id 是快照内编号（不是线上 article_id），
+# publishedAt 是北京时间。增删条目后要同步 evals/rag/news/__init__.py 的 BASELINE_REAL_NEWS_CHUNKS 并重新标定。
+
+- id: 1
+  title: Ryanair says it may freeze workers' pay and raise airfares
+  summary: The airline says fuel prices may rise by €2bn in 2028 unless there is an end to the US-Israel war with Iran.
+  link: https://www.bbc.co.uk/news/articles/cr0qkve1x224o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 19:27
+- id: 2
+  title: Binance users withdraw $3.6bn after largest-ever crypto hack
+  summary: The exchange froze transactions following the incident which has been linked to a North Korean group.
+  link: https://www.bbc.co.uk/news/articles/cwj34gdmnly4o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 15:42
+- id: 3
+  title: Don't get caught out by new Buy Now Pay Later rules
+  summary: New affordability checks mean you could be blocked from using Buy Now Pay Later but here are ways to avoid it.
+  link: https://www.bbc.co.uk/news/articles/crpdgp4y017go?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 07:34
+- id: 4
+  title: Virgin Media O2 set to cut thousands of jobs to reduce costs
+  summary: The broadband firm has not finalised numbers but it is likely be a sizeable chunk of staff, the BBC understands.
+  link: https://www.bbc.co.uk/news/articles/c6rry8x9d9qko?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 00:57
+- id: 5
+  title: 'No more washing up: How Airbnb''s new house rules have divided hosts and guests'
+  summary: Airbnb hosts must stop asking guests to wash-up or take out bins under rules coming into force in November.
+  link: https://www.bbc.co.uk/news/articles/ckjwez8g5dyeo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-01 08:17
+- id: 6
+  title: Why North Korea's 'elite' hackers are the prime suspect in major Binance hack
+  summary: If the accusations are true, the record-making heist shows how powerful suspected North Korean hackers have become.
+  link: https://www.bbc.co.uk/news/articles/ck9dz3v7z7v3o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-31 10:12
+- id: 7
+  title: US tech stocks see sharp falls as AI spending nears $1tn
+  summary: Shares in Intel continue to fall while the tech-heavy Nasdaq opens at its lowest level in more than two months.
+  link: https://www.bbc.co.uk/news/articles/cvwy72e0n72yo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-31 04:34
+- id: 8
+  title: City of London chief tops UK Black Powerlist
+  summary: Ian Thomas, who heads the City of London Corporation, tops the Black Powerlist in its 21st year.
+  link: https://www.bbc.co.uk/news/articles/c98rz4pxm4ymo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-31 02:00
+- id: 9
+  title: Crypto firm Binance covers 90% of losses after $6.3bn hack
+  summary: The Federal Bureau of Investigation (FBI) says North Korea was responsible for the hack.
+  link: https://www.bbc.co.uk/news/articles/ckpdg3ql4169o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-01 21:11
+- id: 10
+  title: What we know about Binance's $6.3bn hack
+  summary: Cyber correspondent Joe Tidy explains more about what is suspected to be the biggest hack in history.
+  link: https://www.bbc.co.uk/news/videos/cv2d62e34rw5o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 20:27
+- id: 11
+  title: How Poundland grew from a market stall to a high street giant
+  summary: The retail giant - which started life at a Wolverhampton market - is now at threat of collapse.
+  link: https://www.bbc.co.uk/news/articles/cw07304l5je7o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 14:08
+- id: 12
+  title: Crypto giant Binance attempting to recover $6.3bn stolen in hack linked to North Korea
+  summary: The cyber-attack, which the company describes as complex, is believed to be the largest ever of its kind.
+  link: https://www.bbc.co.uk/news/articles/cwe8lp7zy07zo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-31 05:13
+- id: 13
+  title: From Levi's to Primark - the fashion chains selling mended clothes
+  summary: A new generation is embracing eye-catching patching and visible mends.
+  link: https://www.bbc.co.uk/news/articles/cmwy9qe5r1z3o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 08:00
+- id: 14
+  title: Yorkshire Water boss resigns after firm downgraded
+  summary: Nicola Shaw, who has led the company since 2022, will step down in January, it is announced.
+  link: https://www.bbc.co.uk/news/articles/ckzd623pldqgo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-31 00:04
+- id: 15
+  title: Streeting denies 'kicking can down the road' in defence spending row
+  summary: The government is under pressure to set out a path to greater defence spending, as ministers unveil plans to boost UK firms.
+  link: https://www.bbc.co.uk/news/articles/cw62yrzxjnk4o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 19:23
+- id: 16
+  title: Burnham 'ready to support' Poundland staff as retailer faces collapse
+  summary: Poundland's bosses are filing a notice of intention to appoint administrators to the business.
+  link: https://www.bbc.co.uk/news/articles/cqrky1p4dlm7o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 03:11
+- id: 17
+  title: Google value plunges by $500bn as its own AI search hits ad sales
+  summary: Google spooked investors so badly that its stock hit a six-month low, after it revealed its AI own search summaries were affecting ad revenue.
+  link: https://www.bbc.co.uk/news/articles/cm9qzdqpxy48o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 20:04
+- id: 18
+  title: 'Faisal Islam: This Budget was micro and that was deliberate'
+  summary: Chancellor John Healey's plans fall short of radical action to create a promised new economic model.
+  link: https://www.bbc.co.uk/news/articles/cwx283zynnv3o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-29 23:48
+- id: 19
+  title: Crypto giant Binance hit by $6.3bn hack suspected to be largest in history
+  summary: Two analytics firms have attributed the incident to a North Korean hacking unit called TraderTraitor.
+  link: https://www.bbc.co.uk/news/articles/cwg7xp8kx4v5o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 17:33
+- id: 20
+  title: How video game remakes tap the power of nostalgia
+  summary: Video games are good at triggering nostalgia, a key reason why classic games keep getting remade.
+  link: https://www.bbc.co.uk/news/articles/cm9qz428nnljo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 15:45
+- id: 21
+  title: '''I live with a ghost'' - inside the haunted homes attracting bargain hunters'
+  summary: Properties where someone has died in tragic circumstances can have big reductions in price.
+  link: https://www.bbc.co.uk/news/articles/cqwy78elyrlzo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-29 17:30
+- id: 22
+  title: '''An annoying buzz'': The search for stealthier drones'
+  summary: As drone deliveries become more commonplace, their makers are looking for ways to make them quieter.
+  link: https://www.bbc.co.uk/news/articles/ck1exgejq3xvo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-28 08:01
+- id: 23
+  title: The Indian workers filming their work to train AI
+  summary: Indian workers are being paid to film themselves at work and the footage is used to train AI.
+  link: https://www.bbc.co.uk/news/articles/ckvgyml6pdm9o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-23 16:04
+- id: 24
+  title: The grads ditching the UK for a fresh start abroad
+  summary: With graduate jobs hard to come by, more young adults are reported to be considering emigrating.
+  link: https://www.bbc.co.uk/news/articles/cmzxj4e8w44vo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-22 07:12
+- id: 25
+  title: The tech helping crack decades-old cold cases
+  summary: Investigative genetic genealogy can help hunt down criminals but raises worries over privacy.
+  link: https://www.bbc.co.uk/news/articles/c370pzdkw77jo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-21 07:13
+- id: 26
+  title: Living with a stink? Technology might help
+  summary: Smells from rubbish dumps and industrial facilities are being more carefully monitored.
+  link: https://www.bbc.co.uk/news/articles/cr6240q1w136o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-16 07:18
+- id: 27
+  title: As Christmas rush looms, how do China-made toys find their way to the US?
+  summary: With the festive season on the horizon, we trace toys from factories in China to US shelves.
+  link: https://www.bbc.co.uk/news/articles/c5djvyde0y1jo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-15 07:01
+- id: 28
+  title: How long will humans be needed for translation?
+  summary: AI dominates the translation business, but for high-stakes work, humans are still needed.
+  link: https://www.bbc.co.uk/news/articles/c1wxdjx27ypo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-14 07:05
+- id: 29
+  title: Why are more roofs not made of solar tiles?
+  summary: Solar tiles were touted as an attractive alternative to solar panels - why have they not taken off?
+  link: https://www.bbc.co.uk/news/articles/cdr7n610rmzo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-09 07:09
+- id: 30
+  title: How oil-rich Alberta's economy might fare if it broke away from Canada
+  summary: Albertans vote this month on staying in Canada or moving ahead to a binding independence referendum.
+  link: https://www.bbc.co.uk/news/articles/cy745jznvxpo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-08 07:10
+- id: 31
+  title: 'Rainmakers: The drones used to seed clouds'
+  summary: Cloud seeding is gaining attention as countries look to boost rainfall - will drones help?
+  link: https://www.bbc.co.uk/news/articles/c64g71j4lgyjo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-07 15:09
+- id: 32
+  title: The AI telling farmers when to harvest
+  summary: Will farmers want AI tools to help judge when to pick fruit, or is their own intuition enough?
+  link: https://www.bbc.co.uk/news/articles/cgk53dkmyxko?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-01 07:02
+- id: 33
+  title: Christmas donations gift demand up, charities say
+  summary: Charities collecting Christmas presents for struggling families say demand has gone up.
+  link: https://www.bbc.co.uk/news/articles/cm5ynrp0lg2yo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 14:22
+- id: 34
+  title: Christmas shoebox appeal launches to help children
+  summary: A gift-filled shoebox campaign launched for children who would otherwise go without this Christmas.
+  link: https://www.bbc.co.uk/news/articles/cv98zr5wxp21o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 14:21
+- id: 35
+  title: North Carolina voters weigh up Trump's track record on cost of living
+  summary: The BBC's Clive Myrie found voters in the state were asking themselves whether they were better off than two years ago.
+  link: https://www.bbc.co.uk/news/videos/cwly0eev3m44o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-02 06:25
+- id: 36
+  title: Shops looted as German cost-of-living protests turn violent
+  summary: The protests in cities across Germany - including Berlin, Hamburg and Frankfurt - came on the same day hundreds of thousands also protested in France.
+  link: https://www.bbc.co.uk/news/articles/cqj34gnd3n30o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-11-01 19:57
+- id: 37
+  title: My hometown shows that high streets have to change or die
+  summary: Aberdeen is launching an ambitious bid to revive its struggling centre. Could it offer lessons for other high streets?
+  link: https://www.bbc.co.uk/news/articles/crd689de186jo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-09-28 07:05
+- id: 38
+  title: Europe's car makers are in crisis. Will the threat of war rescue them?
+  summary: Auto executives across Europe hope rearmament can help them flex their industrial muscles once more.
+  link: https://www.bbc.co.uk/news/articles/c6vgyq598k9po?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-09-25 16:31
+- id: 39
+  title: Aviation faces hotter, stormier skies – and passengers might have to accept more disruption
+  summary: Are people going to have to increasingly accept more delays and diversions as the effects of climate change intensify?
+  link: https://www.bbc.co.uk/news/articles/cm274p8m88lo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-09-06 07:20
+- id: 40
+  title: Why the UK is dithering over what to do about e-scooters
+  summary: Why is it taking so long for the government to regulate them, and what are the consequences of delay?
+  link: https://www.bbc.co.uk/news/articles/cn4nvn9w00no?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-07-23 07:51
+- id: 41
+  title: Why Gen Z are planning for life without a state pension
+  summary: Many younger people do not believe the state pension will exist when they are older
+  link: https://www.bbc.co.uk/news/articles/c8e2yp1gg37o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-07-01 07:05
+- id: 42
+  title: Binance's $6.3bn crypto hack biggest in history
+  summary: Cryptocurrency giant Binance said on Thursday that $6.3bn (£4.7bn) of digital assets have been impacted by what is thought to be the biggest crypto hack on record.
+  link: https://www.bbc.co.uk/news/videos/c6m2dpz0yxn8o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-31 01:41
+- id: 43
+  title: Who should pay on the first date?
+  summary: Yasmin Rufo asks New Yorkers who picks up the bill on a first date, and how much they usually spend.
+  link: https://www.bbc.co.uk/news/videos/cmpq0g3g2r8zo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 14:32
+- id: 44
+  title: 'Watch: Hundreds queue for city''s new Lego store'
+  summary: Fans queued for hours ahead of the opening of a new Lego Store in Norwich.
+  link: https://www.bbc.co.uk/news/videos/cw1m4k1nx5r0o?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-30 01:10
+- id: 45
+  title: Chancellor says government has 'moral duty' to help young people who are out of work
+  summary: Chancellor John Healey says any cuts to welfare will be done "in a Labour way".
+  link: https://www.bbc.co.uk/news/videos/c3j47008yl7vo?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-29 14:56
+- id: 46
+  title: The Bottom Line
+  summary: How easy is it to build a business after serving time in jail?
+  link: https://www.bbc.co.uk/sounds/play/m0033g29?at_medium=RSS&at_campaign=rss
+  publishedAt: 2026-10-29 20:30
+- id: 47
+  title: 'Show HN: I''ve updated my Linux System Call website and API'
+  summary: '<p>I first released those in back in 2020 and now I finally added more architectures, Kernel selector, syscall descriptions and a few other niceties. It should work a bit better on mobile devices
+    too but I am no CSS expert.<p>The API is at <a href="https://api.syscall.sh" rel="nofollow">https://api.syscall.sh</a></p>
+
+    <hr>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50334704">https://news.ycombinator.com/item?id=50334704</a></p>
+
+    <p>Points: 6</p>
+
+    <p># Comments: 0</p>'
+  link: https://syscall.sh/
+  publishedAt: 2026-11-02 17:29
+- id: 48
+  title: 'China''s First Frontier AI Export Controls: Mofcom Announcement No. 48'
+  summary: '<p>Article URL: <a href="https://labs.cloudsecurityalliance.org/research/csa-research-note-china-ai-export-controls-announcement-48-2/">https://labs.cloudsecurityalliance.org/research/csa-research-note-china-ai-export-controls-announcement-48-2/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50334038">https://news.ycombinator.com/item?id=50334038</a></p>
+
+    <p>Points: 41</p>
+
+    <p># Comments: 28</p>'
+  link: https://labs.cloudsecurityalliance.org/research/csa-research-note-china-ai-export-controls-announcement-48-2/
+  publishedAt: 2026-11-02 15:27
+- id: 49
+  title: 'From Charlemagne to the Kitchen Boy: Reading the Hamburg Rathaus'
+  summary: '<p>Article URL: <a href="https://alsterrunde.com/from-charlemagne-to-the-kitchen-boy-reading-the-hamburg-rathaus/">https://alsterrunde.com/from-charlemagne-to-the-kitchen-boy-reading-the-hamburg-rathaus/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50333774">https://news.ycombinator.com/item?id=50333774</a></p>
+
+    <p>Points: 35</p>
+
+    <p># Comments: 3</p>'
+  link: https://alsterrunde.com/from-charlemagne-to-the-kitchen-boy-reading-the-hamburg-rathaus/
+  publishedAt: 2026-11-02 14:39
+- id: 50
+  title: 'Show HN: Wikihack – HackerTube, but for Wikipedia articles mentioned on HN'
+  summary: '<p>After seeing Karpathy''s Hackertube and Hackerbooks, I just had to make Wikihack.<p>I scraped all mentions of wikipedia on hackernews and ranked them, and turn them into a scrollable feed
+    to make it a bit more easy to digest / interact with. You can see where people submitted the articles and where people mentioned it in comments.<p>The top shows the most frequently linked articles.<p>Random
+    is random but slightly weighted towards the more frequently linked articles (a little bit like Wikipedia actually).<p>Rising is ranked towards the past 12 months.<p>The entire site is served only through
+    the frontend -- I''ll add more features if people enjoy this!</p>
+
+    <hr>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50333339">https://news.ycombinator.com/item?id=50333339</a></p>
+
+    <p>Points: 197</p>
+
+    <p># Comments: 56</p>'
+  link: https://wikihack.netlify.app
+  publishedAt: 2026-11-02 13:06
+- id: 51
+  title: 'F/OSS Comics #13: BSD Unix, Part 3 – The Beginning of BSD Unix'
+  summary: '<p>Article URL: <a href="https://fosscomics.com/posts/13.%20BSD%20Unix%20Part%203%20-%20The%20Beginning%20of%20BSD%20Unix/">https://fosscomics.com/posts/13.%20BSD%20Unix%20Part%203%20-%20The%20Beginning%20of%20BSD%20Unix/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50332163">https://news.ycombinator.com/item?id=50332163</a></p>
+
+    <p>Points: 128</p>
+
+    <p># Comments: 14</p>'
+  link: https://fosscomics.com/posts/13.%20BSD%20Unix%20Part%203%20-%20The%20Beginning%20of%20BSD%20Unix/
+  publishedAt: 2026-11-02 09:59
+- id: 52
+  title: Bones may release proteins that slow aging and extend life span
+  summary: '<p>Article URL: <a href="https://www.science.org/content/article/bones-may-release-proteins-slow-aging-and-extend-life-span">https://www.science.org/content/article/bones-may-release-proteins-slow-aging-and-extend-life-span</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50331957">https://news.ycombinator.com/item?id=50331957</a></p>
+
+    <p>Points: 92</p>
+
+    <p># Comments: 18</p>'
+  link: https://www.science.org/content/article/bones-may-release-proteins-slow-aging-and-extend-life-span
+  publishedAt: 2026-11-02 09:31
+- id: 53
+  title: Trigger.dev customer environment variables exposed
+  summary: '<p>Article URL: <a href="https://trigger.dev/blog/security-incident-nov-2026">https://trigger.dev/blog/security-incident-nov-2026</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50331784">https://news.ycombinator.com/item?id=50331784</a></p>
+
+    <p>Points: 95</p>
+
+    <p># Comments: 37</p>'
+  link: https://trigger.dev/blog/security-incident-nov-2026
+  publishedAt: 2026-11-02 09:09
+- id: 54
+  title: OccupySaaS
+  summary: '<p>Article URL: <a href="https://occupysaas.com/">https://occupysaas.com/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50331402">https://news.ycombinator.com/item?id=50331402</a></p>
+
+    <p>Points: 284</p>
+
+    <p># Comments: 166</p>'
+  link: https://occupysaas.com/
+  publishedAt: 2026-11-02 08:17
+- id: 55
+  title: 'Ask HN: Which TV do you recommend for privacy?'
+  summary: '<p>I haven’t owned a TV in years and would like one that respects my privacy. Are there any TV’s which do this well? I am looking for something in the 60”to 80”range and would like a 4k display
+    with at least 60hz display. I don’t mind paying a premium.<p>I have heard good things about Apple TV as a better alternative to most smart TV native apps. Would some TV’s pair better with this than
+    others for privacy? I don’t want the TV doing anything other than being the display for Apple TV.<p>I am curious what success others have had.</p>
+
+    <hr>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50328896">https://news.ycombinator.com/item?id=50328896</a></p>
+
+    <p>Points: 406</p>
+
+    <p># Comments: 537</p>'
+  link: https://news.ycombinator.com/item?id=50328896
+  publishedAt: 2026-11-02 03:35
+- id: 56
+  title: Mathematics has changed. Let's act like it
+  summary: '<p>Article URL: <a href="https://terrytao.wordpress.com/2026/11/01/mathematics-has-changed-lets-act-like-it/">https://terrytao.wordpress.com/2026/11/01/mathematics-has-changed-lets-act-like-it/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50328251">https://news.ycombinator.com/item?id=50328251</a></p>
+
+    <p>Points: 318</p>
+
+    <p># Comments: 353</p>'
+  link: https://terrytao.wordpress.com/2026/11/01/mathematics-has-changed-lets-act-like-it/
+  publishedAt: 2026-11-02 02:28
+- id: 57
+  title: Seoul Viosys begins production of rare-earth-free white light emitter
+  summary: '<p>Article URL: <a href="https://www.semiconductor-today.com/news_items/2026/oct/seoul-291026.shtml">https://www.semiconductor-today.com/news_items/2026/oct/seoul-291026.shtml</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50327058">https://news.ycombinator.com/item?id=50327058</a></p>
+
+    <p>Points: 182</p>
+
+    <p># Comments: 58</p>'
+  link: https://www.semiconductor-today.com/news_items/2026/oct/seoul-291026.shtml
+  publishedAt: 2026-11-02 00:23
+- id: 58
+  title: 'Show HN: HackerBooks – HackerTube, but for books mentioned on HN'
+  summary: '<p>Saw Karpathy''s HackerTube and wanted the same thing for books. So I had Claude build one (Opus 5.5).<p>It''s ~16.5k books that at least two different HN commenters brought up, from 2007
+    till now. Each book links back to the comments that mentioned it. Data is downloadable from the about page.<p>To be clear: Claude wrote almost all of it, including the data pipeline and the site. I
+    mostly steered and made calls, bought the domain name, etc.<p>It counts mentions, so it''s not perfect (praising a book and trashing it both count). If your favourite book is missing or matched to the
+    wrong thing, tell me.</p>
+
+    <hr>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50326821">https://news.ycombinator.com/item?id=50326821</a></p>
+
+    <p>Points: 1404</p>
+
+    <p># Comments: 234</p>'
+  link: https://hackerbooks.org
+  publishedAt: 2026-11-01 23:58
+- id: 59
+  title: Lenovo's 'encrypted' fingerprint USB is just an unencrypted SD card in a case
+  summary: '<p>Article URL: <a href="https://www.reddit.com/r/technology/comments/1xl2pr3/lenovos_encrypted_fingerprint_usb_drive_is_just/">https://www.reddit.com/r/technology/comments/1xl2pr3/lenovos_encrypted_fingerprint_usb_drive_is_just/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50326099">https://news.ycombinator.com/item?id=50326099</a></p>
+
+    <p>Points: 492</p>
+
+    <p># Comments: 166</p>'
+  link: https://www.reddit.com/r/technology/comments/1xl2pr3/lenovos_encrypted_fingerprint_usb_drive_is_just/
+  publishedAt: 2026-11-01 22:34
+- id: 60
+  title: Proving and improving the Platonic Representation Hypothesis with JEPAs
+  summary: '<p>Article URL: <a href="https://arxiv.org/abs/2610.39302">https://arxiv.org/abs/2610.39302</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50325454">https://news.ycombinator.com/item?id=50325454</a></p>
+
+    <p>Points: 142</p>
+
+    <p># Comments: 71</p>'
+  link: https://arxiv.org/abs/2610.39302
+  publishedAt: 2026-11-01 21:24
+- id: 61
+  title: 'Show HN: OmniDiff – Opensource, super fast, content aware Git difftool, in Rust'
+  summary: '<p>I have been researching what the ultimate diff tool would look like, based on actual diffs in open source repositories.<p>OmniDiff can diff: code (25 languages), config, images, PDFs, archives,
+    cursors, fonts...<p>It''s fast. It can diff C++ files of tens of thousands of lines in under 100ms, on a 2023 ThinkPad T14s.<p>It''s open source. AGPLv3.<p>It''s based on real diffs. I looked at the
+    7400 repositories that are listed in Gentoo packages, sampled 2000 diffs and solved them manually to get a good understanding of what is needed, before putting together the diff pipelines for each content
+    type. Incidentally, this also forms the basis of the CI pipeline, so the robustness of the codebase is quite high.<p>I''m still developing it. It''s v0.3.0 at this time. But I have been using it daily
+    as my git difftool for months now, and it works well.<p>AI Disclosure: Yes, I do use AI. No, I do not vibecode.</p>
+
+    <hr>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50325253">https://news.ycombinator.com/item?id=50325253</a></p>
+
+    <p>Points: 249</p>
+
+    <p># Comments: 71</p>'
+  link: https://github.com/ivankovic/omnidiff
+  publishedAt: 2026-11-01 21:02
+- id: 62
+  title: Domain hacks with unusual Unicode characters (2018)
+  summary: '<p>Article URL: <a href="https://shkspr.mobi/blog/2018/11/domain-hacks-with-unusual-unicode-characters/">https://shkspr.mobi/blog/2018/11/domain-hacks-with-unusual-unicode-characters/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50324371">https://news.ycombinator.com/item?id=50324371</a></p>
+
+    <p>Points: 88</p>
+
+    <p># Comments: 55</p>'
+  link: https://shkspr.mobi/blog/2018/11/domain-hacks-with-unusual-unicode-characters/
+  publishedAt: 2026-11-01 18:44
+- id: 63
+  title: The AI cost of JavaScript frameworks
+  summary: '<p>Article URL: <a href="https://nolanlawson.com/2026/10/28/the-ai-cost-of-javascript-frameworks/">https://nolanlawson.com/2026/10/28/the-ai-cost-of-javascript-frameworks/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50323088">https://news.ycombinator.com/item?id=50323088</a></p>
+
+    <p>Points: 378</p>
+
+    <p># Comments: 292</p>'
+  link: https://nolanlawson.com/2026/10/28/the-ai-cost-of-javascript-frameworks/
+  publishedAt: 2026-11-01 14:06
+- id: 64
+  title: Leaking Secrets from Air-Gap Computers by Spelling Radio Signals from RAM (2024)
+  summary: '<p>Article URL: <a href="https://arxiv.org/abs/2409.02292">https://arxiv.org/abs/2409.02292</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50322022">https://news.ycombinator.com/item?id=50322022</a></p>
+
+    <p>Points: 202</p>
+
+    <p># Comments: 96</p>'
+  link: https://arxiv.org/abs/2409.02292
+  publishedAt: 2026-11-01 09:46
+- id: 65
+  title: An Italian farmer found some unknown seeds in his attic and planted them
+  summary: '<p>Article URL: <a href="https://www.smithsonianmag.com/science-nature/italian-farmer-found-unknown-seeds-attic-with-nothing-lose-planted-them-result-biblical-180989644/">https://www.smithsonianmag.com/science-nature/italian-farmer-found-unknown-seeds-attic-with-nothing-lose-planted-them-result-biblical-180989644/</a></p>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50320963">https://news.ycombinator.com/item?id=50320963</a></p>
+
+    <p>Points: 824</p>
+
+    <p># Comments: 209</p>'
+  link: https://www.smithsonianmag.com/science-nature/italian-farmer-found-unknown-seeds-attic-with-nothing-lose-planted-them-result-biblical-180989644/
+  publishedAt: 2026-11-01 06:41
+- id: 66
+  title: 'HackerTube: YouTube built from videos recommended by HN'
+  summary: '<p>YouTube-style UI over 6,454 videos sourced from 39,834 HN comments since 2007.<p><a href="https://hackertube.org/" rel="nofollow">https://hackertube.org/</a></p>
+
+    <hr>
+
+    <p>Comments URL: <a href="https://news.ycombinator.com/item?id=50319510">https://news.ycombinator.com/item?id=50319510</a></p>
+
+    <p>Points: 2584</p>
+
+    <p># Comments: 571</p>'
+  link: https://karpathy.bearblog.dev/hacker-tube/
+  publishedAt: 2026-11-01 03:56

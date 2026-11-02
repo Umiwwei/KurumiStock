@@ -61,6 +61,8 @@ from evals.rag import (
     GATE_RECALL_AT_5,
     ScoredQuery,
     build_report,
+    evaluate_split,
+    metrics_table,
     render_markdown,
     report_to_json,
 )
@@ -851,9 +853,9 @@ def test_eval_cli_news_mode_rejects_both(monkeypatch):
 
 
 def test_news_threshold_is_calibrated_in_config():
-    """新闻阈值已由 T7 用 fixture 语料标定（不再是占位 0.0）；真实语料上线前需要重新标定。"""
+    """新闻阈值按真实 RSS 快照标定（上线收口，evals/rag/news/real/）；T7 的 fixture 标定值是 0.5842。"""
     settings = RagSettings()
-    assert settings.rag_min_score_news == pytest.approx(0.5842)
+    assert settings.rag_min_score_news == pytest.approx(0.5442)
     assert 0.0 < settings.rag_min_score_news < 1.0
     assert settings.rag_min_score_news != 0.0
 
@@ -936,7 +938,7 @@ def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
     # 两路结果按余弦分数降序合并：新闻命中排在帮助文档命中前面
     assert [hit.id for hit in hits] == ["news:1", "news:2", "trading#limit-order"]
     # 帮助文档与新闻各检索一路，按顺序调用；每路 k 是 overfetch 后的深度（top_k=5 → 20），
-    # 阈值显式取各语料标定值（help 0.535 / news 0.5842）
+    # 阈值显式取各语料标定值（help 0.535 / news 0.5442）
     assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
     settings = RagSettings()
     expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
@@ -1209,7 +1211,6 @@ def test_eval_cli_help_isolates_news_chunks_when_news_rows_present(monkeypatch, 
     assert state["collections"] == [{}, {}]  # 开发集 + 留出集各一次，均不带额外参数
 
 
-
 # ---- 上线收口：发布时间（rag 迁移 V2）、增量入库、过期清理、登录换 JWT、漏取告警 ----
 
 BEIJING = ZoneInfo("Asia/Shanghai")
@@ -1399,7 +1400,6 @@ async def test_login_for_jwt_success_and_failures_do_not_leak():
             await login_for_jwt(http, "a@example.com", "notoken")
 
 
-
 def test_news_window_drops_old_and_undated_news(monkeypatch):
     now = datetime.now(UTC)
     by_corpus = {
@@ -1507,7 +1507,6 @@ def test_cli_warns_when_prune_days_shorter_than_news_window(rag_db_url, clean_ch
     assert "RAG_NEWS_MAX_AGE_DAYS" not in capsys.readouterr().err
 
 
-
 def test_api_requires_https_for_non_loopback_url(monkeypatch):
     """服务令牌、JWT、登录密码都经 KURUMI_API_URL 发送：非本机地址必须 https（与 MCP 适配器同一规则）。"""
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
@@ -1552,3 +1551,80 @@ def test_cli_prunes_even_when_nothing_changed(rag_db_url, clean_chunks, monkeypa
     assert "未加载模型" in out and "新闻 1 行" in out
     with psycopg.connect(rag_db_url) as conn:
         assert [row[0] for row in conn.execute("select id from rag.chunk").fetchall()] == ["news:2"]
+
+
+def test_real_news_set_is_consistent_and_lints_clean():
+    """真实 RSS 快照：66 条全部可入库、条数等于基线，93 条标注覆盖全部语料且 lint 通过。"""
+    from evals.rag.news import BASELINE_REAL_NEWS_CHUNKS, NEWS_SETS
+
+    spec = NEWS_SETS["real"]
+    corpus_file, queries_file, baseline = spec.corpus_file, spec.queries_file, spec.baseline_chunks
+    corpus = load_corpus(corpus_file)
+    queries = load_queries(queries_file)
+    assert len(corpus) == len(chunk_news(corpus)) == baseline == BASELINE_REAL_NEWS_CHUNKS == 66
+    assert lint(queries, corpus) == []
+    assert len(queries) == 93
+    # 拒答里既有跑题的简单负例，也有贴着语料实体的近似负例
+    hard = [q for q in queries if "hard_negative" in q.tags]
+    assert len(hard) == 8 and all(not q.relevant and q.note.startswith("近似负例") for q in hard)
+    assert all(item.published_at is not None for item in corpus)
+
+
+def test_news_report_labels_real_snapshot():
+    refusal = {"tags": ("unanswerable",), "note": "语料里没有"}
+    dev = [_nq("nq-001", "问题一", ["news:1"]), _nq("nq-002", "拒答一", **refusal)]
+    holdout = [
+        _nq("nq-003", "问题二", ["news:1"], split="holdout"),
+        _nq("nq-004", "拒答二", split="holdout", **refusal),
+    ]
+    report = build_report(
+        chunks=66, chunks_in_db=66, model="m", dim=1024, model_load_s=None,
+        dev_scored=_news_scored(dev), holdout_scored=_news_scored(holdout),
+        eval_s=1.0, corpus="news", news_set="real",
+    )
+    text = render_markdown(report)
+    assert "真实 RSS 快照" in text and "不是真实新闻" not in text and "偏离基线" not in text
+    data = report_to_json(report)
+    assert data["news_set"] == "real" and data["baseline_news_chunks"] == 66
+
+
+def test_eval_cli_mismatch_hint_is_actionable(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """库内新闻行与所选语料不一致时：报错写明语料集，多出来的行先 delete 再入库（upsert 删不掉）。"""
+    from evals.rag.__main__ import main as eval_main
+
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_news_item(999)])
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    assert eval_main(["--db", "--corpus", "news", "--news-set", "real"]) == 1
+    err = capsys.readouterr().err
+    assert "--news-set real" in err and "delete from rag.chunk where source like 'news:%'" in err
+    assert "evals/rag/news/real/corpus.yaml" in err
+
+
+def test_display_path_falls_back_to_absolute_path(tmp_path):
+    from evals.rag.__main__ import AGENT_ROOT, _display_path
+
+    assert _display_path(AGENT_ROOT / "evals" / "rag" / "news" / "corpus.yaml") == "evals/rag/news/corpus.yaml"
+    outside = tmp_path / "corpus.yaml"
+    assert _display_path(outside) == str(outside)
+
+
+
+def test_hard_negatives_are_reported_separately_and_not_gated():
+    """近似负例（hard_negative）不计入拒答拦截与 D8 门禁，只单独报告被阈值拦下的条数。"""
+    refusal = {"tags": ("unanswerable",), "note": "语料里没有"}
+    hard = {"tags": ("unanswerable", "hard_negative"), "note": "近似负例：有相关报道但没有这个细节"}
+    dev = [
+        _nq("nq-001", "问题一", ["news:1"]),
+        _nq("nq-002", "简单负例", **refusal),
+        _nq("nq-003", "近似负例", **hard),
+    ]
+    scored = _news_scored(dev)
+    # 让近似负例的 top1 高于阈值（检索到了相关报道）：不能把拒答门禁打红
+    scored[2] = ScoredQuery(query=scored[2].query, ranked=("news:1",), top1=0.9, latency_ms=1.0)
+    metrics = evaluate_split("dev", scored)
+    assert (metrics.unanswerable, metrics.rejected, metrics.rejection_rate) == (1, 1, 1.0)
+    assert (metrics.hard_negatives, metrics.hard_negative_rejected) == (1, 0)
+    table = metrics_table(metrics, metrics)
+    assert "近似负例" in table and "0/1" in table
+    with pytest.raises(ValueError, match="hard_negative"):
+        _nq("nq-004", "只标近似负例", ["news:1"], tags=("hard_negative",))

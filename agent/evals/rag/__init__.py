@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K
-from evals.rag.news import BASELINE_NEWS_CHUNKS
+from evals.rag.news import BASELINE_NEWS_CHUNKS, NEWS_SETS, NewsSet
 from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
@@ -103,6 +103,14 @@ class SplitMetrics:
     latency_p50_ms: float
     latency_p95_ms: float
     misses_at_5: tuple[str, ...]
+    # 近似负例（tags 含 hard_negative）：语料里有相关内容、但问到的细节没有。检索层的余弦阈值本来就拦不住
+    # （它们检索到的正是那篇相关资料），由模型在回答时说明「资料里没有」，所以不计入 unanswerable / 拒答门禁，
+    # 只单独报告被阈值拦下的条数作参考（维护者 2026-11-02 定的口径）
+    hard_negatives: int = 0
+    hard_negative_rejected: int = 0
+
+
+HARD_NEGATIVE_TAG = "hard_negative"
 
 
 @dataclass(frozen=True)
@@ -124,6 +132,7 @@ class Report:
     config_min_score: float | None = None
     mode: str = "vector"  # 检索模式：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF（T5）
     corpus: str = "help"  # 语料：help=帮助文档（默认）；news=新闻（T7）
+    news_set: NewsSet = "fixture"  # corpus=news 时：fixture=24 条评测 fixture；real=真实 RSS 快照（上线收口）
 
 
 @dataclass(frozen=True)
@@ -177,7 +186,12 @@ def evaluate_split(
     if not scored:
         raise ValueError(f"{split} 集合没有查询结果")
     answerable = [item for item in scored if item.query.relevant]
-    unanswerable = [item for item in scored if not item.query.relevant]
+    hard_negatives = [
+        item for item in scored if not item.query.relevant and HARD_NEGATIVE_TAG in item.query.tags
+    ]
+    unanswerable = [
+        item for item in scored if not item.query.relevant and HARD_NEGATIVE_TAG not in item.query.tags
+    ]
     if not answerable:
         raise ValueError(f"{split} 集合没有可回答问题，无法计算 Recall / MRR")
 
@@ -236,6 +250,8 @@ def evaluate_split(
             for item in answerable
             if not set(item.ranked[: KS[-1]]) & set(item.query.relevant)
         ),
+        hard_negatives=len(hard_negatives),
+        hard_negative_rejected=sum(item.top1 < chosen for item in hard_negatives),
     )
 
 
@@ -367,7 +383,15 @@ def metrics_table(dev: SplitMetrics, holdout: SplitMetrics) -> str:
         "| 查询 p50 / p95 ms |\n"
         "|---|---|---|---|---|---|---|---|---|---|---|"
     )
-    return "\n".join([head, _split_row(dev, "开发集"), _split_row(holdout, "留出集")])
+    table = "\n".join([head, _split_row(dev, "开发集"), _split_row(holdout, "留出集")])
+    if not (dev.hard_negatives or holdout.hard_negatives):
+        return table
+    return (
+        f"{table}\n\n"
+        f"近似负例（`{HARD_NEGATIVE_TAG}`，不计入上表的拒答与 D8 门禁）：开发集 {dev.hard_negative_rejected}/"
+        f"{dev.hard_negatives} 条被阈值拦下，留出集 {holdout.hard_negative_rejected}/{holdout.hard_negatives} 条。"
+        "这类问题检索到的正是相关资料，余弦阈值拦不住，靠模型在回答时说明资料里没有。"
+    )
 
 
 def by_tag_table(metrics: SplitMetrics, label: str) -> str:
@@ -422,11 +446,12 @@ def _help_chunks_line(report: Report) -> str:
 
 def _news_chunks_line(report: Report) -> str:
     """新闻语料行（T7）：库内只数 source like 'news:%' 行，条数偏离 fixture 基线时提示重新标定阈值。"""
-    baseline = "" if report.chunks == BASELINE_NEWS_CHUNKS else (
-        f"（偏离基线 {BASELINE_NEWS_CHUNKS} 条：新闻拒答阈值需要重新标定）"
+    spec = NEWS_SETS[report.news_set]
+    baseline = "" if report.chunks == spec.baseline_chunks else (
+        f"（偏离基线 {spec.baseline_chunks} 条：新闻拒答阈值需要重新标定）"
     )
     return (
-        f"- 新闻语料：{report.chunks} 条 fixture 新闻（评测 fixture，不是真实新闻）{baseline}；"
+        f"- 新闻语料：{report.chunks} 条{spec.label}{baseline}；"
         f"库内 `rag.chunk`（source like 'news:%'）{report.chunks_in_db} 行"
     )
 
@@ -662,7 +687,8 @@ def comparison_to_json(vector: Report, hybrid: Report, comparison: ModeCompariso
 def report_to_json(report: Report) -> dict[str, Any]:
     """报告转成可 JSON 序列化的字典（dataclass → dict，元组保留顺序）。
 
-    字段契约（``schema_version=2``，T7 起）：在 v1 基础上新增 ``schema_version``、``corpus``、
+    字段契约（``schema_version=2``，T7 起；上线收口加了可选的 ``news_set``，新闻报告为 fixture/real、帮助文档为 null）：
+    在 v1 基础上新增 ``schema_version``、``corpus``、
     ``baseline_news_chunks``，以及**始终为数值**的 ``threshold``（本次评测标定的拒答阈值，下游不用再按
     语料判断该读哪个字段）；``threshold_help`` / ``threshold_news`` 语义保持不变（help 报告里
     threshold_help 为数值、threshold_news 为 null，news 报告相反），旧消费方仍可继续用。
@@ -674,7 +700,8 @@ def report_to_json(report: Report) -> dict[str, Any]:
         "chunks": report.chunks,
         "chunks_in_db": report.chunks_in_db,
         "baseline_help_chunks": BASELINE_HELP_CHUNKS,
-        "baseline_news_chunks": BASELINE_NEWS_CHUNKS,
+        "baseline_news_chunks": NEWS_SETS[report.news_set].baseline_chunks if is_news else BASELINE_NEWS_CHUNKS,
+        "news_set": report.news_set if is_news else None,
         "config_min_score": report.config_min_score,
         "model": report.model,
         "mode": report.mode,
@@ -720,6 +747,8 @@ def _split_to_json(metrics: SplitMetrics) -> dict[str, Any]:
         "latency_p50_ms": metrics.latency_p50_ms,
         "latency_p95_ms": metrics.latency_p95_ms,
         "misses_at_5": list(metrics.misses_at_5),
+        "hard_negatives": metrics.hard_negatives,
+        "hard_negative_rejected": metrics.hard_negative_rejected,
     }
 
 
@@ -736,6 +765,7 @@ def build_report(
     config_min_score: float | None = None,
     mode: str = "vector",
     corpus: Corpus = "help",
+    news_set: NewsSet = "fixture",
 ) -> Report:
     """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。
 
@@ -760,4 +790,5 @@ def build_report(
         config_min_score=config_min_score,
         mode=mode,
         corpus=corpus,
+        news_set=news_set,
     )

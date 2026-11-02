@@ -338,7 +338,7 @@ def search(
 
     ``k`` 默认 ``RagSettings.rag_top_k``；``min_score`` 默认按 ``corpus`` 取配置：
     ``help`` → ``RagSettings.rag_min_score_help``（T4 标定值），``news`` → ``RagSettings.rag_min_score_news``
-    （T7 标定值 0.5842）。显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
+    （上线收口按真实 RSS 快照标定 0.5442）。显式传参覆盖默认值。低于阈值的命中一律丢弃（全部低于阈值时返回空列表）。
     编码器已保证返回 float32 归一化向量（app/rag/encoder.py），所以这里的余弦直接对应点积，不再做二次转换。
 
     ``corpus`` 只负责选默认阈值，**不过滤语料**（``rag.chunk`` 里帮助文档与新闻混存）；需要语料隔离时
