@@ -101,8 +101,12 @@
     含建连）；服务每轮是帮助 + 新闻两路，耗时约翻倍；T5 时高负载曾到秒级。
   - Agent 与定时入库各自加载一份模型（约 2.5 GB 内存），服务器内存 8 GB 起步。
 
-遗留项清理（上线收口，#62–#64）：新闻阈值来自 fixture（→ 真实快照重标）、过时文章不清理（→ `--prune-older-than-days`）、
-`--api` 漏取（→ 定时任务 + 漏取告警）、新闻没存发布时间（→ rag V2 `published_at` + 时间窗口）四项已移出遗留列表。
+遗留项清理（上线收口，#62–#64）：
+- 已解决：新闻阈值来自 fixture（→ 真实快照重标 0.5442）；新闻没存发布时间（→ rag V2 `published_at` + 时间窗口）。
+- 已缓解（靠部署的定时命令，`deploy/app/docker-compose.yml` 的 `news-ingest` 每 10 分钟跑一次
+  `python -m app.rag.news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`）：过时文章不清理
+  （→ `--prune-older-than-days`，不在部署栈里跑的话要自己配这条命令）；`--api` 漏取（→ 高频 `--limit 100` + 漏取告警，
+  仍没有游标，见上面遗留项）。
 
 `agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
 [#60](https://github.com/Umiwwei/KurumiStock/pull/60) 补上，移出遗留列表（模块说明现已覆盖 `migrate.py`、`encoder.py`、
