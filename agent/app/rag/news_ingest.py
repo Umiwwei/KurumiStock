@@ -250,6 +250,90 @@ def _prune(db_url: str, days: int) -> int:
     return 0
 
 
+def _ingest_stage(args: argparse.Namespace, db_url: str, settings: RagSettings) -> int:
+    """取数 → 加载模型 → 入库；返回退出码（0 成功）。清理不在这里做，见 main。"""
+    fixture_path: Path | None = args.fixture
+    source_label: str
+    if args.api:
+        try:
+            credentials = api_credentials()
+        except NewsIngestError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+        print(
+            f"从 Java 后端取最新新闻（{display_api_url(credentials.api_url)}，limit={args.limit}）…",
+            file=sys.stderr,
+            flush=True,
+        )
+        try:
+            items = asyncio.run(_fetch_via_api(credentials, args.limit))
+        except NewsIngestError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+        source_label = f"Java 内部接口 list_recent_news（rss_articles 最新 {args.limit} 条）"
+    else:
+        assert fixture_path is not None
+        try:
+            items = load_fixture(fixture_path)
+        except NewsIngestError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+        source_label = f"fixture {fixture_path}"
+
+    selected = select_ingestable(items)
+    if not selected:
+        print(
+            "错误：没有可入库的新闻：条目需要同时有非空标题和摘要（--fixture 语料为空？--api 取到 0 条？）",
+            file=sys.stderr,
+        )
+        return 2
+    print(
+        f"读取 {len(items)} 条新闻，可入库 {len(selected)} 条"
+        f"（缺标题或摘要跳过 {len(items) - len(selected)} 条）",
+        file=sys.stderr,
+        flush=True,
+    )
+
+    model_name = args.model or settings.rag_embedding_model
+    print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
+    try:
+        encoder = SentenceTransformerEncoder(
+            model_name, dim=settings.rag_embedding_dim, batch_size=args.batch_size
+        )
+    except (RuntimeError, ValueError, OSError) as exc:
+        print(f"错误：加载向量模型失败：{exc}", file=sys.stderr)
+        return 1
+
+    try:
+        stats = ingest_news(
+            db_url,
+            encoder=encoder,
+            items=items,
+            batch_size=args.batch_size,
+            on_batch=_print_progress,
+            only_changed=args.only_changed,
+            track_existing=args.api,
+        )
+    except IngestError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+    except (psycopg.Error, OSError) as exc:
+        print(f"错误：新闻入库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
+        return 1
+    _print_stats(stats, source_label, args.batch_size)
+    if (
+        args.api
+        and stats.pre_existing is not None
+        and possibly_missed(fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing)
+    ):
+        print(
+            f"警告：取到 {len(items)} 条（= --limit）且没有一条是库里已有的新闻，上一轮之后新增的新闻可能超过了"
+            f" {args.limit} 条、有遗漏；缩短定时间隔或调大 --limit（上限 {MAX_NEWS_LIMIT}）",
+            file=sys.stderr,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m app.rag.news_ingest",
@@ -347,88 +431,12 @@ def main(argv: list[str] | None = None) -> int:
     if not args.api and args.fixture is None:
         return _prune(db_url, args.prune_older_than_days)
 
-    fixture_path: Path | None = args.fixture
-    source_label: str
-    if args.api:
-        try:
-            credentials = api_credentials()
-        except NewsIngestError as exc:
-            print(f"错误：{exc}", file=sys.stderr)
-            return 2
-        print(
-            f"从 Java 后端取最新新闻（{display_api_url(credentials.api_url)}，limit={args.limit}）…",
-            file=sys.stderr,
-            flush=True,
-        )
-        try:
-            items = asyncio.run(_fetch_via_api(credentials, args.limit))
-        except NewsIngestError as exc:
-            print(f"错误：{exc}", file=sys.stderr)
-            return 1
-        source_label = f"Java 内部接口 list_recent_news（rss_articles 最新 {args.limit} 条）"
-    else:
-        assert fixture_path is not None
-        try:
-            items = load_fixture(fixture_path)
-        except NewsIngestError as exc:
-            print(f"错误：{exc}", file=sys.stderr)
-            return 1
-        source_label = f"fixture {fixture_path}"
-
-    selected = select_ingestable(items)
-    if not selected:
-        print(
-            "错误：没有可入库的新闻：条目需要同时有非空标题和摘要（--fixture 语料为空？--api 取到 0 条？）",
-            file=sys.stderr,
-        )
-        return 2
-    print(
-        f"读取 {len(items)} 条新闻，可入库 {len(selected)} 条"
-        f"（缺标题或摘要跳过 {len(items) - len(selected)} 条）",
-        file=sys.stderr,
-        flush=True,
-    )
-
-    model_name = args.model or settings.rag_embedding_model
-    print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
-    try:
-        encoder = SentenceTransformerEncoder(
-            model_name, dim=settings.rag_embedding_dim, batch_size=args.batch_size
-        )
-    except (RuntimeError, ValueError, OSError) as exc:
-        print(f"错误：加载向量模型失败：{exc}", file=sys.stderr)
-        return 1
-
-    try:
-        stats = ingest_news(
-            db_url,
-            encoder=encoder,
-            items=items,
-            batch_size=args.batch_size,
-            on_batch=_print_progress,
-            only_changed=args.only_changed,
-            track_existing=args.api,
-        )
-    except IngestError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 1
-    except (psycopg.Error, OSError) as exc:
-        print(f"错误：新闻入库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
-        return 1
-    _print_stats(stats, source_label, args.batch_size)
-    if (
-        args.api
-        and stats.pre_existing is not None
-        and possibly_missed(fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing)
-    ):
-        print(
-            f"警告：取到 {len(items)} 条（= --limit）且没有一条是库里已有的新闻，上一轮之后新增的新闻可能超过了"
-            f" {args.limit} 条、有遗漏；缩短定时间隔或调大 --limit（上限 {MAX_NEWS_LIMIT}）",
-            file=sys.stderr,
-        )
+    # 清理是保底动作：取数/入库失败（后端故障、登录失败、接口返回空）也照常清理过期新闻，
+    # 退出码取两步里更差的那个，定时任务仍能看到失败
+    code = _ingest_stage(args, db_url, settings)
     if args.prune_older_than_days is not None:
-        return _prune(db_url, args.prune_older_than_days)
-    return 0
+        code = max(code, _prune(db_url, args.prune_older_than_days))
+    return code
 
 
 if __name__ == "__main__":

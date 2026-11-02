@@ -1418,3 +1418,23 @@ def test_format_context_labels_news_publish_time_in_beijing_time():
     context = format_context([news, help_hit])
     assert "[1] 白酒板块走弱（发布于 2026-10-31 15:40）\n正文" in context
     assert "[2] 市价单\n正文" in context
+
+
+def test_cli_prunes_even_when_fetch_fails(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """清理是保底动作：--api 取数失败时照常清理过期新闻，退出码仍报失败。"""
+    import app.rag.news_ingest as cli
+
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, datetime.now(UTC) - timedelta(days=40))])
+
+    async def failing_fetch(credentials, limit):
+        raise NewsIngestError("调用 Java 内部接口 list_recent_news 失败：backend_unavailable（HTTP 503）")
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "_fetch_via_api", failing_fetch)
+    assert news_ingest_main(["--api", "--limit", "100", "--prune-older-than-days", "30"]) == 1
+    assert "新闻 1 行" in capsys.readouterr().out
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 0
