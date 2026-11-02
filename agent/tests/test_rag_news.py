@@ -1318,20 +1318,26 @@ def test_cli_api_only_changed_and_missed_warning(rag_db_url, clean_chunks, monke
     monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
     monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
 
-    # 第一轮：取满 limit 条且库里一条都没有 → 可能漏取告警（退出码仍是 0）
+    # 空库第一次跑：全是新条目是初始状态，不告警
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
-    assert "可能超过了" in capsys.readouterr().err
+    assert "可能超过了" not in capsys.readouterr().err
     # 第二轮：都已在库里且没变 → 不告警、不重新编码
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
     captured = capsys.readouterr()
     assert "可能超过了" not in captured.err
     assert "未变：2 条" in captured.out
+    # 库里已有新闻、这一轮取满 limit 条却全是新条目 → 可能漏取告警（退出码仍是 0）
+    batch[:] = [_dated_item(3, published), _dated_item(4, published)]
+    assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
+    assert "可能超过了" in capsys.readouterr().err
 
 
 def test_possibly_missed():
-    assert possibly_missed(fetched=100, limit=100, pre_existing=0)
-    assert not possibly_missed(fetched=100, limit=100, pre_existing=1)
-    assert not possibly_missed(fetched=99, limit=100, pre_existing=0)
+    assert possibly_missed(fetched=100, limit=100, pre_existing=0, news_before=50)
+    assert not possibly_missed(fetched=100, limit=100, pre_existing=1, news_before=50)
+    assert not possibly_missed(fetched=99, limit=100, pre_existing=0, news_before=50)
+    # 空库第一次跑：全是新条目是初始状态，不是漏取
+    assert not possibly_missed(fetched=100, limit=100, pre_existing=0, news_before=0)
 
 
 def test_api_credentials_accepts_login_instead_of_jwt(monkeypatch):

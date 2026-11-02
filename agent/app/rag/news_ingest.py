@@ -62,6 +62,7 @@ from app.rag.news import (
     NewsIngestStats,
     NewsItem,
     check_schema,
+    count_news,
     ingest_news,
     item_from_api,
     prune_news,
@@ -231,9 +232,13 @@ def _print_stats(stats: NewsIngestStats, source: str, batch_size: int) -> None:
         print(f"未变：{stats.unchanged} 条（--only-changed 跳过，未重新编码）")
 
 
-def possibly_missed(*, fetched: int, limit: int, pre_existing: int) -> bool:
-    """--api 是否可能漏取：取满了 limit 条、且其中没有一条是库里已有的（上一轮之后新增的超过了 limit）。"""
-    return fetched >= limit and pre_existing == 0
+def possibly_missed(*, fetched: int, limit: int, pre_existing: int, news_before: int) -> bool:
+    """--api 是否可能漏取：取满了 limit 条、且其中没有一条是库里已有的（上一轮之后新增的超过了 limit）。
+
+    ``news_before`` 是本轮入库前库里的新闻行数：空库（首次上线、重建库后）第一次跑必然「全是新条目」，
+    那是初始状态而不是漏取，不告警。
+    """
+    return news_before > 0 and fetched >= limit and pre_existing == 0
 
 
 def prune_cutoff(days: int, *, now: datetime | None = None) -> datetime:
@@ -316,6 +321,9 @@ def _ingest_stage(args: argparse.Namespace, db_url: str, settings: RagSettings) 
         flush=True,
     )
 
+    # 漏取判断要知道入库前库里有没有新闻（空库第一次跑不告警），在写库之前数
+    news_before = count_news(db_url) if args.api else 0
+
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)
     try:
@@ -346,7 +354,9 @@ def _ingest_stage(args: argparse.Namespace, db_url: str, settings: RagSettings) 
     if (
         args.api
         and stats.pre_existing is not None
-        and possibly_missed(fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing)
+        and possibly_missed(
+            fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing, news_before=news_before
+        )
     ):
         print(
             f"警告：取到 {len(items)} 条（= --limit）且没有一条是库里已有的新闻，上一轮之后新增的新闻可能超过了"

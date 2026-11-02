@@ -366,6 +366,14 @@ def existing_news(conn: psycopg.Connection, ids: Sequence[str]) -> dict[str, tup
     return {row[0]: (row[1], row[2]) for row in rows}
 
 
+def count_news(db_url: str) -> int:
+    """库里新闻行数（``news:%``）。--api 的漏取判断用：空库第一次入库「全是新条目」是正常的，不告警。"""
+    with psycopg.connect(db_url) as conn:
+        check_schema(conn)
+        row = conn.execute("select count(*) from rag.chunk where id like %s", (f"{NEWS_SOURCE_PREFIX}%",)).fetchone()
+        return int(row[0])
+
+
 def prune_news(db_url: str, *, older_than: datetime) -> int:
     """删除发布时间早于 ``older_than`` 的新闻行，返回删除行数。
 
