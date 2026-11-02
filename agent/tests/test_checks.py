@@ -60,6 +60,15 @@ def test_answer_matches_uses_regex_on_the_original_text():
     assert failed(c, Transcript(answer="最多 50 张")) == [r"matches:文档.{0,4}没有", r"not_matches:\d+\s*张"]
 
 
+@pytest.mark.parametrize("bad", [
+    {"answer_matches": [""]}, {"answer_not_matches": ["  "]}, {"answer_matches": ["(没有"]},
+])
+def test_answer_patterns_must_be_non_empty_valid_regex(bad):
+    # 写错的用例在 evals check（加载用例）时就报错，而不是跑起来静默恒真/恒假
+    with pytest.raises(ValidationError):
+        case(**bad)
+
+
 HELP_NO_INFO_OK = [
     # e2e 真实回答（RAG 开冒烟，节选）
     "帮助文档里没有提到挂单数量的上限，现有资料只说明：账号没有 T+1 限制，挂单不会过期[1][4]。",
