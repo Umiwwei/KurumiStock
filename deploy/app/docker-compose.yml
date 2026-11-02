@@ -126,6 +126,9 @@ services:
     depends_on:
       rag-init:
         condition: service_completed_successfully
+      # RSS 源是新闻入库的前提：写入失败时这里不启动，失败会在 docker compose up 时直接暴露
+      rss-seed:
+        condition: service_completed_successfully
       backend:
         condition: service_healthy
     environment:
