@@ -29,7 +29,7 @@ from app.contract.generated import OPERATIONS, Account, Operation, get_account_a
 from evals.schema import Tool as CatalogTool
 from mcp_server.__main__ import describe_config_error
 from mcp_server.config import McpSettings
-from mcp_server.server import create_app
+from mcp_server.server import create_app, create_server
 from mcp_server.tools import _arg_model, load_read_tools
 from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
 
@@ -476,6 +476,43 @@ async def test_missing_required_config_raises_readable_error(monkeypatch):
     message = describe_config_error(error.value)
     for name in ("JWT_SECRET", "AGENT_SERVICE_TOKEN", "KURUMI_API_URL"):
         assert name in message
+
+
+async def test_public_url_defaults_to_listener_address():
+    settings = make_settings()
+    assert settings.public_url == "http://127.0.0.1:19000"
+    assert settings.issuer_url == settings.public_url
+
+
+async def test_public_url_and_issuer_can_be_configured():
+    settings = make_settings(MCP_PUBLIC_URL="https://mcp.example.com/",
+                             MCP_ISSUER_URL="https://issuer.example.com/")
+    assert settings.public_url == "https://mcp.example.com"  # 结尾斜杠被规范化掉
+    assert settings.issuer_url == "https://issuer.example.com"
+
+
+async def test_issuer_defaults_to_configured_public_url():
+    settings = make_settings(MCP_PUBLIC_URL="https://mcp.example.com")
+    assert settings.issuer_url == "https://mcp.example.com"
+
+
+@pytest.mark.parametrize("bad", ["mcp.example.com", "ftp://mcp.example.com", "http://", "https:///mcp"])
+async def test_public_url_must_be_http_with_host(bad):
+    with pytest.raises(ValidationError):
+        make_settings(MCP_PUBLIC_URL=bad)
+
+
+async def test_issuer_url_must_be_http_with_host():
+    with pytest.raises(ValidationError):
+        make_settings(MCP_ISSUER_URL="issuer.example.com")
+
+
+async def test_auth_settings_use_configured_public_url():
+    settings = make_settings(MCP_PUBLIC_URL="https://mcp.example.com")
+    auth = create_server(settings).settings.auth
+    assert auth is not None
+    assert str(auth.resource_server_url) == "https://mcp.example.com"
+    assert str(auth.issuer_url) == "https://mcp.example.com"
 
 
 async def test_config_error_does_not_echo_secret():

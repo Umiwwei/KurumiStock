@@ -84,7 +84,8 @@ def create_server(settings: McpSettings) -> MCPServer:
         tools=build_tools(backend.call),
         token_verifier=JwtTokenVerifier(settings.jwt_secret.get_secret_value(), settings.jwt_issuer),
         auth=AuthSettings(
-            issuer_url=settings.public_url,
+            # OAuth 未落地：issuer/resource 是占位标识（默认由 MCP_PUBLIC_URL 推导，见 config.py / ADR 0017）
+            issuer_url=settings.issuer_url,
             resource_server_url=settings.public_url,
             required_scopes=[],
             # issuer/过期等由 JwtTokenVerifier 自己校验；OAuth 与 scope 后置，暂不按 RFC 8707 的 resource 校验
