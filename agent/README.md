@@ -205,6 +205,7 @@ uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档�
   （与 MCP 适配器同一规则）；登录账号用专用的普通权限账号。
 - 定时入库：`news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`（只编码有变化的新闻，再删
   30 天前的新闻；接口没有游标，取满 100 条且全是新条目时打印「可能漏取」警告）；只清理：`news_ingest --prune-older-than-days 30`。
+  换 `RAG_EMBEDDING_MODEL` 后要跑一次不带 `--only-changed` 的全量入库（`--only-changed` 不感知模型变化）。
 - rag 迁移 V2：`rag.chunk.published_at`（新闻发布时间）。服务按 `RAG_NEWS_MAX_AGE_DAYS`（默认 30 天）过滤新闻，
   资料上下文里给新闻标出「（发布于 …）」；升级后重跑一次新闻入库回填发布时间。
 - 发布顺序：先迁移、再入库；服务启动不迁移、不编码（D3）。帮助文档与新闻的入库命令互不影响：新闻入库只按 id

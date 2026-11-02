@@ -190,6 +190,8 @@ uv run --extra rag python -m evals.rag --db                     # 帮助文档 D
   都没变的新闻（不重新编码），`--prune-older-than-days` 删掉发布时间早于 N 天前的新闻行（只删 `news:*`）。
   接口没有游标，取满 100 条且没有一条是库里已有的会打印「可能漏取」警告（退出码仍是 0），出现时缩短间隔。
   只清理不入库：`news_ingest --prune-older-than-days 30`（不加载模型）。
+  `--only-changed` 只比较正文与发布时间、不记录生成向量的模型：**换 `RAG_EMBEDDING_MODEL` 后必须跑一次不带
+  `--only-changed` 的全量新闻入库**（帮助文档 `app.rag.ingest --rebuild`），否则新旧模型的向量混在一起比较。
 - rag 迁移 V2 给 `rag.chunk` 加了可空的 `published_at`（新闻发布时间，无时区的时间按北京时间解释）；
   升级后重跑一次新闻入库回填，否则旧新闻在 `RAG_NEWS_MAX_AGE_DAYS` 窗口打开时不参与检索。
 - RAG 打开后服务启动方式不变（`uv run uvicorn --factory app.main:create_app --port 8000`），但要带
