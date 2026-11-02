@@ -211,11 +211,9 @@ export default defineComponent({
 
     const exportUserPermissions = async () => {
       try {
-        const response = await fetch(`${import.meta.env.VITE_APP_API_URL}/api/v1/user-role/export`, { method: 'GET' });
-        if (!response.ok) throw new Error('导出失败');
-
-        const text = await response.text();
-        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        // 走全局 axios：带上 baseURL 和 JWT（原生 fetch 不经过拦截器，接口要登录时会 401）
+        const response = await axios.get('/api/v1/user-role/export', { responseType: 'text' });
+        const blob = new Blob([response.data], { type: 'text/plain;charset=utf-8' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
