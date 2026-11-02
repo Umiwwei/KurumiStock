@@ -264,7 +264,7 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
   与行内代码、排除 `[n](url)` 链接形式。`app/runner.py` 在系统提示词之后注入资料；检索异常/超时/空结果都降级为
   「本轮没有资料」，不中断对话；回答后校验编号，有合法引用才写 `done.citations`（本轮全部命中、第 n 个元素对应正文 `[n]`，编号从 1 开始），
   越界则整轮降级为不带引用并记 warning。`app/rag_retrieval.py` 延迟加载模型（CPU、显式 float32）、k 与阈值显式取自
-  `Settings`；检索有 20 秒上限并计入本轮墙钟预算。前端 `AgentService.ts` / `Chat.vue` 在回答下方渲染来源卡片。
+  `Settings`；单轮检索超时是代码常量 `RAG_RETRIEVAL_TIMEOUT_S=20s`（计入本轮墙钟预算、当前不可配）。前端 `AgentService.ts` / `Chat.vue` 在回答下方渲染来源卡片。
 - **评测**：`evals` 增加能力门禁 `requires: [rag]`（适配器在 `RAG_ENABLED=true` 时声明 `rag`，否则用例记入
   `report.skipped`）与 `expect.citations_min`；引用冒烟用例 `agent/evals/cases/rag/citations.yaml` 在 RAG 开启的
   真实服务冒烟里运行（`help-citations-001` 3/3），默认冒烟跳过。
