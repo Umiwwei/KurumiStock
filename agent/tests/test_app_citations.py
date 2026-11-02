@@ -149,11 +149,13 @@ def test_parse_citations_ignores_numbers_larger_than_max_top_k():
     assert parse_citations("按规则成交[100]", HITS) is None
 
 
-def test_strip_citations_removes_only_this_rounds_numbers_outside_code():
+def test_strip_citations_removes_citation_numbers_outside_code():
     answer = "市价单按最新价成交[1]，限价单[2]。代码 `arr[1]`、\n```\nx[2]\n```\n详见[1](https://e.com)，据[2026]年报，另有[3]。"
     assert strip_citations(answer, HITS) == (
-        "市价单按最新价成交，限价单。代码 `arr[1]`、\n```\nx[2]\n```\n详见[1](https://e.com)，据[2026]年报，另有[3]。"
+        "市价单按最新价成交，限价单。代码 `arr[1]`、\n```\nx[2]\n```\n详见[1](https://e.com)，据[2026]年报，另有。"
     )
+    # 越界编号（本轮会被降级）也去掉：留在历史里下一轮同样会被重新解释；[0] 与 [100] 同理
+    assert strip_citations("见[0]、[9]、[100]。", HITS) == "见、、。"
     # 没有命中时 [n] 不是引用，原样保留
     assert strip_citations("第[1]步", []) == "第[1]步"
 
@@ -255,6 +257,25 @@ async def test_runner_stores_answer_without_citation_numbers_in_history(http):
     [event async for event in runner.run(USER, "那限价单呢？", cid)]
     assistant_history = [m["content"] for m in model.calls[1][0] if m["role"] == "assistant"]
     assert assistant_history == ["市价单按最新价成交。"]
+
+
+async def test_runner_strips_out_of_range_numbers_from_history_in_degraded_turns(http):
+    memory = ConversationStore()
+    model = FakeModel(reply("按平台规则成交[1][9]。"))
+    runner = TurnRunner(model=model, tools=_tools(http), memory=memory, prompt=PROMPT, tracer=NoopTracer(),
+                        limits=TurnLimits(), retriever=lambda text: list(HITS))
+    events = [event async for event in runner.run(USER, "市价单怎么成交？", None)]
+    assert "citations" not in events[-1] and events[-1]["answer"] == "按平台规则成交[1][9]。"
+    assert memory.history(USER.user_id, events[0]["conversationId"])[-1].content == "按平台规则成交。"
+
+
+async def test_runner_without_retriever_keeps_history_unchanged(http):
+    # RAG 关闭：没有编号资料，[n] 不是引用，历史与 P1 一致
+    memory = ConversationStore()
+    runner = TurnRunner(model=FakeModel(reply("第[1]步")), tools=_tools(http), memory=memory, prompt=PROMPT,
+                        tracer=NoopTracer(), limits=TurnLimits())
+    events = [event async for event in runner.run(USER, "步骤？", None)]
+    assert memory.history(USER.user_id, events[0]["conversationId"])[-1].content == "第[1]步"
 
 
 async def test_runner_degrades_out_of_range_numbers_and_logs(http, caplog):

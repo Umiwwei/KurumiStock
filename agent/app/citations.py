@@ -14,7 +14,7 @@
   ``[{"id", "title", "score"}]``——**本轮全部命中、按检索（hits）原始顺序**，第 n 个元素对应正文编号
   [n]，前端按数组下标编号即可与正文完全一致（D5 口径：卡片展示本轮检索到的来源，未被引用的也在列表里）。
   大于 ``MAX_TOP_K`` 的数字（例如 ``[2026]`` 这样的年份）不可能是检索编号，不当引用看，不触发降级。
-- ``strip_citations(answer, hits)``：去掉回答里的引用编号，供写入会话历史用。编号只在本轮有效，下一轮
+- ``strip_citations(answer, hits)``：去掉回答里的引用编号（含越界编号），供写入会话历史用。编号只在本轮有效，下一轮
   检索结果不同，历史里残留的 ``[1]`` 会被模型对到新一轮的第 1 条资料上（多轮对话串号）。
 
 不对外暴露 snippet：摘录需要后端扩展 citations 字段，T6 开工前单独确认，D5 默认字段保持三个
@@ -114,16 +114,21 @@ def parse_citations(answer: str, hits: Sequence[CitationHit]) -> list[dict[str, 
 
 
 def strip_citations(answer: str, hits: Sequence[CitationHit]) -> str:
-    """去掉回答里落在 ``1..len(hits)`` 的引用编号（代码块、行内代码、``[n](url)`` 链接保持原样）。
+    """去掉回答里所有被 ``parse_citations`` 当作引用编号的 ``[n]``（``n <= MAX_TOP_K``）。
 
     只用于写入会话历史：编号是本轮检索结果的下标，下一轮检索结果不同，历史里残留的 ``[n]`` 会被模型
-    当成新一轮第 n 条资料的引用（串号）。返回给用户的回答和 citations 不受影响。没有命中时原样返回。
+    当成新一轮第 n 条资料的引用（串号）。越界编号（本轮被降级的回答）也一并去掉：它们本轮就不是合法
+    引用，留在历史里同样会在下一轮被重新解释。代码块、行内代码、``[n](url)`` 链接和大于 ``MAX_TOP_K``
+    的数字（年份等）保持原样；返回给用户的回答和 citations 不受影响。
+
+    本轮没有命中（RAG 关闭或没检索到）时原样返回：模型没拿到编号资料，``[n]`` 不是引用，RAG 关闭时的
+    历史与 P1 完全一致。
     """
     if not hits:
         return answer
 
     def strip(segment: str) -> str:
-        return _CITATION.sub(lambda m: "" if 1 <= int(m.group(1)) <= len(hits) else m.group(0), segment)
+        return _CITATION.sub(lambda m: "" if int(m.group(1)) <= MAX_TOP_K else m.group(0), segment)
 
     parts: list[str] = []
     last = 0
