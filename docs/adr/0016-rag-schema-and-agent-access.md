@@ -35,9 +35,12 @@ Agent 的数据库访问边界、备份与权限怎么划分。P2 计划（[p2-r
   `GET /internal/agent/v1/news/recent?limit=` 提供（读 `rss_articles`，双鉴权，`limit` 默认 20、上限 100，
   摘要截断到 300 字，只返回标题非空的条目）。Agent 侧把「标题 + 摘要」切成一块，块 ID 与 source 都是
   `news:<article_id>`，按 id 幂等 upsert；Java 不引入 embedding 依赖、不读 `rag`。
-- **备份与权限**：`rag` 与业务 schema 在同一实例，共用同一份备份/恢复策略；迁移需要 `CREATE EXTENSION` /
-  `CREATE SCHEMA` 权限。生产环境建议给 Agent 的数据库账号只授予 `rag` schema 的 `CONNECT` + `USAGE`/`CREATE`
-  权限以及读写 `rag.chunk` 的权限，不授予业务 schema 的读写，避免误碰业务表。
+- **备份与权限**：`rag` 与业务 schema 在同一实例，共用同一份备份/恢复策略。权限按两个账号区分：
+  - **迁移账号**（执行 `python -m app.rag.migrate`）：数据库级 `CONNECT` + `CREATE`（PostgreSQL 的 `CONNECT` /
+    `CREATE` 是数据库级权限，不是 schema 级）；`CREATE EXTENSION vector` 需要数据库级权限，由迁移账号或 DBA 执行
+    （也可以在受控环境由 DBA 预装 pgvector、预建 `rag` schema）；
+  - **运行账号**（Agent 检索/入库）：数据库级 `CONNECT` + `rag` schema 的 `USAGE` + `rag.chunk` 的
+    `SELECT`/`INSERT`/`UPDATE`/`DELETE`；不需要 schema 级 `CREATE`，也不要业务 schema 的任何权限，避免误碰业务表。
 - **MCP 不接数据库**：对外 MCP 只读适配器是独立进程，只调 Java 内部只读接口，不直连业务库，也不读 `rag`
   （[ADR 0017](0017-mcp-readonly-adapter.md)）。
 
@@ -60,7 +63,8 @@ Agent 的数据库访问边界、备份与权限怎么划分。P2 计划（[p2-r
   服务启动时不迁移、不编码（D3）。
 - 配置上新增 `RAG_ENABLED`（默认关闭）、`RAG_DB_URL`、`RAG_TOP_K`、`RAG_MIN_SCORE_HELP`、`RAG_MIN_SCORE_NEWS`、
   `RAG_EMBEDDING_MODEL`/`RAG_EMBEDDING_DIM`；关闭时对话行为与 P1 完全一致。
-- 权限上建议 Agent 的数据库账号只对 `rag` schema 有读写；`AGENT_SERVICE_TOKEN` + 用户 JWT 的接口边界不变。
+- 权限上区分迁移账号（数据库级 `CONNECT`/`CREATE`，用于建扩展、schema 和迁移）与运行账号（只对 `rag` schema 和
+  `rag.chunk` 有读写）；`AGENT_SERVICE_TOKEN` + 用户 JWT 的接口边界不变。
 - jOOQ codegen 不受 `vector` 类型影响，已由 T1/T2 的 `mvnw verify` 与 `OpenApiSpecIT` 验证。
 - 备份恢复时 `rag` 与业务数据在同一份备份里；语料变更后要重跑入库，并按
   [p2-rag-plan.md](../agent/p2-rag-plan.md) D4/D8 的口径复核标定阈值与检索指标。新闻阈值目前由 24 条 fixture 语料
