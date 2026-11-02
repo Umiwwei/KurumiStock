@@ -21,14 +21,14 @@ import jwt
 import pytest
 import respx
 import yaml
-from pydantic import ValidationError
+from pydantic import ValidationError, create_model
 
 from app.contract.generated import OPERATIONS, Account, Operation, get_account_args
 from evals.schema import Tool as CatalogTool
 from mcp_server.__main__ import describe_config_error
 from mcp_server.config import McpSettings
 from mcp_server.server import create_app
-from mcp_server.tools import load_read_tools
+from mcp_server.tools import _arg_model, load_read_tools
 from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
 
 pytestmark = pytest.mark.anyio
@@ -266,27 +266,54 @@ async def test_read_tool_without_contract_operation_fails_startup(monkeypatch):
         load_read_tools()
 
 
-# ---- 伪造身份：参数里带 userId / 多余字段一律拒绝，且不改变身份 ----
+# ---- 伪造身份：所有只读工具的参数里带 userId / 多余字段一律拒绝，且不改变身份、不发请求 ----
 
-@pytest.mark.parametrize("arguments", [
-    {"userId": 2002},
-    {"user_id": 2002},
-    {"userId": 2002, "limit": 5},
-])
-async def test_forged_user_id_argument_is_rejected_and_not_forwarded(settings, arguments):
+async def _call_with_java_spy(settings, tool_name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], list]:
+    """在 mock 掉所有 Java 请求的情况下调一次 tools/call；返回 (MCP result, Java 请求记录)。"""
+    token = token_for(1001)
     app = create_app(settings)
-    transport = httpx.ASGITransport(app=app)
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=transport, base_url=MCP_BASE) as http:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=MCP_BASE) as http:
             mcp = McpHttp(http)
-            with respx.mock(assert_all_called=False):
-                respx.route(method="POST", url__startswith=f"{MCP_BASE}/").pass_through()
-                java = respx.get(f"{API_BASE}/internal/agent/v1/trades").respond(json={"items": []})
-                session_id = await mcp.initialize(token_for(1001))
-                result = await mcp.call_tool(token_for(1001), session_id, "get_trade_history", arguments)
-            assert result["isError"] is True
-            # 越权参数不会变成身份，也不会发出请求
-            assert java.call_count == 0
+            # 括号形式会建一个局部 router；路由必须注册在它上面，不能用全局 respx.route
+            router = respx.mock(assert_all_called=False)
+            with router:
+                router.route(method="POST", url__startswith=f"{MCP_BASE}/").pass_through()
+                java = router.route(method="GET", url__startswith=f"{API_BASE}/internal/").respond(json={})
+                session_id = await mcp.initialize(token)
+                result = await mcp.call_tool(token, session_id, tool_name, arguments)
+            return result, list(java.calls)
+
+
+@pytest.mark.parametrize("tool_name", sorted(read_tools_from_catalog()))
+@pytest.mark.parametrize("forged", [{"userId": 2002}, {"user_id": 2002}, {"uid": 2002}, {"unexpected": "x"}])
+async def test_forged_arguments_rejected_for_every_read_tool(settings, tool_name, forged):
+    result, java_calls = await _call_with_java_spy(settings, tool_name, forged)
+    assert result["isError"] is True
+    # 越权参数不会变成身份，也不会发出请求到 Java
+    assert java_calls == []
+
+
+async def test_forged_user_id_with_otherwise_valid_arguments(settings):
+    result, java_calls = await _call_with_java_spy(
+        settings, "get_realtime_quote", {"stockNumber": "600519", "userId": 2002})
+    assert result["isError"] is True
+    assert java_calls == []
+
+
+async def test_every_tool_argument_model_forbids_extra_fields():
+    # 不依赖各契约模型自己的配置：MCP 层显式钉 extra="forbid"
+    for name in read_tools_from_catalog():
+        assert _arg_model(name).model_config.get("extra") == "forbid", name
+
+
+async def test_read_tool_with_identity_argument_fails_startup(monkeypatch):
+    # 契约里出现 userId 这类身份参数时，适配器启动失败（身份只能来自 JWT）
+    bad_args = create_model("BadAccountArgs", __base__=get_account_args, userId=(int, ...))
+    bad_op = Operation("get_account", "GET", "/internal/agent/v1/account", "账户", None, bad_args, {}, Account)
+    monkeypatch.setitem(OPERATIONS, "get_account", bad_op)
+    with pytest.raises(ValueError, match="userId"):
+        load_read_tools()
 
 
 async def test_unknown_tool_is_iserror(mcp):

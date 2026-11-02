@@ -25,7 +25,7 @@ import yaml
 from mcp.server.mcpserver.tools import Tool
 from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase, FuncMetadata
 from mcp.types import CallToolResult, TextContent
-from pydantic import ValidationError
+from pydantic import ConfigDict, ValidationError
 
 from app.contract.generated import OPERATIONS, Operation
 from evals.schema import Tool as CatalogTool
@@ -106,9 +106,18 @@ def build_tools(call_backend: CallBackend, path: Path = CATALOG_PATH) -> list[To
 
 @cache
 def _arg_model(name: str) -> type[ArgModelBase]:
-    """契约参数模型 + SDK 需要的 dump 能力。缓存：模型只建一次。"""
+    """契约参数模型 + SDK 需要的 dump 能力。缓存：模型只建一次。
+
+    这里显式再钉一遍 extra="forbid"（不依赖契约模型各自的 model_config）：多传/伪造字段
+    （比如 userId）一律参数校验失败，而不是被某个契约模型静默忽略。populate_by_name 用来支持
+    契约里 from 这类关键字参数（生成模型的字段名是 from_、别名是 from）。
+    """
     op = OPERATIONS[name]
-    return type(f"{op.args.__name__}McpArgs", (op.args, ArgModelBase), {"__module__": __name__})
+    return type(
+        f"{op.args.__name__}McpArgs",
+        (op.args, ArgModelBase),
+        {"__module__": __name__, "model_config": ConfigDict(extra="forbid", populate_by_name=True)},
+    )
 
 
 def _build_tool(spec: ReadToolSpec, call_backend: CallBackend) -> Tool:
@@ -122,9 +131,9 @@ def _build_tool(spec: ReadToolSpec, call_backend: CallBackend) -> Tool:
             log.warning("工具 %s 的请求没有 Bearer token，拒绝执行", spec.name)
             return error_result("unauthenticated")
         try:
-            args = op.args.model_validate(kwargs)
+            # 用显式 extra="forbid" 的参数模型再校验一遍（SDK 已经用同一个模型校验过，这里是防御性兜底）
+            args = _arg_model(spec.name).model_validate(kwargs)
         except ValidationError:
-            # SDK 已经用同一个参数模型校验过一遍（见 _arg_model），这里是防御性兜底
             return error_result("invalid_arguments")
         return await call_backend(op.name, args, token)
 
