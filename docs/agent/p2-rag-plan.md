@@ -396,7 +396,9 @@ P3 记忆与 P4 写操作。
   取满 `--limit` 且全是新条目时告警可能漏取、`KURUMI_INGEST_EMAIL/PASSWORD` 每次登录换 JWT；Agent 侧新闻时间窗口
   `RAG_NEWS_MAX_AGE_DAYS`（默认 30；`app/rag_retrieval.py` 在检索结果上按 `published_at` 过滤，不改检索 SQL 与评测口径，Java 不参与），资料上下文标「（发布于 …）」。没有改接口契约（不加游标）。
 - **#63 部署栈**：`deploy/app/`（docker compose），对外只开 nginx（默认绑 127.0.0.1:8088，TLS 由宿主机反代）；compose 内网
-  http 显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`；数据库账号按 [ADR 0016](../adr/0016-rag-schema-and-agent-access.md) 拆成
+  http 显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`（**只限 compose 私有网络或本机回环**：服务令牌、JWT、入库密码都经它发送，
+  跨主机或公网部署禁止打开，改用 https）；定时入库用专用的普通权限账号，密码只放 `deploy/app/.env`（`chmod 600`、不提交，
+  代码不打印凭据），见 [部署手册](../../deploy/app/README.md)；数据库账号按 [ADR 0016](../adr/0016-rag-schema-and-agent-access.md) 拆成
   超级用户 postgres（初始化与 rag 迁移）、业务属主 kurumi（后端）、rag 运行账号 kurumi_rag（只能读写 `rag.chunk`）。
 - **#64 真实语料重标**：`evals/rag/news/real/`（BBC Business + Hacker News 66 条、93 条标注），`RAG_MIN_SCORE_NEWS`
   0.5842 → 0.5442（D4 同口径：开发集可回答 top1 的 5% 分位）。D8 门禁通过：开发集 R@5 99.2% / MRR 0.992 / 简单负例拦截 7/7。
