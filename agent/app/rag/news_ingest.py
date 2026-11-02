@@ -10,6 +10,13 @@
     AGENT_SERVICE_TOKEN=... KURUMI_USER_JWT=... \\
     RAG_DB_URL=... python -m app.rag.news_ingest --api [--limit 20]
 
+    # 定时任务：只编码有变化的新闻，再清理 30 天前的新闻；用专用账号登录换 JWT（JWT 12 小时过期）
+    KURUMI_API_URL=... AGENT_SERVICE_TOKEN=... KURUMI_INGEST_EMAIL=... KURUMI_INGEST_PASSWORD=... \\
+    RAG_DB_URL=... python -m app.rag.news_ingest --api --limit 100 --only-changed --prune-older-than-days 30
+
+    # 只清理过期新闻（不取数据、不加载模型）
+    RAG_DB_URL=... python -m app.rag.news_ingest --prune-older-than-days 30
+
 约定（与 ``app/rag/news.py`` 一致）：
 
 - 块 ID 与 source 都是 ``news:<article_id>``，一条新闻一块（标题 + 摘要），不抓全文；
@@ -20,7 +27,13 @@
 - ``--api`` 的三个环境变量缺失时给可读错误（只报变量名，不打印令牌内容）；
   ``KURUMI_API_URL`` 可能含 ``user:pass@``，终端/日志只打印 ``scheme://host[:port]``（去 userinfo/path）；
 - ``--api`` 只取「最近 N 条」（``--limit``，契约上限 100，没有分页/游标）：两次运行之间新增超过 N 条
-  新闻会漏，真实上线前需要接口扩展 ``beforeId``/``since`` 游标或定时任务（P2 非目标，已在 PR 风险记录）。
+  新闻会漏。上线口径是**定时任务 + ``--limit 100``**（RSS 每 10 分钟抓一次、两个源，远小于 100 条/轮），
+  并且当取到的条数等于 ``--limit`` 且其中**没有一条**是库里已有的，打印「可能漏取」警告（退出码仍是 0，
+  定时任务看日志）；真要补齐要扩展接口加游标（改契约，另行立项）；
+- 用户 JWT 二选一：``KURUMI_USER_JWT``（手动跑），或 ``KURUMI_INGEST_EMAIL`` + ``KURUMI_INGEST_PASSWORD``
+  （定时任务：每次运行先调 Java 的 ``POST /login`` 换一个新 JWT，不用维护会过期的令牌；账号只需要普通
+  用户权限，新闻接口不按用户区分数据）；
+- ``--prune-older-than-days N`` 删除发布时间早于 N 天前的新闻行（只删 ``news:%`` 且有发布时间的行）。
 """
 
 from __future__ import annotations
@@ -29,6 +42,8 @@ import argparse
 import asyncio
 import os
 import sys
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -49,6 +64,7 @@ from app.rag.news import (
     check_schema,
     ingest_news,
     item_from_api,
+    prune_news,
     select_ingestable,
 )
 
@@ -56,6 +72,9 @@ from app.rag.news import (
 API_URL_ENV = "KURUMI_API_URL"
 SERVICE_TOKEN_ENV = "AGENT_SERVICE_TOKEN"
 USER_JWT_ENV = "KURUMI_USER_JWT"
+# 定时任务用：没有 KURUMI_USER_JWT 时用这组账号密码调 POST /login 换 JWT
+INGEST_EMAIL_ENV = "KURUMI_INGEST_EMAIL"
+INGEST_PASSWORD_ENV = "KURUMI_INGEST_PASSWORD"
 
 # 新闻接口的 limit 上限（与 Java 契约 list_recent_news 的 @Min(1) @Max(100) 一致）
 MAX_NEWS_LIMIT = 100
@@ -74,17 +93,66 @@ def display_api_url(url: str) -> str:
     return f"{parsed.scheme}://{parsed.hostname}{port}"
 
 
-def api_credentials() -> tuple[str, str, str]:
-    """读 --api 需要的三个环境变量；缺哪个报哪个（只报变量名，不打印值）。"""
-    values = {name: os.environ.get(name, "") for name in (API_URL_ENV, SERVICE_TOKEN_ENV, USER_JWT_ENV)}
-    missing = [name for name, value in values.items() if not value.strip()]
+@dataclass(frozen=True)
+class ApiCredentials:
+    """--api 的凭据：用户身份二选一——现成的 JWT，或登录用的账号密码（repr 不含密码/令牌）。"""
+
+    api_url: str
+    service_token: str = field(repr=False)
+    user_jwt: str | None = field(default=None, repr=False)
+    login: tuple[str, str] | None = field(default=None, repr=False)
+
+
+def _env(name: str) -> str:
+    return os.environ.get(name, "").strip()
+
+
+def api_credentials() -> ApiCredentials:
+    """读 --api 需要的环境变量；缺哪个报哪个（只报变量名，不打印值）。
+
+    用户身份：有 ``KURUMI_USER_JWT`` 就用它；否则要同时有 ``KURUMI_INGEST_EMAIL`` 和
+    ``KURUMI_INGEST_PASSWORD``（每次运行登录换 JWT）。
+    """
+    missing = [name for name in (API_URL_ENV, SERVICE_TOKEN_ENV) if not _env(name)]
+    user_jwt = _env(USER_JWT_ENV) or None
+    email, password = _env(INGEST_EMAIL_ENV), os.environ.get(INGEST_PASSWORD_ENV, "")
+    if user_jwt is None and not (email and password):
+        missing.append(f"{USER_JWT_ENV}（或 {INGEST_EMAIL_ENV} + {INGEST_PASSWORD_ENV}）")
     if missing:
         raise NewsIngestError(
             f"--api 需要设置环境变量 {', '.join(missing)}："
             f"{API_URL_ENV} 指向 Java 后端，{SERVICE_TOKEN_ENV} 是 Agent 服务令牌，"
-            f"{USER_JWT_ENV} 是用户的 JWT（由后端登录接口签发）"
+            f"{USER_JWT_ENV} 是用户的 JWT（由后端登录接口签发），定时任务可改用 "
+            f"{INGEST_EMAIL_ENV}/{INGEST_PASSWORD_ENV} 每次登录换 JWT"
         )
-    return values[API_URL_ENV].strip(), values[SERVICE_TOKEN_ENV].strip(), values[USER_JWT_ENV].strip()
+    return ApiCredentials(
+        api_url=_env(API_URL_ENV),
+        service_token=_env(SERVICE_TOKEN_ENV),
+        user_jwt=user_jwt,
+        login=None if user_jwt is not None else (email, password),
+    )
+
+
+async def login_for_jwt(http: httpx.AsyncClient, email: str, password: str) -> str:
+    """调 Java 公开的 ``POST /login`` 换用户 JWT（``api_token``）。
+
+    失败只报 HTTP 状态，不回显账号、密码或响应体（响应体可能带令牌）。
+    """
+    try:
+        response = await http.post("/login", json={"email": email, "password": password})
+    except httpx.HTTPError as exc:
+        raise NewsIngestError(f"登录 Java 后端失败：{type(exc).__name__}") from None
+    if response.status_code != 200:
+        raise NewsIngestError(
+            f"登录 Java 后端失败：HTTP {response.status_code}（检查 {INGEST_EMAIL_ENV}/{INGEST_PASSWORD_ENV}）"
+        )
+    try:
+        token = response.json()["api_token"]
+    except (ValueError, KeyError, TypeError):
+        token = None
+    if not isinstance(token, str) or not token:
+        raise NewsIngestError("登录 Java 后端失败：响应里没有 api_token")
+    return token
 
 
 async def fetch_recent_news(
@@ -110,10 +178,14 @@ async def fetch_recent_news(
     return [item_from_api(raw) for raw in result.data.items]
 
 
-async def _fetch_via_api(api_url: str, service_token: str, user_token: str, limit: int) -> list[NewsItem]:
-    async with httpx.AsyncClient(base_url=api_url, timeout=30.0) as http:
+async def _fetch_via_api(credentials: ApiCredentials, limit: int) -> list[NewsItem]:
+    async with httpx.AsyncClient(base_url=credentials.api_url, timeout=30.0) as http:
+        user_token = credentials.user_jwt
+        if user_token is None:
+            assert credentials.login is not None
+            user_token = await login_for_jwt(http, *credentials.login)
         return await fetch_recent_news(
-            KurumiClient(http, service_token), user_token=user_token, limit=limit
+            KurumiClient(http, credentials.service_token), user_token=user_token, limit=limit
         )
 
 
@@ -152,6 +224,27 @@ def _print_stats(stats: NewsIngestStats, source: str, batch_size: int) -> None:
         f"写入：新增 {stats.inserted} 行，更新 {stats.updated} 行，共 {stats.written} 行"
         f"（source = {NEWS_SOURCE_PREFIX}*）"
     )
+    if stats.unchanged:
+        print(f"未变：{stats.unchanged} 条（--only-changed 跳过，未重新编码）")
+
+
+def possibly_missed(*, fetched: int, limit: int, pre_existing: int) -> bool:
+    """--api 是否可能漏取：取满了 limit 条、且其中没有一条是库里已有的（上一轮之后新增的超过了 limit）。"""
+    return fetched >= limit and pre_existing == 0
+
+
+def _prune(db_url: str, days: int) -> int:
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    try:
+        deleted = prune_news(db_url, older_than=cutoff)
+    except IngestError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
+    except (psycopg.Error, OSError) as exc:
+        print(f"错误：清理过期新闻失败：{_redact(str(exc), db_url)}", file=sys.stderr)
+        return 1
+    print(f"清理：删除发布时间早于 {days} 天前的新闻 {deleted} 行（只删 {NEWS_SOURCE_PREFIX}* 且有发布时间的行）")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -162,7 +255,8 @@ def main(argv: list[str] | None = None) -> int:
             "（docs/agent/p2-rag-plan.md §4.4、§5 T7）"
         ),
     )
-    source = parser.add_mutually_exclusive_group(required=True)
+    # 数据来源可以不给：只给 --prune-older-than-days 时只做清理（不取数据、不加载模型）
+    source = parser.add_mutually_exclusive_group()
     source.add_argument(
         "--fixture",
         type=Path,
@@ -185,6 +279,17 @@ def main(argv: list[str] | None = None) -> int:
         help=f"--api 时最多取几条新闻，默认 {DEFAULT_NEWS_LIMIT}、上限 {MAX_NEWS_LIMIT}（与契约一致）",
     )
     parser.add_argument(
+        "--only-changed",
+        action="store_true",
+        help="跳过正文与发布时间都没变的新闻（不重新编码、不写库），定时入库用",
+    )
+    parser.add_argument(
+        "--prune-older-than-days",
+        type=int,
+        metavar="N",
+        help="入库后（或单独）删除发布时间早于 N 天前的新闻行；只删 news:* 且有发布时间的行",
+    )
+    parser.add_argument(
         "--batch-size",
         type=int,
         default=DEFAULT_BATCH_SIZE,
@@ -199,6 +304,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.batch_size < 1:
         parser.error("--batch-size 必须大于 0")
+    if args.prune_older_than_days is not None and args.prune_older_than_days < 1:
+        parser.error("--prune-older-than-days 必须大于 0")
+    if not args.api and args.fixture is None and args.prune_older_than_days is None:
+        parser.error("需要 --fixture 或 --api（只清理过期新闻时给 --prune-older-than-days）")
     # --limit 只对 --api 有意义；--fixture 不校验（避免「读 fixture 却被一个无关参数挡下」）
     if args.api and not 1 <= args.limit <= MAX_NEWS_LIMIT:
         parser.error(f"--limit 必须在 1–{MAX_NEWS_LIMIT} 之间")
@@ -232,23 +341,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
 
+    if not args.api and args.fixture is None:
+        return _prune(db_url, args.prune_older_than_days)
+
     fixture_path: Path | None = args.fixture
     source_label: str
     if args.api:
         try:
-            api_url, service_token, user_jwt = api_credentials()
+            credentials = api_credentials()
         except NewsIngestError as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
         print(
-            f"从 Java 后端取最新新闻（{display_api_url(api_url)}，limit={args.limit}）…",
+            f"从 Java 后端取最新新闻（{display_api_url(credentials.api_url)}，limit={args.limit}）…",
             file=sys.stderr,
             flush=True,
         )
         try:
-            items = asyncio.run(
-                _fetch_via_api(api_url, service_token, user_jwt, args.limit)
-            )
+            items = asyncio.run(_fetch_via_api(credentials, args.limit))
         except NewsIngestError as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 1
@@ -293,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
             items=items,
             batch_size=args.batch_size,
             on_batch=_print_progress,
+            only_changed=args.only_changed,
         )
     except IngestError as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -301,6 +412,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：新闻入库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
     _print_stats(stats, source_label, args.batch_size)
+    if args.api and possibly_missed(fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing):
+        print(
+            f"警告：取到 {len(items)} 条（= --limit）且没有一条是库里已有的新闻，上一轮之后新增的新闻可能超过了"
+            f" {args.limit} 条、有遗漏；缩短定时间隔或调大 --limit（上限 {MAX_NEWS_LIMIT}）",
+            file=sys.stderr,
+        )
+    if args.prune_older_than_days is not None:
+        return _prune(db_url, args.prune_older_than_days)
     return 0
 
 
