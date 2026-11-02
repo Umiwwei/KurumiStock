@@ -139,7 +139,6 @@ def test_parse_citations_out_of_range_returns_none_and_is_degraded_by_the_runner
     assert parse_citations("按规则成交[1]", []) is None
 
 
-
 def test_parse_citations_ignores_numbers_larger_than_max_top_k():
     # [2026] 这类年份不可能是检索编号（k 上限 MAX_TOP_K=100）：既不算引用，也不把合法引用整轮降级
     assert parse_citations("据[2026]年报，按规则成交[1]。", HITS) is not None
@@ -157,6 +156,7 @@ def test_strip_citations_removes_only_this_rounds_numbers_outside_code():
     )
     # 没有命中时 [n] 不是引用，原样保留
     assert strip_citations("第[1]步", []) == "第[1]步"
+
 
 # ---- TurnRunner 注入与 done.citations 契约 ----
 
