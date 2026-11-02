@@ -4,7 +4,8 @@
 #   cp .env.example .env && vi .env            # 填密钥
 #   (cd ../.. && ./mvnw -B -DskipTests package)  # 先在宿主机构建后端 jar（需要本地 PostgreSQL，见 README）
 #   docker compose up -d --build
-name: kurumistock
+# 独立的 project name：仓库根目录的开发 compose 默认 project 是目录名 kurumistock，同名会互相 down/重建容器
+name: kurumistock-app
 
 x-agent-env: &agent-env
   TZ: Asia/Shanghai
