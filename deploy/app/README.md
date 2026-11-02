@@ -56,7 +56,8 @@ cd KurumiStock
    cp .env.example .env && chmod 600 .env
    ```
 
-   - `POSTGRES_PASSWORD`、`JWT_SECRET`、`AGENT_SERVICE_TOKEN`：用 `openssl rand -base64 48` 生成，后两个至少 32 字节。
+   - `POSTGRES_PASSWORD`：用 `openssl rand -hex 32` 生成。它会拼进 `RAG_DB_URL` 连接串，base64 里的 `/`、`+` 会破坏 URL，所以只用十六进制。
+   - `JWT_SECRET`、`AGENT_SERVICE_TOKEN`：用 `openssl rand -base64 48` 生成，至少 32 字节。
    - `DEEPSEEK_API_KEY`：模型 Key。
    - `KURUMI_INGEST_EMAIL` / `KURUMI_INGEST_PASSWORD`：定时新闻入库用的专用普通账号，第 4 步注册。密码至少 8 位。
    - `PUBLIC_ORIGIN`：浏览器访问的地址。前面有 TLS 时写 `https://你的域名`。
