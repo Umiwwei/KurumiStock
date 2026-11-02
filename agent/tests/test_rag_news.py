@@ -851,9 +851,9 @@ def test_eval_cli_news_mode_rejects_both(monkeypatch):
 
 
 def test_news_threshold_is_calibrated_in_config():
-    """新闻阈值已由 T7 用 fixture 语料标定（不再是占位 0.0）；真实语料上线前需要重新标定。"""
+    """新闻阈值按真实 RSS 快照标定（上线收口，evals/rag/news/real/）；T7 的 fixture 标定值是 0.5842。"""
     settings = RagSettings()
-    assert settings.rag_min_score_news == pytest.approx(0.5842)
+    assert settings.rag_min_score_news == pytest.approx(0.5442)
     assert 0.0 < settings.rag_min_score_news < 1.0
     assert settings.rag_min_score_news != 0.0
 
@@ -936,7 +936,7 @@ def test_build_retriever_merges_help_and_news_by_score(monkeypatch):
     # 两路结果按余弦分数降序合并：新闻命中排在帮助文档命中前面
     assert [hit.id for hit in hits] == ["news:1", "news:2", "trading#limit-order"]
     # 帮助文档与新闻各检索一路，按顺序调用；每路 k 是 overfetch 后的深度（top_k=5 → 20），
-    # 阈值显式取各语料标定值（help 0.535 / news 0.5842）
+    # 阈值显式取各语料标定值（help 0.535 / news 0.5442）
     assert [kw["corpus"] for _, kw in calls] == ["help", "news"]
     settings = RagSettings()
     expected_min_scores = {"help": settings.rag_min_score_help, "news": settings.rag_min_score_news}
@@ -1552,3 +1552,35 @@ def test_cli_prunes_even_when_nothing_changed(rag_db_url, clean_chunks, monkeypa
     assert "未加载模型" in out and "新闻 1 行" in out
     with psycopg.connect(rag_db_url) as conn:
         assert [row[0] for row in conn.execute("select id from rag.chunk").fetchall()] == ["news:2"]
+
+
+
+def test_real_news_set_is_consistent_and_lints_clean():
+    """真实 RSS 快照：66 条全部可入库、条数等于基线，85 条标注覆盖全部语料且 lint 通过。"""
+    from evals.rag.news import BASELINE_REAL_NEWS_CHUNKS, NEWS_SETS
+
+    corpus_file, queries_file, baseline = NEWS_SETS["real"]
+    corpus = load_corpus(corpus_file)
+    queries = load_queries(queries_file)
+    assert len(corpus) == len(chunk_news(corpus)) == baseline == BASELINE_REAL_NEWS_CHUNKS == 66
+    assert lint(queries, corpus) == []
+    assert len(queries) == 85
+    assert all(item.published_at is not None for item in corpus)
+
+
+def test_news_report_labels_real_snapshot():
+    refusal = {"tags": ("unanswerable",), "note": "语料里没有"}
+    dev = [_nq("nq-001", "问题一", ["news:1"]), _nq("nq-002", "拒答一", **refusal)]
+    holdout = [
+        _nq("nq-003", "问题二", ["news:1"], split="holdout"),
+        _nq("nq-004", "拒答二", split="holdout", **refusal),
+    ]
+    report = build_report(
+        chunks=66, chunks_in_db=66, model="m", dim=1024, model_load_s=None,
+        dev_scored=_news_scored(dev), holdout_scored=_news_scored(holdout),
+        eval_s=1.0, corpus="news", news_set="real",
+    )
+    text = render_markdown(report)
+    assert "真实 RSS 快照" in text and "不是真实新闻" not in text and "偏离基线" not in text
+    data = report_to_json(report)
+    assert data["news_set"] == "real" and data["baseline_news_chunks"] == 66

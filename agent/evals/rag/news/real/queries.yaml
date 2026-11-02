@@ -1,0 +1,114 @@
+# 真实 RSS 新闻检索评测标注集（P2 上线收口）：语料是 corpus.yaml 的 BBC Business + Hacker News 快照（2026-11-02 抓取）。
+#
+# 用户多半用中文问、新闻是英文：这份标注集主要量的是**跨语言检索**（中文问题 → 英文标题/摘要），
+# 拒答阈值 RAG_MIN_SCORE_NEWS 按它重新标定（evals/rag 的同一口径：开发集可回答问题 top1 的 5% 分位）。
+#
+# 写法与 evals/rag/news/queries.yaml 相同：relevant 用 news:<corpus id>；拒答（unanswerable）要写 note。
+# 币安被盗有 7 条报道（2、6、9、10、12、19、42），问题尽量落在某一条独有的细节上；问到共同事实时把几条都列进 relevant。
+# tags：direct 直问、paraphrase 同义改写、colloquial 口语、time_related 时间相关、mixed_lang 中英混用、
+#       multi_hop 需要两条以上、unanswerable 语料里没有答案。
+
+# ---------- 航空、电信、零售、公用事业 ----------
+- {id: nq-001, query: 瑞安航空说可能冻结员工工资并提高票价，是因为什么？, relevant: [news:1], tags: [direct]}
+- {id: nq-002, query: 欧洲廉价航空因为燃油成本上涨可能涨机票, relevant: [news:1], tags: [paraphrase], split: holdout}
+- {id: nq-003, query: Virgin Media O2 要裁多少人？, relevant: [news:4], tags: [mixed_lang]}
+- {id: nq-004, query: 英国宽带运营商为了降本准备大规模裁员, relevant: [news:4], tags: [paraphrase]}
+- {id: nq-005, query: Airbnb 新规不让房东要求房客洗碗倒垃圾了吗, relevant: [news:5], tags: [colloquial, mixed_lang]}
+- {id: nq-006, query: Poundland 是怎么从市场摊位发展成大型零售连锁的？, relevant: [news:11], tags: [direct, mixed_lang]}
+- {id: nq-007, query: 英国一元店连锁濒临破产，市长说愿意支持员工, relevant: [news:16], tags: [paraphrase]}
+- {id: nq-008, query: 约克郡水务公司的老板为什么辞职？, relevant: [news:14], tags: [direct]}
+- {id: nq-009, query: 哪些服装品牌开始卖缝补过的旧衣服？, relevant: [news:13], tags: [direct], split: holdout}
+- {id: nq-010, query: 诺里奇新开的乐高店排了多长的队, relevant: [news:44], tags: [colloquial]}
+
+# ---------- 币安被盗（7 条相关报道） ----------
+- {id: nq-011, query: 币安被黑之后用户提走了多少钱？, relevant: [news:2], tags: [direct]}
+- {id: nq-012, query: 为什么朝鲜的精英黑客是币安被盗案的头号嫌疑人？, relevant: [news:6], tags: [direct]}
+- {id: nq-013, query: FBI 说币安被盗是谁干的，币安赔了多少损失？, relevant: [news:9], tags: [mixed_lang]}
+- {id: nq-014, query: 关于币安 63 亿美元被盗我们目前知道什么, relevant: [news:10, news:42], tags: [paraphrase]}
+- {id: nq-015, query: 币安在设法追回被盗的资产吗, relevant: [news:12], tags: [colloquial], split: holdout}
+- {id: nq-016, query: 哪两家链上分析公司把币安被盗归因于 TraderTraitor？, relevant: [news:19], tags: [mixed_lang]}
+- {id: nq-017, query: 币安这次被盗是不是史上最大的加密货币黑客案, relevant: [news:42, news:19], tags: [colloquial]}
+- {id: nq-018, query: 10月30日币安发生了什么安全事件？, relevant: [news:19, news:42], tags: [time_related]}
+
+# ---------- 科技股、AI ----------
+- {id: nq-019, query: 美股科技股为什么大跌？AI 支出快到一万亿美元了, relevant: [news:7], tags: [direct, mixed_lang]}
+- {id: nq-020, query: 纳斯达克开盘创两个多月新低，英特尔继续下跌, relevant: [news:7], tags: [paraphrase], split: holdout}
+- {id: nq-021, query: 谷歌市值蒸发五千亿美元是怎么回事？, relevant: [news:17], tags: [direct]}
+- {id: nq-022, query: Google 自己的 AI 搜索摘要影响了广告收入, relevant: [news:17], tags: [mixed_lang, paraphrase]}
+- {id: nq-023, query: 印度工人拍自己工作的视频是拿去干什么的, relevant: [news:23], tags: [colloquial]}
+- {id: nq-024, query: 翻译这个行业还需要人工多久？, relevant: [news:28], tags: [direct]}
+- {id: nq-025, query: 用 AI 告诉农民什么时候收获, relevant: [news:32], tags: [paraphrase], split: holdout}
+- {id: nq-026, query: 中国首个前沿人工智能出口管制公告是什么内容？, relevant: [news:48], tags: [direct]}
+- {id: nq-027, query: 商务部第48号公告 AI export controls, relevant: [news:48], tags: [mixed_lang]}
+- {id: nq-028, query: JavaScript 框架在 AI 时代有什么成本, relevant: [news:63], tags: [mixed_lang]}
+- {id: nq-029, query: 用 JEPA 证明和改进柏拉图表征假说的论文, relevant: [news:60], tags: [mixed_lang], split: holdout}
+- {id: nq-030, query: 陶哲轩说数学已经变了，我们该怎么做？, relevant: [news:56], tags: [paraphrase]}
+
+# ---------- 英国政策、预算、就业 ----------
+- {id: nq-031, query: 英国国防开支争议中 Streeting 否认在拖延, relevant: [news:15], tags: [mixed_lang]}
+- {id: nq-032, query: Faisal Islam 怎么评价这次预算？, relevant: [news:18], tags: [mixed_lang]}
+- {id: nq-033, query: 财政大臣说政府有道德责任帮助失业的年轻人, relevant: [news:45], tags: [direct]}
+- {id: nq-034, query: 英国先买后付的新规定会不会让我用不了, relevant: [news:3], tags: [colloquial]}
+- {id: nq-035, query: 越来越多英国毕业生想出国找工作, relevant: [news:24], tags: [paraphrase]}
+- {id: nq-036, query: 为什么 Z 世代觉得以后领不到国家养老金？, relevant: [news:41], tags: [mixed_lang]}
+- {id: nq-037, query: 英国政府为什么迟迟不监管电动滑板车, relevant: [news:40], tags: [direct], split: holdout}
+- {id: nq-038, query: 伦敦金融城的负责人登上了英国黑人影响力榜首, relevant: [news:8], tags: [direct]}
+- {id: nq-039, query: 刑满释放后创业有多难, relevant: [news:46], tags: [paraphrase]}
+- {id: nq-040, query: 阿伯丁想怎么振兴衰落的商业街？, relevant: [news:37], tags: [direct]}
+
+# ---------- 国际、社会、消费 ----------
+- {id: nq-041, query: 北卡罗来纳选民怎么看特朗普在生活成本上的表现, relevant: [news:35], tags: [direct]}
+- {id: nq-042, query: 德国反对生活成本上涨的抗议变成暴力、商店被抢, relevant: [news:36], tags: [paraphrase]}
+- {id: nq-043, query: 欧洲车企陷入危机，重新武装能救它们吗？, relevant: [news:38], tags: [direct], split: holdout}
+- {id: nq-044, query: 气候变化会让航班延误更多吗, relevant: [news:39], tags: [colloquial]}
+- {id: nq-045, query: 如果阿尔伯塔脱离加拿大，它的经济会怎样？, relevant: [news:30], tags: [direct]}
+- {id: nq-046, query: 中国造的玩具是怎么运到美国货架上的, relevant: [news:27], tags: [direct]}
+- {id: nq-047, query: 圣诞礼物捐赠的需求上升了, relevant: [news:33], tags: [paraphrase]}
+- {id: nq-048, query: 圣诞鞋盒礼物活动帮助哪些孩子？, relevant: [news:34], tags: [direct], split: holdout}
+- {id: nq-049, query: 第一次约会应该谁买单, relevant: [news:43], tags: [colloquial]}
+- {id: nq-050, query: 凶宅为什么能便宜卖、吸引捡漏的人, relevant: [news:21], tags: [colloquial]}
+
+# ---------- 技术与科学 ----------
+- {id: nq-051, query: 无人机送货太吵，厂商在想办法让它更安静, relevant: [news:22], tags: [paraphrase]}
+- {id: nq-052, query: 用无人机人工增雨, relevant: [news:31], tags: [paraphrase]}
+- {id: nq-053, query: 为什么太阳能瓦片没有流行起来？, relevant: [news:29], tags: [direct]}
+- {id: nq-054, query: 垃圾场和工厂的臭味能用技术监测吗, relevant: [news:26], tags: [colloquial], split: holdout}
+- {id: nq-055, query: 遗传系谱学帮忙破解几十年前的悬案, relevant: [news:25], tags: [paraphrase]}
+- {id: nq-056, query: 经典游戏为什么总被重制, relevant: [news:20], tags: [paraphrase]}
+- {id: nq-057, query: 骨骼可能分泌延缓衰老的蛋白质, relevant: [news:52], tags: [paraphrase]}
+- {id: nq-058, query: 意大利农民在阁楼发现了不认识的种子种下去了, relevant: [news:65], tags: [direct]}
+- {id: nq-059, query: Seoul Viosys 开始量产不含稀土的白光发光器, relevant: [news:57], tags: [mixed_lang]}
+- {id: nq-060, query: 通过内存发出的无线电信号从物理隔离电脑窃取数据, relevant: [news:64], tags: [paraphrase], split: holdout}
+
+# ---------- 安全事件与开发者工具（Hacker News） ----------
+- {id: nq-061, query: Trigger.dev 客户的环境变量泄露了, relevant: [news:53], tags: [mixed_lang]}
+- {id: nq-062, query: 联想所谓加密的指纹 U 盘其实没加密, relevant: [news:59], tags: [paraphrase]}
+- {id: nq-063, query: 有什么注重隐私的电视推荐吗, relevant: [news:55], tags: [colloquial]}
+- {id: nq-064, query: Linux 系统调用网站和 API 更新了, relevant: [news:47], tags: [mixed_lang]}
+- {id: nq-065, query: 用 Rust 写的开源 Git 差异对比工具, relevant: [news:61], tags: [mixed_lang]}
+- {id: nq-066, query: 用奇怪的 Unicode 字符做域名 hack, relevant: [news:62], tags: [mixed_lang], split: holdout}
+- {id: nq-067, query: BSD Unix 的开端那期开源漫画, relevant: [news:51], tags: [mixed_lang]}
+- {id: nq-068, query: 解读汉堡市政厅：从查理曼到厨房小工, relevant: [news:49], tags: [paraphrase]}
+- {id: nq-069, query: OccupySaaS 是什么, relevant: [news:54], tags: [direct, mixed_lang]}
+- {id: nq-070, query: 用 HN 评论里推荐的视频做的 YouTube, relevant: [news:66], tags: [paraphrase]}
+- {id: nq-071, query: 把 HN 上提到的书做成 HackerTube 那样的网站, relevant: [news:58], tags: [mixed_lang]}
+- {id: nq-072, query: HN 上提到的维基百科文章排行网站, relevant: [news:50], tags: [paraphrase], split: holdout}
+
+# ---------- 时间相关 ----------
+- {id: nq-073, query: 11月2日瑞安航空发布了什么消息？, relevant: [news:1], tags: [time_related]}
+- {id: nq-074, query: 11月1日德国发生了什么抗议？, relevant: [news:36], tags: [time_related]}
+- {id: nq-075, query: 10月30日谷歌股价为什么暴跌, relevant: [news:17], tags: [time_related], split: holdout}
+
+# ---------- 多跳 ----------
+- {id: nq-076, query: 币安被盗之后，用户提款多少、币安又覆盖了多少损失？, relevant: [news:2, news:9], tags: [multi_hop]}
+- {id: nq-077, query: Poundland 的发家史和它现在面临破产时市长的表态, relevant: [news:11, news:16], tags: [multi_hop]}
+
+# ---------- 拒答：语料里没有答案 ----------
+- {id: nq-078, query: 贵州茅台三季报营收增长多少？, tags: [unanswerable], note: 真实快照里只有 BBC Business 与 Hacker News，没有 A 股公司财报}
+- {id: nq-079, query: 美联储 11 月议息会议决定加息还是降息？, tags: [unanswerable], note: 快照里没有美联储利率决议的报道}
+- {id: nq-080, query: 今天上证指数收盘多少点？, tags: [unanswerable], note: 快照里没有 A 股行情}
+- {id: nq-081, query: 特斯拉第三季度交付了多少辆车？, tags: [unanswerable], note: 快照里没有特斯拉交付量报道}
+- {id: nq-082, query: 人民币兑美元汇率最近怎么走？, tags: [unanswerable], note: 快照里没有人民币汇率报道}
+- {id: nq-083, query: 英伟达最新财报的数据中心收入是多少？, tags: [unanswerable], note: 快照里提到 AI 支出和英特尔，但没有英伟达财报, split: holdout}
+- {id: nq-084, query: 日本央行这次有没有加息？, tags: [unanswerable], note: 快照里没有日本央行的报道}
+- {id: nq-085, query: 宁德时代和比亚迪谁的电池出货量大？, tags: [unanswerable], note: 快照里没有中国电池企业的报道}

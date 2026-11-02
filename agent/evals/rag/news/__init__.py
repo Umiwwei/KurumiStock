@@ -5,6 +5,7 @@
 互相污染。两边的指标口径相同（R@1/3/5、MRR@10、拒答拦截，见 ``evals/rag/__init__.py``）。
 
 - ``corpus.yaml``：24 条中文财经新闻 fixture（**评测 fixture，不是真实新闻**），字段见 ``NewsItem``；
+- ``real/``：真实 RSS 快照（BBC Business + Hacker News 66 条）与 85 条标注，线上新闻阈值按它标定；
 - ``queries.yaml``：≥50 条标注查询，``id`` 形如 ``nq-001``，``relevant`` 用 ``news:<corpus id>``；
   覆盖直问/同义改写/口语/时间相关/中英混用/拒答（拒答要写 ``note`` 说明为什么语料里没有答案），
   dev/holdout 按 10%–30% 留出，多跳可选；
@@ -32,6 +33,19 @@ QUERIES_FILE = NEWS_DIR / "queries.yaml"
 
 # 语料条数基线：corpus.yaml 里 24 条（tests/test_rag_news.py 会断言两者一致）
 BASELINE_NEWS_CHUNKS = 24
+
+# 真实 RSS 快照（P2 上线收口）：real/corpus.yaml 是 BBC Business + Hacker News 的 66 条快照，real/queries.yaml
+# 是对应的 85 条标注（中文问英文新闻为主，量跨语言检索）；新闻拒答阈值 RAG_MIN_SCORE_NEWS 按这份标定
+REAL_DIR = NEWS_DIR / "real"
+REAL_CORPUS_FILE = REAL_DIR / "corpus.yaml"
+REAL_QUERIES_FILE = REAL_DIR / "queries.yaml"
+BASELINE_REAL_NEWS_CHUNKS = 66
+
+# python -m evals.rag --corpus news --news-set {fixture,real}：语料文件、标注文件、条数基线
+NEWS_SETS: dict[str, tuple[Path, Path, int]] = {
+    "fixture": (CORPUS_FILE, QUERIES_FILE, BASELINE_NEWS_CHUNKS),
+    "real": (REAL_CORPUS_FILE, REAL_QUERIES_FILE, BASELINE_REAL_NEWS_CHUNKS),
+}
 # 标注集下限（plan §4.4：新闻 qrels ≥50 条）
 MIN_NEWS_QUERIES = 50
 # 留出集比例（与 evals/retrieval 的 10%–30% 同口径）
