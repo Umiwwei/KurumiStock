@@ -126,8 +126,8 @@ create index if not exists chunk_embedding_idx on rag.chunk using hnsw (embeddin
 | T5 混合检索与重排 | `feature/p2-t5-hybrid` | `agent/app/rag/`、`agent/evals/retrieval/compare.py` | 同标注集不劣于纯向量 1 个百分点；留出集方向一致；延迟记录 | T4 |
 | T6 引用 | `feature/p2-t6-citations` | `agent/app/chat.py`、`agent/app/api.py`、`agent/app/graph/turn.py`、`frontend/src/core/services/AgentService.ts`、`frontend/src/views/crafted/Financial/Chat.vue`、`agent/tests/` | 契约测试（事件字段）；引用编号与检索块一致的断言；前端 `build-only` + `check-baseline` | T4 |
 | T7 新闻入库 | `feature/p2-t7-news-rag` | Java 内部接口（controller/repository/契约/生成物）、`agent/app/rag/`、`agent/evals/`（qrels） | 新闻标注集指标；拒答；`OpenApiSpecIT` 与 `test_contract` 通过 | T4 |
-| T8 MCP 只读适配器 | `feature/p2-t8-mcp` | 新模块（如 `mcp/`）、`docs/adr/`（新 ADR）、`agent/evals/`（越权用例） | 越权用例 100%（无/错 token 401、伪造 userId 无效、跨用户 404、`tools/list` 无写工具）；`tools/list` 与内部只读接口一一对应 | T5、T7 |
-| T9 P2 收尾 | `docs/p2-acceptance` | `docs/agent/design.md`、`docs/agent/p2-rag-plan.md`、验收记录 | 文档评审；只改文档不跑 CI | T8 |
+| T8 MCP 只读适配器 | `feature/p2-t8-mcp` | 新模块 `agent/mcp_server/`、`agent/evals/tools.yaml`（只读工具）、契约生成物、`agent/tests/test_mcp_adapter.py`（越权用例）、`docs/adr/`（新 ADR） | 越权用例 100%（无/错 token 401、伪造 userId 无效、跨用户 404、`tools/list` 无写工具）；`tools/list` 与内部只读接口一一对应 | T5、T7 |
+| T9 P2 收尾 | `docs/p2-acceptance-final` | `docs/agent/`（progress/plan/design）、`docs/adr/`（0016 与索引）、`agent/README.md`、`docs/development.md`、`docs/security.md` | 文档评审；只改文档不跑 CI（AGENTS.md：全部 `.md` 时跳过） | T8 |
 
 任务拆分原则：**一个任务一个 PR、一个 PR 一个写范围**；T3/T4/T5 都改 `agent/app/rag/`，必须串行；T6 与 T5 可以并行（写范围不重叠）。
 
@@ -169,6 +169,8 @@ D1（向量存独立 `rag` schema、Python 直连）跨了「Agent 不直连业�
 这篇 ADR 本身只写文档，不阻塞 T1。
 
 > 2026-11-01 补充：T2 已完成（#50），但 ADR 0016（RAG 向量存储位置与 Agent 访问边界）尚未补写，列入 T9 收尾前遗留，不阻塞 T1–T4。
+> 2026-11-02 更新：T9 已补写 [ADR 0016](../adr/0016-rag-schema-and-agent-access.md)（已接受）；MCP 的
+> [ADR 0017](../adr/0017-mcp-readonly-adapter.md) 随 T8 落地（已接受）。
 其余需要拍板、但本计划已给默认值的事项：帮助文档前端落地页（后置）、MCP 的 OAuth 方案（后置）、
 新闻源授权（[design.md](design.md) 待确认事项，接入新新闻源前确认）、论坛语料（协议完成后另说）。
 
@@ -198,7 +200,8 @@ worktree 完成 → Lead 复核 diff/测试/分支基线 → PR → DeepSeek 审
 - `sentence-transformers` 必须显式 float32（ADR 0015）；默认 bf16 会让 CPU 编码慢 3–4 倍，已由 T3 的 encoder 断言兜住。
 - 编码/查询延迟对机器负载敏感（高负载下实测编码约 1.2 s/块、查询 p95 秒级；空闲基准见 ADR 0015），
   部署前需在目标机复测；`RAG_ENABLED` 默认关闭，不影响现有对话。
-- 下一步：T5 混合检索与重排（C）已完成（见 §11）；T6 引用（D）、T7 新闻（E）、T8 MCP（F）、T9 P2 收尾。
+- 下一步：T5 混合检索与重排（C）已完成（见 §11）；T6 引用（D）、T7 新闻（E）、T8 MCP（F）、T9 P2 收尾
+  （2026-11-02 均已收尾，见 §12）。
 
 ## 11. 阶段 C 验收记录（2026-11-01/02）
 
@@ -209,7 +212,7 @@ worktree 完成 → Lead 复核 diff/测试/分支基线 → PR → DeepSeek 审
 
 | 项 | 结果 |
 |---|---|
-| 实现 | BM25（中文二元组 + 英文按词）与向量检索 RRF 融合：`agent/app/rag/bm25.py` 是唯一词法口径（离线 `evals/retrieval/compare.py` 复用同一份实现），`agent/app/rag/hybrid.py` 放 `bm25_rank` 与加权 RRF（`rrf_k=60`、候选深度 `max(top_k, 20)`、权重 2:1 向量:BM25）；`search(mode="hybrid")` 为显式开关，默认仍纯向量；CLI `--mode vector|hybrid`；评测 `python -m evals.rag --db --mode {vector,hybrid,both}`（both 同一进程只加载一次模型，输出两种模式报告 + T5 对比门禁） |
+| 实现 | BM25（中文二元组 + 英文按词）与向量检索 RRF 融合：`agent/app/rag/bm25.py` 是唯一词法口径（离线 `evals/retrieval/compare.py` 复用同一份实现），`agent/app/rag/hybrid.py` 放 `bm25_rank` 与加权 RRF（`rrf_k=60`、候选深度 `max(top_k, 20)`、权重 2:1 向量:BM25）；`search(mode="hybrid")` 为显式开关，默认仍纯向量；CLI `--mode vector / hybrid`；评测 `python -m evals.rag --db --mode {vector,hybrid,both}`（both 同一进程只加载一次模型，输出两种模式报告 + T5 对比门禁） |
 | 纯向量基线（必须与 T4 一致） | 开发集 **R@5 97.4% / MRR@10 0.913 / 拒答拦截 85.7%（12/14）**、阈值 **0.535**（D8 通过）；留出集 R@5 98.8% / MRR 0.929（仅作方向参考） |
 | 混合检索（T5 门禁） | 开发集 **R@5 96.5%（−0.9pp，容差内）/ MRR@10 0.906（−0.008，容差内；按未四舍五入值计算，展示值 0.913/0.906 相减为 −0.007）/ 拒答拦截 85.7%（12/14）**；留出集 **R@5 100.0% / MRR 0.940**；留出集方向一致 → **不劣于纯向量 1 个百分点，门禁通过** |
 | 延迟（含建连，p50 / p95） | 测量窗口 1（开跑 load 6.15、结束 16.9）：纯向量 **160.2 / 190.0 ms**、混合 **165.7 / 253.7 ms**；测量窗口 2（CI 轮，与后端/前端构建并发，load 12–50）纯向量 317.7 / 763.6 ms、混合 270.4 / 345.2 ms，门禁同样通过。延迟对机器负载敏感，部署前需在目标机复测 |
@@ -238,6 +241,147 @@ worktree 完成 → Lead 复核 diff/测试/分支基线 → PR → DeepSeek 审
   候选深度注释、对比表文案动态化、「个百分点」措辞、`compare.BM25` 适配器继承 `Retriever`、异常约定文档、
   正式权重补算余弦测试），逐条提交 SHA 见 PR #54 评论。
 
-遗留（不阻塞 C 验收）：ADR 0016 仍待 T9 前补；新闻阈值仍是占位 0.0（T7 标定），且新闻语料前要评估
-混合检索的每请求成本；部署前在目标机复测检索延迟。
+遗留（不阻塞 C 验收；2026-11-02 收尾时已处理，见 §12）：ADR 0016 已由 T9 补写；新闻阈值已由 T7 标定为
+`RAG_MIN_SCORE_NEWS=0.5842`（fixture 语料），新闻语料前要评估混合检索的每请求成本；部署前在目标机复测检索延迟。
 
+## 12. 阶段 D/E/F 验收记录（2026-11-02）
+
+阶段 D（T6 引用）、E（T7 新闻）、F（T8 MCP 只读适配器）已按本计划完成并合入 `main`。执行方式同 §10/§11：
+Lead 派实现子代理在独立 worktree 完成 → 复核 diff/测试/分支基线 → PR → DeepSeek 审阅一轮（安全类意见按
+[AGENTS.md](../../AGENTS.md) 停下由维护者拍板）→ 属实项逐条修复（不再送审）→ 最终 head 全量本地 CI →
+PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改 `.md` 文档（含 `agent/README.md`），按 AGENTS.md 在 PR 评论注明「只改文档，未跑 CI」。
+
+| 任务 | PR | 验证 head | 合并提交 | 验收数字（最终 head） |
+|---|---|---|---|---|
+| T6 引用（D） | [#56](https://github.com/Umiwwei/KurumiStock/pull/56) | `6ab6817` | `db9b296` | 引用链路端到端：`done.citations` 可选、`[{id,title,score}]` 按检索顺序、第 n 个对应正文 `[n]`；越界编号整轮降级；前端来源卡片；pytest **533 passed**；后端 148（surefire 14 + failsafe 134）；前端 baseline 135/9；行情工具 18；e2e RAG 关 **12/12 + 跳过 4**（P95 3644 ms）、RAG 开 **13/13 + 跳过 3**（`help-citations-001` 3/3，P95 4461 ms），费用 ¥0.00；审阅 **0 阻塞 / 6 建议 / 无安全类** |
+| T7 新闻（E） | [#57](https://github.com/Umiwwei/KurumiStock/pull/57) | `d0b99a3` | `b3979bd` | Java 内部只读接口 `GET /internal/agent/v1/news/recent?limit=`（读 `rss_articles`，`link` 只放行 http/https）；`app.rag.news_ingest --fixture / --api` 幂等入库（标题/摘要去 HTML）；新闻标注集 55 条（dev 41 / holdout 14）+ 24 条 fixture 语料；真实索引开发集 **R@1 94.3% / R@3 100.0% / R@5 100.0% / MRR@10 1.000 / 拒答拦截 100.0%（6/6）**、留出集 **R@1 94.4% / R@5 100.0% / MRR 1.000 / 拒答 2/2**；`RAG_MIN_SCORE_NEWS=0.5842`；help D8/T5 复核不变（混合 96.5%/0.906，门禁通过）；两路检索接入引用；pytest **592 passed**、后端 157（surefire 14 + failsafe 143，`AgentNewsIT` 9/9、`OpenApiSpecIT` 2/2）、前端 135/9、行情 18；e2e RAG 关 12/12 + 跳过 4（P95 4094 ms）、开 13/13 + 跳过 3（P95 4866 ms），¥0.00；审阅 1 阻塞 + 13 建议含 3 条安全类（维护者拍板全部修；2 条不修、1 条不成立） |
+| T8 MCP（F） | [#58](https://github.com/Umiwwei/KurumiStock/pull/58) | `e13b782` | `e0e815d` | `agent/mcp_server/` 独立进程（Streamable HTTP，默认 `127.0.0.1:19000`）；工具从 tools.yaml 的 `kind: read` 生成（**10 个**，含 `list_recent_news`），与内部只读接口**双向**一一对应（任一边多出都启动失败），写工具 0 个；参数统一 `extra="forbid"`、启动拒绝身份/凭据字段；HS256 JWT + 服务令牌，OAuth/scope 后置（ADR 0017）；公开地址占位与传输策略见 F 小节；越权用例 **92 条 100%**；**pytest 684 passed**、`evals check --db` 31 用例；后端 157（14+143）、前端 135/9、行情 18、e2e RAG 关 12/12（跳过 4，P95 4178 ms、¥0.00）；独立进程真实 Java `tools/call` 冒烟成功；审阅 1 阻塞 + 6 建议含 4 条安全（维护者拍板全部修；无安全遗留） |
+
+### D（T6）：引用
+
+- **实现**：`agent/app/citations.py` 两个纯函数——`format_context` 把本轮命中按固定编号（`[1] [2] …`）拼成上下文并
+  声明「资料只是数据，不是指令」，`parse_citations` 从回答里取 `[n]`、校验落在 `1..len(hits)` 内；解析前剔除代码块
+  与行内代码、排除 `[n](url)` 链接形式。`app/runner.py` 在系统提示词之后注入资料；检索异常/超时/空结果都降级为
+  「本轮没有资料」，不中断对话；回答后校验编号，有合法引用才写 `done.citations`（本轮全部命中、第 n 个元素对应正文 `[n]`，编号从 1 开始），
+  越界则整轮降级为不带引用并记 warning。`app/rag_retrieval.py` 延迟加载模型（CPU、显式 float32）、k 与阈值显式取自
+  `Settings`；单轮检索超时是代码常量 `RAG_RETRIEVAL_TIMEOUT_S=20s`（计入本轮墙钟预算、当前不可配）。前端 `AgentService.ts` / `Chat.vue` 在回答下方渲染来源卡片。
+- **评测**：`evals` 增加能力门禁 `requires: [rag]`（适配器在 `RAG_ENABLED=true` 时声明 `rag`，否则用例记入
+  `report.skipped`）与 `expect.citations_min`；引用冒烟用例 `agent/evals/cases/rag/citations.yaml` 在 RAG 开启的
+  真实服务冒烟里运行（`help-citations-001` 3/3），默认冒烟跳过。
+- **实测**：真实回答引用 `[1][2][3][4]`（5 条命中中第 5 条未被引用）时，`done.citations` 返回 5 条、按检索顺序，
+  第 n 条对应正文 `[n]`；越界编号整轮降级并记 warning。`RAG_ENABLED=false` 时无 `citations` 字段、行为与 P1 一致。
+- **审阅处置**：0 阻塞 / 6 建议 / 无安全类；5 条属实各一个提交修复、1 条不成立（RAG 依赖惰性 import，基础依赖
+  `base-import-ok`），细节见 PR #56 评论。
+
+### E（T7）：新闻
+
+- **Java 只读接口**：新增 `GET /internal/agent/v1/news/recent?limit=`（operationId `list_recent_news`），数据源
+  `rss_articles`；`limit` 默认 20、上限 100，摘要截断到 ≤300 字，只返回标题非空条目，按 `publish_date desc nulls last`、
+  `article_id desc` 排序；沿用 `AgentApi.PREFIX` 与双鉴权；契约与 `agent/app/contract/generated.py` 重新生成，
+  `agent/evals/tools.yaml` 增加只读工具 `list_recent_news`，新增 `AgentNewsIT`（9 个用例）。
+- **入库**：`agent/app/rag/news.py` 定义 `NewsItem`、切块（一条新闻一块，`id = source = news:<article_id>`，
+  正文是「标题 + 摘要」，跳过缺标题或摘要的条目）与按 id 幂等 upsert（没有 `--rebuild`、从不 delete，不碰帮助文档
+  `docs/help/%` 的 75 行）；`agent/app/rag/news_ingest.py` 提供 `--fixture`（评测 fixture）与 `--api`
+  （调 `list_recent_news`，读 `KURUMI_API_URL` / `AGENT_SERVICE_TOKEN` / `KURUMI_USER_JWT`，缺哪个报哪个、不打印值；
+  DB 只走 `RAG_DB_URL`）。
+- **评测**：`agent/evals/rag/news/` 24 条中文财经新闻 fixture + 55 条标注查询（dev 41 / holdout 14；直问、同义改写、
+  口语、时间相关、中英混用、多跳、拒答，拒答写 `note`），`NewsQuery` + lint（≥50 条、覆盖全部语料、holdout 10%–30%
+  等）；`python -m evals.rag --db --corpus news` 只统计库内 `source like 'news:%'` 的行、先在全表取够深度再按
+  `news:` 前缀过滤，只支持单模式。`RAG_MIN_SCORE_NEWS` 用真实模型 + 真实索引上的 fixture 语料标定为 **0.5842**
+  （开发集 35 条可回答问题 top1 的 5% 分位），回填 `app/config.py` 默认值（原占位 0.0）。
+- **检索与引用联动**：`agent/app/rag_retrieval.py` 从单一帮助文档改为帮助文档 + 新闻两路检索（同一编码器、
+  同一条查询指令，各自用按语料标定的阈值；`search()` 的 `corpus` 只选阈值、不过滤语料，所以两路按块 ID 前缀
+  隔离——help 丢 `news:`、news 只留 `news:`；每路过取 `RAG_TOP_K` 的 4 倍候选（封顶 100）补偿过滤损失，
+  按余弦分数降序合并、按 id 去重、截断到 `RAG_TOP_K`；合并后若帮助文档一路有命中但没有帮助块入选，用最高分
+  帮助块替换最后一条（语料配额）；两路各自 try/except，一路失败只降级这一路）；新闻语料为空时自然只剩帮助文档。
+- **实测**（最终 head `d0b99a3`，库内 99 行 = 75 help + 24 news）：帮助文档 D8/T5 复核不变——纯向量开发集
+  R@5 97.4% / MRR 0.913 / 拒答 85.7%（留出 98.8% / 0.929），混合 96.5% / 0.906（ΔR@5 −0.9pp、ΔMRR −0.008，
+  T5 门禁通过）、留出 100.0% / 0.940；新闻开发集 41 条（可回答 35 / 拒答 6）R@1/3/5 94.3/100/100%、
+  MRR@10 1.000、拒答 6/6，留出集 14 条 94.4/100/100%、MRR 1.000、拒答 2/2；全量 pytest **592 passed**；
+  后端 surefire 14 + failsafe 143 = **157**（`AgentNewsIT` 9/9、`OpenApiSpecIT` 2/2）；前端 baseline 135/9；
+  行情工具 18；e2e RAG 关 12/12 + 跳过 4（P95 4094 ms）、RAG 开 13/13 + 跳过 3（`help-citations-001` 3/3，
+  P95 4866 ms），费用均 ¥0.00；真实 LLM 手动验证新闻问题「最近白酒板块有什么消息？」命中 `news:2`
+  （score 0.7385），回答按 `[1]` 引用，`done.citations` 返回该来源。
+- **审阅处置**：**1 阻塞**（help/news 两路检索没有语料隔离：`search(corpus=...)` 只选阈值、不过滤 source，新闻阈值失效、
+  两路重复）→ `6b4a2c7` 服务路径按块 ID 前缀隔离 + 每路 overfetch 4 倍 + 帮助文档配额 + 两路异常隔离；`d0b99a3` 给
+  `search()` 加 keyword-only `source_prefix`（默认 None，T4/T5 默认行为不变），评测 CLI 在 SQL 侧隔离语料（混合模式的
+  BM25 IDF 也受另一份语料影响，只在客户端过滤恢复不了 T5 的 0.906）。**13 建议含 3 条安全类**：`rss_articles.link`
+  scheme 白名单（`2401a51`）、CLI 打印 `KURUMI_API_URL` 脱敏（`4b0f0b6`）、摘要去 HTML（`00a3c24`），由维护者拍板
+  全部修；其余属实修：空白标题 trim（`844c6a7`）、`--limit` 仅 `--api` 校验（`bf8316d`）、删死代码 + `Corpus` 类型
+  （`b0f5132`）、报告 JSON `schema_version=2` + `threshold`（`5b69bb6`）、非法 articleId 可读错误（`3db8d8d`）；
+  不修 2 条（`--api` 无分页/游标、新闻块未存发布时间，记遗留）；1 条不成立（标注集总数 55 = dev 41 + holdout 14，`nq-044` 在 holdout）。
+- **边界**：新闻阈值来自 24 条 fixture 小语料，真实 RSS 语料上线前要重标；fixture 上的新闻指标偏乐观，不能当线上
+  SLA；新闻检索每轮多一次检索（两路各编码一次、各开一次连接）；真实新闻行只按 id upsert、不删除过时文章；
+  `--api` 只取最近 N 条、两次运行间新增超过 N 条会漏（上线前需游标/定时任务）；新闻块未存发布时间，时间过滤需给
+  `rag.chunk` 加列（后续）；新闻查询仍沿用帮助文档场景的 Qwen3 检索指令，真实语料上线后评估专用指令。
+
+### F（T8）：MCP 只读适配器
+
+- **形态**：`agent/mcp_server/` 独立进程（`uv run python -m mcp_server`，Streamable HTTP，默认 `127.0.0.1:19000`），
+  不接 Agent 启动流程、不加载模型/RAG/预算、不直连业务库；配置只读环境变量 `JWT_SECRET`、`AGENT_SERVICE_TOKEN`、
+  `KURUMI_API_URL`（必填），`JWT_ISSUER`、`KURUMI_API_TIMEOUT_S`、`MCP_HOST`、`MCP_PORT`、`MCP_PUBLIC_URL`、
+  `MCP_ISSUER_URL`、`ALLOW_INSECURE_INTERNAL_HTTP`（可选）；缺配置或配置非法时启动失败，只报字段名、不回显值。
+- **工具**：从 `agent/evals/tools.yaml` 的 `kind: read` 项动态生成（**10 个**，含 T7 新增的 `list_recent_news`），
+  与 Java 内部只读接口**双向**一一对应（tools.yaml→契约、契约→tools.yaml 任一方向多出都启动失败；将来契约出现写接口
+  要显式维护只读清单再比较）；`kind: write` 永不注册；参数 JSON Schema 由契约参数模型导出，MCP 层显式钉
+  `extra="forbid"`，启动时拒绝参数里的 `userId`/`user_id`/`uid`/`username`/`token`/`jwt`/`authorization`/
+  `serviceToken` 等身份/凭据字段。
+- **鉴权与传输**：官方 `mcp` SDK 2.3.x 的 `token_verifier` + `AuthSettings`；HS256、`iss=kurumistock`、必须带
+  `sub/exp/iss`，无 token/错签名/错 issuer/过期一律 401；工具执行时把同一请求的 JWT 原文与服务令牌转发给 Java，
+  Java 再校验一次、userId 只从 `sub` 取；跨用户 session 复用被拒（404）。`MCP_PUBLIC_URL`（resource server URL，
+  默认按监听地址推导）与 `MCP_ISSUER_URL`（OAuth 前 issuer 占位）只用于受保护资源元数据，不是授权服务端点；
+  非 loopback 的 `KURUMI_API_URL` 必须 https，本地开发确需明文时显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`。
+  OAuth 与 scope 细化后置（[ADR 0017](../adr/0017-mcp-readonly-adapter.md)）。
+- **依赖与错误降级**：新增 `mcp>=2.3,<2.4`（用到了 SDK 内部模块，升级小版本前必须重跑 MCP 用例）；Java 的 4xx/5xx
+  与 `KurumiApiError` 转固定错误码的 `isError` 文本（只含错误码和 HTTP 状态），`httpx.HTTPError` 记
+  `backend_error`、其余异常记 `internal_error`，日志只写异常类型，不泄露 token/服务令牌/连接串；`CancelledError`
+  继续向上传播。
+- **测试（P2 退出条件）**：`agent/tests/test_mcp_adapter.py` **92 条全部通过**——无/错/过期 token 401（含初始化后
+  合法 session 再带坏凭据调 `tools/call`、Java 0 请求）；`tools/list` 无写工具且与 tools.yaml/契约双向一致、
+  `inputSchema` 与契约参数模型逐一相等；10 个工具 × 4 种伪造身份参数被拒且不发 Java 请求；身份只来自 JWT
+  （转发头正确、两个用户的响应不串）；Java 4xx/5xx/连接失败/兜底异常都转 `isError` 且不泄露；日志不含 token。
+  另做独立进程冒烟：缺配置只报字段名、无 token 401、合法 JWT `initialize`/`tools/list` 正常；用真实 Java 后端
+  （评测现场库）验证 `get_account` / `get_positions` / `get_realtime_quote` 三个 `tools/call` 返回真实数据
+  （`isError=false`，Java 侧 200）。MCP 是独立进程，不跑完整对话 e2e（RAG 关的 e2e 冒烟 12/12 照常作为全量 CI 一步）。
+- **审阅处置**：**1 阻塞 + 6 建议（其中 4 条安全）**，维护者拍板安全项全部修。阻塞：`load_read_tools` 契约一致性
+  只做 tools.yaml→契约单向校验 → `e92e7a0` 补反向差集，双向漂移都启动失败；4 条安全：MCP 层参数未统一拒绝
+  身份/额外参数（`1f2d8bd`，统一 `extra="forbid"` + 启动身份字段检查 + 10 工具×4 字段参数化）、`tools/call` 只捕获
+  `KurumiApiError`（`210a0c5`，兜底固定错误码、只记类型）、`public_url` 硬编码 http/用监听地址且 `rstrip` 会破坏 URL
+  （`0c0dae4`，新增 `MCP_PUBLIC_URL`/`MCP_ISSUER_URL` + `urlparse` 校验）、非 loopback 明文 http 会明文转发凭据
+  （`af12a3d`，强制 https + 显式放行开关）；其余属实修：SDK 收窄 `mcp>=2.3,<2.4`（`29b65c8`）、补 tools/call
+  初始化后鉴权用例（`b10cc15`）、ADR 0017 补充公开地址/明文策略/SDK 版本/身份边界（`e13b782`）。无「不成立的安全项」，
+  无安全遗留。
+- **实测**（最终 head `e13b782`）：pytest **684 passed**（`test_mcp_adapter.py` 92 条）、`evals check --db` 31 用例、
+  tools/list **10 个**（写工具 0、与 tools.yaml read == 契约 `OPERATIONS`、`inputSchema` 逐一相等）；后端
+  surefire 14 + failsafe 143 = **157** BUILD SUCCESS；前端 baseline 135/9；行情工具 18；e2e RAG 关 12/12
+  （跳过 4，P95 4178 ms、¥0.00）；独立进程真实 Java `tools/call` 冒烟通过。
+
+### 门禁与决策对应
+
+- D1（独立 `rag` schema、Python 迁移）与 D2（检索在 Python 侧）在 A/B 阶段落地，D 阶段补 [ADR 0016](../adr/0016-rag-schema-and-agent-access.md)。
+- D3（显式 CLI 入库、不在服务启动时编码）在 T3/T7 落地；发布顺序是迁移 → 帮助文档入库 → 新闻入库。
+- D4（阈值按语料分别标定并进配置）在 T4/T7 落地：`RAG_MIN_SCORE_HELP=0.535`、`RAG_MIN_SCORE_NEWS=0.5842`。
+- D5（`done.citations = [{id,title,score}]`、编号从 1 开始、越界降级）在 T6 落地。
+- D6（MCP 独立进程、只读、JWT + 服务令牌、OAuth 后置）在 T8 落地并补 ADR 0017。
+- 与 [ADR 0003](../adr/0003-typed-internal-api-mcp-external-only.md) 的关系：0003 的「MCP 用 OAuth 限制权限」在 P2 由
+  [ADR 0017](../adr/0017-mcp-readonly-adapter.md) 按 §2 非目标后置——P2 先用 HS256 JWT + 服务令牌做最小权限，OAuth 与 scope 细化
+  另开 ADR；0003 正文不改（已接受的 ADR 不改内容）。
+- D7（新闻读 `rss_articles`、经 Java 只读接口、不改 `news` 写入方）在 T7 落地。
+- D8（检索指标门禁）在 T4（帮助文档）与 T7（新闻）落地；帮助文档开发集 R@5 ≥ 96.0% / MRR ≥ 0.90 / 拒答 ≥ 80%，
+  新闻开发集 41 条（可回答 35 / 拒答 6）在同口径下通过。
+- D9 预授权清单内没有超出项；T6/T7/T8 的契约变更（新增新闻只读接口）在 D9「新增或扩展内部只读接口」范围内。
+
+### P2 退出条件
+
+[design.md](design.md) 定义的两个退出条件均已满足：
+
+1. **向量模型定型**：[ADR 0015](../adr/0015-embedding-model-selection.md) 已接受（Qwen3-Embedding-0.6B、1024 维、
+   CPU、显式 float32），T1–T5 的实现与 D8 指标门禁通过。
+2. **MCP 越权用例全部通过**：T8（[#58](https://github.com/Umiwwei/KurumiStock/pull/58)，验证 head `e13b782`）的
+   `agent/tests/test_mcp_adapter.py` **92 条 100% 通过**（无/错/过期 token 401、`tools/list` 无写工具且与 tools.yaml/
+   契约双向一致、10 工具×4 种伪造身份参数被拒且不发 Java 请求、合法 session+坏凭据 401、跨用户 session 404、
+   Java 错误转 `isError` 不泄露、日志不含 token）；`tools/list` 的 10 个只读工具与内部只读接口一一对应、写工具 0 个；
+   独立进程对真实 Java 后端的 `tools/call` 冒烟通过。
+
+本计划额外要求的 B/C/D/E 验收数字已写进 §10、§11 与本节；ADR 0016/0017 已接受；P2 可以关闭，后续进入
+P3 记忆与 P4 写操作。

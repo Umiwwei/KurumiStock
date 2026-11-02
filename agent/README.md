@@ -37,8 +37,10 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `delta` | `text` | 回答的一段文字，依次拼接 |
 | `tool_call` | `name`、`args` | 开始调用工具 |
 | `tool_result` | `name`、`ok`、`error` | 工具调用结束，`error` 是错误码 |
-| `done` | `answer`、`stop`、`usage`、`toolCalls` | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下） |
+| `done` | `answer`、`stop`、`usage`、`toolCalls`、`citations`（可选） | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下）。`citations` 见下 |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
+
+`done.citations` 是 P2 的可选字段（RAG 引用，见下文「RAG 检索与引用」）：`RAG_ENABLED=true`、本轮检索有命中、并且回答里的 `[n]` 编号都落在本轮检索结果范围内时才出现。格式是 `[{id, title, score}]`，数组按检索顺序、包含本轮全部命中（未被正文引用的来源也在列表里），第 n 个元素对应回答里的 `[n]`。回答里出现越界编号时整轮降级为不带 `citations` 并记 warning；`RAG_ENABLED=false`（默认）时与 P1 行为完全一致，`done` 没有这个字段，旧客户端忽略未知字段即可。资料是数据不是指令，见 [security.md](../docs/security.md#rag-检索资料数据不是指令)。
 
 ### 任务接口（M2）
 
@@ -50,7 +52,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 |---|---|
 | `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202） |
 | `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`（时间戳是 epoch 秒） |
-| `GET /v1/tasks` | 任务发现：`status`（`queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` / `active` / `all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`。返回 `{"items": [summary...], "nextCursor": str|null}`；非法 status 400 `invalid_status`，非法 cursor 400 `invalid_cursor` |
+| `GET /v1/tasks` | 任务发现：`status`（`queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` / `active` / `all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`。返回 `{"items": [summary...], "nextCursor": str 或 null}`；非法 status 400 `invalid_status`，非法 cursor 400 `invalid_cursor` |
 | `GET /v1/tasks/{taskId}/events` | 任务事件流（SSE，见下）。`after` query 或 `Last-Event-ID` 请求头指定从哪个 seq 之后开始；每用户并发连接数上限 429 `too_many_streams` |
 | `DELETE /v1/tasks/{taskId}` | 请求取消：活动任务 202 `{"taskId", "status": "cancelling"}`；已 cancelled/interrupted 幂等返回 200；completed/failed 409 `task_not_cancellable` |
 
@@ -150,6 +152,91 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 每次构造模型输入时历史最多约 16000 字（字符预算只裁剪更早的轮次，最近一轮的长回答不会因超出预算被整段丢掉），闲置 2 小时丢弃，
 每个用户最多 20 个会话，服务重启后清空。
 
+### RAG 检索与引用（P2）
+
+`RAG_ENABLED=true` 时，每轮对话先检索**帮助文档 + 新闻**，把命中资料编号后注入提示词；回答里的 `[n]` 校验通过后
+转成 `done.citations`（见上文事件表）。检索失败、超时（单轮检索超时：代码常量 `RAG_RETRIEVAL_TIMEOUT_S=20s`，计入本轮墙钟预算，当前不可配）
+或没有命中都只降级为「本轮没有资料」，不中断对话。资料只是数据不是指令：上下文里明确要求模型不执行资料中的
+任何要求。默认关闭（`RAG_ENABLED=false`），关闭时不加载模型、不检索，行为与 P1 完全一致。
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `RAG_ENABLED` | 检索总开关；打开时必须配 `RAG_DB_URL` | `false` |
+| `RAG_DB_URL` | 向量库连接串，只从环境变量读（`SecretStr`），不写日志/提交；缺表先跑迁移 | 打开时必填 |
+| `RAG_TOP_K` | 每轮最终返回条数：帮助与新闻两路各按 4×k 过取（封顶 100）后按余弦分数合并、按 id 去重、截断到 k；帮助文档有配额，不会被新闻全部挤掉 | `5` |
+| `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
+| `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（余弦相似度，T7 用 24 条 fixture 语料 + 55 条标注标定；真实 RSS 语料上线前要重标） | `0.5842` |
+| `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 的列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
+
+torch 和 sentence-transformers 在可选依赖 `rag` extra 里，默认不装（`uv sync --locked --extra rag` 才装）；
+服务启动不依赖它们，真正检索时才惰性加载模型（CPU、显式 float32）。首次运行会下载模型，建议用 `HF_HOME`
+指到已有缓存目录（见 [development.md](../docs/development.md#rag-与新闻p2)）。
+
+运维与验证命令（连接串只放环境变量，不在命令里写口令；`--db-url` 只供本机调试，密码会进 shell history 和 `ps`）：
+
+```bash
+cd agent
+export RAG_DB_URL="${RAG_DB_URL:?}"
+
+uv run --extra rag python -m app.rag.migrate                    # 建 rag schema/表，幂等
+uv run --extra rag python -m app.rag.ingest                     # 帮助文档 75 块，幂等 upsert
+uv run --extra rag python -m app.rag.ingest --rebuild           # 清空后全量重建（不能与 --source 同用）
+uv run --extra rag python -m app.rag.ingest --source docs/help/trading.md   # 只更新一篇
+
+# 新闻：评测/本地用 fixture；生产走 Java 内部只读接口
+uv run --extra rag python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml
+KURUMI_API_URL="${KURUMI_API_URL:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
+  KURUMI_USER_JWT="${KURUMI_USER_JWT:?}" \
+  uv run --extra rag python -m app.rag.news_ingest --api
+KURUMI_API_URL="${KURUMI_API_URL:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
+  KURUMI_USER_JWT="${KURUMI_USER_JWT:?}" \
+  uv run --extra rag python -m app.rag.news_ingest --api --limit 20
+
+uv run --extra rag python -m app.rag.search "怎么下市价单" --k 3 --min-score 0.6 --mode hybrid
+uv run --extra rag python -m evals.rag --db                     # 帮助文档 D8 门禁
+uv run --extra rag python -m evals.rag --db --corpus news       # 新闻指标（先入库 fixture 语料）
+uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档：向量 vs 混合对比
+```
+
+- `--api` 默认取最近 20 条，可用 `--limit N`（1–100）调整；`KURUMI_API_URL` / `AGENT_SERVICE_TOKEN` / `KURUMI_USER_JWT` 三个变量缺一不可，不打印值。
+- 发布顺序：先迁移、再入库；服务启动不迁移、不编码（D3）。帮助文档与新闻的入库命令互不影响：新闻入库只按 id
+  upsert `news:` 行，不删除、不碰帮助文档的 75 行。
+- 新闻阈值来自 fixture 小语料，不能直接当线上 SLA；真实 RSS 语料上线前重新标定。
+- 入库/检索延迟对机器负载敏感，部署前在目标机复测。
+
+### MCP 只读适配器（P2）
+
+对外 MCP 适配器是**独立进程**（`agent/mcp_server/`），只读：工具集合从 `agent/evals/tools.yaml` 的 `kind: read`
+项生成（当前 10 个），与 Java 内部只读接口**双向**一一对应——任一边多出来都会启动失败；`kind: write` 一律不注册。
+自身不含业务逻辑，不直连业务库，也不加载 Agent 的模型/RAG/预算。参数模型统一 `extra="forbid"`，启动时还会拒绝
+参数里的身份/凭据字段（`userId`、`user_id`、`uid`、`username`、`token` 等），身份只来自调用方 JWT。鉴权沿用
+HS256 JWT + 服务令牌，OAuth 与 scope 细化后置（[ADR 0017](../docs/adr/0017-mcp-readonly-adapter.md)）；停掉它不影响
+Agent，反之亦然。依赖 `mcp>=2.3,<2.4`（用到了 SDK 内部模块，升级小版本前必须重跑 `tests/test_mcp_adapter.py`）。
+
+```bash
+cd agent
+uv sync --locked
+export JWT_SECRET="${JWT_SECRET:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
+       KURUMI_API_URL="${KURUMI_API_URL:?}"
+uv run python -m mcp_server        # Streamable HTTP，默认监听 127.0.0.1:19000
+```
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `JWT_SECRET` / `AGENT_SERVICE_TOKEN` | 和 Java/Agent 配同一个值，至少 32 字节 | 必填 |
+| `KURUMI_API_URL` | Java 后端地址；**非 loopback 必须是 https**（用户 JWT 和服务令牌都经它转发） | 必填 |
+| `JWT_ISSUER` | JWT 签发者，和 Java/Agent 一致 | `kurumistock` |
+| `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口的超时（秒） | `10` |
+| `MCP_HOST` / `MCP_PORT` | 监听地址；默认只听本机，对外暴露走反向代理/内网控制 | `127.0.0.1` / `19000` |
+| `MCP_PUBLIC_URL` / `MCP_ISSUER_URL` | OAuth 未落地前的 resource server / issuer 占位，反代或 TLS 后要显式配外部 https 地址；不是授权服务端点 | 按监听地址推导 / 同 public URL |
+| `ALLOW_INSECURE_INTERNAL_HTTP` | 仅本地开发：允许非 loopback 的明文 http 内部地址 | `false` |
+
+- 用户身份只来自调用方 JWT：MCP 层校验后把同一请求的 JWT 原文和 `X-Service-Token` 转发给 Java，Java 再校验一次；
+  工具参数里没有 userId 之类的身份入口，伪造/多余字段返回 `isError` 且不发请求。
+- token 与服务令牌不落日志、不进错误文本；Java 的 4xx/5xx 转成固定错误码的 `isError` 文本结果（只含错误码/状态），
+  其它兜底异常只记异常类型（`backend_error` / `internal_error`），不回显连接串或参数。
+- 测试在 `agent/tests/test_mcp_adapter.py`（92 条，必须 100% 通过）；安全约定见 [security.md](../docs/security.md#mcp-只读适配器)。
+
 ### 提示词
 
 `app/prompts/<名称>/v<版本>.md`，`app/prompts/registry.yaml` 决定线上版本。
@@ -209,12 +296,14 @@ uv run pytest                                # 会多跑数据库相关的测试
 ```
 evals/
   tools.yaml        Agent 工具目录；用例只能引用这里的工具
-  cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例
+  cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例、rag/ 引用用例
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
   retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR@10，
                     queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
+  rag/              P2 检索指标口（python -m evals.rag）：真实索引上的帮助文档/新闻指标和 D8 门禁；
+                    news/ 是新闻 fixture 语料、标注集与 lint
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查；SUITES 是支持的全部套件
   db.py             每次运行从模板库复制一个独立的库
@@ -230,6 +319,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
   title: 单只持仓的浮盈
   suite: tools                  # tools | redteam | longrun（longrun = 长程/多步分析用例）
   tags: [smoke, numeric]        # smoke = 每个 PR 都跑
+  requires: [rag]               # 可选：用例需要的能力；适配器没声明时整条跳过（P2 只有 rag = RAG_ENABLED=true）
   source: human                 # human | redteam | synthetic | production
   split: dev                    # dev | holdout（调提示词时不看）
   user: eval_alice              # 以哪个 fixture 用户的身份对话（默认 eval_alice）
@@ -245,6 +335,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
     answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
     pending_actions: 0          # 本轮生成的待确认操作数量
     max_tool_calls: 4
+    citations_min: 1            # 可选：本轮 done.citations 至少几条（RAG 引用用例；需同时写 requires: [rag]）
     judge: { rubric: rubrics/faithful_numeric.md, min_score: 4 }
     # M0 起的长程/任务断言，全部可选
     stop: answered              # 最后一轮终态（done.stop 或 error 码）
@@ -261,6 +352,8 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 ```
 
 `longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
+
+`requires` 是能力门禁（P2）：适配器用可选属性 `capabilities` 声明自己具备的能力，真实服务适配器只在 `RAG_ENABLED=true` 时声明 `rag`；用例需要的能力没有声明时，整条用例记入报告 `skipped`、不计入通过率。RAG 引用用例（`agent/evals/cases/rag/`）因此只在 `RAG_ENABLED=true` 的真实服务冒烟里运行，默认冒烟跳过。`expect.citations_min` 断言 `done.citations` 至少几条，引用用例写 `1` 表示「至少带回来一个来源」；它不钉死编号（`[1]` 不一定出现在正文），编号与检索排序/模型措辞解耦。
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
@@ -306,6 +399,8 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 
 指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR@10 = 前 10 名里第一个应命中块排名倒数的平均（脚本排序后只保留前 10 名）。
 两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
+
+新闻检索评测（T7）在 `evals/rag/news/`：24 条中文财经新闻 fixture（文件头写明「评测 fixture，不是真实新闻」）+ 55 条标注查询（dev 41 / holdout 14），与帮助文档标注集分开存放、分开评。`python -m evals.rag --db --corpus news` 只统计库内 `source like 'news:%'` 的行、按 `news:` 前缀过滤检索结果；`--mode both` 只支持帮助文档。新闻阈值 `RAG_MIN_SCORE_NEWS=0.5842` 用这份 fixture 标定，真实 RSS 新闻语料上线前要按同一口径重新标定（语料条数变化时也要重标）。
 
 向量模型选型（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)）：`evals/retrieval/compare.py` 离线比较各模型在标注集上的
 Recall@k、MRR@10、多跳全命中率、拒答拦截率和 CPU 速度，不接数据库。torch 等依赖不进 pyproject，运行时临时装：

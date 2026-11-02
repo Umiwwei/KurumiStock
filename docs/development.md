@@ -150,6 +150,76 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
+| `RAG_ENABLED` | 打开 RAG 检索与引用（P2）；打开时必须配 `RAG_DB_URL` | `false` |
+| `RAG_DB_URL` | 向量库连接串（同一 PostgreSQL 实例的 `rag` schema）；只从环境变量读，生产/CI 不写进命令 | 打开时必填 |
+| `RAG_TOP_K` | 每轮检索返回条数（帮助与新闻两路合并后截断） | `5` |
+| `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
+| `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（T7 用 24 条 fixture 语料标定；真实 RSS 语料上线前重标） | `0.5842` |
+| `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
+
+## RAG 与新闻（P2）
+
+RAG（检索增强）默认关闭。打开前先准备好带 pgvector 的 PostgreSQL：`docker compose up -d` 起的库已带 pgvector
+（镜像 `pgvector/pgvector:0.8.7-pg16`，扩展启用见上文「启用 pgvector」；本机 PostgreSQL 没装扩展时另起一个
+pgvector 容器，把 `RAG_DB_URL` 指过去），`rag` 迁移里也会 `create extension if not exists vector`。再准备向量模型缓存：
+torch / sentence-transformers 在可选依赖 `rag` extra 里，
+首次运行会下载 Qwen3-Embedding-0.6B，建议用 `HF_HOME` 指向已有缓存目录（模型缓存不要提交进仓库）。
+
+```bash
+cd agent
+uv sync --locked --extra rag
+export RAG_DB_URL="${RAG_DB_URL:?}"   # 只放环境变量，不要写进命令、脚本或文档
+export HF_HOME="${HF_HOME:-}"         # 可选：模型缓存目录
+
+uv run --extra rag python -m app.rag.migrate                    # 建 rag schema/表（幂等，不进 Flyway）
+uv run --extra rag python -m app.rag.ingest                     # 帮助文档 75 块入库（幂等）
+uv run --extra rag python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml   # 新闻 fixture
+uv run --extra rag python -m app.rag.search "怎么下市价单"       # 检索冒烟
+uv run --extra rag python -m evals.rag --db                     # 帮助文档 D8 门禁
+```
+
+- 新闻生产入库：`app.rag.news_ingest --api` 会调 Java 内部只读接口 `list_recent_news`（读 `rss_articles`），
+  需要 `KURUMI_API_URL`、`AGENT_SERVICE_TOKEN`、`KURUMI_USER_JWT` 三个环境变量；缺哪个报哪个，不打印值。
+- RAG 打开后服务启动方式不变（`uv run uvicorn --factory app.main:create_app --port 8000`），但要带
+  `RAG_ENABLED=true` 和 `RAG_DB_URL`；服务启动不迁移、不编码，发布顺序是先迁移、再入库。
+- 入库/检索延迟对机器负载敏感（`docs/agent/p2-rag-plan.md` §10/§11 的两轮测量），部署前在目标机复测。
+
+本地验证 Agent 全套（RAG 相关需要带 pgvector 的库；连接串只从环境变量取）：
+
+```bash
+cd agent
+uv run ruff check .
+EVAL_DB_URL="${EVAL_DB_URL:?}" uv run pytest -q
+EVAL_DB_URL="${EVAL_DB_URL:?}" uv run python -m evals check --db
+```
+
+## MCP 只读适配器（P2）
+
+MCP 适配器是独立进程，只读，工具与 Java 内部只读接口一一对应（见 [ADR 0017](adr/0017-mcp-readonly-adapter.md)）。
+它不接 Agent 服务的启动流程，也不需要 RAG/模型配置，但**生产要求 `KURUMI_API_URL` 走 https**（用户 JWT 和服务令牌
+都会经它转发）；本地开发要用非 loopback 明文 http 时显式设 `ALLOW_INSECURE_INTERNAL_HTTP=true`。
+
+```bash
+cd agent
+uv sync --locked
+export JWT_SECRET="${JWT_SECRET:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
+       KURUMI_API_URL="${KURUMI_API_URL:?}"
+uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / MCP_PORT 改
+```
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `JWT_SECRET` / `AGENT_SERVICE_TOKEN` | 和 Java/Agent 配同一个值，至少 32 字节 | 必填 |
+| `KURUMI_API_URL` | Java 后端地址；非 loopback 必须 https | 必填 |
+| `JWT_ISSUER` | JWT 签发者 | `kurumistock` |
+| `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口超时（秒） | `10` |
+| `MCP_HOST` / `MCP_PORT` | 监听地址，默认只听本机 | `127.0.0.1` / `19000` |
+| `MCP_PUBLIC_URL` / `MCP_ISSUER_URL` | OAuth 前 resource server / issuer 占位；反代或 TLS 部署要显式配外部 https 地址，不是授权服务端点 | 按监听地址推导 / 同 public URL |
+| `ALLOW_INSECURE_INTERNAL_HTTP` | 仅本地开发放行非 loopback 明文 http | `false` |
+
+- 缺配置或配置非法时启动失败，只报字段名、不回显值；工具与契约双向漂移、参数里出现身份字段也会启动失败。
+- 验证：`uv run pytest tests/test_mcp_adapter.py`（92 条只读与越权用例必须 100% 通过；升级 `mcp` SDK 前要重跑）；
+  安全要求见 [security.md](security.md#mcp-只读适配器)。
 
 ## 测试
 
