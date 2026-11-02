@@ -1581,3 +1581,23 @@ def test_news_report_labels_real_snapshot():
     assert "真实 RSS 快照" in text and "不是真实新闻" not in text and "偏离基线" not in text
     data = report_to_json(report)
     assert data["news_set"] == "real" and data["baseline_news_chunks"] == 66
+
+
+def test_eval_cli_mismatch_hint_is_actionable(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """库内新闻行与所选语料不一致时：报错写明语料集，多出来的行先 delete 再入库（upsert 删不掉）。"""
+    from evals.rag.__main__ import main as eval_main
+
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_news_item(999)])
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    assert eval_main(["--db", "--corpus", "news", "--news-set", "real"]) == 1
+    err = capsys.readouterr().err
+    assert "--news-set real" in err and "delete from rag.chunk where source like 'news:%'" in err
+    assert "evals/rag/news/real/corpus.yaml" in err
+
+
+def test_display_path_falls_back_to_absolute_path(tmp_path):
+    from evals.rag.__main__ import AGENT_ROOT, _display_path
+
+    assert _display_path(AGENT_ROOT / "evals" / "rag" / "news" / "corpus.yaml") == "evals/rag/news/corpus.yaml"
+    outside = tmp_path / "corpus.yaml"
+    assert _display_path(outside) == str(outside)
