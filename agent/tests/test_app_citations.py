@@ -17,7 +17,7 @@ from pydantic import SecretStr
 
 from app.auth import CurrentUser
 from app.chat import ChatService
-from app.citations import format_context, parse_citations
+from app.citations import format_context, parse_citations, strip_citations
 from app.graph.turn import TurnLimits
 from app.kurumi.client import KurumiClient
 from app.memory import ConversationStore
@@ -139,6 +139,25 @@ def test_parse_citations_out_of_range_returns_none_and_is_degraded_by_the_runner
     assert parse_citations("按规则成交[1]", []) is None
 
 
+
+def test_parse_citations_ignores_numbers_larger_than_max_top_k():
+    # [2026] 这类年份不可能是检索编号（k 上限 MAX_TOP_K=100）：既不算引用，也不把合法引用整轮降级
+    assert parse_citations("据[2026]年报，按规则成交[1]。", HITS) is not None
+    assert [c["id"] for c in parse_citations("据[2026]年报，按规则成交[1]。", HITS) or []] == \
+        ["trading#market-order", "trading#limit-order"]
+    assert parse_citations("据[2026]年报。", HITS) == []
+    # 1..MAX_TOP_K 里超出本轮命中数的编号仍按越界降级
+    assert parse_citations("按规则成交[100]", HITS) is None
+
+
+def test_strip_citations_removes_only_this_rounds_numbers_outside_code():
+    answer = "市价单按最新价成交[1]，限价单[2]。代码 `arr[1]`、\n```\nx[2]\n```\n详见[1](https://e.com)，据[2026]年报，另有[3]。"
+    assert strip_citations(answer, HITS) == (
+        "市价单按最新价成交，限价单。代码 `arr[1]`、\n```\nx[2]\n```\n详见[1](https://e.com)，据[2026]年报，另有[3]。"
+    )
+    # 没有命中时 [n] 不是引用，原样保留
+    assert strip_citations("第[1]步", []) == "第[1]步"
+
 # ---- TurnRunner 注入与 done.citations 契约 ----
 
 
@@ -220,6 +239,22 @@ async def test_runner_degrades_and_logs_when_retrieval_raises(http, caplog):
     assert any("检索失败" in record.message for record in caplog.records)
     # 检索失败时按没有资料继续：不插入资料消息，对话不中断
     assert [m["role"] for m in model.calls[0][0]] == ["system", "user"]
+
+
+async def test_runner_stores_answer_without_citation_numbers_in_history(http):
+    # 编号只对本轮检索结果有效：历史里留着 [1] 的话，下一轮模型会把它对到新一轮的第 1 条资料上
+    memory = ConversationStore()
+    model = FakeModel(reply("市价单按最新价成交[1]。"), reply("限价单撮合时按最新价成交[1]。"))
+    runner = TurnRunner(model=model, tools=_tools(http), memory=memory, prompt=PROMPT, tracer=NoopTracer(),
+                        limits=TurnLimits(), retriever=lambda text: list(HITS))
+    first = [event async for event in runner.run(USER, "市价单怎么成交？", None)]
+    cid = first[0]["conversationId"]
+    assert first[-1]["answer"] == "市价单按最新价成交[1]。"  # 返回给用户的回答不变
+    assert first[-1]["citations"][0]["id"] == "trading#market-order"
+    assert [m.content for m in memory.history(USER.user_id, cid)] == ["市价单怎么成交？", "市价单按最新价成交。"]
+    [event async for event in runner.run(USER, "那限价单呢？", cid)]
+    assistant_history = [m["content"] for m in model.calls[1][0] if m["role"] == "assistant"]
+    assert assistant_history == ["市价单按最新价成交。"]
 
 
 async def test_runner_degrades_out_of_range_numbers_and_logs(http, caplog):

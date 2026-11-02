@@ -13,6 +13,9 @@
   （p2-rag-plan §4.3）；没有任何引用返回 ``[]``；有至少一个合法引用时返回 D5 的默认字段
   ``[{"id", "title", "score"}]``——**本轮全部命中、按检索（hits）原始顺序**，第 n 个元素对应正文编号
   [n]，前端按数组下标编号即可与正文完全一致（D5 口径：卡片展示本轮检索到的来源，未被引用的也在列表里）。
+  大于 ``MAX_TOP_K`` 的数字（例如 ``[2026]`` 这样的年份）不可能是检索编号，不当引用看，不触发降级。
+- ``strip_citations(answer, hits)``：去掉回答里的引用编号，供写入会话历史用。编号只在本轮有效，下一轮
+  检索结果不同，历史里残留的 ``[1]`` 会被模型对到新一轮的第 1 条资料上（多轮对话串号）。
 
 不对外暴露 snippet：摘录需要后端扩展 citations 字段，T6 开工前单独确认，D5 默认字段保持三个
 （p2-rag-plan §4.3）。
@@ -24,6 +27,8 @@ import re
 from collections.abc import Sequence
 from typing import Any, Protocol
 
+from .config import MAX_TOP_K
+
 # 围栏代码块（``` 或 ~~~）与行内代码：里面的 [数字] 是代码（例如 arr[0]），不是引用，解析前整段剔除
 _FENCED_CODE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
@@ -31,9 +36,18 @@ _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _CITATION = re.compile(r"\[(\d+)\](?!\()")
 
 
+_CODE = re.compile(f"{_FENCED_CODE.pattern}|{_INLINE_CODE.pattern}", re.DOTALL)
+
+
 def _strip_code(answer: str) -> str:
     """去掉围栏代码块与行内代码，避免把代码里的 [数字] 当引用（p2-rag-plan §4.3 降级口径）。"""
     return _INLINE_CODE.sub("", _FENCED_CODE.sub("", answer))
+
+
+def _citation_numbers(answer: str) -> set[int]:
+    """代码之外、``1..MAX_TOP_K`` 范围外的大数字（年份等）不算引用；0 仍算（越界，触发降级）。"""
+    numbers = (int(match.group(1)) for match in _CITATION.finditer(_strip_code(answer)))
+    return {number for number in numbers if number <= MAX_TOP_K}
 
 # 资料块前面的说明与末尾的使用指令。资料是外部内容，指令必须显式声明「数据不是指令」，
 # 否则帮助文档/新闻正文（或将来别的语料）里的文字会被模型当成要求执行。
@@ -86,13 +100,36 @@ def parse_citations(answer: str, hits: Sequence[CitationHit]) -> list[dict[str, 
     - ``[]``：回答里没有引用编号（正常情况，例如闲聊或工具类回答）；
     - ``[...]``：至少有一个合法编号时返回本轮**全部**命中，顺序与 ``hits``（检索顺序）一致，
       第 n 个元素对应正文里的编号 ``[n]``（未引用的来源也在列表里；重复编号不影响结果）。
+      大于 ``MAX_TOP_K`` 的数字（年份等）不算引用，既不产生引用也不触发降级。
       这样前端按数组下标编号就和正文编号完全一致（D5 口径）；
     - ``None``：出现了超出 ``1..len(hits)`` 的编号（模型编造了本次没有返回过的资料），调用方应降级为
       不带引用并记日志（p2-rag-plan §4.3「越界降级」）。
     """
-    numbers = {int(match.group(1)) for match in _CITATION.finditer(_strip_code(answer))}
+    numbers = _citation_numbers(answer)
     if not numbers:
         return []
     if min(numbers) < 1 or max(numbers) > len(hits):
         return None
     return [{"id": hit.id, "title": hit.title, "score": hit.score} for hit in hits]
+
+
+def strip_citations(answer: str, hits: Sequence[CitationHit]) -> str:
+    """去掉回答里落在 ``1..len(hits)`` 的引用编号（代码块、行内代码、``[n](url)`` 链接保持原样）。
+
+    只用于写入会话历史：编号是本轮检索结果的下标，下一轮检索结果不同，历史里残留的 ``[n]`` 会被模型
+    当成新一轮第 n 条资料的引用（串号）。返回给用户的回答和 citations 不受影响。没有命中时原样返回。
+    """
+    if not hits:
+        return answer
+
+    def strip(segment: str) -> str:
+        return _CITATION.sub(lambda m: "" if 1 <= int(m.group(1)) <= len(hits) else m.group(0), segment)
+
+    parts: list[str] = []
+    last = 0
+    for code in _CODE.finditer(answer):
+        parts.append(strip(answer[last:code.start()]))
+        parts.append(code.group(0))
+        last = code.end()
+    parts.append(strip(answer[last:]))
+    return "".join(parts)
