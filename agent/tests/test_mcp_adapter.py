@@ -23,11 +23,12 @@ import respx
 import yaml
 from pydantic import ValidationError
 
-from app.contract.generated import OPERATIONS
+from app.contract.generated import OPERATIONS, Account, Operation, get_account_args
 from evals.schema import Tool as CatalogTool
 from mcp_server.__main__ import describe_config_error
 from mcp_server.config import McpSettings
 from mcp_server.server import create_app
+from mcp_server.tools import load_read_tools
 from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
 
 pytestmark = pytest.mark.anyio
@@ -247,6 +248,22 @@ async def test_tools_call_without_session_does_not_execute(mcp):
     # 没有 session id 的 tools/call 不能绕过初始化直接执行
     assert response.status_code in (400, 404, 401)
     assert "result" not in response.text
+
+
+# ---- 工具目录与契约双向一致：任一边多出来都在启动时失败 ----
+
+async def test_contract_operation_without_read_tool_fails_startup(monkeypatch):
+    extra = Operation("unlisted_read", "GET", "/internal/agent/v1/unlisted", "契约里多出来的接口", None,
+                      get_account_args, {}, Account)
+    monkeypatch.setitem(OPERATIONS, "unlisted_read", extra)
+    with pytest.raises(ValueError, match="unlisted_read"):
+        load_read_tools()
+
+
+async def test_read_tool_without_contract_operation_fails_startup(monkeypatch):
+    monkeypatch.delitem(OPERATIONS, "get_account")
+    with pytest.raises(ValueError, match="get_account"):
+        load_read_tools()
 
 
 # ---- 伪造身份：参数里带 userId / 多余字段一律拒绝，且不改变身份 ----

@@ -36,6 +36,12 @@ CATALOG_PATH = Path(__file__).resolve().parents[1] / "evals" / "tools.yaml"
 # 工具函数统一用 **kwargs 收参数，SDK 通过这个约定的名字把 Context 注入进来（见 build_tool）
 CONTEXT_KWARG = "ctx"
 
+# 参数里不允许出现的身份/凭据字段（归一化后比较：小写、去掉 - 和 _）。身份只来自 JWT（ADR 0003/0017），
+# 工具参数里出现这些字段说明契约设计越界，启动时直接失败，而不是等运行时被 extra="forbid" 挡下来。
+IDENTITY_ARGUMENT_NAMES = frozenset({
+    "userid", "userids", "uid", "username", "token", "jwt", "authorization", "servicetoken",
+})
+
 # 工具的执行函数：参数已按契约校验、身份已从 JWT 取出，只负责转发（由 server.py 注入 KurumiClient）
 CallBackend = Callable[[str, Any, str], Awaitable[CallToolResult]]
 
@@ -47,6 +53,21 @@ class ReadToolSpec:
     name: str
     description: str
     parameters: dict[str, Any]
+
+
+def _normalize_argument_name(name: str) -> str:
+    return name.lower().replace("_", "").replace("-", "")
+
+
+def _reject_identity_arguments(tool_name: str, schema: dict[str, Any]) -> None:
+    """启动时拒绝参数里带身份/凭据字段的只读工具：身份只能来自 JWT，不能由工具参数指定。"""
+    properties = set((schema.get("properties") or {}).keys())
+    clashes = sorted(field for field in properties if _normalize_argument_name(field) in IDENTITY_ARGUMENT_NAMES)
+    if clashes:
+        raise ValueError(
+            f"只读工具 {tool_name} 的参数里不允许出现身份/凭据字段：{', '.join(clashes)}"
+            "（身份只来自 JWT，见 ADR 0003/0017）"
+        )
 
 
 def load_read_tools(path: Path = CATALOG_PATH) -> tuple[ReadToolSpec, ...]:
@@ -62,12 +83,19 @@ def load_read_tools(path: Path = CATALOG_PATH) -> tuple[ReadToolSpec, ...]:
         if op is None:
             drift.append(tool.name)
             continue
-        specs.append(ReadToolSpec(tool.name, tool.description, op.args.model_json_schema(by_alias=True)))
+        schema = op.args.model_json_schema(by_alias=True)
+        _reject_identity_arguments(tool.name, schema)
+        specs.append(ReadToolSpec(tool.name, tool.description, schema))
     if drift:
         # 契约和工具目录不一致是部署错误，启动时直接失败，避免对外暴露一个调不通的工具
         raise ValueError(f"tools.yaml 里的只读工具在内部接口契约里不存在：{', '.join(drift)}")
     if not specs:
         raise ValueError(f"{path} 里没有只读工具")
+    # 反向校验：契约里的每个接口都要有对应的只读工具。当前契约只有只读接口（tests/test_contract.py
+    # 保证「契约没有工具目录外的 operation」）；将来契约里出现写接口时，要显式维护只读清单再比较，不能按名字猜。
+    unmatched = sorted(set(OPERATIONS) - {spec.name for spec in specs})
+    if unmatched:
+        raise ValueError(f"内部接口契约里的接口没有对应的只读工具（tools.yaml）：{', '.join(unmatched)}")
     return tuple(specs)
 
 
