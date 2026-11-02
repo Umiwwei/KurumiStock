@@ -1209,7 +1209,6 @@ def test_eval_cli_help_isolates_news_chunks_when_news_rows_present(monkeypatch, 
     assert state["collections"] == [{}, {}]  # 开发集 + 留出集各一次，均不带额外参数
 
 
-
 # ---- 上线收口：发布时间（rag 迁移 V2）、增量入库、过期清理、登录换 JWT、漏取告警 ----
 
 BEIJING = ZoneInfo("Asia/Shanghai")
@@ -1399,7 +1398,6 @@ async def test_login_for_jwt_success_and_failures_do_not_leak():
             await login_for_jwt(http, "a@example.com", "notoken")
 
 
-
 def test_news_window_drops_old_and_undated_news(monkeypatch):
     now = datetime.now(UTC)
     by_corpus = {
@@ -1507,7 +1505,6 @@ def test_cli_warns_when_prune_days_shorter_than_news_window(rag_db_url, clean_ch
     assert "RAG_NEWS_MAX_AGE_DAYS" not in capsys.readouterr().err
 
 
-
 def test_api_requires_https_for_non_loopback_url(monkeypatch):
     """服务令牌、JWT、登录密码都经 KURUMI_API_URL 发送：非本机地址必须 https（与 MCP 适配器同一规则）。"""
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
@@ -1552,7 +1549,6 @@ def test_cli_prunes_even_when_nothing_changed(rag_db_url, clean_chunks, monkeypa
     assert "未加载模型" in out and "新闻 1 行" in out
     with psycopg.connect(rag_db_url) as conn:
         assert [row[0] for row in conn.execute("select id from rag.chunk").fetchall()] == ["news:2"]
-
 
 
 def test_real_news_set_is_consistent_and_lints_clean():
