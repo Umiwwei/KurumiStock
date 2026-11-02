@@ -92,10 +92,10 @@ P3 退出条件（[design.md](design.md)）：**记忆抽取评测达到基线**
 |---|---|
 | `id` | 主键 |
 | `user_id` | 外键指向用户，`on delete cascade`；所有查询和删除都带它 |
-| `kind` | `profile` / `fact` |
-| `profile_key` | 画像字段名（`kind = profile` 时必填，枚举由 A 阶段定型）；`(user_id, profile_key)` 唯一 |
+| `kind` | `profile` / `fact`，`check (kind in ('profile', 'fact'))` |
+| `profile_key` | 画像字段名，枚举由 A 阶段定型；`check ((kind = 'profile') = (profile_key is not null))`；部分唯一索引 `(user_id, profile_key) where kind = 'profile'`。事实不靠这个去重（见 `content_hash`） |
 | `content` | 文本，≤ 200 字 |
-| `source_conversation_id` | 来自哪个会话（只用于追溯，不回读会话内容） |
+| `source_conversation_id` | 来自哪个会话，**不是外键**：会话仍在进程内存（§1），会话被淘汰或服务重启后这个 ID 会悬空，记忆不受影响；只用于追溯，不回读会话内容 |
 | `created_at` / `updated_at` / `last_used_at` | `last_used_at` 用于 D5 的淘汰 |
 
 ### 4.2 抽取输出（A）
