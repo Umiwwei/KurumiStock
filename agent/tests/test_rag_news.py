@@ -1438,3 +1438,33 @@ def test_cli_prunes_even_when_fetch_fails(rag_db_url, clean_chunks, monkeypatch,
     assert "新闻 1 行" in capsys.readouterr().out
     with psycopg.connect(rag_db_url) as conn:
         assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 0
+
+
+def test_cli_does_not_ingest_news_that_this_run_would_prune(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """带 --prune-older-than-days 时早于截止时间的新闻不入库，避免「写入 → 删除 → 下一轮重新编码」的抖动。"""
+    import app.rag.news_ingest as cli
+
+    now = datetime.now(UTC)
+    batch = [_dated_item(1, now - timedelta(days=40)), _dated_item(2, now - timedelta(days=1)), _dated_item(3, None)]
+
+    async def fake_fetch(credentials, limit):
+        return batch
+
+    encoder = CountingEncoder()
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: encoder)
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+    assert news_ingest_main(["--api", "--limit", "100", "--only-changed", "--prune-older-than-days", "30"]) == 0
+    assert "跳过发布时间早于 30 天前的新闻 1 条" in capsys.readouterr().err
+    assert len(encoder.texts) == 2  # 只编码 news:2 与没有发布时间的 news:3
+    with psycopg.connect(rag_db_url) as conn:
+        ids = [row[0] for row in conn.execute("select id from rag.chunk order by id").fetchall()]
+    assert ids == ["news:2", "news:3"]
+
+    # 取到的全是过期新闻：不报「没有可入库的新闻」，正常结束
+    batch = [_dated_item(1, now - timedelta(days=40))]
+    assert news_ingest_main(["--api", "--limit", "100", "--prune-older-than-days", "30"]) == 0
+    assert "本轮没有要入库的新闻" in capsys.readouterr().out

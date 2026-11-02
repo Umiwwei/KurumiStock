@@ -236,8 +236,13 @@ def possibly_missed(*, fetched: int, limit: int, pre_existing: int) -> bool:
     return fetched >= limit and pre_existing == 0
 
 
+def prune_cutoff(days: int, *, now: datetime | None = None) -> datetime:
+    """--prune-older-than-days 的截止时间（带时区）：发布时间早于它的新闻会被清理、也不再入库。"""
+    return (now or datetime.now(UTC)) - timedelta(days=days)
+
+
 def _prune(db_url: str, days: int) -> int:
-    cutoff = datetime.now(UTC) - timedelta(days=days)
+    cutoff = prune_cutoff(days)
     try:
         deleted = prune_news(db_url, older_than=cutoff)
     except IngestError as exc:
@@ -280,7 +285,24 @@ def _ingest_stage(args: argparse.Namespace, db_url: str, settings: RagSettings) 
             return 1
         source_label = f"fixture {fixture_path}"
 
+    # 带 --prune-older-than-days 时，本来就会在这一轮末尾被删掉的旧新闻不入库：否则低产源的旧条目会
+    # 每轮「写入 → 删除 → 下一轮当成新条目重新编码」，--only-changed 省下的 CPU 又被吃掉
+    too_old = 0
+    if args.prune_older_than_days is not None:
+        cutoff = prune_cutoff(args.prune_older_than_days)
+        kept = [item for item in items if item.published_at is None or item.published_at >= cutoff]
+        too_old = len(items) - len(kept)
+        items = kept
+        if too_old:
+            print(
+                f"跳过发布时间早于 {args.prune_older_than_days} 天前的新闻 {too_old} 条（会被本轮清理，不入库）",
+                file=sys.stderr,
+                flush=True,
+            )
     selected = select_ingestable(items)
+    if not selected and too_old:
+        print("取到的新闻都早于清理截止时间，本轮没有要入库的新闻")
+        return 0
     if not selected:
         print(
             "错误：没有可入库的新闻：条目需要同时有非空标题和摘要（--fixture 语料为空？--api 取到 0 条？）",
