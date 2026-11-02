@@ -309,8 +309,7 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
   scheme 白名单（`2401a51`）、CLI 打印 `KURUMI_API_URL` 脱敏（`4b0f0b6`）、摘要去 HTML（`00a3c24`），由维护者拍板
   全部修；其余属实修：空白标题 trim（`844c6a7`）、`--limit` 仅 `--api` 校验（`bf8316d`）、删死代码 + `Corpus` 类型
   （`b0f5132`）、报告 JSON `schema_version=2` + `threshold`（`5b69bb6`）、非法 articleId 可读错误（`3db8d8d`）；
-  不修 2 条（`--api` 无分页/游标、新闻块未存发布时间，记遗留）；1 条不成立（holdout 实际 55 = dev 41 + holdout 14，
-  `nq-044` 在 holdout）。
+  不修 2 条（`--api` 无分页/游标、新闻块未存发布时间，记遗留）；1 条不成立（标注集总数 55 = dev 41 + holdout 14，`nq-044` 在 holdout）。
 - **边界**：新闻阈值来自 24 条 fixture 小语料，真实 RSS 语料上线前要重标；fixture 上的新闻指标偏乐观，不能当线上
   SLA；新闻检索每轮多一次检索（两路各编码一次、各开一次连接）；真实新闻行只按 id upsert、不删除过时文章；
   `--api` 只取最近 N 条、两次运行间新增超过 N 条会漏（上线前需游标/定时任务）；新闻块未存发布时间，时间过滤需给
