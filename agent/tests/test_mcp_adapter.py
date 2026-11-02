@@ -268,6 +268,59 @@ async def test_read_tool_without_contract_operation_fails_startup(monkeypatch):
         load_read_tools()
 
 
+# ---- tools/call 的鉴权：先合法 initialize 建 session，再换坏凭据不能执行 ----
+
+BAD_AUTH_CASES = ["missing", "expired", "wrong_issuer", "wrong_signature", "basic_scheme"]
+
+
+@pytest.mark.parametrize("case", BAD_AUTH_CASES)
+async def test_tools_call_rejects_bad_credentials_after_initialize(settings, case):
+    session_token = token_for()
+    authorization = {
+        "missing": None,
+        "expired": f"Bearer {token_for(expires_in=-60)}",
+        "wrong_issuer": f"Bearer {token_for(issuer='somebody-else')}",
+        "wrong_signature": f"Bearer {token_for(secret='x' * 40)}",
+        "basic_scheme": "Basic abc",
+    }[case]
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=MCP_BASE) as http:
+            mcp = McpHttp(http)
+            router = respx.mock(assert_all_called=False)
+            with router:
+                router.route(method="POST", url__startswith=f"{MCP_BASE}/").pass_through()
+                java = router.route(method="GET", url__startswith=f"{API_BASE}/internal/").respond(json={})
+                session_id = await mcp.initialize(session_token)
+                headers = {"Accept": "application/json, text/event-stream", "mcp-session-id": session_id}
+                if authorization is not None:
+                    headers["Authorization"] = authorization
+                response = await mcp.client.post(
+                    "/mcp", json=_body("tools/call", {"name": "get_account", "arguments": {}}), headers=headers)
+            assert response.status_code == 401
+            assert "invalid_token" in response.text
+            assert java.call_count == 0
+
+
+async def test_tools_call_rejected_after_session_token_expires(settings):
+    # 同一 session 先合法初始化，等 token 真的过期后再调 tools/call：401 且不发请求到 Java
+    app = create_app(settings)
+    token = token_for(expires_in=1)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=MCP_BASE) as http:
+            mcp = McpHttp(http)
+            router = respx.mock(assert_all_called=False)
+            with router:
+                router.route(method="POST", url__startswith=f"{MCP_BASE}/").pass_through()
+                java = router.route(method="GET", url__startswith=f"{API_BASE}/internal/").respond(json={})
+                session_id = await mcp.initialize(token)
+                await asyncio.sleep(2.2)
+                response = await mcp.post(_body("tools/call", {"name": "get_account", "arguments": {}}),
+                                          token=token, session_id=session_id)
+            assert response.status_code == 401
+            assert java.call_count == 0
+
+
 # ---- 伪造身份：所有只读工具的参数里带 userId / 多余字段一律拒绝，且不改变身份、不发请求 ----
 
 async def _call_with_java_spy(settings, tool_name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], list]:
