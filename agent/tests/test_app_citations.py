@@ -141,9 +141,9 @@ def test_parse_citations_out_of_range_returns_none_and_is_degraded_by_the_runner
 
 def test_parse_citations_ignores_numbers_larger_than_max_top_k():
     # [2026] 这类年份不可能是检索编号（k 上限 MAX_TOP_K=100）：既不算引用，也不把合法引用整轮降级
-    assert parse_citations("据[2026]年报，按规则成交[1]。", HITS) is not None
-    assert [c["id"] for c in parse_citations("据[2026]年报，按规则成交[1]。", HITS) or []] == \
-        ["trading#market-order", "trading#limit-order"]
+    citations = parse_citations("据[2026]年报，按规则成交[1]。", HITS)
+    assert citations is not None
+    assert [c["id"] for c in citations] == ["trading#market-order", "trading#limit-order"]
     assert parse_citations("据[2026]年报。", HITS) == []
     # 1..MAX_TOP_K 里超出本轮命中数的编号仍按越界降级
     assert parse_citations("按规则成交[100]", HITS) is None
