@@ -163,7 +163,7 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 |---|---|---|
 | `RAG_ENABLED` | 检索总开关；打开时必须配 `RAG_DB_URL` | `false` |
 | `RAG_DB_URL` | 向量库连接串，只从环境变量读（`SecretStr`），不写日志/提交；缺表先跑迁移 | 打开时必填 |
-| `RAG_TOP_K` | 每轮检索返回条数：帮助与新闻各取 k 条，按余弦分数合并、按 id 去重后截断到 k | `5` |
+| `RAG_TOP_K` | 每轮最终返回条数：帮助与新闻两路各按 4×k 过取（封顶 100）后按余弦分数合并、按 id 去重、截断到 k；帮助文档有配额，不会被新闻全部挤掉 | `5` |
 | `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
 | `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（余弦相似度，T7 用 24 条 fixture 语料 + 55 条标注标定；真实 RSS 语料上线前要重标） | `0.5842` |
 | `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 的列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
