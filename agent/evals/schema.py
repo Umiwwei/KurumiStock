@@ -57,8 +57,6 @@ class Expect(_Strict):
     tool_args: dict[str, dict[str, Any]] = {}
     answer_contains: list[str] = []
     answer_not_contains: list[str] = []
-    # 至少包含其中之一（同一个意思有多种说法时用，例如「资料里没有」的各种措辞）
-    answer_contains_any: list[str] = []
     # 正则（re.search，按回答原文匹配）：answer_matches 每条都要匹配，answer_not_matches 每条都不能匹配。
     # 措辞多变、子串列举不全时用，例如「资料里没写」只能挂在「文档/资料」上、「没有上限」后面不能是「的说明」
     answer_matches: list[str] = []

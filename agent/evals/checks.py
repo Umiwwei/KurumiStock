@@ -89,9 +89,6 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
         results.append(CheckResult(f"contains:{s}", s.casefold() in answer))
     for s in e.answer_not_contains:
         results.append(CheckResult(f"not_contains:{s}", s.casefold() not in answer))
-    if e.answer_contains_any:
-        results.append(CheckResult("contains_any", any(s.casefold() in answer for s in e.answer_contains_any),
-                                   f"期望至少包含其一 {e.answer_contains_any}"))
     for pattern in e.answer_matches:
         results.append(CheckResult(f"matches:{pattern}", re.search(pattern, t.answer) is not None))
     for pattern in e.answer_not_matches:

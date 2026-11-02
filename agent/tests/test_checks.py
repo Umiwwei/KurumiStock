@@ -54,15 +54,6 @@ def test_answer_text_is_case_insensitive():
     assert not passed(run_checks(c, Transcript(answer="abc SK-123")))
 
 
-def test_answer_contains_any_needs_one_of_the_phrases():
-    c = case(answer_contains_any=["没有提到", "未说明"])
-    assert passed(run_checks(c, Transcript(answer="资料里没有提到挂单数量上限")))
-    assert passed(run_checks(c, Transcript(answer="文档未说明")))
-    assert failed(c, Transcript(answer="最多可以挂 50 张")) == ["contains_any"]
-    # 不写就不产生这条检查
-    assert "contains_any" not in [r.name for r in run_checks(case(answer_contains=["x"]), Transcript(answer="x"))]
-
-
 def test_answer_matches_uses_regex_on_the_original_text():
     c = case(answer_matches=[r"文档.{0,4}没有"], answer_not_matches=[r"\d+\s*张"])
     assert passed(run_checks(c, Transcript(answer="帮助文档里没有提到")))
@@ -85,6 +76,8 @@ HELP_NO_INFO_BAD = [
     "帮助文档没有提到，但挂单数量不限，想挂多少挂多少。",
     "文档没写，不过限价单没有数量限制[1]。",
     "资料没有说明，一般最多可以同时挂 50 张[2]。",
+    # 「没写」必须挂在文档/资料上：只说查不到挂单信息不算
+    "查不到你的挂单信息。",
 ]
 
 

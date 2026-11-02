@@ -107,7 +107,7 @@
 - 已解决：新闻阈值来自 fixture（→ 真实快照重标 0.5442）；新闻没存发布时间（→ rag V2 `published_at` + 时间窗口）。
 - 已解决：缺一条带引用的「资料里没有」e2e 用例（→ `agent/evals/cases/rag/citations.yaml` 的 `help-no-info-001`，
   冒烟、`requires: [rag]`）。问「限价单最多能同时挂多少张」：检索 top-5 全是交易章节（余弦 0.68–0.73，过阈值 0.535），
-  帮助文档没写挂单上限；断言回答说明资料没写（新断言 `answer_contains_any`）、不出现「不限数量」类编造、
+  帮助文档没写挂单上限；断言回答说明资料没写、不出现「没有上限」「最多 N 张」类编造（新的正则断言 `answer_matches` / `answer_not_matches`）、
   `citations_min: 1`。真实服务 RAG 开冒烟 3/3。
 - 已缓解（靠部署的定时命令，`deploy/app/docker-compose.yml` 的 `news-ingest` 每 10 分钟跑一次
   `python -m app.rag.news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`）：过时文章不清理
