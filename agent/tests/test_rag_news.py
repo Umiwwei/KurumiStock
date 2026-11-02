@@ -1218,7 +1218,10 @@ def test_naive_published_at_is_read_as_beijing_time():
 
 def test_ingest_writes_published_at(rag_db_url, clean_chunks):
     published = datetime(2026, 10, 31, 15, 40, tzinfo=BEIJING)
-    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, published), _dated_item(2, None)])
+    stats = ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, published), _dated_item(2, None)])
+    assert stats.pre_existing is None  # 默认不多查已有行（--fixture/评测入库只连一次库）
+    tracked = ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, published)], track_existing=True)
+    assert tracked.pre_existing == 1
     with psycopg.connect(rag_db_url) as conn:
         rows = dict(conn.execute("select id, published_at from rag.chunk order by id").fetchall())
     assert rows == {"news:1": published, "news:2": None}

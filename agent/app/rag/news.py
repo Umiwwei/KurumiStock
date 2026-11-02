@@ -143,7 +143,9 @@ class NewsIngestStats:
     inserted: int
     updated: int
     unchanged: int = 0  # only_changed=True 时跳过的条数（正文与发布时间都没变）
-    pre_existing: int = 0  # 本次可入库的新闻里，入库前库里就已经有的条数（判断 --api 是否可能漏取）
+    # 本次可入库的新闻里，入库前库里就已经有的条数（判断 --api 是否可能漏取）；没查（track_existing=False
+    # 且 only_changed=False）时为 None
+    pre_existing: int | None = None
 
     @property
     def written(self) -> int:
@@ -293,6 +295,7 @@ def ingest_news(
     batch_size: int = DEFAULT_BATCH_SIZE,
     on_batch: ProgressCallback | None = None,
     only_changed: bool = False,
+    track_existing: bool = False,
 ) -> NewsIngestStats:
     """新闻条目 → 切块 → 编码 → 一个事务里幂等写入 rag.chunk；返回统计（数量与耗时）。
 
@@ -302,6 +305,9 @@ def ingest_news(
     ``only_changed=True``：先查库里已有的同 id 行，正文与发布时间都没变的跳过（不编码、不写库），
     计入 ``unchanged``；定时入库每次取最近 100 条，绝大多数没变，省掉重复编码。默认 False（全量
     upsert，与 T7 行为一致）。
+
+    ``track_existing=True`` 时也查一次已有行，只为了填 ``pre_existing``（CLI 的 --api 漏取判断用）；
+    两者都为 False 时不多这一次查询（--fixture、评测入库与 T7 一样只连一次库）。
     """
     all_items = list(items)
     selected = select_ingestable(all_items)
@@ -309,12 +315,15 @@ def ingest_news(
         raise IngestError("没有可入库的新闻：条目需要同时有非空标题和摘要（--fixture/--api 数据为空？）")
     chunks = chunk_news(selected)
 
-    with psycopg.connect(db_url) as conn:
-        check_schema(conn)
-        existing = existing_news(conn, [chunk.id for chunk in chunks])
+    existing: dict[str, tuple[str, datetime | None]] | None = None
+    if only_changed or track_existing:
+        with psycopg.connect(db_url) as conn:
+            check_schema(conn)
+            existing = existing_news(conn, [chunk.id for chunk in chunks])
     unchanged = 0
     if only_changed:
-        changed = [chunk for chunk in chunks if existing.get(chunk.id) != (chunk.body, chunk.published_at)]
+        known = existing or {}  # only_changed 时上面一定查过
+        changed = [chunk for chunk in chunks if known.get(chunk.id) != (chunk.body, chunk.published_at)]
         unchanged = len(chunks) - len(changed)
         chunks = changed
 
@@ -343,7 +352,7 @@ def ingest_news(
         inserted=inserted,
         updated=updated,
         unchanged=unchanged,
-        pre_existing=len(existing),
+        pre_existing=None if existing is None else len(existing),
     )
 
 

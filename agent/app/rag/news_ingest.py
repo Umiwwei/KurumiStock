@@ -407,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
             batch_size=args.batch_size,
             on_batch=_print_progress,
             only_changed=args.only_changed,
+            track_existing=args.api,
         )
     except IngestError as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -415,7 +416,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：新闻入库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
     _print_stats(stats, source_label, args.batch_size)
-    if args.api and possibly_missed(fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing):
+    if (
+        args.api
+        and stats.pre_existing is not None
+        and possibly_missed(fetched=len(items), limit=args.limit, pre_existing=stats.pre_existing)
+    ):
         print(
             f"警告：取到 {len(items)} 条（= --limit）且没有一条是库里已有的新闻，上一轮之后新增的新闻可能超过了"
             f" {args.limit} 条、有遗漏；缩短定时间隔或调大 --limit（上限 {MAX_NEWS_LIMIT}）",
