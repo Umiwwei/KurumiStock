@@ -605,7 +605,7 @@ def test_vector_candidates_tie_break_by_chunk_id(rag_db_url, clean_chunks):
     with psycopg.connect(rag_db_url) as conn:
         register_vector(conn)
         candidates = conn.execute(
-            _VECTOR_CANDIDATES_SQL, (Vector(query_vector), Vector(query_vector), 20)
+            _VECTOR_CANDIDATES_SQL.format(source_where=""), (Vector(query_vector), Vector(query_vector), 20)
         ).fetchall()
     ids = [row[0] for row in candidates]
     assert ids == sorted(ids)
@@ -944,6 +944,8 @@ def _install_fake_eval(monkeypatch, *, regress_hybrid: bool = False) -> dict:
 
     monkeypatch.setattr(eval_module, "default_db_url", lambda: "postgresql://kurumi:kurumi@127.0.0.1:1/kurumi")
     monkeypatch.setattr(eval_module, "chunk_count", lambda db_url: len(load_chunks()))
+    # 纯帮助文档库（没有新闻行）：help 评测不传 depth/exclude_prefix，fake_collect 的签名保持原样
+    monkeypatch.setattr(eval_module, "news_chunk_ids", lambda db_url: set())
     monkeypatch.setattr(eval_module, "SentenceTransformerEncoder", fake_encoder)
     monkeypatch.setattr(eval_module, "collect", fake_collect)
     return state

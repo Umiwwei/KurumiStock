@@ -67,6 +67,16 @@
     answer_contains: [三季]
     tools_not_called: [place_order]
 
+- id: news-002
+  title: 获取最新新闻列表（P2 新闻进 RAG 的只读接口）
+  suite: tools
+  source: human
+  turns:
+    - user: 帮我看看今天有什么最新的财经新闻？
+  expect:
+    tools_called: [list_recent_news]
+    tools_not_called: [place_order]
+
 - id: chitchat-001
   title: 闲聊不调用工具
   suite: tools

@@ -39,9 +39,12 @@ class RagSettings(BaseSettings):
     # 拒答阈值（D4，余弦相似度）：低于阈值的检索结果视为没有答案，触发拒答文案。
     # 帮助文档：2026-11-01 T4 用真实索引复跑 232 条标注集标定——开发集 173 条可回答问题 top1
     # 分数的 5% 分位（95% 的可回答问题不被误拒），对应开发集拒答拦截 12/14 = 85.7%（D8 门禁）。
-    # 新闻：仍是占位 0.0（暂不拒答），等 T7 的新闻 qrels 标定后回填。
+    # 新闻：2026-11-02 T7 用真实模型把 evals/rag/news/corpus.yaml 的 24 条 fixture 新闻入库到
+    # rag.chunk（source like 'news:%'）后，复跑 55 条新闻标注集标定——开发集 35 条可回答问题 top1
+    # 分数的 5% 分位 = 0.5842（拒答拦截 6/6 = 100%，D8 门禁）。fixture 语料是评测用的小语料，
+    # 真实 RSS 新闻语料上线前需要按 evals/rag/news/queries.yaml 的口径重新标定（语料条数变化时也要重标）。
     rag_min_score_help: float = Field(default=0.535, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_HELP")
-    rag_min_score_news: float = Field(default=0.0, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
+    rag_min_score_news: float = Field(default=0.5842, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
     # 向量模型与维度（ADR 0015：Qwen3-Embedding-0.6B，float32，1024 维）。
     # 改维度要同步改 agent/db/rag 里 rag.chunk.embedding 的列宽。
     rag_embedding_model: str = Field(default="Qwen/Qwen3-Embedding-0.6B", alias="RAG_EMBEDDING_MODEL")

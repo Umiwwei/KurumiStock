@@ -645,6 +645,46 @@ def test_collect_and_report_on_real_index(rag_db_url, clean_chunks):
     json.dumps(report_to_json(report), ensure_ascii=False)
 
 
+def test_search_source_prefix_isolates_corpus_in_vector_and_hybrid(rag_db_url, clean_chunks):
+    """source_prefix 在 SQL 侧过滤语料（T7 评测用）：向量与混合模式都只检索指定 source。"""
+    from pgvector import Vector
+    from pgvector.psycopg import register_vector
+
+    _ingest_help_docs(rag_db_url)
+    encoder = FakeEncoder()
+    question = "怎么下市价单"
+    # 插入一条与查询向量完全相同的新闻行（余弦 1.0）：不过滤时必然排第一
+    vector = encoder.encode([query_text(question)])[0]
+    with psycopg.connect(rag_db_url) as conn:
+        register_vector(conn)
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s)",
+            ("news:1", "news:1", "新闻标题", "白酒 新闻 正文", Vector(vector)),
+        )
+
+    # 默认不隔离：新闻块可见（服务默认行为不变）
+    assert search(question, k=1, min_score=-1, encoder=encoder, db_url=rag_db_url)[0].id == "news:1"
+
+    # 帮助文档语料：向量与混合模式都看不到新闻块
+    for mode in ("vector", "hybrid"):
+        hits = search(
+            question, k=10, min_score=-1, encoder=encoder, db_url=rag_db_url,
+            mode=mode, source_prefix="docs/help/",
+        )
+        assert hits and all(not hit.id.startswith("news:") for hit in hits)
+
+    # 新闻语料：混合模式下 BM25 语料也只含新闻行，不会把帮助文档块排进来
+    news_hits = search(
+        question, k=10, min_score=-1, encoder=encoder, db_url=rag_db_url,
+        mode="hybrid", source_prefix="news:",
+    )
+    assert [hit.id for hit in news_hits] == ["news:1"]
+
+    # 空 source_prefix 是参数错误（不能悄悄当成「全量」）
+    with pytest.raises(ValueError, match="source_prefix"):
+        search(question, encoder=encoder, db_url=rag_db_url, source_prefix="  ")
+
+
 def test_chunk_count_only_counts_help_rows(rag_db_url, clean_chunks):
     """库内行数对照只统计 docs/help：新闻等其他语料行不算帮助文档覆盖度（DeepSeek 审阅）。"""
     from evals.rag.__main__ import chunk_count
