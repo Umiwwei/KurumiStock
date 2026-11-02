@@ -33,7 +33,7 @@ cd KurumiStock
 1. **构建后端 jar**。jOOQ 代码生成要连一个跑过 Flyway 的 PostgreSQL，所以 jar 在宿主机上构建，不在镜像里构建。需要 JDK 21。也可以在开发机上构建好，再把 `target/Kurumistock-0.0.1-SNAPSHOT.jar` 拷到服务器的同一路径。
 
    ```bash
-   docker compose up -d
+   docker compose up -d --wait
    ```
 
    ```bash
@@ -44,7 +44,7 @@ cd KurumiStock
    docker compose down
    ```
 
-   这里用的是仓库根目录的开发库（只绑 127.0.0.1:5432）。构建完就可以停掉，部署栈有自己的数据库卷。
+   这里用的是仓库根目录的开发库（compose project `kurumistock`，只绑 127.0.0.1:5432），`--wait` 会等它健康后再返回。构建完就可以停掉。部署栈是另一个 project（`kurumistock-app`），有自己的数据库卷，两边互不影响。
 
 2. **填配置**。`.env` 不提交，权限设成只有自己可读。
 
@@ -142,8 +142,10 @@ docker compose --profile mcp up -d mcp
 git pull
 ```
 
+构建 jar 要先起开发库，和首次部署一样：
+
 ```bash
-(cd ../.. && ./mvnw -B -DskipTests package)
+(cd ../.. && docker compose up -d --wait && ./mvnw -B -DskipTests package && docker compose down)
 ```
 
 ```bash
