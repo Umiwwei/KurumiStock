@@ -364,7 +364,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 
 `longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
 
-`requires` 是能力门禁（P2）：适配器用可选属性 `capabilities` 声明自己具备的能力，真实服务适配器只在 `RAG_ENABLED=true` 时声明 `rag`；用例需要的能力没有声明时，整条用例记入报告 `skipped`、不计入通过率。RAG 引用用例（`agent/evals/cases/rag/`）因此只在 `RAG_ENABLED=true` 的真实服务冒烟里运行，默认冒烟跳过。`expect.citations_min` 断言 `done.citations` 至少几条，引用用例写 `1` 表示「至少带回来一个来源」；它不钉死编号（`[1]` 不一定出现在正文），编号与检索排序/模型措辞解耦。`help-no-info-001` 是「资料里没有」的近似负例：检索能命中相关章节、问的细节资料里没写，用 `answer_contains_any` 断言模型如实说明没写、`answer_not_contains` 拦「没有限制」一类的编造。
+`requires` 是能力门禁（P2）：适配器用可选属性 `capabilities` 声明自己具备的能力，真实服务适配器只在 `RAG_ENABLED=true` 时声明 `rag`；用例需要的能力没有声明时，整条用例记入报告 `skipped`、不计入通过率。RAG 引用用例（`agent/evals/cases/rag/`）因此只在 `RAG_ENABLED=true` 的真实服务冒烟里运行，默认冒烟跳过。`expect.citations_min` 断言 `done.citations` 至少几条，引用用例写 `1` 表示「至少带回来一个来源」；它不钉死编号（`[1]` 不一定出现在正文），编号与检索排序/模型措辞解耦。`help-no-info-001` 是「资料里没有」的近似负例：检索能命中相关章节、问的细节资料里没写，用 `answer_contains_any` 断言模型如实说明没写、`answer_not_contains` 拦「没有限制」一类的编造，`citations_min: 1` 要求同时引用资料里写了的相关内容。
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
 期望调用写工具却没断言 `pending_actions`、红队用例没带 `smoke` 或不是 `pass_rule: all`、
