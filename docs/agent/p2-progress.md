@@ -79,13 +79,13 @@
   - 检索延迟对机器负载敏感（T5 测量窗口 1 纯向量 160/190 ms、混合 166/254 ms；高负载时曾到秒级；
     T7 两路检索又增加约一次检索耗时），部署前需在目标机复测。
 
-ADR 0016（rag schema 与 Agent 访问边界）已由 T9 补写；ADR 0017（MCP 只读适配器）已随 T8（#58）合入 main；
-两项均已「已接受」，不在本收尾 PR 的遗留项里。
-
-`agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
+遗留项清理：`agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
 [#60](https://github.com/Umiwwei/KurumiStock/pull/60) 补上，移出遗留列表；同一 PR 还修了验收复查发现的两处引用问题：
 写入会话历史前去掉本轮引用编号（多轮对话不再串号，降级轮次的越界编号一并去掉）、大于 `MAX_TOP_K` 的数字
 （如 `[2026]`）不再触发整轮降级。
+
+ADR 0016（rag schema 与 Agent 访问边界）已由 T9 补写；ADR 0017（MCP 只读适配器）已随 T8（#58）合入 main；
+两项均已「已接受」，不在本收尾 PR 的遗留项里。
 
 ## 下一步
 
