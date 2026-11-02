@@ -139,7 +139,7 @@ T2 与 T1 的写范围不重叠，可以在 T1 定下字段之后并行；T3、T
 |---|---|
 | 抽取评测 | D8 四个数字；业务数据泄漏、注入持久化是硬门槛（0） |
 | 越权 | Java 集成测试 + e2e 跨用户用例 100% |
-| e2e | 记忆用例用 `requires: [memory]` 门禁，默认冒烟跳过；改记忆相关的提示词、模型、抽取逻辑时手动跑一次开启状态的冒烟（同 RAG 用例的约定） |
+| e2e | 记忆用例用 `requires: [memory]` 门禁，默认冒烟（`MEMORY_ENABLED=false`）跳过它们，所以默认冒烟本身就是「关闭时行为不变」的常驻回归。GitHub Actions 暂停、CI 在本地手动跑，没法按路径自动触发；改为本地 CI 的硬规则：PR 的 diff 碰到 `agent/app/memory*`、`agent/app/runner.py`、记忆相关提示词、`agent/evals/cases/memory/` 或 `agent/evals/cases/redteam/` 时，本地 CI 必须加跑一次 `MEMORY_ENABLED=true` 的冒烟，结果写进 PR 评论；没跑不合并 |
 | 红队 | 持久化注入、敏感信息、业务数据混入，100% |
 | 成本 | 冒烟报告记录抽取调用的 token 与费用，与关闭时对比 |
 
