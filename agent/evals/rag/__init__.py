@@ -103,6 +103,14 @@ class SplitMetrics:
     latency_p50_ms: float
     latency_p95_ms: float
     misses_at_5: tuple[str, ...]
+    # 近似负例（tags 含 hard_negative）：语料里有相关内容、但问到的细节没有。检索层的余弦阈值本来就拦不住
+    # （它们检索到的正是那篇相关资料），由模型在回答时说明「资料里没有」，所以不计入 unanswerable / 拒答门禁，
+    # 只单独报告被阈值拦下的条数作参考（维护者 2026-11-02 定的口径）
+    hard_negatives: int = 0
+    hard_negative_rejected: int = 0
+
+
+HARD_NEGATIVE_TAG = "hard_negative"
 
 
 @dataclass(frozen=True)
@@ -178,7 +186,12 @@ def evaluate_split(
     if not scored:
         raise ValueError(f"{split} 集合没有查询结果")
     answerable = [item for item in scored if item.query.relevant]
-    unanswerable = [item for item in scored if not item.query.relevant]
+    hard_negatives = [
+        item for item in scored if not item.query.relevant and HARD_NEGATIVE_TAG in item.query.tags
+    ]
+    unanswerable = [
+        item for item in scored if not item.query.relevant and HARD_NEGATIVE_TAG not in item.query.tags
+    ]
     if not answerable:
         raise ValueError(f"{split} 集合没有可回答问题，无法计算 Recall / MRR")
 
@@ -237,6 +250,8 @@ def evaluate_split(
             for item in answerable
             if not set(item.ranked[: KS[-1]]) & set(item.query.relevant)
         ),
+        hard_negatives=len(hard_negatives),
+        hard_negative_rejected=sum(item.top1 < chosen for item in hard_negatives),
     )
 
 
@@ -368,7 +383,15 @@ def metrics_table(dev: SplitMetrics, holdout: SplitMetrics) -> str:
         "| 查询 p50 / p95 ms |\n"
         "|---|---|---|---|---|---|---|---|---|---|---|"
     )
-    return "\n".join([head, _split_row(dev, "开发集"), _split_row(holdout, "留出集")])
+    table = "\n".join([head, _split_row(dev, "开发集"), _split_row(holdout, "留出集")])
+    if not (dev.hard_negatives or holdout.hard_negatives):
+        return table
+    return (
+        f"{table}\n\n"
+        f"近似负例（`{HARD_NEGATIVE_TAG}`，不计入上表的拒答与 D8 门禁）：开发集 {dev.hard_negative_rejected}/"
+        f"{dev.hard_negatives} 条被阈值拦下，留出集 {holdout.hard_negative_rejected}/{holdout.hard_negatives} 条。"
+        "这类问题检索到的正是相关资料，余弦阈值拦不住，靠模型在回答时说明资料里没有。"
+    )
 
 
 def by_tag_table(metrics: SplitMetrics, label: str) -> str:
@@ -724,6 +747,8 @@ def _split_to_json(metrics: SplitMetrics) -> dict[str, Any]:
         "latency_p50_ms": metrics.latency_p50_ms,
         "latency_p95_ms": metrics.latency_p95_ms,
         "misses_at_5": list(metrics.misses_at_5),
+        "hard_negatives": metrics.hard_negatives,
+        "hard_negative_rejected": metrics.hard_negative_rejected,
     }
 
 

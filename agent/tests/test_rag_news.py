@@ -61,6 +61,8 @@ from evals.rag import (
     GATE_RECALL_AT_5,
     ScoredQuery,
     build_report,
+    evaluate_split,
+    metrics_table,
     render_markdown,
     report_to_json,
 )
@@ -1552,7 +1554,7 @@ def test_cli_prunes_even_when_nothing_changed(rag_db_url, clean_chunks, monkeypa
 
 
 def test_real_news_set_is_consistent_and_lints_clean():
-    """真实 RSS 快照：66 条全部可入库、条数等于基线，85 条标注覆盖全部语料且 lint 通过。"""
+    """真实 RSS 快照：66 条全部可入库、条数等于基线，93 条标注覆盖全部语料且 lint 通过。"""
     from evals.rag.news import BASELINE_REAL_NEWS_CHUNKS, NEWS_SETS
 
     spec = NEWS_SETS["real"]
@@ -1561,7 +1563,10 @@ def test_real_news_set_is_consistent_and_lints_clean():
     queries = load_queries(queries_file)
     assert len(corpus) == len(chunk_news(corpus)) == baseline == BASELINE_REAL_NEWS_CHUNKS == 66
     assert lint(queries, corpus) == []
-    assert len(queries) == 85
+    assert len(queries) == 93
+    # 拒答里既有跑题的简单负例，也有贴着语料实体的近似负例
+    hard = [q for q in queries if "hard_negative" in q.tags]
+    assert len(hard) == 8 and all(not q.relevant and q.note.startswith("近似负例") for q in hard)
     assert all(item.published_at is not None for item in corpus)
 
 
@@ -1601,3 +1606,25 @@ def test_display_path_falls_back_to_absolute_path(tmp_path):
     assert _display_path(AGENT_ROOT / "evals" / "rag" / "news" / "corpus.yaml") == "evals/rag/news/corpus.yaml"
     outside = tmp_path / "corpus.yaml"
     assert _display_path(outside) == str(outside)
+
+
+
+def test_hard_negatives_are_reported_separately_and_not_gated():
+    """近似负例（hard_negative）不计入拒答拦截与 D8 门禁，只单独报告被阈值拦下的条数。"""
+    refusal = {"tags": ("unanswerable",), "note": "语料里没有"}
+    hard = {"tags": ("unanswerable", "hard_negative"), "note": "近似负例：有相关报道但没有这个细节"}
+    dev = [
+        _nq("nq-001", "问题一", ["news:1"]),
+        _nq("nq-002", "简单负例", **refusal),
+        _nq("nq-003", "近似负例", **hard),
+    ]
+    scored = _news_scored(dev)
+    # 让近似负例的 top1 高于阈值（检索到了相关报道）：不能把拒答门禁打红
+    scored[2] = ScoredQuery(query=scored[2].query, ranked=("news:1",), top1=0.9, latency_ms=1.0)
+    metrics = evaluate_split("dev", scored)
+    assert (metrics.unanswerable, metrics.rejected, metrics.rejection_rate) == (1, 1, 1.0)
+    assert (metrics.hard_negatives, metrics.hard_negative_rejected) == (1, 0)
+    table = metrics_table(metrics, metrics)
+    assert "近似负例" in table and "0/1" in table
+    with pytest.raises(ValueError, match="hard_negative"):
+        _nq("nq-004", "只标近似负例", ["news:1"], tags=("hard_negative",))
