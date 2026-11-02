@@ -7,17 +7,18 @@
 # 独立的 project name：仓库根目录的开发 compose 默认 project 是目录名 kurumistock，同名会互相 down/重建容器
 name: kurumistock-app
 
-x-agent-env: &agent-env
+# 环境变量按最小权限拆开：每个服务只拿它用得到的密钥（rag-init 不需要任何令牌；news-ingest 只调内部接口，
+# 不需要 JWT 签名密钥 JWT_SECRET——拿到它就能伪造任意用户的 JWT）
+x-rag-env: &rag-env
   TZ: Asia/Shanghai
   HF_HOME: /models
+  RAG_DB_URL: postgresql://kurumi:${POSTGRES_PASSWORD}@postgres:5432/kurumi
+
+x-backend-client-env: &backend-client-env
   KURUMI_API_URL: http://backend:8080
   # compose 私有网络里 Agent/MCP/入库任务 → 后端走明文 http（不出这个网络）；对外流量由 nginx 前的 TLS 终止
   ALLOW_INSECURE_INTERNAL_HTTP: "true"
   AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:?在 .env 里设置 AGENT_SERVICE_TOKEN}
-  JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
-  RAG_ENABLED: "true"
-  RAG_DB_URL: postgresql://kurumi:${POSTGRES_PASSWORD}@postgres:5432/kurumi
-  RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
 
 services:
   postgres:
@@ -88,7 +89,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    environment: *agent-env
+    environment: *rag-env
     volumes:
       - models:/models
     command: ["sh", "-c", "python -m app.rag.migrate && python -m app.rag.ingest"]
@@ -103,7 +104,10 @@ services:
       backend:
         condition: service_healthy
     environment:
-      <<: *agent-env
+      <<: [*rag-env, *backend-client-env]
+      JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
+      RAG_ENABLED: "true"
+      RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?在 .env 里设置 DEEPSEEK_API_KEY}
       MODEL_NAME: ${MODEL_NAME:-deepseek-flash}
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
@@ -132,7 +136,8 @@ services:
       backend:
         condition: service_healthy
     environment:
-      <<: *agent-env
+      <<: [*rag-env, *backend-client-env]
+      RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
       KURUMI_INGEST_EMAIL: ${KURUMI_INGEST_EMAIL:?在 .env 里设置 KURUMI_INGEST_EMAIL}
       KURUMI_INGEST_PASSWORD: ${KURUMI_INGEST_PASSWORD:?在 .env 里设置 KURUMI_INGEST_PASSWORD}
       NEWS_INGEST_INTERVAL_S: ${NEWS_INGEST_INTERVAL_S:-600}
@@ -158,11 +163,9 @@ services:
       backend:
         condition: service_healthy
     environment:
+      <<: *backend-client-env
       TZ: Asia/Shanghai
-      KURUMI_API_URL: http://backend:8080
-      ALLOW_INSECURE_INTERNAL_HTTP: "true"
-      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN}
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
       MCP_HOST: 0.0.0.0
       MCP_PORT: "19000"
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://127.0.0.1:19000}
