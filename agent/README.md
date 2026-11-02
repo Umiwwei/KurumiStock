@@ -203,12 +203,15 @@ uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档�
 ### MCP 只读适配器（P2）
 
 对外 MCP 适配器是**独立进程**（`agent/mcp_server/`），只读：工具集合从 `agent/evals/tools.yaml` 的 `kind: read`
-项生成（当前 10 个），与 Java 内部只读接口一一对应，`kind: write` 一律不注册；自身不含业务逻辑，不直连业务库，
-也不加载 Agent 的模型/RAG/预算。鉴权沿用 HS256 JWT + 服务令牌，OAuth 与 scope 细化后置
-（[ADR 0017](../docs/adr/0017-mcp-readonly-adapter.md)）；停掉它不影响 Agent，反之亦然。
+项生成（当前 10 个），与 Java 内部只读接口**双向**一一对应——任一边多出来都会启动失败；`kind: write` 一律不注册。
+自身不含业务逻辑，不直连业务库，也不加载 Agent 的模型/RAG/预算。参数模型统一 `extra="forbid"`，启动时还会拒绝
+参数里的身份/凭据字段（`userId`、`user_id`、`uid`、`username`、`token` 等），身份只来自调用方 JWT。鉴权沿用
+HS256 JWT + 服务令牌，OAuth 与 scope 细化后置（[ADR 0017](../docs/adr/0017-mcp-readonly-adapter.md)）；停掉它不影响
+Agent，反之亦然。依赖 `mcp>=2.3,<2.4`（用到了 SDK 内部模块，升级小版本前必须重跑 `tests/test_mcp_adapter.py`）。
 
 ```bash
 cd agent
+uv sync --locked
 export JWT_SECRET="${JWT_SECRET:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
        KURUMI_API_URL="${KURUMI_API_URL:?}"
 uv run python -m mcp_server        # Streamable HTTP，默认监听 127.0.0.1:19000
@@ -217,14 +220,18 @@ uv run python -m mcp_server        # Streamable HTTP，默认监听 127.0.0.1:19
 | 变量 | 说明 | 默认值 |
 |---|---|---|
 | `JWT_SECRET` / `AGENT_SERVICE_TOKEN` | 和 Java/Agent 配同一个值，至少 32 字节 | 必填 |
-| `KURUMI_API_URL` | Java 后端地址（必须是 `http://` 或 `https://`） | 必填 |
+| `KURUMI_API_URL` | Java 后端地址；**非 loopback 必须是 https**（用户 JWT 和服务令牌都经它转发） | 必填 |
+| `JWT_ISSUER` | JWT 签发者，和 Java/Agent 一致 | `kurumistock` |
 | `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口的超时（秒） | `10` |
 | `MCP_HOST` / `MCP_PORT` | 监听地址；默认只听本机，对外暴露走反向代理/内网控制 | `127.0.0.1` / `19000` |
+| `MCP_PUBLIC_URL` / `MCP_ISSUER_URL` | OAuth 未落地前的 resource server / issuer 占位，反代或 TLS 后要显式配外部 https 地址；不是授权服务端点 | 按监听地址推导 / 同 public URL |
+| `ALLOW_INSECURE_INTERNAL_HTTP` | 仅本地开发：允许非 loopback 的明文 http 内部地址 | `false` |
 
 - 用户身份只来自调用方 JWT：MCP 层校验后把同一请求的 JWT 原文和 `X-Service-Token` 转发给 Java，Java 再校验一次；
   工具参数里没有 userId 之类的身份入口，伪造/多余字段返回 `isError` 且不发请求。
-- token 与服务令牌不落日志、不进错误文本；Java 的 4xx/5xx 与网络错误都转成 `isError` 文本结果（只含错误码/状态）。
-- 测试在 `agent/tests/test_mcp_adapter.py`；安全约定见 [security.md](../docs/security.md#mcp-只读适配器)。
+- token 与服务令牌不落日志、不进错误文本；Java 的 4xx/5xx 转成固定错误码的 `isError` 文本结果（只含错误码/状态），
+  其它兜底异常只记异常类型（`backend_error` / `internal_error`），不回显连接串或参数。
+- 测试在 `agent/tests/test_mcp_adapter.py`（92 条，必须 100% 通过）；安全约定见 [security.md](../docs/security.md#mcp-只读适配器)。
 
 ### 提示词
 

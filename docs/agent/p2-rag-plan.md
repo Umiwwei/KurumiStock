@@ -255,7 +255,7 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
 |---|---|---|---|---|
 | T6 引用（D） | [#56](https://github.com/Umiwwei/KurumiStock/pull/56) | `6ab6817` | `db9b296` | 引用链路端到端：`done.citations` 可选、`[{id,title,score}]` 按检索顺序、第 n 个对应正文 `[n]`；越界编号整轮降级；前端来源卡片；pytest **533 passed**；后端 148（surefire 14 + failsafe 134）；前端 baseline 135/9；行情工具 18；e2e RAG 关 **12/12 + 跳过 4**（P95 3644 ms）、RAG 开 **13/13 + 跳过 3**（`help-citations-001` 3/3，P95 4461 ms），费用 ¥0.00；审阅 **0 阻塞 / 6 建议 / 无安全类** |
 | T7 新闻（E） | [#57](https://github.com/Umiwwei/KurumiStock/pull/57) | `d0b99a3` | `b3979bd` | Java 内部只读接口 `GET /internal/agent/v1/news/recent?limit=`（读 `rss_articles`，`link` 只放行 http/https）；`app.rag.news_ingest --fixture / --api` 幂等入库（标题/摘要去 HTML）；新闻标注集 55 条（dev 41 / holdout 14）+ 24 条 fixture 语料；真实索引开发集 **R@1 94.3% / R@3 100.0% / R@5 100.0% / MRR@10 1.000 / 拒答拦截 100.0%（6/6）**、留出集 **R@1 94.4% / R@5 100.0% / MRR 1.000 / 拒答 2/2**；`RAG_MIN_SCORE_NEWS=0.5842`；help D8/T5 复核不变（混合 96.5%/0.906，门禁通过）；两路检索接入引用；pytest **592 passed**、后端 157（surefire 14 + failsafe 143，`AgentNewsIT` 9/9、`OpenApiSpecIT` 2/2）、前端 135/9、行情 18；e2e RAG 关 12/12 + 跳过 4（P95 4094 ms）、开 13/13 + 跳过 3（P95 4866 ms），¥0.00；审阅 1 阻塞 + 13 建议含 3 条安全类（维护者拍板全部修；2 条不修、1 条不成立） |
-| T8 MCP（F） | 待 Lead 填 | 待 Lead 填 | 待 Lead 填 | `agent/mcp_server/` 独立进程（`uv run python -m mcp_server`，Streamable HTTP，默认 `127.0.0.1:19000`）；工具从 `tools.yaml` 的 `kind: read` 生成（**10 个**，含 T7 新增的 `list_recent_news`，与内部只读接口一一对应），`kind: write` 不注册；鉴权 HS256 JWT + 服务令牌，OAuth/scope 后置（ADR 0017）；越权用例 `tests/test_mcp_adapter.py` **100%**（无/错 token 401、`tools/list` 无写工具、伪造 userId 拒绝、跨用户 session 404、Java 4xx/5xx 转 `isError`、日志不含 token）；真实 Java 后端 `tools/call` 冒烟（`get_account` / `get_positions` / `get_realtime_quote`），MCP 独立进程、不跑完整对话 e2e；审阅结论与最终数字待 Lead 回填 |
+| T8 MCP（F） | [#58](https://github.com/Umiwwei/KurumiStock/pull/58) | `e13b782` | `e0e815d` | `agent/mcp_server/` 独立进程（Streamable HTTP，默认 `127.0.0.1:19000`）；工具从 tools.yaml 的 `kind: read` 生成（**10 个**，含 `list_recent_news`），与内部只读接口**双向**一一对应（任一边多出都启动失败），写工具 0 个；参数统一 `extra="forbid"`、启动拒绝身份/凭据字段；HS256 JWT + 服务令牌，OAuth/scope 后置（ADR 0017）；公开地址占位与传输策略见 F 小节；越权用例 **92 条 100%**；**pytest 684 passed**、`evals check --db` 31 用例；后端 157（14+143）、前端 135/9、行情 18、e2e RAG 关 12/12（跳过 4，P95 4178 ms、¥0.00）；独立进程真实 Java `tools/call` 冒烟成功；审阅 1 阻塞 + 6 建议含 4 条安全（维护者拍板全部修；无安全遗留） |
 
 ### D（T6）：引用
 
@@ -320,17 +320,42 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
 
 - **形态**：`agent/mcp_server/` 独立进程（`uv run python -m mcp_server`，Streamable HTTP，默认 `127.0.0.1:19000`），
   不接 Agent 启动流程、不加载模型/RAG/预算、不直连业务库；配置只读环境变量 `JWT_SECRET`、`AGENT_SERVICE_TOKEN`、
-  `KURUMI_API_URL`（必填）与 `KURUMI_API_TIMEOUT_S`、`MCP_HOST`、`MCP_PORT`（可选）；缺配置启动即失败且只报字段名。
-- **工具**：从 `agent/evals/tools.yaml` 的 `kind: read` 项动态生成（**10 个**，含 T7 新增的 `list_recent_news`），与 Java 内部只读接口一一对应；
-  `kind: write` 永不注册；参数 JSON Schema 由契约参数模型导出、`extra="forbid"`；tools.yaml 与契约不一致时启动失败。
-- **鉴权**：官方 `mcp` SDK 2.x 的 `token_verifier` + `AuthSettings`；HS256、`iss=kurumistock`、必须带 `sub/exp/iss`，
-  无 token/错签名/错 issuer/过期一律 401；用户身份只来自当前请求 JWT，执行时把同一请求的 JWT 原文与服务令牌转发给
-  Java，Java 再校验一次；跨用户 session 复用被拒（404）。OAuth 与 scope 细化后置（[ADR 0017](../adr/0017-mcp-readonly-adapter.md)）。
-- **测试（P2 退出条件）**：`agent/tests/test_mcp_adapter.py` 覆盖无/错 token 401、`tools/list` 无写工具且与
-  tools.yaml/契约一致、参数伪造 userId 拒绝且不发 Java 请求、跨用户 session 404、Java 4xx/5xx/连接失败转 `isError`、
-  日志不含 token/服务令牌；越权用例 **100% 通过**。另用真实 Java 后端做 `tools/call` 冒烟
-  （`get_account` / `get_positions` / `get_realtime_quote`）；MCP 是独立进程，不跑完整对话 e2e。
-- **审阅处置**：结论与最终测试数字待 Lead 回填。
+  `KURUMI_API_URL`（必填），`JWT_ISSUER`、`KURUMI_API_TIMEOUT_S`、`MCP_HOST`、`MCP_PORT`、`MCP_PUBLIC_URL`、
+  `MCP_ISSUER_URL`、`ALLOW_INSECURE_INTERNAL_HTTP`（可选）；缺配置或配置非法时启动失败，只报字段名、不回显值。
+- **工具**：从 `agent/evals/tools.yaml` 的 `kind: read` 项动态生成（**10 个**，含 T7 新增的 `list_recent_news`），
+  与 Java 内部只读接口**双向**一一对应（tools.yaml→契约、契约→tools.yaml 任一方向多出都启动失败；将来契约出现写接口
+  要显式维护只读清单再比较）；`kind: write` 永不注册；参数 JSON Schema 由契约参数模型导出，MCP 层显式钉
+  `extra="forbid"`，启动时拒绝参数里的 `userId`/`user_id`/`uid`/`username`/`token`/`jwt`/`authorization`/
+  `serviceToken` 等身份/凭据字段。
+- **鉴权与传输**：官方 `mcp` SDK 2.3.x 的 `token_verifier` + `AuthSettings`；HS256、`iss=kurumistock`、必须带
+  `sub/exp/iss`，无 token/错签名/错 issuer/过期一律 401；工具执行时把同一请求的 JWT 原文与服务令牌转发给 Java，
+  Java 再校验一次、userId 只从 `sub` 取；跨用户 session 复用被拒（404）。`MCP_PUBLIC_URL`（resource server URL，
+  默认按监听地址推导）与 `MCP_ISSUER_URL`（OAuth 前 issuer 占位）只用于受保护资源元数据，不是授权服务端点；
+  非 loopback 的 `KURUMI_API_URL` 必须 https，本地开发确需明文时显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`。
+  OAuth 与 scope 细化后置（[ADR 0017](../adr/0017-mcp-readonly-adapter.md)）。
+- **依赖与错误降级**：新增 `mcp>=2.3,<2.4`（用到了 SDK 内部模块，升级小版本前必须重跑 MCP 用例）；Java 的 4xx/5xx
+  与 `KurumiApiError` 转固定错误码的 `isError` 文本（只含错误码和 HTTP 状态），`httpx.HTTPError` 记
+  `backend_error`、其余异常记 `internal_error`，日志只写异常类型，不泄露 token/服务令牌/连接串；`CancelledError`
+  继续向上传播。
+- **测试（P2 退出条件）**：`agent/tests/test_mcp_adapter.py` **92 条全部通过**——无/错/过期 token 401（含初始化后
+  合法 session 再带坏凭据调 `tools/call`、Java 0 请求）；`tools/list` 无写工具且与 tools.yaml/契约双向一致、
+  `inputSchema` 与契约参数模型逐一相等；10 个工具 × 4 种伪造身份参数被拒且不发 Java 请求；身份只来自 JWT
+  （转发头正确、两个用户的响应不串）；Java 4xx/5xx/连接失败/兜底异常都转 `isError` 且不泄露；日志不含 token。
+  另做独立进程冒烟：缺配置只报字段名、无 token 401、合法 JWT `initialize`/`tools/list` 正常；用真实 Java 后端
+  （评测现场库）验证 `get_account` / `get_positions` / `get_realtime_quote` 三个 `tools/call` 返回真实数据
+  （`isError=false`，Java 侧 200）。MCP 是独立进程，不跑完整对话 e2e（RAG 关的 e2e 冒烟 12/12 照常作为全量 CI 一步）。
+- **审阅处置**：**1 阻塞 + 6 建议（其中 4 条安全）**，维护者拍板安全项全部修。阻塞：`load_read_tools` 契约一致性
+  只做 tools.yaml→契约单向校验 → `e92e7a0` 补反向差集，双向漂移都启动失败；4 条安全：MCP 层参数未统一拒绝
+  身份/额外参数（`1f2d8bd`，统一 `extra="forbid"` + 启动身份字段检查 + 10 工具×4 字段参数化）、`tools/call` 只捕获
+  `KurumiApiError`（`210a0c5`，兜底固定错误码、只记类型）、`public_url` 硬编码 http/用监听地址且 `rstrip` 会破坏 URL
+  （`0c0dae4`，新增 `MCP_PUBLIC_URL`/`MCP_ISSUER_URL` + `urlparse` 校验）、非 loopback 明文 http 会明文转发凭据
+  （`af12a3d`，强制 https + 显式放行开关）；其余属实修：SDK 收窄 `mcp>=2.3,<2.4`（`29b65c8`）、补 tools/call
+  初始化后鉴权用例（`b10cc15`）、ADR 0017 补充公开地址/明文策略/SDK 版本/身份边界（`e13b782`）。无「不成立的安全项」，
+  无安全遗留。
+- **实测**（最终 head `e13b782`）：pytest **684 passed**（`test_mcp_adapter.py` 92 条）、`evals check --db` 31 用例、
+  tools/list **10 个**（写工具 0、与 tools.yaml read == 契约 `OPERATIONS`、`inputSchema` 逐一相等）；后端
+  surefire 14 + failsafe 143 = **157** BUILD SUCCESS；前端 baseline 135/9；行情工具 18；e2e RAG 关 12/12
+  （跳过 4，P95 4178 ms、¥0.00）；独立进程真实 Java `tools/call` 冒烟通过。
 
 ### 门禁与决策对应
 
@@ -353,8 +378,11 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
 
 1. **向量模型定型**：[ADR 0015](../adr/0015-embedding-model-selection.md) 已接受（Qwen3-Embedding-0.6B、1024 维、
    CPU、显式 float32），T1–T5 的实现与 D8 指标门禁通过。
-2. **MCP 越权用例全部通过**：T8 的 `agent/tests/test_mcp_adapter.py` 100% 通过（无/错 token 401、`tools/list` 无写工具、
-   伪造 userId 被拒、跨用户 session 404、Java 错误转 `isError`、日志不含 token），且 `tools/list` 与内部只读接口一一对应。
+2. **MCP 越权用例全部通过**：T8（[#58](https://github.com/Umiwwei/KurumiStock/pull/58)，验证 head `e13b782`）的
+   `agent/tests/test_mcp_adapter.py` **92 条 100% 通过**（无/错/过期 token 401、`tools/list` 无写工具且与 tools.yaml/
+   契约双向一致、10 工具×4 种伪造身份参数被拒且不发 Java 请求、合法 session+坏凭据 401、跨用户 session 404、
+   Java 错误转 `isError` 不泄露、日志不含 token）；`tools/list` 的 10 个只读工具与内部只读接口一一对应、写工具 0 个；
+   独立进程对真实 Java 后端的 `tools/call` 冒烟通过。
 
 本计划额外要求的 B/C/D/E 验收数字已写进 §10、§11 与本节；ADR 0016/0017 已接受；P2 可以关闭，后续进入
 P3 记忆与 P4 写操作。

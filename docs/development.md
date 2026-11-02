@@ -195,8 +195,9 @@ EVAL_DB_URL="${EVAL_DB_URL:?}" uv run python -m evals check --db
 
 ## MCP 只读适配器（P2）
 
-MCP 适配器是独立进程，只读，工具与 Java 内部只读接口一一对应（见
-[ADR 0017](adr/0017-mcp-readonly-adapter.md)）。不接 Agent 服务的启动流程，也不需要 RAG/模型配置：
+MCP 适配器是独立进程，只读，工具与 Java 内部只读接口一一对应（见 [ADR 0017](adr/0017-mcp-readonly-adapter.md)）。
+它不接 Agent 服务的启动流程，也不需要 RAG/模型配置，但**生产要求 `KURUMI_API_URL` 走 https**（用户 JWT 和服务令牌
+都会经它转发）；本地开发要用非 loopback 明文 http 时显式设 `ALLOW_INSECURE_INTERNAL_HTTP=true`。
 
 ```bash
 cd agent
@@ -206,10 +207,19 @@ export JWT_SECRET="${JWT_SECRET:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?
 uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / MCP_PORT 改
 ```
 
-- 环境变量：`JWT_SECRET`、`AGENT_SERVICE_TOKEN`、`KURUMI_API_URL` 必填；`KURUMI_API_TIMEOUT_S`、`MCP_HOST`、
-  `MCP_PORT` 可选（默认 `10`、`127.0.0.1`、`19000`）。缺配置启动即失败并只报字段名，不回显值。
-- 验证：`uv run pytest tests/test_mcp_adapter.py`（只读与越权用例必须 100% 通过）；安全要求见
-  [security.md](security.md#mcp-只读适配器)。
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `JWT_SECRET` / `AGENT_SERVICE_TOKEN` | 和 Java/Agent 配同一个值，至少 32 字节 | 必填 |
+| `KURUMI_API_URL` | Java 后端地址；非 loopback 必须 https | 必填 |
+| `JWT_ISSUER` | JWT 签发者 | `kurumistock` |
+| `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口超时（秒） | `10` |
+| `MCP_HOST` / `MCP_PORT` | 监听地址，默认只听本机 | `127.0.0.1` / `19000` |
+| `MCP_PUBLIC_URL` / `MCP_ISSUER_URL` | OAuth 前 resource server / issuer 占位；反代或 TLS 部署要显式配外部 https 地址，不是授权服务端点 | 按监听地址推导 / 同 public URL |
+| `ALLOW_INSECURE_INTERNAL_HTTP` | 仅本地开发放行非 loopback 明文 http | `false` |
+
+- 缺配置或配置非法时启动失败，只报字段名、不回显值；工具与契约双向漂移、参数里出现身份字段也会启动失败。
+- 验证：`uv run pytest tests/test_mcp_adapter.py`（92 条只读与越权用例必须 100% 通过；升级 `mcp` SDK 前要重跑）；
+  安全要求见 [security.md](security.md#mcp-只读适配器)。
 
 ## 测试
 
