@@ -1525,3 +1525,30 @@ def test_api_requires_https_for_non_loopback_url(monkeypatch):
     monkeypatch.setenv("KURUMI_API_URL", "ftp://backend")
     with pytest.raises(NewsIngestError, match="http:// 或 https://"):
         api_credentials()
+
+
+def test_cli_prunes_even_when_nothing_changed(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """--only-changed 一条都没变时跳过加载模型，但 --prune-older-than-days 仍照常执行。"""
+    import app.rag.news_ingest as cli
+
+    now = datetime.now(UTC)
+    recent = _dated_item(2, now - timedelta(days=1))
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, now - timedelta(days=40)), recent])
+
+    async def fake_fetch(credentials, limit):
+        return [recent]
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("一条都没变时不该加载模型")
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", no_model)
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+    assert news_ingest_main(["--api", "--limit", "100", "--only-changed", "--prune-older-than-days", "30"]) == 0
+    out = capsys.readouterr().out
+    assert "未加载模型" in out and "新闻 1 行" in out
+    with psycopg.connect(rag_db_url) as conn:
+        assert [row[0] for row in conn.execute("select id from rag.chunk").fetchall()] == ["news:2"]
