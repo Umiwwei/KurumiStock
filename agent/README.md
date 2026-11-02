@@ -183,11 +183,14 @@ uv run --extra rag python -m app.rag.ingest                     # 帮助文档 7
 uv run --extra rag python -m app.rag.ingest --rebuild           # 清空后全量重建（不能与 --source 同用）
 uv run --extra rag python -m app.rag.ingest --source docs/help/trading.md   # 只更新一篇
 
-# 新闻：评测/本地用 fixture；生产走 Java 内部只读接口（三个变量缺一不可，不打印值）
+# 新闻：评测/本地用 fixture；生产走 Java 内部只读接口
 uv run --extra rag python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml
 KURUMI_API_URL="${KURUMI_API_URL:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
   KURUMI_USER_JWT="${KURUMI_USER_JWT:?}" \
-  uv run --extra rag python -m app.rag.news_ingest --api [--limit 20]
+  uv run --extra rag python -m app.rag.news_ingest --api
+KURUMI_API_URL="${KURUMI_API_URL:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
+  KURUMI_USER_JWT="${KURUMI_USER_JWT:?}" \
+  uv run --extra rag python -m app.rag.news_ingest --api --limit 20
 
 uv run --extra rag python -m app.rag.search "怎么下市价单" --k 3 --min-score 0.6 --mode hybrid
 uv run --extra rag python -m evals.rag --db                     # 帮助文档 D8 门禁
@@ -195,6 +198,7 @@ uv run --extra rag python -m evals.rag --db --corpus news       # 新闻指标�
 uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档：向量 vs 混合对比
 ```
 
+- `--api` 默认取最近 20 条，可用 `--limit N`（1–100）调整；`KURUMI_API_URL` / `AGENT_SERVICE_TOKEN` / `KURUMI_USER_JWT` 三个变量缺一不可，不打印值。
 - 发布顺序：先迁移、再入库；服务启动不迁移、不编码（D3）。帮助文档与新闻的入库命令互不影响：新闻入库只按 id
   upsert `news:` 行，不删除、不碰帮助文档的 75 行。
 - 新闻阈值来自 fixture 小语料，不能直接当线上 SLA；真实 RSS 语料上线前重新标定。
