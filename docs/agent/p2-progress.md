@@ -82,8 +82,12 @@
 遗留项清理：`agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
 [#60](https://github.com/Umiwwei/KurumiStock/pull/60) 补上，移出遗留列表；同一 PR 还修了验收复查发现的两处引用问题：
 
-1. 写入会话历史前去掉本轮引用编号：多轮对话不再串号，降级轮次的越界编号一并去掉；
-2. 大于 `MAX_TOP_K` 的数字（如 `[2026]`）不再触发整轮降级。
+1. 写入会话历史前去掉本轮引用编号：多轮对话不再串号；「降级轮次」（回答里出现超出本轮检索结果的编号、
+   `done` 不带 citations 的那一轮）里的越界编号也一并去掉；
+2. 大于 `MAX_TOP_K`（检索条数上限常量，100，见 `agent/app/config.py`）的数字（如 `[2026]`）不再被当成引用编号，
+   不再触发整轮降级。
+
+实现见 `agent/app/citations.py` 的 `parse_citations` / `strip_citations`。
 
 ADR 0016（rag schema 与 Agent 访问边界）已由 T9 补写；ADR 0017（MCP 只读适配器）已随 T8（#58）合入 main；
 两项均已「已接受」，不在本收尾 PR 的遗留项里。
