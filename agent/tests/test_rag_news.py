@@ -1489,3 +1489,13 @@ def test_cli_does_not_ingest_news_that_this_run_would_prune(rag_db_url, clean_ch
     batch = [_dated_item(1, now - timedelta(days=40))]
     assert news_ingest_main(["--api", "--limit", "100", "--prune-older-than-days", "30"]) == 0
     assert "本轮没有要入库的新闻" in capsys.readouterr().out
+
+
+def test_cli_warns_when_prune_days_shorter_than_news_window(rag_db_url, clean_chunks, monkeypatch, capsys):
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("RAG_NEWS_MAX_AGE_DAYS", "90")
+    assert news_ingest_main(["--prune-older-than-days", "30"]) == 0
+    assert "小于 RAG_NEWS_MAX_AGE_DAYS=90" in capsys.readouterr().err
+    monkeypatch.setenv("RAG_NEWS_MAX_AGE_DAYS", "30")
+    assert news_ingest_main(["--prune-older-than-days", "30"]) == 0
+    assert "RAG_NEWS_MAX_AGE_DAYS" not in capsys.readouterr().err

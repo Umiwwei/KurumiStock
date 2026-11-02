@@ -468,6 +468,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"错误：连接向量库失败：{_redact(str(exc), db_url)}", file=sys.stderr)
         return 1
 
+    window = settings.rag_news_max_age_days
+    if args.prune_older_than_days is not None and 0 < args.prune_older_than_days < window:
+        # 清理天数比服务的时间窗口短：窗口里本该能检索到的新闻被提前删了，症状是「只能拿到 N 天」，不报错
+        print(
+            f"警告：--prune-older-than-days {args.prune_older_than_days} 小于 RAG_NEWS_MAX_AGE_DAYS={window}，"
+            f"服务端 {window} 天窗口里较早的新闻会被提前删除；清理天数应不小于窗口天数",
+            file=sys.stderr,
+        )
     if not args.api and args.fixture is None:
         return _prune(db_url, args.prune_older_than_days)
 
