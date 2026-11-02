@@ -36,7 +36,7 @@ from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
 pytestmark = pytest.mark.anyio
 
 MCP_BASE = "http://127.0.0.1:19000"
-API_BASE = "http://kurumi.test"
+API_BASE = "https://kurumi.test"
 PROTOCOL_VERSION = "2025-11-25"
 CATALOG = Path(__file__).resolve().parents[1] / "evals" / "tools.yaml"
 WRITE_TOOLS = {"place_order", "add_to_watchlist", "remove_from_watchlist"}
@@ -521,6 +521,27 @@ async def test_config_error_does_not_echo_secret():
     message = describe_config_error(error.value)
     assert "short-secret-value" not in message
     assert "short-service-token" not in message
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:8080", "http://localhost:8080",
+                                 "http://[::1]:8080", "http://127.0.0.2:8080"])
+async def test_loopback_plaintext_internal_url_is_allowed(url):
+    assert make_settings(KURUMI_API_URL=url).kurumi_api_url == url
+
+
+async def test_non_loopback_plaintext_internal_url_is_rejected():
+    with pytest.raises(ValidationError, match="ALLOW_INSECURE_INTERNAL_HTTP"):
+        make_settings(KURUMI_API_URL="http://kurumi.test")
+
+
+async def test_insecure_switch_allows_non_loopback_plaintext():
+    settings = make_settings(KURUMI_API_URL="http://kurumi.test", ALLOW_INSECURE_INTERNAL_HTTP=True)
+    assert settings.kurumi_api_url == "http://kurumi.test"
+    assert settings.allow_insecure_internal_http is True
+
+
+async def test_https_non_loopback_internal_url_is_allowed():
+    assert make_settings(KURUMI_API_URL="https://kurumi.test").kurumi_api_url == "https://kurumi.test"
 
 
 async def test_kurumi_api_url_must_be_http():

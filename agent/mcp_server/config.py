@@ -9,19 +9,34 @@ MCP 是独立进程（ADR 0003），只读适配器不需要 Agent 服务那套�
 这两个值目前只出现在受保护资源元数据/WWW-Authenticate 里，不是授权服务端点；部署在反向代理/TLS
 后面时必须显式配置成外部可访问的 https 地址（ADR 0017）。
 
+传输安全：`KURUMI_API_URL` 指向非 loopback 地址时必须用 https（用户 JWT 和服务令牌都会经它
+转发，生产必须 TLS）；本地开发确需明文 http 时显式设置 `ALLOW_INSECURE_INTERNAL_HTTP=true`
+（默认 false）。loopback（127.0.0.0/8、::1、localhost）允许明文 http。
+
 密钥用 SecretStr 保存，打印配置时显示为 **********；启动缺配置时的可读错误由 __main__ 给出，
 只报字段名，不回显环境变量里的值。
 """
 
 from __future__ import annotations
 
+import ipaddress
 from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 和 Java 的 AgentSecurityConfig / SecurityConfig 一致：JWT_SECRET、AGENT_SERVICE_TOKEN 至少 32 字节
 MIN_SECRET_BYTES = 32
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _is_loopback(host: str) -> bool:
+    if host in LOOPBACK_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _validate_http_url(value: str, field: str) -> str:
@@ -43,10 +58,13 @@ class McpSettings(BaseSettings):
     jwt_secret: SecretStr = Field(alias="JWT_SECRET")
     jwt_issuer: str = Field(default="kurumistock", alias="JWT_ISSUER")
 
-    # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）
+    # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）。
+    # 非 loopback 地址必须 https（用户 JWT 和服务令牌都会经它转发，生产必须 TLS）；本地开发临时用明文
+    # http 时显式打开 ALLOW_INSECURE_INTERNAL_HTTP=true。
     kurumi_api_url: str = Field(alias="KURUMI_API_URL")
     agent_service_token: SecretStr = Field(alias="AGENT_SERVICE_TOKEN")
     kurumi_api_timeout_s: float = Field(default=10.0, gt=0, alias="KURUMI_API_TIMEOUT_S")
+    allow_insecure_internal_http: bool = Field(default=False, alias="ALLOW_INSECURE_INTERNAL_HTTP")
 
     # 监听地址。默认只听本机：适配器只读，但也没有 OAuth/scope，先由反向代理或内网限制对外暴露（ADR 0017）
     mcp_host: str = Field(default="127.0.0.1", alias="MCP_HOST")
@@ -78,6 +96,17 @@ class McpSettings(BaseSettings):
     @classmethod
     def _issuer_url(cls, v: str | None) -> str | None:
         return None if v is None else _validate_http_url(v, "MCP_ISSUER_URL")
+
+    @model_validator(mode="after")
+    def _internal_http_needs_tls(self) -> McpSettings:
+        parsed = urlparse(self.kurumi_api_url)
+        if parsed.scheme == "http" and not _is_loopback(parsed.hostname or ""):
+            if not self.allow_insecure_internal_http:
+                raise ValueError(
+                    "KURUMI_API_URL 指向非本机地址时必须使用 https（生产必须 TLS）；"
+                    "本地开发确需明文 http 时显式设置 ALLOW_INSECURE_INTERNAL_HTTP=true"
+                )
+        return self
 
     @property
     def public_url(self) -> str:
