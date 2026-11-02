@@ -278,7 +278,7 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
 - **Java 只读接口**：新增 `GET /internal/agent/v1/news/recent?limit=`（operationId `list_recent_news`），数据源
   `rss_articles`；`limit` 默认 20、上限 100，摘要截断到 ≤300 字，只返回标题非空条目，按 `publish_date desc nulls last`、
   `article_id desc` 排序；沿用 `AgentApi.PREFIX` 与双鉴权；契约与 `agent/app/contract/generated.py` 重新生成，
-  `agent/evals/tools.yaml` 增加只读工具 `list_recent_news`，新增 `AgentNewsIT`（7 个用例）。
+  `agent/evals/tools.yaml` 增加只读工具 `list_recent_news`，新增 `AgentNewsIT`（9 个用例）。
 - **入库**：`agent/app/rag/news.py` 定义 `NewsItem`、切块（一条新闻一块，`id = source = news:<article_id>`，
   正文是「标题 + 摘要」，跳过缺标题或摘要的条目）与按 id 幂等 upsert（没有 `--rebuild`、从不 delete，不碰帮助文档
   `docs/help/%` 的 75 行）；`agent/app/rag/news_ingest.py` 提供 `--fixture`（评测 fixture）与 `--api`
