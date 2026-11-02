@@ -37,6 +37,7 @@ import argparse
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 import psycopg
@@ -90,7 +91,7 @@ def _where_clause(condition: str) -> str:
 # 三个向量参数是同一个查询向量（pgvector 的 <=> 返回余弦距离，1 - 距离 = 余弦相似度）。
 # {source_filter} 是可选语料隔离条件（见 search 的 source_prefix 参数），不使用时不拼任何条件。
 _SEARCH_SQL = """
-select id, title, body, 1 - (embedding <=> %s::vector) as score
+select id, title, body, 1 - (embedding <=> %s::vector) as score, published_at
 from rag.chunk
 where 1 - (embedding <=> %s::vector) >= %s {source_filter}
 order by embedding <=> %s::vector
@@ -102,7 +103,7 @@ limit %s
 # 第二排序键 id：RRF 的 rank 直接依赖候选顺序，余弦同分（或 pgvector 浮点比较相同）时必须有稳定
 # 顺序才能复现结果；与 bm25_rank 的「同分按块 ID」一致。
 _VECTOR_CANDIDATES_SQL = """
-select id, title, body, 1 - (embedding <=> %s::vector) as score
+select id, title, body, 1 - (embedding <=> %s::vector) as score, published_at
 from rag.chunk
 {source_where}
 order by embedding <=> %s::vector, id
@@ -111,13 +112,20 @@ limit %s
 
 # 混合模式的 BM25 语料：按需限定 source 前缀（不限定 = 全表扫；帮助文档 75 块，成本可忽略）；
 # body 与向量编码用的是同一段文本
-_CORPUS_SQL = "select id, title, body from rag.chunk {source_where}"
+_CORPUS_SQL = "select id, title, body, published_at from rag.chunk {source_where}"
 
 # BM25 独有候选的余弦补算：一次查回这些块的余弦相似度，SearchHit.score 在混合模式下仍是余弦
 _COSINE_FOR_IDS_SQL = """
 select id, 1 - (embedding <=> %s::vector) as score
 from rag.chunk
 where id = any(%s::text[])
+"""
+
+
+# rag 迁移 V2 的列：检索 SQL 都会 select 它，缺列时给可操作的报错而不是 UndefinedColumn
+_PUBLISHED_AT_COLUMN_SQL = """
+select 1 from information_schema.columns
+where table_schema = 'rag' and table_name = 'chunk' and column_name = 'published_at'
 """
 
 
@@ -137,12 +145,16 @@ class SearchHit:
 
     服务层/拒答判断如果要「本次结果里最高的余弦」，用 ``max(hit.score for hit in hits)``，不要假设
     ``hits[0].score`` 最大（这是混合模式与 T4 纯向量模式的一个明确差异）。
+
+    ``published_at`` 是 rag 迁移 V2 加的新闻发布时间（带时区）；帮助文档、以及 V2 之前入库还没回填的
+    新闻为 ``None``。服务层用它做新闻时间窗口过滤、并在资料上下文里标出发布时间（app/rag_retrieval.py）。
     """
 
     id: str
     title: str
     body: str
     score: float
+    published_at: datetime | None = None
 
 
 def _load_settings() -> RagSettings:
@@ -195,6 +207,8 @@ def _check_schema(conn: psycopg.Connection) -> None:
     """建表是独立入口（python -m app.rag.migrate），这里缺表时给可操作的报错。"""
     if conn.execute("select to_regclass('rag.chunk')").fetchone()[0] is None:
         raise SearchError("向量表 rag.chunk 不存在：先运行 python -m app.rag.migrate 建表")
+    if conn.execute(_PUBLISHED_AT_COLUMN_SQL).fetchone() is None:
+        raise SearchError("rag.chunk 缺 published_at 列（rag 迁移 V2）：先运行 python -m app.rag.migrate")
 
 
 def query_text(query: str) -> str:
@@ -231,7 +245,9 @@ def _vector_hits(
         _SEARCH_SQL.format(source_filter=_and_clause(condition)),
         (query_vector, query_vector, threshold, *condition_params, query_vector, top_k),
     ).fetchall()
-    return [SearchHit(id=row[0], title=row[1], body=row[2], score=float(row[3])) for row in rows]
+    return [
+        SearchHit(id=row[0], title=row[1], body=row[2], score=float(row[3]), published_at=row[4]) for row in rows
+    ]
 
 
 def _hybrid_hits(
@@ -283,7 +299,7 @@ def _hybrid_hits(
         ).fetchall():
             cosine[chunk_id] = float(score)
 
-    titles = {row[0]: (row[1], row[2]) for row in corpus_rows}
+    titles = {row[0]: (row[1], row[2], row[3]) for row in corpus_rows}
     hits: list[SearchHit] = []
     for chunk_id, _ in fused:
         score = cosine.get(chunk_id)
@@ -295,8 +311,8 @@ def _hybrid_hits(
             # 块被删除并提交时，融合结果里可能还有它、但语料行里已经没有了。跳过即可（下一次
             # 检索自然一致），不能让这里抛 KeyError（不是 psycopg.Error，会绕过 SearchError 收敛）。
             continue
-        title, body = entry
-        hits.append(SearchHit(id=chunk_id, title=title, body=body, score=score))
+        title, body, published_at = entry
+        hits.append(SearchHit(id=chunk_id, title=title, body=body, score=score, published_at=published_at))
         if len(hits) == top_k:
             break
     return hits

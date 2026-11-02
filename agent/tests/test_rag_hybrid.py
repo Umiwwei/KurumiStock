@@ -680,10 +680,10 @@ def test_hybrid_hits_skips_chunk_deleted_between_queries():
     from app.rag.search import _hybrid_hits
 
     vector_rows = [
-        ("gone#block", "旧标题", "旧正文", 0.9),  # 第二次查询时已删
-        ("kept#block", "标题", "正文", 0.8),
+        ("gone#block", "旧标题", "旧正文", 0.9, None),  # 第二次查询时已删
+        ("kept#block", "标题", "正文", 0.8, None),
     ]
-    corpus_rows = [("kept#block", "标题", "正文")]
+    corpus_rows = [("kept#block", "标题", "正文", None)]
     conn = _FakeConn([vector_rows, corpus_rows])
     hits = _hybrid_hits(conn, Vector([0.0] * 1024), "问题", top_k=5, threshold=-1.0)
     assert [hit.id for hit in hits] == ["kept#block"]

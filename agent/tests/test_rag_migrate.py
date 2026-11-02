@@ -117,10 +117,11 @@ def test_migrate_twice_is_idempotent(rag_db_url):
     first_applied, first_skipped = migrate(rag_db_url)
     second_applied, second_skipped = migrate(rag_db_url)
     # 不管库是新的还是已经迁过，两次执行的总文件集合一样；第二次全部走「跳过」
-    assert [p.name for p in first_applied + first_skipped] == ["V1__chunk.sql"]
-    assert [p.name for p in second_applied + second_skipped] == ["V1__chunk.sql"]
+    expected = ["V1__chunk.sql", "V2__chunk_published_at.sql"]
+    assert sorted(p.name for p in first_applied + first_skipped) == expected
+    assert sorted(p.name for p in second_applied + second_skipped) == expected
     assert second_applied == []
-    assert [p.name for p in second_skipped] == ["V1__chunk.sql"]
+    assert sorted(p.name for p in second_skipped) == expected
     # 重复执行不能重复记录版本，也不能建出第二个向量索引
     assert _scalar(rag_db_url, "select count(*) from rag.schema_migration where version = '1'") == 1
     assert _scalar(
@@ -133,7 +134,7 @@ def test_version_table_records_applied_migrations(rag_db_url):
     migrate(rag_db_url)
     with psycopg.connect(rag_db_url) as conn:
         rows = conn.execute("select version, applied_at from rag.schema_migration order by version").fetchall()
-    assert [version for version, _ in rows] == ["1"]
+    assert [version for version, _ in rows] == ["1", "2"]
     assert all(applied_at is not None for _, applied_at in rows)
 
 
@@ -152,9 +153,19 @@ def test_schema_table_and_vector_dimension(rag_db_url):
             order by a.attnum
             """
         ).fetchall())
-    assert list(columns) == ["id", "source", "title", "body", "embedding", "updated_at"]
+    assert list(columns) == ["id", "source", "title", "body", "embedding", "updated_at", "published_at"]
+    assert columns["published_at"] == "timestamp with time zone"  # V2：新闻发布时间，帮助文档行为 null
     assert columns["id"] == "text"
     assert columns["embedding"] == "vector(1024)"  # ADR 0015 定 1024 维
+
+
+def test_published_at_index_is_partial(rag_db_url):
+    migrate(rag_db_url)
+    indexdef = _scalar(
+        rag_db_url,
+        "select indexdef from pg_indexes where schemaname = 'rag' and indexname = 'chunk_published_at_idx'",
+    )
+    assert indexdef is not None and "published_at IS NOT NULL" in indexdef
 
 
 def test_embedding_index_is_hnsw_cosine(rag_db_url):
