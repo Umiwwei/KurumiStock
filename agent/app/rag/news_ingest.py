@@ -63,6 +63,7 @@ from app.rag.news import (
     NewsIngestStats,
     NewsItem,
     check_schema,
+    count_changed,
     count_news,
     ingest_news,
     item_from_api,
@@ -361,6 +362,12 @@ def _ingest_stage(args: argparse.Namespace, db_url: str, settings: RagSettings) 
 
     # 漏取判断要知道入库前库里有没有新闻（空库第一次跑不告警），在写库之前数
     news_before = count_news(db_url) if args.api else 0
+
+    # --only-changed 且一条都没变：不加载模型（定时入库的大多数轮次）
+    if args.only_changed and count_changed(db_url, selected) == 0:
+        print(f"数据来源：{source_label}")
+        print(f"未变：{len(selected)} 条（--only-changed：正文与发布时间都没变，未加载模型、未写库）")
+        return 0
 
     model_name = args.model or settings.rag_embedding_model
     print(f"加载向量模型 {model_name}（CPU，float32）…", file=sys.stderr, flush=True)

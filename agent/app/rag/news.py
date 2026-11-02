@@ -366,6 +366,18 @@ def existing_news(conn: psycopg.Connection, ids: Sequence[str]) -> dict[str, tup
     return {row[0]: (row[1], row[2]) for row in rows}
 
 
+def count_changed(db_url: str, items: Iterable[NewsItem]) -> int:
+    """可入库的新闻里，正文或发布时间和库里不同（含库里没有）的条数；``only_changed`` 入库前的预检。
+
+    定时入库绝大多数轮次一条都没变：先数一下，为 0 就不用加载向量模型（几秒 CPU、约 2.5 GB 内存）。
+    """
+    chunks = chunk_news(select_ingestable(items))
+    with psycopg.connect(db_url) as conn:
+        check_schema(conn)
+        existing = existing_news(conn, [chunk.id for chunk in chunks])
+    return sum(1 for chunk in chunks if existing.get(chunk.id) != (chunk.body, chunk.published_at))
+
+
 def count_news(db_url: str) -> int:
     """库里新闻行数（``news:%``）。--api 的漏取判断用：空库第一次入库「全是新条目」是正常的，不告警。"""
     with psycopg.connect(db_url) as conn:

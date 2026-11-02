@@ -1337,11 +1337,16 @@ def test_cli_api_only_changed_and_missed_warning(rag_db_url, clean_chunks, monke
     # 空库第一次跑：全是新条目是初始状态，不告警
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
     assert "可能超过了" not in capsys.readouterr().err
-    # 第二轮：都已在库里且没变 → 不告警、不重新编码
+    # 第二轮：都已在库里且没变 → 不告警、不加载模型、不重新编码
+    def no_model(*args, **kwargs):
+        raise AssertionError("一条都没变时不该加载模型")
+
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", no_model)
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
     captured = capsys.readouterr()
     assert "可能超过了" not in captured.err
-    assert "未变：2 条" in captured.out
+    assert "未变：2 条" in captured.out and "未加载模型" in captured.out
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
     # 库里已有新闻、这一轮取满 limit 条却全是新条目 → 可能漏取告警（退出码仍是 0）
     batch[:] = [_dated_item(3, published), _dated_item(4, published)]
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
