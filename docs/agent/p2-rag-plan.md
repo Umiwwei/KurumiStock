@@ -385,3 +385,19 @@ PR 评论 → 带 expected head 的 merge commit。T9（本收尾文档）只改
 
 本计划额外要求的 B/C/D/E 验收数字已写进 §10、§11 与本节；ADR 0016/0017 已接受；P2 可以关闭，后续进入
 P3 记忆与 P4 写操作。
+
+## 13. 上线收口记录（2026-11-02）
+
+验收后复查发现 RAG 与 MCP 只在本地评测里跑过，按维护者决定补三个 PR（明细与审阅处置见 [p2-progress.md](p2-progress.md) 「上线收口」）：
+
+- **#62 新闻发布时间与定时入库**：rag 迁移 V2 给 `rag.chunk` 加可空 `published_at`（D9 之外的表结构变更，维护者在会话里同意）；
+  `news_ingest` 写发布时间（无时区按北京时间，后端必须跑在 `Asia/Shanghai`）、`--only-changed`、`--prune-older-than-days`、
+  取满 `--limit` 且全是新条目时告警可能漏取、`KURUMI_INGEST_EMAIL/PASSWORD` 每次登录换 JWT；服务端新闻时间窗口
+  `RAG_NEWS_MAX_AGE_DAYS`（默认 30，客户端过滤，不改检索 SQL 与评测口径），资料上下文标「（发布于 …）」。没有改接口契约（不加游标）。
+- **#63 部署栈**：`deploy/app/`（docker compose），对外只开 nginx（默认绑 127.0.0.1:8088，TLS 由宿主机反代）；compose 内网
+  http 显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`；数据库账号按 [ADR 0016](../adr/0016-rag-schema-and-agent-access.md) 拆成
+  超级用户 postgres（初始化与 rag 迁移）、业务属主 kurumi（后端）、rag 运行账号 kurumi_rag（只能读写 `rag.chunk`）。
+- **#64 真实语料重标**：`evals/rag/news/real/`（BBC Business + Hacker News 66 条、93 条标注），`RAG_MIN_SCORE_NEWS`
+  0.5842 → 0.5442（D4 同口径：开发集可回答 top1 的 5% 分位）。D8 门禁通过：开发集 R@5 99.2% / MRR 0.992 / 简单负例拦截 7/7。
+  近似负例（`hard_negative`）单独报告、不进 D8 拒答门禁（维护者定口径）：它们检索到的正是相关报道，由模型回答时说明资料里没有。
+

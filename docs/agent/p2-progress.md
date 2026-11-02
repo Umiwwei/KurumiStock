@@ -1,7 +1,8 @@
 # P2 进度
 
-- 当前阶段：**P2（RAG + 对外 MCP）全部完成并验收**（A 基础设施、B 入库与检索、C 混合检索、D 引用、E 新闻、F MCP）；
-  下一步 P3 记忆 / P4 写操作
+- 当前阶段：**P2（RAG + 对外 MCP）全部完成并验收**（A 基础设施、B 入库与检索、C 混合检索、D 引用、E 新闻、F MCP），
+  **上线收口完成**（#62–#64：新闻发布时间与定时入库、单机部署栈、真实 RSS 语料重标阈值，见下文「上线收口」）；
+  下一步：在云服务器上按 `deploy/app/README.md` 部署，然后 P3 记忆 / P4 写操作
 - 最近更新：2026-11-02
 - 本轮参数：目标阶段 D 引用 / E 新闻 / F MCP（T6–T8）+ T9 收尾；并行度 2（T6 与 T7 写范围不重叠）；
   预算 ¥10 / 8 小时；实际支出：DeepSeek 审阅 4 轮（T6 输入 17,649 / 输出 28,936 token；T7 输入 46,774 /
@@ -60,26 +61,49 @@
 - 本轮所有写操作都在独立 worktree（/tmp/p2-t6、/tmp/p2-t7、/tmp/p2-t8、/tmp/p2-docs-t9）完成，主工作区只 fetch；
   合并均为带 expected head 的 merge commit，无 force push、无历史改写。
 
+## 上线收口（2026-11-02）
+
+验收后复查发现：RAG 与 MCP 只在本地评测里跑过（没有部署配置、新闻阈值来自 fixture、新闻没存发布时间、
+不清理过期文章）。收口分三个 PR，都走完 AGENTS.md 流程（DeepSeek 审阅一轮 + 本地全量 CI + 带 head SHA 的 merge commit）：
+
+| PR | 内容 | 验证过的 head | 合并提交 | 验证数字 |
+|---|---|---|---|---|
+| [#62](https://github.com/Umiwwei/KurumiStock/pull/62) | rag 迁移 V2 `rag.chunk.published_at`（维护者同意改表）；新闻入库写发布时间（无时区按北京时间）、`--only-changed`、`--prune-older-than-days`、漏取告警、`KURUMI_INGEST_EMAIL/PASSWORD` 登录换 JWT、非本机 `KURUMI_API_URL` 强制 https；服务端 `RAG_NEWS_MAX_AGE_DAYS`（默认 30）新闻时间窗口，资料上下文标发布时间 | `e121804` | `2cdeac7` | pytest **710 passed**；后端 157；前端 135/9；行情 18；e2e RAG 关 12/12（跳过 4）¥0.00 |
+| [#63](https://github.com/Umiwwei/KurumiStock/pull/63) | `deploy/app/` 单机 compose 栈（pgvector、后端 prod、rss-seed、rag-init、rag-grants、Agent RAG 开、news-ingest 定时入库、web nginx 同源反代、MCP 可选）+ 部署手册；数据库账号按 ADR 0016 拆分（postgres / kurumi / kurumi_rag）；前端去掉 31 处写死的 `localhost:8080`；无变化时定时入库不加载模型 | `c7a5c41` | `929e964` | 本地 docker 全栈冒烟（详见 PR）；pytest **711 passed**；后端 157；前端 135/9；行情 18；e2e RAG 关 12/12 ¥0.00 |
+| [#64](https://github.com/Umiwwei/KurumiStock/pull/64) | 真实 RSS 快照 66 条（BBC Business + Hacker News）+ 93 条标注（含 8 条近似负例 `hard_negative`）；`evals.rag --news-set real`；`RAG_MIN_SCORE_NEWS` 0.5842 → **0.5442** | `b4c2e62` | `b4fd280` | 真实模型纯向量：开发集 **R@1 95.2% / R@5 99.2% / MRR 0.992 / 简单负例 7/7**，留出集 R@5 100% / MRR 0.952 / 1/1；近似负例 3/6、1/2（参考）；误拒 4/63、2/14（旧阈值 11/77）；帮助文档 D8 不变；pytest **716 passed**；后端 159；e2e RAG 关 12/12、**RAG 开 13/13**（`help-citations-001` 3/3），¥0.00 |
+
+审阅与维护者决定：
+
+| PR | DeepSeek 结论（token 输入/输出） | 安全类与维护者决定 | 不成立 |
+|---|---|---|---|
+| #62 | 阻塞 0 / 建议 13（18,832 / 70,461） | 定时任务高频发送登录密码 → 非本机 http 一律拒绝、私有网络显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`：**维护者接受** | #10 基本不成立（Java 抓取时用抓取时间兜底 publish_date，文档补后端时区要求） |
+| #63 | 阻塞 4 / 建议 6（14,381 / 108,787） | 环境变量最小权限、数据库账号拆分、nginx 挡 `/backend/internal` 全前缀：**维护者接受** | 阻塞 3（清理在 `main` 里执行，补回归用例证明） |
+| #64 | 阻塞 0 / 建议 9（21,842 / 53,170），无安全类 | 近似负例单列、不进 D8 拒答门禁：**维护者定口径** | #9（加载函数本来就接受路径参数） |
+
 ## 阻塞 / 待维护者
 
 - 无。观察项：PR #48（M3）、#45（历史待办）与本阶段无关，未动。
 - 遗留（不阻塞 P2 验收，进后续）：
-  - 新闻阈值 `RAG_MIN_SCORE_NEWS=0.5842` 来自 24 条 fixture 小语料：真实 RSS 新闻语料上线前要按
-    `agent/evals/rag/news/queries.yaml` 的口径重新标定（语料条数变化时也要重标）；fixture 上的新闻指标偏乐观，
-    不能直接当线上 SLA。
-  - 新闻检索使每轮多一次检索（帮助/新闻两路各编码一次查询、各开一次连接）；接入更大语料或打开 RAG 前，
-    评估混合检索「每请求全量扫描 + 重建 BM25」的成本（`app/rag/search.py` 与 `hybrid.py` 已标注）。
-  - 真实 RSS 新闻行只按 id 幂等 upsert、不删除过时文章：长期运行需要单独的过期清理策略。
-  - `--api` 只取最近 N 条新闻，两次运行之间新增超过 N 条会漏；上线前需要 `beforeId`/`since` 游标或定时任务（T7 PR 已注明）。
-  - 新闻块只存标题 + 摘要、没存发布时间：按时间过滤的查询需要给 `rag.chunk` 加列并定义检索时间语义，后续评估。
-  - 新闻查询仍沿用帮助文档场景的 Qwen3 检索指令（`app/rag/search.py` 的 `QUERY_INSTRUCTION`）；真实新闻语料上线后评估新闻专用指令（会改检索行为，单独立项）。
-  - MCP 没有 OAuth/scope、默认只听本机；对外暴露要走反向代理或内网控制，升级 `mcp` SDK 后重跑越权用例。
-  - 2:1 权重下混合模式实质是「用 BM25 重排向量候选」，不负责捞回向量漏召（数学上必然，代码注释与 PR #54 已写明）；
-    如需捞回能力要调权重（BM25:向量 > 0.76:1，即向量:BM25 < 1.31:1）或改融合结构，另行评估。
-  - 检索延迟对机器负载敏感（T5 测量窗口 1 纯向量 160/190 ms、混合 166/254 ms；高负载时曾到秒级；
-    T7 两路检索又增加约一次检索耗时），部署前需在目标机复测。
+  - **还没真正上云**：部署栈只在本沙箱用 docker 验证过（沙箱容器不能出网：模型离线加载、RSS 写库模拟、
+    没测容器内 DeepSeek 对话与 Java 抓 RSS）；`TORCH_VARIANT=cpu`（默认）因连不上 download.pytorch.org 没实际构建过，
+    本地用 `locked` 构建（镜像 9.8 GB）。首次在服务器部署时按 `deploy/app/README.md` 验证一遍。
+  - 近似负例（语料里有相关报道、问到摘要没写的细节）检索层拦不住（#64：4/8 被阈值拦下），靠模型回答时说明
+    「资料里没有」；还缺一条带引用的「资料里没写」e2e 用例来验证模型这一步。
+  - 新闻阈值在留出集误拒 2/14（开发集 4/63），样本少，换源或语料规模明显变化时按 `--news-set real` 重标；
+    快照会过时，定期刷新快照与标注。
+  - `--api` 仍没有游标：靠每 10 分钟 `--limit 100` + 漏取告警兜底，真要补齐要扩展接口（改契约，另立项）。
+  - 新闻查询仍沿用帮助文档场景的 Qwen3 检索指令（`app/rag/search.py` 的 `QUERY_INSTRUCTION`）；新闻专用指令另立项评估。
+  - 新闻检索使每轮多一次检索（帮助/新闻两路各编码一次查询、各开一次连接）；混合检索「每请求全量扫描 + 重建
+    BM25」的成本在语料变大前要评估（服务默认纯向量）。
+  - MCP 没有 OAuth/scope、只映射宿主机 127.0.0.1；对外暴露要加 TLS 反代与访问控制，升级 `mcp` SDK 后重跑越权用例。
+  - 2:1 权重下混合模式实质是「用 BM25 重排向量候选」，不负责捞回向量漏召；真实新闻上混合也不如纯向量（MRR 0.966 vs 0.992）。
+  - 检索延迟对机器负载敏感，部署后在目标机复测（本地 p50/p95 约 190/220 ms）。
+  - Agent 与定时入库各自加载一份模型（约 2.5 GB 内存），服务器内存 8 GB 起步。
 
-遗留项清理：`agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
+遗留项清理（上线收口，#62–#64）：新闻阈值来自 fixture（→ 真实快照重标）、过时文章不清理（→ `--prune-older-than-days`）、
+`--api` 漏取（→ 定时任务 + 漏取告警）、新闻没存发布时间（→ rag V2 `published_at` + 时间窗口）四项已移出遗留列表。
+
+`agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
 [#60](https://github.com/Umiwwei/KurumiStock/pull/60) 补上，移出遗留列表（模块说明现已覆盖 `migrate.py`、`encoder.py`、
 `ingest.py`、`search.py`、`bm25.py` / `hybrid.py`、`news.py`、`news_ingest.py` 全部子模块）；同一 PR 还修了验收复查发现的两处引用问题：
 
@@ -95,5 +119,7 @@ ADR 0016（rag schema 与 Agent 访问边界）已由 T9 补写；ADR 0017（MCP
 
 ## 下一步
 
+- 部署：在云服务器上按 [deploy/app/README.md](../../deploy/app/README.md) 起整套服务（TLS 反代、注册入库账号、设管理员），
+  复测检索延迟与真实 RSS 抓取。
 - P3 记忆：用户画像 + 长期记忆，记忆管理页；记忆抽取评测达到基线后进入。
 - P4 写操作：下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志；红队用例 100% 通过才对用户开放。
