@@ -13,7 +13,8 @@ import java.util.List;
 /**
  * 待办：每人各自一份。所有者由服务端按登录用户决定，请求体里的 user_id 一律忽略。
  * <p>
- * 改成按人归属之前写入的待办没有所有者（user_id 为空），只有管理员能看到和修改，见 security.md。
+ * 改成按人归属之前写入的待办由 V6 迁移归给 ID 最小的管理员。迁移时没有管理员的话它们保持没有所有者
+ * （user_id 为空），这里兜底：只有管理员能看到和修改，见 security.md。
  */
 @RestController
 @CrossOrigin(origins = "http://localhost:5173") // 允许指定来源的跨域请求

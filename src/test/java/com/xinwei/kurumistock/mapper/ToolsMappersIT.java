@@ -52,7 +52,10 @@ class ToolsMappersIT extends IntegrationTest {
     @Test
     void projectTodo() {
         ProjectTodo todo = new ProjectTodo();
-        todo.setUser_id(7L);
+        // 两个库里还没有待办的所有者 ID，断言「只有这一条」时不受已有数据影响
+        long owner = jdbc.queryForObject("SELECT coalesce(max(user_id), 0) + 1 FROM project_todo", Long.class);
+        long other = owner + 1;
+        todo.setUser_id(owner);
         todo.setParent_Id("p1");
         todo.setTitle("写周报");
         todo.setType("task");
@@ -69,17 +72,17 @@ class ToolsMappersIT extends IntegrationTest {
         assertThat(saved.getCreator_Id()).isEqualTo("42");
         assertThat(saved.getCreate_Time()).isNotNull();
 
-        assertThat(saved.getUser_id()).isEqualTo(7L);
+        assertThat(saved.getUser_id()).isEqualTo(owner);
 
         saved.setStatus("done");
         projectTodoMapper.updateProjectTodo(saved);
-        assertThat(projectTodoMapper.findVisibleTodos(7, false)).extracting(ProjectTodo::getStatus).containsExactly("done");
-        assertThat(projectTodoMapper.findVisibleTodos(8, false)).isEmpty();
+        assertThat(projectTodoMapper.findVisibleTodos(Math.toIntExact(owner), false)).extracting(ProjectTodo::getStatus).containsExactly("done");
+        assertThat(projectTodoMapper.findVisibleTodos(Math.toIntExact(other), false)).isEmpty();
 
         // 更新、删除都带所有者条件：所有者对不上时不影响
-        projectTodoMapper.deleteProjectTodo(todo.getId(), 8L);
+        projectTodoMapper.deleteProjectTodo(todo.getId(), other);
         assertThat(projectTodoMapper.getProjectTodoById(todo.getId())).isNotNull();
-        projectTodoMapper.deleteProjectTodo(todo.getId(), 7L);
+        projectTodoMapper.deleteProjectTodo(todo.getId(), owner);
         assertThat(projectTodoMapper.getProjectTodoById(todo.getId())).isNull();
     }
 }
