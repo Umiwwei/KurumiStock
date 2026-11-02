@@ -39,12 +39,13 @@ class RagSettings(BaseSettings):
     # 拒答阈值（D4，余弦相似度）：低于阈值的检索结果视为没有答案，触发拒答文案。
     # 帮助文档：2026-11-01 T4 用真实索引复跑 232 条标注集标定——开发集 173 条可回答问题 top1
     # 分数的 5% 分位（95% 的可回答问题不被误拒），对应开发集拒答拦截 12/14 = 85.7%（D8 门禁）。
-    # 新闻：2026-11-02 T7 用真实模型把 evals/rag/news/corpus.yaml 的 24 条 fixture 新闻入库到
-    # rag.chunk（source like 'news:%'）后，复跑 55 条新闻标注集标定——开发集 35 条可回答问题 top1
-    # 分数的 5% 分位 = 0.5842（拒答拦截 6/6 = 100%，D8 门禁）。fixture 语料是评测用的小语料，
-    # 真实 RSS 新闻语料上线前需要按 evals/rag/news/queries.yaml 的口径重新标定（语料条数变化时也要重标）。
+    # 新闻：2026-11-02 上线收口用真实 RSS 快照重新标定（evals/rag/news/real/：BBC Business + Hacker News
+    # 66 条、85 条标注，中文问英文新闻为主）——真实模型入库后 `python -m evals.rag --db --corpus news
+    # --news-set real`，开发集 63 条可回答问题 top1 分数的 5% 分位 = 0.5442（拒答拦截 7/7，D8 门禁通过）。
+    # 之前 T7 用 24 条中文 fixture 标定的 0.5842 在真实语料上会误拒 11/77 条可回答问题（跨语言相似度更低），
+    # 0.5442 时 6/77；拒答问题 top1 最高 0.411，离阈值有余量。RSS 源或语料规模变化时按同一口径重标。
     rag_min_score_help: float = Field(default=0.535, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_HELP")
-    rag_min_score_news: float = Field(default=0.5842, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
+    rag_min_score_news: float = Field(default=0.5442, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
     # 新闻时间窗口（天）：服务检索只用发布时间在最近 N 天内的新闻，0 = 不按时间过滤。
     # 没有发布时间的新闻（rag 迁移 V2 之前入库、还没回填）在窗口打开时不参与检索——重跑一次
     # news_ingest 即可回填。评测 CLI 直接调 search()，不受这个窗口影响（fixture 的日期是固定的）。
