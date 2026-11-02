@@ -80,7 +80,8 @@
     T7 两路检索又增加约一次检索耗时），部署前需在目标机复测。
 
 遗留项清理：`agent/app/rag/__init__.py` 模块说明缺 `news.py` / `news_ingest.py` 一项已由
-[#60](https://github.com/Umiwwei/KurumiStock/pull/60) 补上，移出遗留列表；同一 PR 还修了验收复查发现的两处引用问题：
+[#60](https://github.com/Umiwwei/KurumiStock/pull/60) 补上，移出遗留列表（模块说明现已覆盖 `migrate.py`、`encoder.py`、
+`ingest.py`、`search.py`、`bm25.py` / `hybrid.py`、`news.py`、`news_ingest.py` 全部子模块）；同一 PR 还修了验收复查发现的两处引用问题：
 
 1. 写入会话历史前去掉本轮引用编号：多轮对话不再串号；「降级轮次」（回答里出现超出本轮检索结果的编号、
    `done` 不带 citations 的那一轮）里的越界编号也一并去掉；
