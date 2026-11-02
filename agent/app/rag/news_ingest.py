@@ -182,7 +182,10 @@ async def _fetch_via_api(credentials: ApiCredentials, limit: int) -> list[NewsIt
     async with httpx.AsyncClient(base_url=credentials.api_url, timeout=30.0) as http:
         user_token = credentials.user_jwt
         if user_token is None:
-            assert credentials.login is not None
+            if credentials.login is None:
+                raise NewsIngestError(
+                    f"缺少用户身份：设置 {USER_JWT_ENV}，或 {INGEST_EMAIL_ENV} + {INGEST_PASSWORD_ENV}"
+                )
             user_token = await login_for_jwt(http, *credentials.login)
         return await fetch_recent_news(
             KurumiClient(http, credentials.service_token), user_token=user_token, limit=limit
