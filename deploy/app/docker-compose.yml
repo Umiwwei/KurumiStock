@@ -9,10 +9,12 @@ name: kurumistock-app
 
 # 环境变量按最小权限拆开：每个服务只拿它用得到的密钥（rag-init 不需要任何令牌；news-ingest 只调内部接口，
 # 不需要 JWT 签名密钥 JWT_SECRET——拿到它就能伪造任意用户的 JWT）
+# 数据库账号见 initdb/10-roles.sh：运行时的 Agent/入库任务用只能读写 rag.chunk 的 kurumi_rag，
+# 只有 rag-init（建 vector 扩展、rag 迁移）用超级用户 postgres
 x-rag-env: &rag-env
   TZ: Asia/Shanghai
   HF_HOME: /models
-  RAG_DB_URL: postgresql://kurumi:${POSTGRES_PASSWORD}@postgres:5432/kurumi
+  RAG_DB_URL: postgresql://kurumi_rag:${RAG_DB_PASSWORD:?在 .env 里设置 RAG_DB_PASSWORD}@postgres:5432/kurumi
 
 x-backend-client-env: &backend-client-env
   KURUMI_API_URL: http://backend:8080
@@ -27,14 +29,18 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_DB: kurumi
-      POSTGRES_USER: kurumi
+      # 超级用户只给初始化与 rag 迁移；业务账号 kurumi、rag 运行账号 kurumi_rag 由 initdb 脚本首次初始化时创建
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?在 .env 里设置 POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?在 .env 里设置 APP_DB_PASSWORD}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?在 .env 里设置 RAG_DB_PASSWORD}
       TZ: Asia/Shanghai
       PGTZ: Asia/Shanghai
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kurumi -d kurumi"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d kurumi"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -52,7 +58,7 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       DB_URL: jdbc:postgresql://postgres:5432/kurumi?currentSchema=biz&stringtype=unspecified
       DB_USERNAME: kurumi
-      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_PASSWORD: ${APP_DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN}
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
@@ -72,7 +78,7 @@ services:
       backend:
         condition: service_healthy
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGPASSWORD: ${APP_DB_PASSWORD}
     volumes:
       - ./seed:/seed:ro
     command: ["psql", "-h", "postgres", "-U", "kurumi", "-d", "kurumi", "-v", "ON_ERROR_STOP=1", "-f", "/seed/rss_sources.sql"]
@@ -89,17 +95,33 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    environment: *rag-env
+    environment:
+      <<: *rag-env
+      # 迁移要建 vector 扩展和 rag schema：只有这一步用超级用户
+      RAG_DB_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/kurumi
     volumes:
       - models:/models
     command: ["sh", "-c", "python -m app.rag.migrate && python -m app.rag.ingest"]
+    restart: "no"
+
+  # 一次性：rag 迁移之后给运行账号 kurumi_rag 授权（幂等）
+  rag-grants:
+    image: pgvector/pgvector:0.8.7-pg16
+    depends_on:
+      rag-init:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./seed:/seed:ro
+    command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "kurumi", "-v", "ON_ERROR_STOP=1", "-f", "/seed/rag_grants.sql"]
     restart: "no"
 
   agent:
     image: kurumistock/agent:local
     restart: unless-stopped
     depends_on:
-      rag-init:
+      rag-grants:
         condition: service_completed_successfully
       backend:
         condition: service_healthy
@@ -128,7 +150,7 @@ services:
     image: kurumistock/agent:local
     restart: unless-stopped
     depends_on:
-      rag-init:
+      rag-grants:
         condition: service_completed_successfully
       # RSS 源是新闻入库的前提：写入失败时这里不启动，失败会在 docker compose up 时直接暴露
       rss-seed:

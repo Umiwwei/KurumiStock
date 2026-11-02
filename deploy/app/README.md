@@ -56,7 +56,7 @@ cd KurumiStock
    cp .env.example .env && chmod 600 .env
    ```
 
-   - `POSTGRES_PASSWORD`：用 `openssl rand -hex 32` 生成。它会拼进 `RAG_DB_URL` 连接串，base64 里的 `/`、`+` 会破坏 URL，所以只用十六进制。
+   - `POSTGRES_PASSWORD`、`APP_DB_PASSWORD`、`RAG_DB_PASSWORD`：三个数据库账号的密码（见下面「数据库账号」），各用 `openssl rand -hex 32` 生成。它们会拼进连接串，base64 里的 `/`、`+` 会破坏 URL，所以只用十六进制。
    - `JWT_SECRET`、`AGENT_SERVICE_TOKEN`：用 `openssl rand -base64 48` 生成，至少 32 字节。
    - `DEEPSEEK_API_KEY`：模型 Key。
    - `KURUMI_INGEST_EMAIL` / `KURUMI_INGEST_PASSWORD`：定时新闻入库用的专用普通账号，第 4 步注册。密码至少 8 位。
@@ -74,6 +74,7 @@ cd KurumiStock
    - `backend` 跑 Flyway 建表；
    - `rss-seed` 写入两个 RSS 源（幂等）；
    - `rag-init` 跑 rag 迁移，再把 75 块帮助文档入库（第一次运行会下载模型到 `models` 卷）；
+   - `rag-grants` 给 rag 运行账号授权；
    - `agent`、`news-ingest`、`web` 启动。
 
    ```bash
@@ -98,7 +99,7 @@ cd KurumiStock
 5. **设管理员（可选）**。`prod` 配置不写演示账号。先在前端注册一个账号，再把它升成管理员：
 
    ```bash
-   docker compose exec postgres psql -U kurumi -d kurumi \
+   docker compose exec postgres psql -U postgres -d kurumi \
      -c "update biz.user_role_mapping set role_id = 1 where user_id = (select user_id from biz.users where email = '<邮箱>')"
    ```
 
@@ -123,7 +124,7 @@ curl -sS http://127.0.0.1:8088/agent/healthz
 ```
 
 ```bash
-docker compose exec postgres psql -U kurumi -d kurumi -c "select count(*) filter (where id like 'news:%') as news, count(*) as total, max(published_at) from rag.chunk"
+docker compose exec postgres psql -U postgres -d kurumi -c "select count(*) filter (where id like 'news:%') as news, count(*) as total, max(published_at) from rag.chunk"
 ```
 
 然后浏览器打开 `PUBLIC_ORIGIN`，登录后在「小祥」里问一个平台使用问题，例如「市价单怎么成交」。回答下方会出现「参考来源」卡片。
@@ -167,7 +168,7 @@ docker compose run --rm rag-init python -m app.rag.ingest --rebuild
 ## 备份
 
 ```bash
-docker compose exec -T postgres pg_dump -U kurumi -d kurumi -Fc > kurumi-$(date +%F).dump
+docker compose exec -T postgres pg_dump -U postgres -d kurumi -Fc > kurumi-$(date +%F).dump
 ```
 
 业务数据在 `biz` schema，向量在 `rag` schema，同一个库。向量可以从帮助文档和 `rss_articles` 重新入库，最要紧的是 `biz`。
@@ -180,4 +181,9 @@ docker compose exec -T postgres pg_dump -U kurumi -d kurumi -Fc > kurumi-$(date 
 - **`TORCH_VARIANT`**：
   - `cpu`（默认）：torch 从 PyTorch 官方 CPU 源装，其余依赖按 `uv.lock` 精确版本装。
   - `locked`：完全按 `uv.lock` 装。Linux 版 torch 会带上 CUDA 依赖，镜像大几个 GB，但只需要 PyPI。
-- **数据库账号**：迁移和运行都用 `kurumi` 一个账号（它也是数据库超级用户，用来建 vector 扩展）。要按 [ADR 0016](../../docs/adr/0016-rag-schema-and-agent-access.md) 把迁移账号和运行账号分开，就另建只读加读写 `rag` 的运行账号，再把 `agent` 的 `RAG_DB_URL` 指过去。
+- **数据库账号**（按 [ADR 0016](../../docs/adr/0016-rag-schema-and-agent-access.md) 区分迁移账号和运行账号，由 `initdb/10-roles.sh` 在第一次初始化数据卷时创建）：
+  - `postgres`：超级用户，只给初始化、`rag-init`（建 vector 扩展、rag 迁移、帮助文档入库）和 `rag-grants` 用；
+  - `kurumi`：业务库属主，不是超级用户，后端运行和 Flyway 迁移 `biz` 用它；
+  - `kurumi_rag`：只有 `rag` schema 的 `USAGE` 和 `rag.chunk` 的增删改查，Agent 与定时新闻入库用它，碰不到业务表。
+
+  `initdb` 只在数据卷为空时执行。已经用旧版本（单一 `kurumi` 超级用户）初始化过的卷，要先手动建这两个账号、把库的属主改成 `kurumi`，或者备份后重建卷。
