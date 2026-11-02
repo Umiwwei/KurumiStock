@@ -410,7 +410,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 指标：Recall@k = 前 k 个结果里命中的应命中块数 ÷ 应命中块数（多跳要全部命中才是 1）；MRR@10 = 前 10 名里第一个应命中块排名倒数的平均（脚本排序后只保留前 10 名）。
 两者只在有答案的问题上算；拒答类单独看「最高分低于阈值」的比例。
 
-新闻检索评测（T7）在 `evals/rag/news/`：24 条中文财经新闻 fixture（文件头写明「评测 fixture，不是真实新闻」）+ 55 条标注查询（dev 41 / holdout 14），与帮助文档标注集分开存放、分开评。`python -m evals.rag --db --corpus news` 只统计库内 `source like 'news:%'` 的行、按 `news:` 前缀过滤检索结果；`--mode both` 只支持帮助文档。新闻阈值 `RAG_MIN_SCORE_NEWS=0.5842` 用这份 fixture 标定，真实 RSS 新闻语料上线前要按同一口径重新标定（语料条数变化时也要重标）。
+新闻检索评测（T7）在 `evals/rag/news/`：24 条中文财经新闻 fixture（文件头写明「评测 fixture，不是真实新闻」）+ 55 条标注查询（dev 41 / holdout 14），与帮助文档标注集分开存放、分开评。`python -m evals.rag --db --corpus news` 只统计库内 `source like 'news:%'` 的行、按 `news:` 前缀过滤检索结果；`--mode both` 只支持帮助文档。这份 fixture 当初标定出的新闻阈值是 `0.5842`，现在只作历史参考；线上 `RAG_MIN_SCORE_NEWS` 用下面真实 RSS 快照标定的 `0.5442`。
 
 真实 RSS 快照在 `evals/rag/news/real/`（上线收口）：2026-11-02 从 BBC Business 与 Hacker News 抓取、按链接去重后 66 条，只存标题/摘要/链接/发布时间；85 条标注（dev 70 / holdout 15，含 8 条拒答），问题以中文为主，量的是「中文问英文新闻」的跨语言检索。线上 `RAG_MIN_SCORE_NEWS=0.5442` 按它标定：真实模型、纯向量开发集 R@1 95.2% / R@5 99.2% / MRR@10 0.992 / 拒答拦截 7/7（D8 门禁通过），留出集 R@5 100.0% / MRR@10 0.952 / 拒答 1/1。沿用 fixture 标定的 0.5842 会误拒 11/77 条可回答问题（0.5442 时 6/77）；拒答问题 top1 最高 0.411。评测库里同一时间只能有一份新闻语料（`--news-set` 会核对库内 `news:%` 行与语料一一对应），换语料前先删掉 `news:%` 行。
 
