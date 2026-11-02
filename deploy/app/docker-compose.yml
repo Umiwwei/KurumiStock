@@ -1,0 +1,186 @@
+# KurumiStock 单机部署栈（P2 上线收口）：PostgreSQL(pgvector) + 后端 + Agent(RAG 开) + 前端 nginx + 定时新闻入库 + MCP。
+# 用法见同目录 README.md。所有密钥放 .env（从 .env.example 复制，不提交）；对外只开 nginx 的 HTTP_PORT。
+#
+#   cp .env.example .env && vi .env            # 填密钥
+#   (cd ../.. && ./mvnw -B -DskipTests package)  # 先在宿主机构建后端 jar（需要本地 PostgreSQL，见 README）
+#   docker compose up -d --build
+name: kurumistock
+
+x-agent-env: &agent-env
+  TZ: Asia/Shanghai
+  HF_HOME: /models
+  KURUMI_API_URL: http://backend:8080
+  # compose 私有网络里 Agent/MCP/入库任务 → 后端走明文 http（不出这个网络）；对外流量由 nginx 前的 TLS 终止
+  ALLOW_INSECURE_INTERNAL_HTTP: "true"
+  AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:?在 .env 里设置 AGENT_SERVICE_TOKEN}
+  JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
+  RAG_ENABLED: "true"
+  RAG_DB_URL: postgresql://kurumi:${POSTGRES_PASSWORD}@postgres:5432/kurumi
+  RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
+
+services:
+  postgres:
+    # 与 ../../docker-compose.yml、CI 同一镜像（升级时一起改）
+    image: pgvector/pgvector:0.8.7-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kurumi
+      POSTGRES_USER: kurumi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?在 .env 里设置 POSTGRES_PASSWORD}
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kurumi -d kurumi"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: deploy/app/backend.Dockerfile
+    image: kurumistock/backend:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      DB_URL: jdbc:postgresql://postgres:5432/kurumi?currentSchema=biz&stringtype=unspecified
+      DB_USERNAME: kurumi
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN}
+      CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
+      SCHEDULING_ENABLED: "true"
+    healthcheck:
+      # 端口开始监听说明 Flyway 迁移已跑完（Spring 在上下文刷新最后才启动 Web 服务器）
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8080'"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 20s
+
+  # 生产配置不装演示数据：一次性写入 RSS 源（BBC Business、Hacker News；维护者已确认只存标题/摘要/链接）
+  rss-seed:
+    image: pgvector/pgvector:0.8.7-pg16
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./seed:/seed:ro
+    command: ["psql", "-h", "postgres", "-U", "kurumi", "-d", "kurumi", "-v", "ON_ERROR_STOP=1", "-f", "/seed/rss_sources.sql"]
+    restart: "no"
+
+  # 一次性：rag 迁移（幂等）+ 帮助文档入库（幂等 upsert）。服务启动不迁移、不编码（D3），所以放在 Agent 之前
+  rag-init:
+    build: &agent-build
+      context: ../..
+      dockerfile: deploy/app/agent.Dockerfile
+      args:
+        TORCH_VARIANT: ${TORCH_VARIANT:-cpu}
+    image: kurumistock/agent:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *agent-env
+    volumes:
+      - models:/models
+    command: ["sh", "-c", "python -m app.rag.migrate && python -m app.rag.ingest"]
+    restart: "no"
+
+  agent:
+    image: kurumistock/agent:local
+    restart: unless-stopped
+    depends_on:
+      rag-init:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
+    environment:
+      <<: *agent-env
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?在 .env 里设置 DEEPSEEK_API_KEY}
+      MODEL_NAME: ${MODEL_NAME:-deepseek-flash}
+      CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
+      AGENT_MONTHLY_BUDGET_CNY: ${AGENT_MONTHLY_BUDGET_CNY:-100}
+    volumes:
+      - models:/models
+      # 月度预算记录（budget.json）跨重启保留；单实例部署（计数在进程内，多实例要换共享存储）
+      - agent_state:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # 定时新闻入库：每 NEWS_INGEST_INTERVAL_S 秒取最近 100 条、只编码有变化的、清理 NEWS_PRUNE_DAYS 天前的新闻。
+  # 用专用的普通账号登录换 JWT（先按 README 注册），单次失败只记日志、下一轮重试。
+  news-ingest:
+    image: kurumistock/agent:local
+    restart: unless-stopped
+    depends_on:
+      rag-init:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
+    environment:
+      <<: *agent-env
+      KURUMI_INGEST_EMAIL: ${KURUMI_INGEST_EMAIL:?在 .env 里设置 KURUMI_INGEST_EMAIL}
+      KURUMI_INGEST_PASSWORD: ${KURUMI_INGEST_PASSWORD:?在 .env 里设置 KURUMI_INGEST_PASSWORD}
+      NEWS_INGEST_INTERVAL_S: ${NEWS_INGEST_INTERVAL_S:-600}
+      NEWS_PRUNE_DAYS: ${NEWS_PRUNE_DAYS:-30}
+    volumes:
+      - models:/models
+    command:
+      - sh
+      - -c
+      - >-
+        while true; do
+        python -m app.rag.news_ingest --api --limit 100 --only-changed --prune-older-than-days "$$NEWS_PRUNE_DAYS"
+        || echo "news-ingest: 本轮失败（退出码 $$?），$$NEWS_INGEST_INTERVAL_S 秒后重试" >&2;
+        sleep "$$NEWS_INGEST_INTERVAL_S";
+        done
+
+  # MCP 只读适配器：没有 OAuth/scope（ADR 0017），只映射到宿主机 127.0.0.1，对外暴露要另加 TLS 反代与访问控制
+  mcp:
+    image: kurumistock/agent:local
+    restart: unless-stopped
+    profiles: ["mcp"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      KURUMI_API_URL: http://backend:8080
+      ALLOW_INSECURE_INTERNAL_HTTP: "true"
+      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN}
+      JWT_SECRET: ${JWT_SECRET}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "19000"
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://127.0.0.1:19000}
+    command: ["python", "-m", "mcp_server"]
+    ports:
+      - 127.0.0.1:19000:19000
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/app/frontend.Dockerfile
+    image: kurumistock/web:local
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      agent:
+        condition: service_healthy
+    ports:
+      - ${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8088}:80
+
+volumes:
+  pg_data:
+  models:
+  agent_state:
