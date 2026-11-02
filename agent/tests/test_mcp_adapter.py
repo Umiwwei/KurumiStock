@@ -10,6 +10,7 @@ pass-through 到 ASGI transport（见 `mcp_pass_through()`）。
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ import respx
 import yaml
 from pydantic import ValidationError, create_model
 
+import mcp_server.server as server_module
 from app.contract.generated import OPERATIONS, Account, Operation, get_account_args
 from evals.schema import Tool as CatalogTool
 from mcp_server.__main__ import describe_config_error
@@ -406,6 +408,48 @@ async def test_java_unreachable_becomes_iserror(mcp):
     assert json.loads(text_of(result))["error"] == "backend_unavailable"
     assert route.call_count == 2
     assert API_BASE not in text_of(result)
+
+
+# ---- 兜底异常：只返回固定错误码，异常文本/连接串/token 既不交给模型也不写日志 ----
+
+def _failing_client(error: BaseException):
+    class FailingClient:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def call(self, *_args, **_kwargs):
+            raise error
+
+    return FailingClient
+
+
+@pytest.mark.parametrize(("error", "code"), [
+    (RuntimeError("boom http://internal.example/token"), "internal_error"),
+    (httpx.ConnectError("connect failed http://internal.example"), "backend_error"),
+])
+async def test_backend_failure_is_safely_reported(settings, monkeypatch, caplog, error, code):
+    monkeypatch.setattr(server_module, "KurumiClient", _failing_client(error))
+    token = token_for()
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=MCP_BASE) as http:
+            mcp = McpHttp(http)
+            session_id = await mcp.initialize(token)
+            result = await mcp.call_tool(token, session_id, "get_account")
+    assert result["isError"] is True
+    assert json.loads(text_of(result)) == {"error": code}
+    for leaked in (token, TEST_SERVICE_TOKEN, "internal.example", "boom"):
+        assert leaked not in text_of(result)
+        assert leaked not in caplog.text
+    # 日志只记异常类型
+    assert type(error).__name__ in caplog.text
+
+
+async def test_backend_does_not_swallow_cancellation(settings):
+    backend = server_module._Backend(settings)
+    backend._client = _failing_client(asyncio.CancelledError())()
+    with pytest.raises(asyncio.CancelledError):
+        await backend.call("get_account", None, "token")
 
 
 async def test_logs_do_not_contain_tokens(mcp, caplog):

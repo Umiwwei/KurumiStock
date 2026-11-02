@@ -63,6 +63,15 @@ class _Backend:
             # 只记错误码和状态；KurumiClient 的日志也不含请求头和 token
             log.warning("工具 %s 调用 Java 失败：code=%s status=%s", name, e.code, e.status)
             return error_result(e.code, e.status)
+        except httpx.HTTPError as e:
+            # KurumiClient 已把连接/超时错误转成 KurumiApiError；这里是兜底，只记异常类型，不回显 URL
+            log.warning("工具 %s 的 HTTP 请求失败：%s", name, type(e).__name__)
+            return error_result("backend_error")
+        except Exception as e:
+            # 兜底：异常文本可能带连接串、参数或 token，既不交给模型也不写日志，只记类型。
+            # asyncio.CancelledError 是 BaseException，不会被这里误吞，取消仍然向上传播。
+            log.warning("工具 %s 执行失败：%s", name, type(e).__name__)
+            return error_result("internal_error")
         return success_result(result.raw)
 
 
