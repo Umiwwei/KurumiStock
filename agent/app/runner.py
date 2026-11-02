@@ -11,11 +11,12 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 /v1/chat 不传这两项，可观察行为与抽出前完全一致。
 
 引用（D5，p2-rag-plan §4.3）：构造时可传可选的 retriever（RAG_ENABLED=true 时由 app/main.py 注入）。
-有 retriever 时本轮先检索帮助文档，把带编号的资料作为一条 system 消息插在系统提示词之后；检索异常、
-超时（RAG_RETRIEVAL_TIMEOUT_S，且计入本轮墙钟预算）或空结果都按「本轮没有资料」继续，不中断对话。
+有 retriever 时本轮先检索帮助文档与新闻（T7 起两路），把带编号的资料作为一条 system 消息插在系统提示词
+之后；检索异常、超时（RAG_RETRIEVAL_TIMEOUT_S，且计入本轮墙钟预算）或空结果都按「本轮没有资料」继续，不中断对话。
 回答结束后校验引用编号：合法时 done 事件多一个可选字段
 ``citations``（本轮全部命中、按检索顺序的 [{"id", "title", "score"}]，第 n 个对应正文 [n]），
-越界编号降级为不带引用并记 warning。retriever 为 None 时
+越界编号降级为不带引用并记 warning。写入会话历史的回答去掉本轮的引用编号（编号只在本轮有效，
+留在历史里会和下一轮的资料编号串号）。retriever 为 None 时
 （默认）行为与接入前完全一致：不检索、done 里没有 citations 字段。
 """
 
@@ -30,7 +31,7 @@ from typing import Any
 
 from .auth import CurrentUser
 from .budget import BudgetExhausted
-from .citations import CitationHit, format_context, parse_citations
+from .citations import CitationHit, format_context, parse_citations, strip_citations
 from .graph.turn import (
     AUTH_EXPIRED,
     CANCELLED,
@@ -73,7 +74,7 @@ class TurnRunner:
     tracer: Tracer
     limits: TurnLimits = TurnLimits()
     budget: DailyTokenBudget | None = None
-    # RAG 检索（D5）：给了就在本轮开始前检索帮助文档并注入编号资料；None = 关闭（RAG_ENABLED=false 的
+    # RAG 检索（D5）：给了就在本轮开始前检索帮助文档与新闻并注入编号资料；None = 关闭（RAG_ENABLED=false 的
     # 默认行为：不检索、done 里没有 citations 字段）。检索在 to_thread 里跑，不阻塞事件循环。
     retriever: Callable[[str], list[CitationHit]] | None = None
 
@@ -117,7 +118,8 @@ class TurnRunner:
             answer = final.get("answer", "")
             usage = final.get("usage") or ModelUsage()
             if answer:
-                self.memory.append_turn(user.user_id, cid, text, answer)
+                # 引用编号只对本轮检索结果有效：写进历史前去掉，避免下一轮模型把旧 [n] 对到新资料上
+                self.memory.append_turn(user.user_id, cid, text, strip_citations(answer, hits))
             outcome = {"output": answer}
             done = {
                 "type": "done",
@@ -165,7 +167,7 @@ class TurnRunner:
         yield done
 
     async def _retrieve(self, text: str, *, deadline: float | None = None) -> list[CitationHit]:
-        """检索帮助文档（D5）。没有 retriever、检索抛错或超时都返回空列表，本轮按没有资料继续。
+        """检索帮助文档与新闻（D5/T7）。没有 retriever、检索抛错或超时都返回空列表，本轮按没有资料继续。
 
         检索里有模型编码和数据库查询（都是阻塞的），用 asyncio.to_thread 放到工作线程，不阻塞事件循环。
         挂起不是异常：向量库慢查询、模型加载卡住时本轮会无限期等待，所以用 asyncio.wait_for 加超时
@@ -179,14 +181,14 @@ class TurnRunner:
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                log.warning("本轮墙钟预算已用完，跳过帮助文档检索")
+                log.warning("本轮墙钟预算已用完，跳过 RAG 检索")
                 return []
             timeout = min(timeout, remaining)
         try:
             return await asyncio.wait_for(asyncio.to_thread(self.retriever, text), timeout=timeout)
         except TimeoutError:
-            log.warning("帮助文档检索超过 %.1fs，本轮按没有资料继续", timeout)
+            log.warning("RAG 检索超过 %.1fs，本轮按没有资料继续", timeout)
             return []
         except Exception:
-            log.warning("帮助文档检索失败，本轮按没有资料继续", exc_info=True)
+            log.warning("RAG 检索失败，本轮按没有资料继续", exc_info=True)
             return []
