@@ -7,8 +7,11 @@
   转发给 Java」，自身不含业务逻辑，也不直连业务库。
 
 用户身份只来自调用方 JWT：MCP 层已校验当前 HTTP 请求的 Bearer token（见 auth.py），这里从同一个请求的
-Authorization 头取原文转发给 Java（Java 会再校验并只从 sub 取 userId）；工具的 JSON 参数里没有 userId
-之类的身份入口，多余字段会被契约模型的 extra="forbid" 拒绝。
+Authorization 头取原文转发给 Java（Java 会再校验并只从 sub 取 userId）；工具参数模型统一显式
+extra="forbid"，启动时还会拒绝契约参数里的身份/凭据字段。
+
+依赖 SDK 内部模块（mcp.server.mcpserver.tools、mcp.server.mcpserver.utilities.func_metadata）：
+升级 MCP SDK 小版本前必须重跑 agent/tests/test_mcp_adapter.py；版本已收窄到 2.3.x（ADR 0017）。
 """
 
 from __future__ import annotations

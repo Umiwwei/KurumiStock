@@ -932,7 +932,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "langfuse", specifier = ">=5.1.0" },
     { name = "langgraph", specifier = ">=1.2.19" },
-    { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "mcp", specifier = ">=2.3,<2.4" },
     { name = "openai", specifier = ">=3.42.0" },
     { name = "pgvector", specifier = ">=0.3" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },

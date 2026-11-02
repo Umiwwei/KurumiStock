@@ -11,7 +11,9 @@ dependencies = [
     "fastapi>=0.162.0",
     "uvicorn[standard]>=0.54.0",
     "httpx>=0.28.1",
-    "mcp>=2.3,<3",
+    # MCP 只读适配器用官方 SDK 2.x；适配器依赖 mcpserver.tools / utilities.func_metadata 等内部模块，
+    # 升级小版本前必须重跑 agent/tests/test_mcp_adapter.py，所以只跟 2.3.x（ADR 0017）
+    "mcp>=2.3,<2.4",
     "pyjwt>=2.15.1",
     "pydantic-settings>=2.16.2",
     "openai>=3.42.0",
