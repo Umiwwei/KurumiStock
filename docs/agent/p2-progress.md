@@ -80,7 +80,9 @@
     T7 两路检索又增加约一次检索耗时），部署前需在目标机复测。
   - `agent/app/rag/__init__.py` 的模块说明已含 `search.py`（T5 补）；T7 新增的 `news.py` / `news_ingest.py` 未列进
     这段代码注释——T9 只改文档、未动代码，留给后续顺手补。
-  - ADR 0016（rag schema 与 Agent 访问边界）与 ADR 0017（MCP 只读适配器）已在 T9 补齐。
+
+ADR 0016（rag schema 与 Agent 访问边界）已由 T9 补写；ADR 0017（MCP 只读适配器）已随 T8（#58）合入 main；
+两项均已「已接受」，不在本收尾 PR 的遗留项里。
 
 ## 下一步
 
