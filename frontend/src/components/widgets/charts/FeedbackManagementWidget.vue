@@ -205,7 +205,7 @@ export default defineComponent({
     // 获取反馈数据
     const fetchFeedbacks = async (userId: string | null) => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/feedback/user/${userId}`);
+        const response = await axios.get(`/api/feedback/user/${userId}`);
         feedbackList.value = response.data;
         calculateStatistics(response.data);  // 更新统计信息
       } catch (error) {
@@ -216,7 +216,7 @@ export default defineComponent({
     // 删除反馈
     const deleteFeedback = async (feedbackId: number) => {
       try {
-        await axios.delete(`http://localhost:8080/api/feedback/${feedbackId}`);
+        await axios.delete(`/api/feedback/${feedbackId}`);
         feedbackList.value = feedbackList.value.filter(feedback => feedback.feedbackId !== feedbackId);
       } catch (error) {
         console.error("Error deleting feedback:", error);
@@ -226,7 +226,7 @@ export default defineComponent({
     // 导出反馈数据
     const exportFeedback = async () => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/feedback/export`);
+        const response = await axios.get(`/api/feedback/export`);
         alert(response.data);  // 显示导出成功的消息
       } catch (error) {
         console.error("Error exporting feedback data:", error);
@@ -257,7 +257,7 @@ export default defineComponent({
       if (feedbackToEdit.value) {
         try {
           // 发送 PUT 请求更新反馈内容
-          const response = await axios.put(`http://localhost:8080/api/feedback/${feedbackToEdit.value.feedbackId}`, feedbackToEdit.value);
+          const response = await axios.put(`/api/feedback/${feedbackToEdit.value.feedbackId}`, feedbackToEdit.value);
 
           // 如果返回的状态码为 200，表示更新成功
           if (response.status === 200) {

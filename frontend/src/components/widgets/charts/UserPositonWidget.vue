@@ -144,7 +144,7 @@ export default defineComponent({
     // 获取持仓数据
     const fetchPositions = async (userId: string | null) => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/user_positions/user/${userId}`);
+        const response = await axios.get(`/api/user_positions/user/${userId}`);
         positions.value = response.data;
         calculateStatistics(response.data);  // 更新统计信息
       } catch (error) {
@@ -160,7 +160,7 @@ export default defineComponent({
         if (!confirmSell) return;
 
         // 下市价卖单，卖出该持仓记录中的所有股票
-        const response = await axios.post(`http://localhost:8080/api/orders/market`, {
+        const response = await axios.post(`/api/orders/market`, {
           userId: userId,
           symbol: symbol,
           side: "sell",
@@ -191,7 +191,7 @@ export default defineComponent({
     // 导出持仓数据
     const exportData = async () => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/user_positions/export/${userId}`, {
+        const response = await axios.get(`/api/user_positions/export/${userId}`, {
           responseType: 'blob',
         });
 

@@ -20,7 +20,7 @@ export default defineComponent({
       }
 
       try {
-        const response = await axios.post('http://localhost:8080/api/feedback/', {
+        const response = await axios.post('/api/feedback/', {
           userId: 1, // 假设用户ID为1，实际应用中需要从登录信息中获取
           type: feedbackType.value,
           content: content.value,

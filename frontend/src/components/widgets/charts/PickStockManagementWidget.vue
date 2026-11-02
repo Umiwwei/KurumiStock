@@ -202,7 +202,7 @@ export default defineComponent({
     // 获取自选股票数据
     const fetchPickStocks = async (userId: string | null) => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/user_pick_stock/user/${userId}`);
+        const response = await axios.get(`/api/user_pick_stock/user/${userId}`);
         pickStocks.value = response.data;
 
         // 动态获取股票实时数据
@@ -231,7 +231,7 @@ export default defineComponent({
     // 获取股票名称
     const fetchStockName = async (stockNumber: string) => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/stock_info/${stockNumber}`);
+        const response = await axios.get(`/api/stock_info/${stockNumber}`);
         return response.data;  // 返回股票名称
       } catch (error) {
         console.error('Error fetching stock name:', error);
@@ -276,7 +276,7 @@ export default defineComponent({
     // 删除自选股票
     const deletePickStock = async (stockNumber: string) => {
       try {
-        await axios.delete(`http://localhost:8080/api/user_pick_stock/${stockNumber}/${userId}`);
+        await axios.delete(`/api/user_pick_stock/${stockNumber}/${userId}`);
         pickStocks.value = pickStocks.value.filter(stock => stock.stockNumber !== stockNumber);
       } catch (error) {
         console.error("Error deleting pick stock:", error);
@@ -286,7 +286,7 @@ export default defineComponent({
     // 导出自选股票数据
     const exportData = async () => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/user_pick_stock/export/${userId}`);
+        const response = await axios.get(`/api/user_pick_stock/export/${userId}`);
         alert(response.data);  // 显示导出成功的消息
       } catch (error) {
         console.error("Error exporting data:", error);
@@ -386,7 +386,7 @@ export default defineComponent({
       if (stockToEdit.value) {
         try {
           // 发送 PUT 请求更新自选股票内容
-          const response = await axios.put(`http://localhost:8080/api/user_pick_stock/${stockToEdit.value.stockNumber}`, stockToEdit.value);
+          const response = await axios.put(`/api/user_pick_stock/${stockToEdit.value.stockNumber}`, stockToEdit.value);
 
           // 如果返回的状态码为 200，表示更新成功
           if (response.status === 200) {
