@@ -1337,11 +1337,16 @@ def test_cli_api_only_changed_and_missed_warning(rag_db_url, clean_chunks, monke
     # 空库第一次跑：全是新条目是初始状态，不告警
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
     assert "可能超过了" not in capsys.readouterr().err
-    # 第二轮：都已在库里且没变 → 不告警、不重新编码
+    # 第二轮：都已在库里且没变 → 不告警、不加载模型、不重新编码
+    def no_model(*args, **kwargs):
+        raise AssertionError("一条都没变时不该加载模型")
+
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", no_model)
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
     captured = capsys.readouterr()
     assert "可能超过了" not in captured.err
-    assert "未变：2 条" in captured.out
+    assert "未变：2 条" in captured.out and "未加载模型" in captured.out
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
     # 库里已有新闻、这一轮取满 limit 条却全是新条目 → 可能漏取告警（退出码仍是 0）
     batch[:] = [_dated_item(3, published), _dated_item(4, published)]
     assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
@@ -1520,3 +1525,30 @@ def test_api_requires_https_for_non_loopback_url(monkeypatch):
     monkeypatch.setenv("KURUMI_API_URL", "ftp://backend")
     with pytest.raises(NewsIngestError, match="http:// 或 https://"):
         api_credentials()
+
+
+def test_cli_prunes_even_when_nothing_changed(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """--only-changed 一条都没变时跳过加载模型，但 --prune-older-than-days 仍照常执行。"""
+    import app.rag.news_ingest as cli
+
+    now = datetime.now(UTC)
+    recent = _dated_item(2, now - timedelta(days=1))
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, now - timedelta(days=40)), recent])
+
+    async def fake_fetch(credentials, limit):
+        return [recent]
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("一条都没变时不该加载模型")
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", no_model)
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+    assert news_ingest_main(["--api", "--limit", "100", "--only-changed", "--prune-older-than-days", "30"]) == 0
+    out = capsys.readouterr().out
+    assert "未加载模型" in out and "新闻 1 行" in out
+    with psycopg.connect(rag_db_url) as conn:
+        assert [row[0] for row in conn.execute("select id from rag.chunk").fetchall()] == ["news:2"]

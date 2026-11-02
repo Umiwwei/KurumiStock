@@ -154,7 +154,7 @@ export default defineComponent({
     // 获取交易记录数据
     const fetchTradeRecords = async (userId: string | null) => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/trade-records/user/${userId}`);
+        const response = await axios.get(`/api/trade-records/user/${userId}`);
 
         tradeList.value = response.data;
         calculateStatistics(response.data);  // 更新统计信息
@@ -166,7 +166,7 @@ export default defineComponent({
     // 删除交易记录
     const deleteTradeRecord = async (tradeId: number) => {
       try {
-        await axios.delete(`http://localhost:8080/api/trade-records/${tradeId}`);
+        await axios.delete(`/api/trade-records/${tradeId}`);
         tradeList.value = tradeList.value.filter(record => record.tradeId !== tradeId);
       } catch (error) {
         console.error("Error deleting trade record:", error);
@@ -184,7 +184,7 @@ export default defineComponent({
         }
 
         // 调用导出接口
-        const response = await axios.get(`http://localhost:8080/api/trade-records/export`, {
+        const response = await axios.get(`/api/trade-records/export`, {
           params: {
             tradeIds: selectedIds.join(','), // 将数组转换为逗号分隔的字符串
           },

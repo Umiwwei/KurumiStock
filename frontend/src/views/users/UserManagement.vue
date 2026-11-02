@@ -159,7 +159,7 @@ export default defineComponent({
     const fetchUsers = async () => {
       loading.value = true;
       try {
-        const response = await axios.get('http://localhost:8080/api/v1/user-management');
+        const response = await axios.get('/api/v1/user-management');
         users.value = response.data;
       } catch (error) {
         console.error('获取用户失败:', error);
@@ -170,7 +170,7 @@ export default defineComponent({
 
     const addUser = async () => {
       try {
-        const response = await axios.post('http://localhost:8080/api/v1/user-management', newUser.value);
+        const response = await axios.post('/api/v1/user-management', newUser.value);
         users.value.push(response.data); // 添加新用户到列表
         newUser.value = { userId: 0, username: '', email: '', password: '', nickname: '', avatarUrl: '' }; // 重置表单
         alert('添加成功');
@@ -187,7 +187,7 @@ export default defineComponent({
 
     const updateUser = async () => {
       try {
-        await axios.put(`http://localhost:8080/api/v1/user-management/${selectedUser.value.userId}`, selectedUser.value);
+        await axios.put(`/api/v1/user-management/${selectedUser.value.userId}`, selectedUser.value);
 
         // 更新本地用户列表
         const index = users.value.findIndex(user => user.userId === selectedUser.value.userId);
@@ -207,7 +207,7 @@ export default defineComponent({
       if (!confirm('确定要删除该用户吗？')) return;
 
       try {
-        await axios.delete(`http://localhost:8080/api/v1/user-management/${userId}`);
+        await axios.delete(`/api/v1/user-management/${userId}`);
         users.value = users.value.filter(user => user.userId !== userId); // 从列表中移除
         alert('删除成功');
       } catch (error) {
@@ -218,7 +218,7 @@ export default defineComponent({
 
     const exportUsers = async () => {
       try {
-        const response = await axios.get('http://localhost:8080/api/v1/user-management/export', { responseType: 'blob' });
+        const response = await axios.get('/api/v1/user-management/export', { responseType: 'blob' });
         const url = window.URL.createObjectURL(new Blob([response.data]));
         const link = document.createElement('a');
         link.href = url;

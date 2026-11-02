@@ -153,7 +153,7 @@ export default defineComponent({
     const fetchUserPermissions = async () => {
       loading.value = true;
       try {
-        const response = await axios.get('http://localhost:8080/api/v1/user-role/all');
+        const response = await axios.get('/api/v1/user-role/all');
         userPermissions.value = response.data;
       } catch (error) {
         console.error('获取用户权限列表失败:', error);
@@ -170,7 +170,7 @@ export default defineComponent({
 
     const updatePermission = async () => {
       try {
-        await axios.post(`http://localhost:8080/api/v1/user-role/update`, null, {
+        await axios.post(`/api/v1/user-role/update`, null, {
           params: { userId: selectedPermission.value.userId, roleId: selectedPermission.value.roleId },
         });
         await fetchUserPermissions();
@@ -183,7 +183,7 @@ export default defineComponent({
 
     const addUserPermission = async () => {
       try {
-        await axios.post('http://localhost:8080/api/v1/user-role/add', null, {
+        await axios.post('/api/v1/user-role/add', null, {
           params: { userId: newPermissionForm.value.userId, roleId: newPermissionForm.value.roleId },
         });
         await fetchUserPermissions();
@@ -200,7 +200,7 @@ export default defineComponent({
         return;
       }
       try {
-        await axios.delete(`http://localhost:8080/api/v1/user-role/delete/${userId}`);
+        await axios.delete(`/api/v1/user-role/delete/${userId}`);
         await fetchUserPermissions();
         alert('删除成功');
       } catch (error) {
@@ -211,11 +211,9 @@ export default defineComponent({
 
     const exportUserPermissions = async () => {
       try {
-        const response = await fetch('http://localhost:8080/api/v1/user-role/export', { method: 'GET' });
-        if (!response.ok) throw new Error('导出失败');
-
-        const text = await response.text();
-        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        // 走全局 axios：带上 baseURL 和 JWT（原生 fetch 不经过拦截器，接口要登录时会 401）
+        const response = await axios.get('/api/v1/user-role/export', { responseType: 'text' });
+        const blob = new Blob([response.data], { type: 'text/plain;charset=utf-8' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

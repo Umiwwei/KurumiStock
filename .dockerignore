@@ -1,0 +1,23 @@
+# deploy/app 的镜像以仓库根目录为构建上下文：只送需要的文件，别把本地虚拟环境、依赖、密钥送进去
+.git
+.github
+.claude
+**/.env
+**/.env.*
+!**/.env.example
+# 前端的 .env 是提交进仓库的公开构建变量（VITE_APP_NAME 等），镜像构建要用；接口前缀由 frontend.Dockerfile 的 ENV 覆盖
+!frontend/.env
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+
+# Agent：本地虚拟环境（装了 rag extra 时有几个 GB）
+agent/.venv
+
+# 前端：依赖与构建产物在镜像里重新生成
+frontend/node_modules
+frontend/dist
+
+# 后端：只要打好的 jar（backend.Dockerfile 只 COPY 这一个文件）
+target/*
+!target/Kurumistock-0.0.1-SNAPSHOT.jar

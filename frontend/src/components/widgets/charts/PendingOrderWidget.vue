@@ -136,7 +136,7 @@ export default defineComponent({
     // 获取挂单数据
     const fetchOrders = async (userId: string | null) => {
       try {
-        const response = await axios.get(`http://localhost:8080/api/pending-orders/user/${userId}`);
+        const response = await axios.get(`/api/pending-orders/user/${userId}`);
         orders.value = response.data;
       } catch (error) {
         console.error("Error fetching orders:", error);
@@ -146,7 +146,7 @@ export default defineComponent({
     // 删除挂单记录
     const deleteOrder = async (pendingOrderId: number) => {
       try {
-        await axios.delete(`http://localhost:8080/api/pending-orders/${pendingOrderId}`);
+        await axios.delete(`/api/pending-orders/${pendingOrderId}`);
         orders.value = orders.value.filter(order => order.pendingOrderId !== pendingOrderId);
       } catch (error) {
         console.error("Error deleting order:", error);

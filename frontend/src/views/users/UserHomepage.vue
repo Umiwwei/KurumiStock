@@ -131,7 +131,7 @@ export default defineComponent({
 
     const addArticle = async () => {
       try {
-        await axios.post('http://localhost:8080/api/v1/articles', {
+        await axios.post('/api/v1/articles', {
           title: newArticleForm.value.title,
           content: newArticleForm.value.content,
         });
@@ -149,7 +149,7 @@ export default defineComponent({
 
     const updateArticle = async () => {
       try {
-        await axios.put(`http://localhost:8080/api/v1/articles/${selectedArticle.value.articleId}`, {
+        await axios.put(`/api/v1/articles/${selectedArticle.value.articleId}`, {
           title: selectedArticle.value.title,
           content: selectedArticle.value.content,
         });
@@ -163,7 +163,7 @@ export default defineComponent({
     const deleteArticle = async (articleId) => {
       if (!confirm('确定要删除这篇文章吗？')) return;
       try {
-        await axios.delete(`http://localhost:8080/api/v1/articles/${articleId}`);
+        await axios.delete(`/api/v1/articles/${articleId}`);
         await fetchUserArticles();
       } catch (error) {
         console.error('删除文章失败:', error);

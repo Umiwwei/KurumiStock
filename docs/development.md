@@ -203,6 +203,7 @@ uv run --extra rag python -m evals.rag --db                     # 帮助文档 D
 - RAG 打开后服务启动方式不变（`uv run uvicorn --factory app.main:create_app --port 8000`），但要带
   `RAG_ENABLED=true` 和 `RAG_DB_URL`；服务启动不迁移、不编码，发布顺序是先迁移、再入库。
 - 入库/检索延迟对机器负载敏感（`docs/agent/p2-rag-plan.md` §10/§11 的两轮测量），部署前在目标机复测。
+- 部署到服务器：[deploy/app/README.md](../deploy/app/README.md)（docker compose，RAG 打开、定时新闻入库、MCP 可选）。
 
 本地验证 Agent 全套（RAG 相关需要带 pgvector 的库；连接串只从环境变量取）：
 

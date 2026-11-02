@@ -34,6 +34,7 @@ cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 | [docs/agent/design.md](docs/agent/design.md) | 智能助手设计摘要与落地路线 |
 | [agent/README.md](agent/README.md) | Agent 评测框架与用例格式 |
 | [frontend/README.md](frontend/README.md) | 前端开发说明 |
+| [deploy/app/README.md](deploy/app/README.md) | 单机部署（云服务器，docker compose） |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 分支、提交、PR 与 CI 要求 |
 
 ## 目录
@@ -44,6 +45,7 @@ frontend/            Vue 前端
 agent/               智能助手：evals/ 评测框架（P1 起加入 app/ 服务）
 docs/                文档
 db/                  演示数据生成脚本
+deploy/app/          单机部署栈（docker compose：后端 + Agent(RAG) + 前端 + 定时新闻入库 + MCP）
 deploy/langfuse/     自托管 Langfuse
 docker-compose.yml   本地 PostgreSQL
 ```
