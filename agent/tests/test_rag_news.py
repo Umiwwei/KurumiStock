@@ -1555,7 +1555,8 @@ def test_real_news_set_is_consistent_and_lints_clean():
     """真实 RSS 快照：66 条全部可入库、条数等于基线，85 条标注覆盖全部语料且 lint 通过。"""
     from evals.rag.news import BASELINE_REAL_NEWS_CHUNKS, NEWS_SETS
 
-    corpus_file, queries_file, baseline = NEWS_SETS["real"]
+    spec = NEWS_SETS["real"]
+    corpus_file, queries_file, baseline = spec.corpus_file, spec.queries_file, spec.baseline_chunks
     corpus = load_corpus(corpus_file)
     queries = load_queries(queries_file)
     assert len(corpus) == len(chunk_news(corpus)) == baseline == BASELINE_REAL_NEWS_CHUNKS == 66

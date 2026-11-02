@@ -290,7 +290,8 @@ def main(argv: list[str] | None = None) -> int:
     # 两边都要「库内行数/ID 与语料一一对应」，否则召回指标评的不是全量语料，直接按门禁失败处理。
     search_options: dict[str, object] = {}
     if args.corpus == "news":
-        corpus_file, queries_file, baseline_news = NEWS_SETS[args.news_set]
+        news_set = NEWS_SETS[args.news_set]
+        corpus_file, queries_file, baseline_news = news_set.corpus_file, news_set.queries_file, news_set.baseline_chunks
         try:
             news_corpus = load_corpus(corpus_file)
             queries = load_news_queries(queries_file)

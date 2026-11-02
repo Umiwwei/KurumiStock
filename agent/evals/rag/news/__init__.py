@@ -19,6 +19,7 @@ lint 与 ``evals/retrieval.lint`` 同风格：返回错误列表，空列表表�
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -41,10 +42,29 @@ REAL_CORPUS_FILE = REAL_DIR / "corpus.yaml"
 REAL_QUERIES_FILE = REAL_DIR / "queries.yaml"
 BASELINE_REAL_NEWS_CHUNKS = 66
 
-# python -m evals.rag --corpus news --news-set {fixture,real}：语料文件、标注文件、条数基线
-NEWS_SETS: dict[str, tuple[Path, Path, int]] = {
-    "fixture": (CORPUS_FILE, QUERIES_FILE, BASELINE_NEWS_CHUNKS),
-    "real": (REAL_CORPUS_FILE, REAL_QUERIES_FILE, BASELINE_REAL_NEWS_CHUNKS),
+NewsSet = Literal["fixture", "real"]
+
+
+@dataclass(frozen=True)
+class NewsSetSpec:
+    """一份新闻评测语料（python -m evals.rag --corpus news --news-set ...）：文件、条数基线、报告里的说明。"""
+
+    corpus_file: Path
+    queries_file: Path
+    baseline_chunks: int
+    label: str  # 报告「新闻语料」行里接在条数后面的说明（快照刷新时连同抓取日期一起改这里）
+
+
+NEWS_SETS: dict[NewsSet, NewsSetSpec] = {
+    "fixture": NewsSetSpec(
+        CORPUS_FILE, QUERIES_FILE, BASELINE_NEWS_CHUNKS, " fixture 新闻（评测 fixture，不是真实新闻）"
+    ),
+    "real": NewsSetSpec(
+        REAL_CORPUS_FILE,
+        REAL_QUERIES_FILE,
+        BASELINE_REAL_NEWS_CHUNKS,
+        "真实 RSS 快照（BBC Business + Hacker News，2026-11-02 抓取）",
+    ),
 }
 # 标注集下限（plan §4.4：新闻 qrels ≥50 条）
 MIN_NEWS_QUERIES = 50

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.rag.hybrid import HYBRID_CANDIDATE_DEPTH, HYBRID_WEIGHTS, RRF_K
-from evals.rag.news import BASELINE_NEWS_CHUNKS, NEWS_SETS
+from evals.rag.news import BASELINE_NEWS_CHUNKS, NEWS_SETS, NewsSet
 from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
@@ -124,7 +124,7 @@ class Report:
     config_min_score: float | None = None
     mode: str = "vector"  # 检索模式：vector=纯向量（T4/D8 口径），hybrid=BM25+向量 RRF（T5）
     corpus: str = "help"  # 语料：help=帮助文档（默认）；news=新闻（T7）
-    news_set: str = "fixture"  # corpus=news 时：fixture=24 条评测 fixture；real=真实 RSS 快照（上线收口）
+    news_set: NewsSet = "fixture"  # corpus=news 时：fixture=24 条评测 fixture；real=真实 RSS 快照（上线收口）
 
 
 @dataclass(frozen=True)
@@ -423,17 +423,12 @@ def _help_chunks_line(report: Report) -> str:
 
 def _news_chunks_line(report: Report) -> str:
     """新闻语料行（T7）：库内只数 source like 'news:%' 行，条数偏离 fixture 基线时提示重新标定阈值。"""
-    expected = NEWS_SETS[report.news_set][2]
-    baseline = "" if report.chunks == expected else (
-        f"（偏离基线 {expected} 条：新闻拒答阈值需要重新标定）"
-    )
-    label = (
-        "真实 RSS 快照（BBC Business + Hacker News，2026-11-02 抓取）"
-        if report.news_set == "real"
-        else " fixture 新闻（评测 fixture，不是真实新闻）"
+    spec = NEWS_SETS[report.news_set]
+    baseline = "" if report.chunks == spec.baseline_chunks else (
+        f"（偏离基线 {spec.baseline_chunks} 条：新闻拒答阈值需要重新标定）"
     )
     return (
-        f"- 新闻语料：{report.chunks} 条{label}{baseline}；"
+        f"- 新闻语料：{report.chunks} 条{spec.label}{baseline}；"
         f"库内 `rag.chunk`（source like 'news:%'）{report.chunks_in_db} 行"
     )
 
@@ -682,7 +677,7 @@ def report_to_json(report: Report) -> dict[str, Any]:
         "chunks": report.chunks,
         "chunks_in_db": report.chunks_in_db,
         "baseline_help_chunks": BASELINE_HELP_CHUNKS,
-        "baseline_news_chunks": NEWS_SETS[report.news_set][2] if is_news else BASELINE_NEWS_CHUNKS,
+        "baseline_news_chunks": NEWS_SETS[report.news_set].baseline_chunks if is_news else BASELINE_NEWS_CHUNKS,
         "news_set": report.news_set if is_news else None,
         "config_min_score": report.config_min_score,
         "model": report.model,
@@ -745,7 +740,7 @@ def build_report(
     config_min_score: float | None = None,
     mode: str = "vector",
     corpus: Corpus = "help",
-    news_set: str = "fixture",
+    news_set: NewsSet = "fixture",
 ) -> Report:
     """把逐条检索结果汇总成报告：开发集标定阈值，留出集用开发集阈值算样本外拒答。
 
