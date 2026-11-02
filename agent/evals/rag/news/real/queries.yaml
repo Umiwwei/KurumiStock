@@ -4,6 +4,8 @@
 # 拒答阈值 RAG_MIN_SCORE_NEWS 按它重新标定（evals/rag 的同一口径：开发集可回答问题 top1 的 5% 分位）。
 #
 # 写法与 evals/rag/news/queries.yaml 相同：relevant 用 news:<corpus id>；拒答（unanswerable）要写 note。
+# 拒答分两类：简单负例（语料主题之外）与近似负例（tags 加 hard_negative：语料里有相关报道、但标题和摘要里
+# 没有问到的细节）。近似负例检索到的正是相关报道，余弦阈值拦不住，不计入 D8 拒答门禁，报告里单独列出。
 # 币安被盗有 7 条报道（2、6、9、10、12、19、42），问题尽量落在某一条独有的细节上；问到共同事实时把几条都列进 relevant。
 # tags：direct 直问、paraphrase 同义改写、colloquial 口语、time_related 时间相关、mixed_lang 中英混用、
 #       multi_hop 需要两条以上、unanswerable 语料里没有答案。
@@ -26,7 +28,7 @@
 - {id: nq-013, query: FBI 说币安被盗是谁干的，币安赔了多少损失？, relevant: [news:9], tags: [mixed_lang]}
 - {id: nq-014, query: 关于币安 63 亿美元被盗我们目前知道什么, relevant: [news:10, news:42], tags: [paraphrase]}
 - {id: nq-015, query: 币安在设法追回被盗的资产吗, relevant: [news:12], tags: [colloquial], split: holdout}
-- {id: nq-016, query: 哪两家链上分析公司把币安被盗归因于 TraderTraitor？, relevant: [news:19], tags: [mixed_lang]}
+- {id: nq-016, query: 两家分析公司把币安被盗归因于哪个朝鲜黑客组织？, relevant: [news:19], tags: [direct]}
 - {id: nq-017, query: 币安这次被盗是不是史上最大的加密货币黑客案, relevant: [news:42, news:19], tags: [colloquial]}
 - {id: nq-018, query: 10月30日币安发生了什么安全事件？, relevant: [news:19, news:42], tags: [time_related]}
 
@@ -89,7 +91,7 @@
 - {id: nq-066, query: 用奇怪的 Unicode 字符做域名 hack, relevant: [news:62], tags: [mixed_lang], split: holdout}
 - {id: nq-067, query: BSD Unix 的开端那期开源漫画, relevant: [news:51], tags: [mixed_lang]}
 - {id: nq-068, query: 解读汉堡市政厅：从查理曼到厨房小工, relevant: [news:49], tags: [paraphrase]}
-- {id: nq-069, query: OccupySaaS 是什么, relevant: [news:54], tags: [direct, mixed_lang]}
+- {id: nq-069, query: Hacker News 上那个 OccupySaaS 的帖子链接是什么, relevant: [news:54], tags: [mixed_lang]}
 - {id: nq-070, query: 用 HN 评论里推荐的视频做的 YouTube, relevant: [news:66], tags: [paraphrase]}
 - {id: nq-071, query: 把 HN 上提到的书做成 HackerTube 那样的网站, relevant: [news:58], tags: [mixed_lang]}
 - {id: nq-072, query: HN 上提到的维基百科文章排行网站, relevant: [news:50], tags: [paraphrase], split: holdout}
@@ -103,7 +105,7 @@
 - {id: nq-076, query: 币安被盗之后，用户提款多少、币安又覆盖了多少损失？, relevant: [news:2, news:9], tags: [multi_hop]}
 - {id: nq-077, query: Poundland 的发家史和它现在面临破产时市长的表态, relevant: [news:11, news:16], tags: [multi_hop]}
 
-# ---------- 拒答：语料里没有答案 ----------
+# ---------- 拒答：简单负例（语料主题之外） ----------
 - {id: nq-078, query: 贵州茅台三季报营收增长多少？, tags: [unanswerable], note: 真实快照里只有 BBC Business 与 Hacker News，没有 A 股公司财报}
 - {id: nq-079, query: 美联储 11 月议息会议决定加息还是降息？, tags: [unanswerable], note: 快照里没有美联储利率决议的报道}
 - {id: nq-080, query: 今天上证指数收盘多少点？, tags: [unanswerable], note: 快照里没有 A 股行情}
@@ -112,3 +114,13 @@
 - {id: nq-083, query: 英伟达最新财报的数据中心收入是多少？, tags: [unanswerable], note: 快照里提到 AI 支出和英特尔，但没有英伟达财报, split: holdout}
 - {id: nq-084, query: 日本央行这次有没有加息？, tags: [unanswerable], note: 快照里没有日本央行的报道}
 - {id: nq-085, query: 宁德时代和比亚迪谁的电池出货量大？, tags: [unanswerable], note: 快照里没有中国电池企业的报道}
+
+# ---------- 拒答：近似负例（语料里有相关报道，但标题和摘要里没有这个细节） ----------
+- {id: nq-086, query: 币安被盗之后赵长鹏本人有没有发表声明？, tags: [unanswerable, hard_negative], note: 近似负例：有 7 篇币安被盗报道，但摘要里都没有提到赵长鹏}
+- {id: nq-087, query: 瑞安航空去年的净利润是多少？, tags: [unanswerable, hard_negative], note: 近似负例：瑞安航空那条只讲燃油成本、冻薪和涨价，没有利润数字}
+- {id: nq-088, query: 英特尔这次股价跌了百分之多少？, tags: [unanswerable, hard_negative], note: 近似负例：科技股那条只说英特尔继续下跌，没有跌幅}
+- {id: nq-089, query: Virgin Media O2 的首席执行官是谁？, tags: [unanswerable, hard_negative], note: 近似负例：裁员那条没有提到 CEO}
+- {id: nq-090, query: 德国生活成本抗议中有多少人被捕？, tags: [unanswerable, hard_negative], note: 近似负例：德国抗议那条只说商店被抢、多城抗议，没有被捕人数}
+- {id: nq-091, query: 约克郡水务被哪家机构下调了评级？, tags: [unanswerable, hard_negative], note: 近似负例：那条只说公司被下调后老板辞职，没写是哪家机构, split: holdout}
+- {id: nq-092, query: 谷歌这次发布的新 AI 模型叫什么名字？, tags: [unanswerable, hard_negative], note: 近似负例：谷歌那条讲 AI 搜索摘要影响广告收入、市值下跌，没有发布新模型}
+- {id: nq-093, query: Poundland 最后被哪家公司收购了？, tags: [unanswerable, hard_negative], note: 近似负例：Poundland 两条讲发家史和准备进入破产管理，没有收购方, split: holdout}
