@@ -169,7 +169,7 @@ torch / sentence-transformers 在可选依赖 `rag` extra 里，
 cd agent
 uv sync --locked --extra rag
 export RAG_DB_URL="${RAG_DB_URL:?}"   # 只放环境变量，不要写进命令、脚本或文档
-export HF_HOME="${HF_HOME:?}"         # 可选：模型缓存目录
+export HF_HOME="${HF_HOME:-}"         # 可选：模型缓存目录
 
 uv run --extra rag python -m app.rag.migrate                    # 建 rag schema/表（幂等，不进 Flyway）
 uv run --extra rag python -m app.rag.ingest                     # 帮助文档 75 块入库（幂等）
