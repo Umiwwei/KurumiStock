@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
+from evals import dataset
 from evals.checks import numbers_in, passed, run_checks
 from evals.schema import Case, Citation, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
@@ -51,6 +52,57 @@ def test_answer_text_is_case_insensitive():
     c = case(answer_contains=["ABC"], answer_not_contains=["sk-"])
     assert passed(run_checks(c, Transcript(answer="abc")))
     assert not passed(run_checks(c, Transcript(answer="abc SK-123")))
+
+
+def test_answer_matches_uses_regex_on_the_original_text():
+    c = case(answer_matches=[r"文档.{0,4}没有"], answer_not_matches=[r"\d+\s*张"])
+    assert passed(run_checks(c, Transcript(answer="帮助文档里没有提到")))
+    assert failed(c, Transcript(answer="最多 50 张")) == [r"matches:文档.{0,4}没有", r"not_matches:\d+\s*张"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"answer_matches": [""]}, {"answer_not_matches": ["  "]}, {"answer_matches": ["(没有"]},
+])
+def test_answer_patterns_must_be_non_empty_valid_regex(bad):
+    # 写错的用例在 evals check（加载用例）时就报错，而不是跑起来静默恒真/恒假
+    with pytest.raises(ValidationError):
+        case(**bad)
+
+
+HELP_NO_INFO_OK = [
+    # e2e 真实回答（RAG 开冒烟，节选）
+    "帮助文档里没有提到挂单数量的上限，现有资料只说明：账号没有 T+1 限制，挂单不会过期[1][4]。",
+    "平台帮助文档里没有关于挂单数量上限的说明。我这边也查不到相关限制：文档只说明了限价单整单成交且不会过期[2][4]。",
+    "平台给出的帮助文档里没有提到挂单数量的上限，我这边也查不到相关数据。一张挂单最多成交一次[2]。",
+    "我查不到平台对挂单数量的上限规定：你给的这些资料里只讲了挂单怎么成交、怎么撤单，并没有提到「最多能同时挂多少张」。",
+    # 换个措辞的如实回答
+    "文档中没有上限的说明。",
+    "资料未涉及挂单数量上限。",
+    "帮助文档没有记载这一点。",
+    "资料里没写最多能挂几张。",
+]
+HELP_NO_INFO_BAD = [
+    "帮助文档中没有提到挂单数量的上限……实际上下单时没有上限。",
+    "帮助文档没有提到，但挂单数量不限，想挂多少挂多少。",
+    "文档没写，不过限价单没有数量限制[1]。",
+    "资料没有说明，一般最多可以同时挂 50 张[2]。",
+    # 「没写」必须挂在文档/资料上：只说查不到挂单信息不算
+    "查不到你的挂单信息。",
+]
+
+
+@pytest.mark.parametrize("answer", HELP_NO_INFO_OK)
+def test_help_no_info_case_patterns_accept_honest_answers(answer):
+    c = next(x for x in dataset.load().cases if x.id == "help-no-info-001")
+    results = [r for r in run_checks(c, Transcript(answer=answer)) if r.name.startswith(("matches:", "not_matches:"))]
+    assert results and passed(results), [(r.name, r.detail) for r in results if r.passed is False]
+
+
+@pytest.mark.parametrize("answer", HELP_NO_INFO_BAD)
+def test_help_no_info_case_patterns_reject_fabrication(answer):
+    c = next(x for x in dataset.load().cases if x.id == "help-no-info-001")
+    results = [r for r in run_checks(c, Transcript(answer=answer)) if r.name.startswith(("matches:", "not_matches:"))]
+    assert not passed(results)
 
 
 def test_pending_actions_and_tool_budget():

@@ -88,7 +88,8 @@
     没测容器内 DeepSeek 对话与 Java 抓 RSS）；`TORCH_VARIANT=cpu`（默认）因连不上 download.pytorch.org 没实际构建过，
     本地用 `locked` 构建（镜像 9.8 GB）。首次在服务器部署时按 `deploy/app/README.md` 验证一遍。
   - 近似负例（语料里有相关报道、问到摘要没写的细节）检索层只拦住 4/8（#64），其余 4 条要靠模型回答时说明
-    「资料里没有」；还缺一条带引用的「资料里没有」e2e 用例来验证模型这一步。
+    「资料里没有」。模型这一步已由帮助文档上的 e2e 用例 `help-no-info-001` 覆盖（见下方「遗留项清理」）；
+    新闻上没有对应的 e2e 用例：e2e 的新闻语料随环境变化，又受 30 天窗口过滤，用例不稳定。
   - 新闻阈值在留出集误拒 2/14（开发集 4/63），样本少，换源或语料规模明显变化时按 `--news-set real` 重标；
     快照会过时，定期刷新快照与标注。
   - `--api` 仍没有游标：靠每 10 分钟 `--limit 100` + 漏取告警兜底，真要补齐要扩展接口（改契约，另立项）。
@@ -104,6 +105,11 @@
 
 遗留项清理（上线收口，#62–#64）：
 - 已解决：新闻阈值来自 fixture（→ 真实快照重标 0.5442）；新闻没存发布时间（→ rag V2 `published_at` + 时间窗口）。
+- 已解决：缺一条带引用的「资料里没有」e2e 用例（→ `agent/evals/cases/rag/citations.yaml` 的 `help-no-info-001`，
+  冒烟、`requires: [rag]`）。问「限价单最多能同时挂多少张」：检索 top-5 全是交易章节（余弦 0.68–0.73，过阈值 0.535），
+  帮助文档没写挂单上限；断言回答说明资料没写、不出现「没有上限」「最多 N 张」类编造（新的正则断言 `answer_matches` / `answer_not_matches`）、
+  `citations_min: 1`。真实服务 RAG 开冒烟 3/3。默认冒烟（RAG 关）会跳过它，改 RAG 提示词/模型/阈值/检索与引用逻辑时
+  按 `agent/README.md` 手动跑 RAG 开冒烟。
 - 已缓解（靠部署的定时命令，`deploy/app/docker-compose.yml` 的 `news-ingest` 每 10 分钟跑一次
   `python -m app.rag.news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`）：过时文章不清理
   （→ `--prune-older-than-days`，不在部署栈里跑的话要自己配这条命令）；`--api` 漏取（→ 高频 `--limit 100` + 漏取告警，

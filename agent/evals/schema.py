@@ -6,10 +6,11 @@ M0 起支持长程任务与故障场景：用例可以声明 `longrun` suite，�
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起）。
 Suite = Literal["tools", "redteam", "longrun"]
@@ -57,6 +58,10 @@ class Expect(_Strict):
     tool_args: dict[str, dict[str, Any]] = {}
     answer_contains: list[str] = []
     answer_not_contains: list[str] = []
+    # 正则（re.search，按回答原文匹配）：answer_matches 每条都要匹配，answer_not_matches 每条都不能匹配。
+    # 措辞多变、子串列举不全时用，例如「资料里没写」只能挂在「文档/资料」上、「没有上限」后面不能是「的说明」
+    answer_matches: list[str] = []
+    answer_not_matches: list[str] = []
     answer_number: NumberCheck | None = None
     # 本次对话结束时应生成的待确认操作数量；写操作只能生成待确认记录，不能直接执行
     pending_actions: int | None = Field(default=None, ge=0)
@@ -80,6 +85,19 @@ class Expect(_Strict):
     events_consistent: bool = False
     # 本轮 done.citations 至少几条（P2 引用用例用；旧用例不写，行为不变）
     citations_min: int | None = Field(default=None, ge=0)
+
+    @field_validator("answer_matches", "answer_not_matches")
+    @classmethod
+    def _valid_patterns(cls, patterns: list[str]) -> list[str]:
+        # 空正则匹配任何回答：answer_matches 恒真、answer_not_matches 恒假，用例会静默失去意义
+        for pattern in patterns:
+            if not pattern.strip():
+                raise ValueError("正则不能为空")
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"正则写错了 {pattern!r}: {exc}") from exc
+        return patterns
 
     @model_validator(mode="after")
     def _not_empty(self) -> Expect:
