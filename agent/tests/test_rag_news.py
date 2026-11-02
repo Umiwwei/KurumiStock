@@ -91,6 +91,7 @@ RAG_ENV_VARS = (
 # --api 的三个环境变量
 API_ENV_VARS = (
     "KURUMI_API_URL", "AGENT_SERVICE_TOKEN", "KURUMI_USER_JWT", "KURUMI_INGEST_EMAIL", "KURUMI_INGEST_PASSWORD",
+    "ALLOW_INSECURE_INTERNAL_HTTP",
 )
 # vector(1024) 列要求正好 1024 维，造一行合法数据用
 ZERO_VECTOR_1024 = "[" + ",".join(["0"] * 1024) + "]"
@@ -359,7 +360,7 @@ async def test_fetch_recent_news_401_hints_stale_jwt():
 
 
 def test_api_credentials_reports_missing_variable_names_only(monkeypatch):
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")
     with pytest.raises(Exception, match="KURUMI_USER_JWT") as excinfo:
         api_credentials()
@@ -519,7 +520,7 @@ def test_cli_fixture_ingests_idempotently(rag_db_url, clean_chunks, monkeypatch,
 
 def test_cli_api_missing_env_exits_2_without_leaking_token(rag_db_url, monkeypatch, capsys):
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")
     code = news_ingest_main(["--api"])
     assert code == 2
@@ -538,7 +539,7 @@ def test_cli_api_ingests_fetched_news(rag_db_url, clean_chunks, monkeypatch, cap
         ]
 
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
     monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
     monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
@@ -1327,7 +1328,7 @@ def test_cli_api_only_changed_and_missed_warning(rag_db_url, clean_chunks, monke
         return batch
 
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
     monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
     monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
@@ -1356,7 +1357,7 @@ def test_possibly_missed():
 
 
 def test_api_credentials_accepts_login_instead_of_jwt(monkeypatch):
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
     monkeypatch.setenv("KURUMI_INGEST_EMAIL", "ingest@example.com")
     monkeypatch.setenv("KURUMI_INGEST_PASSWORD", "pw-secret-value")
@@ -1451,7 +1452,7 @@ def test_cli_prunes_even_when_fetch_fails(rag_db_url, clean_chunks, monkeypatch,
         raise NewsIngestError("调用 Java 内部接口 list_recent_news 失败：backend_unavailable（HTTP 503）")
 
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
     monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
     monkeypatch.setattr(cli, "_fetch_via_api", failing_fetch)
@@ -1473,7 +1474,7 @@ def test_cli_does_not_ingest_news_that_this_run_would_prune(rag_db_url, clean_ch
 
     encoder = CountingEncoder()
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
     monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
     monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: encoder)
@@ -1499,3 +1500,23 @@ def test_cli_warns_when_prune_days_shorter_than_news_window(rag_db_url, clean_ch
     monkeypatch.setenv("RAG_NEWS_MAX_AGE_DAYS", "30")
     assert news_ingest_main(["--prune-older-than-days", "30"]) == 0
     assert "RAG_NEWS_MAX_AGE_DAYS" not in capsys.readouterr().err
+
+
+
+def test_api_requires_https_for_non_loopback_url(monkeypatch):
+    """服务令牌、JWT、登录密码都经 KURUMI_API_URL 发送：非本机地址必须 https（与 MCP 适配器同一规则）。"""
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_INGEST_EMAIL", "ingest@example.com")
+    monkeypatch.setenv("KURUMI_INGEST_PASSWORD", "pw-secret-value")
+    for ok in ("https://api.example.com", "http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"):
+        monkeypatch.setenv("KURUMI_API_URL", ok)
+        assert api_credentials().api_url == ok
+    monkeypatch.setenv("KURUMI_API_URL", "http://ops:pw-in-url@backend:8080")
+    with pytest.raises(NewsIngestError, match="ALLOW_INSECURE_INTERNAL_HTTP") as excinfo:
+        api_credentials()
+    assert "pw-in-url" not in str(excinfo.value) and "backend" not in str(excinfo.value)
+    monkeypatch.setenv("ALLOW_INSECURE_INTERNAL_HTTP", "true")
+    assert api_credentials().api_url == "http://ops:pw-in-url@backend:8080"
+    monkeypatch.setenv("KURUMI_API_URL", "ftp://backend")
+    with pytest.raises(NewsIngestError, match="http:// 或 https://"):
+        api_credentials()

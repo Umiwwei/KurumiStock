@@ -201,6 +201,8 @@ uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档�
 
 - `--api` 默认取最近 20 条，可用 `--limit N`（1–100）调整；需要 `KURUMI_API_URL` / `AGENT_SERVICE_TOKEN`，用户身份用
   `KURUMI_USER_JWT`，或 `KURUMI_INGEST_EMAIL` + `KURUMI_INGEST_PASSWORD`（每次运行 `POST /login` 换 JWT）；不打印值。
+  `KURUMI_API_URL` 指向非本机地址时必须 https，私有网络里确需明文 http 时设 `ALLOW_INSECURE_INTERNAL_HTTP=true`
+  （与 MCP 适配器同一规则）；登录账号用专用的普通权限账号。
 - 定时入库：`news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`（只编码有变化的新闻，再删
   30 天前的新闻；接口没有游标，取满 100 条且全是新条目时打印「可能漏取」警告）；只清理：`news_ingest --prune-older-than-days 30`。
 - rag 迁移 V2：`rag.chunk.published_at`（新闻发布时间）。服务按 `RAG_NEWS_MAX_AGE_DAYS`（默认 30 天）过滤新闻，

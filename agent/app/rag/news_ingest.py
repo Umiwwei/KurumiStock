@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import os
 import sys
 from dataclasses import dataclass, field
@@ -73,6 +74,12 @@ from app.rag.news import (
 API_URL_ENV = "KURUMI_API_URL"
 SERVICE_TOKEN_ENV = "AGENT_SERVICE_TOKEN"
 USER_JWT_ENV = "KURUMI_USER_JWT"
+# 传输安全（与 MCP 适配器 mcp_server/config.py 同一规则）：KURUMI_API_URL 指向非本机地址时必须 https——
+# 服务令牌、用户 JWT、定时任务的登录密码都经它发送；同一私有网络（如 docker compose 内网）里确需明文 http
+# 时显式设置 ALLOW_INSECURE_INTERNAL_HTTP=true
+ALLOW_INSECURE_ENV = "ALLOW_INSECURE_INTERNAL_HTTP"
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
 # 定时任务用：没有 KURUMI_USER_JWT 时用这组账号密码调 POST /login 换 JWT
 INGEST_EMAIL_ENV = "KURUMI_INGEST_EMAIL"
 INGEST_PASSWORD_ENV = "KURUMI_INGEST_PASSWORD"
@@ -108,6 +115,28 @@ def _env(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
+def _is_loopback(host: str) -> bool:
+    if host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def check_transport(api_url: str) -> None:
+    """非本机地址必须 https；``ALLOW_INSECURE_INTERNAL_HTTP=true`` 时放行明文 http（只报变量名，不回显 URL）。"""
+    parsed = urlparse(api_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise NewsIngestError(f"{API_URL_ENV} 必须是带 host 的 http:// 或 https:// 地址")
+    if parsed.scheme == "http" and not _is_loopback(parsed.hostname):
+        if _env(ALLOW_INSECURE_ENV).lower() not in ("1", "true", "yes"):
+            raise NewsIngestError(
+                f"{API_URL_ENV} 指向非本机地址时必须使用 https（服务令牌、用户 JWT 和登录密码都经它发送）；"
+                f"同一私有网络里确需明文 http 时显式设置 {ALLOW_INSECURE_ENV}=true"
+            )
+
+
 def api_credentials() -> ApiCredentials:
     """读 --api 需要的环境变量；缺哪个报哪个（只报变量名，不打印值）。
 
@@ -126,6 +155,7 @@ def api_credentials() -> ApiCredentials:
             f"{USER_JWT_ENV} 是用户的 JWT（由后端登录接口签发），定时任务可改用 "
             f"{INGEST_EMAIL_ENV}/{INGEST_PASSWORD_ENV} 每次登录换 JWT"
         )
+    check_transport(_env(API_URL_ENV))
     return ApiCredentials(
         api_url=_env(API_URL_ENV),
         service_token=_env(SERVICE_TOKEN_ENV),

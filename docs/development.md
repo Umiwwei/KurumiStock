@@ -182,7 +182,9 @@ uv run --extra rag python -m evals.rag --db                     # 帮助文档 D
 - 新闻生产入库：`app.rag.news_ingest --api` 会调 Java 内部只读接口 `list_recent_news`（读 `rss_articles`），
   需要 `KURUMI_API_URL`、`AGENT_SERVICE_TOKEN`，以及用户身份二选一：`KURUMI_USER_JWT`，或
   `KURUMI_INGEST_EMAIL` + `KURUMI_INGEST_PASSWORD`（每次运行先 `POST /login` 换 JWT，定时任务用这组，免得维护
-  12 小时就过期的令牌）；缺哪个报哪个，不打印值。
+  12 小时就过期的令牌）；缺哪个报哪个，不打印值。`KURUMI_API_URL` 指向非本机地址时必须 https（服务令牌、JWT、
+  登录密码都经它发送，与 MCP 适配器同一规则）；同一私有网络（如 compose 内网）里确需明文 http 时显式设置
+  `ALLOW_INSECURE_INTERNAL_HTTP=true`。登录用专用的普通权限账号，密码只放受限权限的 env 文件或 secret store。
 - 定时入库（上线口径）：每 10 分钟跑一次
   `news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`——`--only-changed` 跳过正文与发布时间
   都没变的新闻（不重新编码），`--prune-older-than-days` 删掉发布时间早于 N 天前的新闻行（只删 `news:*`）。
