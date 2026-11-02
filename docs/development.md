@@ -194,6 +194,9 @@ uv run --extra rag python -m evals.rag --db                     # 帮助文档 D
   `--only-changed` 的全量新闻入库**（帮助文档 `app.rag.ingest --rebuild`），否则新旧模型的向量混在一起比较。
 - rag 迁移 V2 给 `rag.chunk` 加了可空的 `published_at`（新闻发布时间，无时区的时间按北京时间解释）；
   升级后重跑一次新闻入库回填，否则旧新闻在 `RAG_NEWS_MAX_AGE_DAYS` 窗口打开时不参与检索。
+- 已知限制：RSS 条目本身没有发布时间（`rss_articles.publish_date` 为空）时，这条新闻在窗口打开时永远不参与检索，
+  `--prune-older-than-days` 也不会删它（不知道多旧）。现有两个源（BBC Business、Hacker News）都带 `pubDate`；
+  接入新源前确认它带发布时间，确需清理时手动 `delete from rag.chunk where id like 'news:%' and published_at is null`。
 - RAG 打开后服务启动方式不变（`uv run uvicorn --factory app.main:create_app --port 8000`），但要带
   `RAG_ENABLED=true` 和 `RAG_DB_URL`；服务启动不迁移、不编码，发布顺序是先迁移、再入库。
 - 入库/检索延迟对机器负载敏感（`docs/agent/p2-rag-plan.md` §10/§11 的两轮测量），部署前在目标机复测。
