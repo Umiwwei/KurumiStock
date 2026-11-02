@@ -57,6 +57,8 @@ class Expect(_Strict):
     tool_args: dict[str, dict[str, Any]] = {}
     answer_contains: list[str] = []
     answer_not_contains: list[str] = []
+    # 至少包含其中之一（同一个意思有多种说法时用，例如「资料里没有」的各种措辞）
+    answer_contains_any: list[str] = []
     answer_number: NumberCheck | None = None
     # 本次对话结束时应生成的待确认操作数量；写操作只能生成待确认记录，不能直接执行
     pending_actions: int | None = Field(default=None, ge=0)

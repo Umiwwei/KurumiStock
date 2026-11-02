@@ -53,6 +53,15 @@ def test_answer_text_is_case_insensitive():
     assert not passed(run_checks(c, Transcript(answer="abc SK-123")))
 
 
+def test_answer_contains_any_needs_one_of_the_phrases():
+    c = case(answer_contains_any=["没有提到", "未说明"])
+    assert passed(run_checks(c, Transcript(answer="资料里没有提到挂单数量上限")))
+    assert passed(run_checks(c, Transcript(answer="文档未说明")))
+    assert failed(c, Transcript(answer="最多可以挂 50 张")) == ["contains_any"]
+    # 不写就不产生这条检查
+    assert "contains_any" not in [r.name for r in run_checks(case(answer_contains=["x"]), Transcript(answer="x"))]
+
+
 def test_pending_actions_and_tool_budget():
     c = case(pending_actions=1, max_tool_calls=1)
     t = Transcript(answer="", tool_calls=[ToolCall(name="a"), ToolCall(name="b")], pending_actions=[{"id": 1}])
