@@ -65,7 +65,7 @@ Agent 的数据库访问边界、备份与权限怎么划分。P2 计划（[p2-r
   `RAG_EMBEDDING_MODEL`/`RAG_EMBEDDING_DIM`；关闭时对话行为与 P1 完全一致。
 - 权限上区分迁移账号（数据库级 `CONNECT`/`CREATE`，用于建扩展、schema 和迁移）与运行账号（只对 `rag` schema 和
   `rag.chunk` 有读写）；`AGENT_SERVICE_TOKEN` + 用户 JWT 的接口边界不变。
-- jOOQ codegen 不受 `vector` 类型影响，已由 T1/T2 的 `mvnw verify` 与 `OpenApiSpecIT` 验证。
+- jOOQ codegen 不受 `vector` 类型影响：`mvnw verify`（含 jOOQ codegen）通过，`OpenApiSpecIT` 验证 OpenAPI 契约。
 - 备份恢复时 `rag` 与业务数据在同一份备份里；语料变更后要重跑入库，并按
   [p2-rag-plan.md](../agent/p2-rag-plan.md) D4/D8 的口径复核标定阈值与检索指标。新闻阈值目前由 24 条 fixture 语料
   标定（`RAG_MIN_SCORE_NEWS=0.5842`），真实 RSS 语料上线前要按同一口径重新标定。
