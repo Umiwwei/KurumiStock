@@ -392,8 +392,8 @@ P3 记忆与 P4 写操作。
 
 - **#62 新闻发布时间与定时入库**：rag 迁移 V2 给 `rag.chunk` 加可空 `published_at`（D9 之外的表结构变更，维护者在会话里同意）；
   `news_ingest` 写发布时间（无时区按北京时间，后端必须跑在 `Asia/Shanghai`）、`--only-changed`、`--prune-older-than-days`、
-  取满 `--limit` 且全是新条目时告警可能漏取、`KURUMI_INGEST_EMAIL/PASSWORD` 每次登录换 JWT；服务端新闻时间窗口
-  `RAG_NEWS_MAX_AGE_DAYS`（默认 30，客户端过滤，不改检索 SQL 与评测口径），资料上下文标「（发布于 …）」。没有改接口契约（不加游标）。
+  取满 `--limit` 且全是新条目时告警可能漏取、`KURUMI_INGEST_EMAIL/PASSWORD` 每次登录换 JWT；Agent 侧新闻时间窗口
+  `RAG_NEWS_MAX_AGE_DAYS`（默认 30；`app/rag_retrieval.py` 在检索结果上按 `published_at` 过滤，不改检索 SQL 与评测口径，Java 不参与），资料上下文标「（发布于 …）」。没有改接口契约（不加游标）。
 - **#63 部署栈**：`deploy/app/`（docker compose），对外只开 nginx（默认绑 127.0.0.1:8088，TLS 由宿主机反代）；compose 内网
   http 显式 `ALLOW_INSECURE_INTERNAL_HTTP=true`；数据库账号按 [ADR 0016](../adr/0016-rag-schema-and-agent-access.md) 拆成
   超级用户 postgres（初始化与 rag 迁移）、业务属主 kurumi（后端）、rag 运行账号 kurumi_rag（只能读写 `rag.chunk`）。

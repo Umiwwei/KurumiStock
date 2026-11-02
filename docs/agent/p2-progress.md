@@ -68,7 +68,7 @@
 
 | PR | 内容 | 验证过的 head | 合并提交 | 验证数字 |
 |---|---|---|---|---|
-| [#62](https://github.com/Umiwwei/KurumiStock/pull/62) | rag 迁移 V2 `rag.chunk.published_at`（维护者同意改表）；新闻入库写发布时间（无时区按北京时间）、`--only-changed`、`--prune-older-than-days`、漏取告警、`KURUMI_INGEST_EMAIL/PASSWORD` 登录换 JWT、非本机 `KURUMI_API_URL` 强制 https；服务端 `RAG_NEWS_MAX_AGE_DAYS`（默认 30）新闻时间窗口，资料上下文标发布时间 | `e121804` | `2cdeac7` | pytest **710 passed**；后端 157；前端 135/9；行情 18；e2e RAG 关 12/12（跳过 4）¥0.00 |
+| [#62](https://github.com/Umiwwei/KurumiStock/pull/62) | rag 迁移 V2 `rag.chunk.published_at`（维护者同意改表）；新闻入库写发布时间（无时区按北京时间）、`--only-changed`、`--prune-older-than-days`、漏取告警、`KURUMI_INGEST_EMAIL/PASSWORD` 登录换 JWT、非本机 `KURUMI_API_URL` 强制 https；Agent 侧 `RAG_NEWS_MAX_AGE_DAYS`（默认 30，`app/rag_retrieval.py` 在检索结果上过滤）新闻时间窗口，资料上下文标发布时间 | `e121804` | `2cdeac7` | pytest **710 passed**；后端 157；前端 135/9；行情 18；e2e RAG 关 12/12（跳过 4）¥0.00 |
 | [#63](https://github.com/Umiwwei/KurumiStock/pull/63) | `deploy/app/` 单机 compose 栈（pgvector、后端 prod、rss-seed、rag-init、rag-grants、Agent RAG 开、news-ingest 定时入库、web nginx 同源反代、MCP 可选）+ 部署手册；数据库账号按 ADR 0016 拆分（postgres / kurumi / kurumi_rag）；前端去掉 31 处写死的 `localhost:8080`；无变化时定时入库不加载模型 | `c7a5c41` | `929e964` | 本地 docker 全栈冒烟（详见 PR）；pytest **711 passed**；后端 157；前端 135/9；行情 18；e2e RAG 关 12/12 ¥0.00 |
 | [#64](https://github.com/Umiwwei/KurumiStock/pull/64) | 真实 RSS 快照 66 条（BBC Business + Hacker News）+ 93 条标注（含 8 条近似负例 `hard_negative`）；`evals.rag --news-set real`；`RAG_MIN_SCORE_NEWS` 0.5842 → **0.5442** | `b4c2e62` | `b4fd280` | 真实模型纯向量：开发集 **R@1 95.2% / R@5 99.2% / MRR 0.992 / 简单负例 7/7**，留出集 R@5 100% / MRR 0.952 / 1/1；近似负例 3/6、1/2（参考）；误拒 4/63、2/14（旧阈值 11/77）；帮助文档 D8 不变；pytest **716 passed**；后端 159；e2e RAG 关 12/12、**RAG 开 13/13**（`help-citations-001` 3/3），¥0.00 |
 
