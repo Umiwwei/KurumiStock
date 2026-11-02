@@ -166,6 +166,7 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 | `RAG_TOP_K` | 每轮最终返回条数：帮助与新闻两路各按 4×k 过取（封顶 100）后按余弦分数合并、按 id 去重、截断到 k；帮助文档有配额，不会被新闻全部挤掉 | `5` |
 | `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
 | `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（余弦相似度，T7 用 24 条 fixture 语料 + 55 条标注标定；真实 RSS 语料上线前要重标） | `0.5842` |
+| `RAG_NEWS_MAX_AGE_DAYS` | 新闻时间窗口（天）：服务只用发布时间在最近 N 天内的新闻，`0` 不限；没有发布时间的新闻（rag 迁移 V2 前入库、未回填）在窗口打开时不参与检索。窗口在检索结果上过滤（每路 4×k 过取），依赖定时 `news_ingest --prune-older-than-days`（≥ 窗口天数）清掉过期新闻，否则过期新闻会占掉候选 | `30` |
 | `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](../docs/adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 的列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
 
 torch 和 sentence-transformers 在可选依赖 `rag` extra 里，默认不装（`uv sync --locked --extra rag` 才装）；
@@ -198,9 +199,17 @@ uv run --extra rag python -m evals.rag --db --corpus news       # 新闻指标�
 uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档：向量 vs 混合对比
 ```
 
-- `--api` 默认取最近 20 条，可用 `--limit N`（1–100）调整；`KURUMI_API_URL` / `AGENT_SERVICE_TOKEN` / `KURUMI_USER_JWT` 三个变量缺一不可，不打印值。
+- `--api` 默认取最近 20 条，可用 `--limit N`（1–100）调整；需要 `KURUMI_API_URL` / `AGENT_SERVICE_TOKEN`，用户身份用
+  `KURUMI_USER_JWT`，或 `KURUMI_INGEST_EMAIL` + `KURUMI_INGEST_PASSWORD`（每次运行 `POST /login` 换 JWT）；不打印值。
+  `KURUMI_API_URL` 指向非本机地址时必须 https，私有网络里确需明文 http 时设 `ALLOW_INSECURE_INTERNAL_HTTP=true`
+  （与 MCP 适配器同一规则）；登录账号用专用的普通权限账号。
+- 定时入库：`news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`（只编码有变化的新闻，再删
+  30 天前的新闻；接口没有游标，取满 100 条且全是新条目时打印「可能漏取」警告）；只清理：`news_ingest --prune-older-than-days 30`。
+  换 `RAG_EMBEDDING_MODEL` 后要跑一次不带 `--only-changed` 的全量入库（`--only-changed` 不感知模型变化）。
+- rag 迁移 V2：`rag.chunk.published_at`（新闻发布时间）。服务按 `RAG_NEWS_MAX_AGE_DAYS`（默认 30 天）过滤新闻，
+  资料上下文里给新闻标出「（发布于 …）」；升级后重跑一次新闻入库回填发布时间。
 - 发布顺序：先迁移、再入库；服务启动不迁移、不编码（D3）。帮助文档与新闻的入库命令互不影响：新闻入库只按 id
-  upsert `news:` 行，不删除、不碰帮助文档的 75 行。
+  upsert `news:` 行，唯一的删除是显式的 `--prune-older-than-days`（只删过期的 `news:` 行），不碰帮助文档的 75 行。
 - 新闻阈值来自 fixture 小语料，不能直接当线上 SLA；真实 RSS 语料上线前重新标定。
 - 入库/检索延迟对机器负载敏感，部署前在目标机复测。
 

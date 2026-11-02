@@ -12,6 +12,10 @@
 ``k`` 取 ``RAG_TOP_K`` 的 4 倍（至少 ``RAG_TOP_K``、封顶 ``MAX_TOP_K``），合并（按余弦分数降序、按 id
 去重）后截断到 ``RAG_TOP_K``。
 
+新闻时间窗口（上线收口）：``RAG_NEWS_MAX_AGE_DAYS``（默认 30，0 = 不限）> 0 时，新闻一路只保留发布时间在
+最近 N 天内的命中（``SearchHit.published_at``，rag 迁移 V2）；没有发布时间的新闻在窗口打开时丢弃。和语料
+隔离一样在客户端过滤（overfetch 补偿流失），不改检索 SQL，向量检索的 HNSW 行为与评测口径不变。
+
 配额：合并截断后如果帮助文档一路有命中、但结果里没有任何帮助文档块（新闻分数整体更高），用分数最高的
 帮助文档命中替换结果最后一条，保证每轮至少给模型一条帮助文档资料（新闻语料不挤掉平台帮助文档）。
 
@@ -31,6 +35,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 
 from .config import MAX_TOP_K, Settings
 from .rag.encoder import SentenceTransformerEncoder
@@ -59,6 +64,17 @@ def filter_corpus(corpus: str, hits: Iterable[SearchHit]) -> list[SearchHit]:
     if corpus == "help":
         return [hit for hit in hits if not hit.id.startswith(NEWS_SOURCE_PREFIX)]
     return [hit for hit in hits if hit.id.startswith(NEWS_SOURCE_PREFIX)]
+
+
+def within_news_window(hits: Iterable[SearchHit], *, max_age_days: int, now: datetime | None = None) -> list[SearchHit]:
+    """新闻时间窗口：只保留发布时间在最近 ``max_age_days`` 天内的命中；0 表示不过滤。
+
+    没有发布时间（``published_at is None``）的命中在窗口打开时丢弃：不知道多旧，不能当「最近的新闻」给模型。
+    """
+    if max_age_days <= 0:
+        return list(hits)
+    cutoff = (now or datetime.now(UTC)) - timedelta(days=max_age_days)
+    return [hit for hit in hits if hit.published_at is not None and hit.published_at >= cutoff]
 
 
 def merge_hits(hits: Iterable[SearchHit], *, limit: int) -> list[SearchHit]:
@@ -125,6 +141,7 @@ def build_retriever(settings: Settings) -> Callable[[str], list[SearchHit]]:
                 log.warning("RAG 检索 %s 语料失败，本轮降级为只用另一路：%s", corpus, type(exc).__name__)
                 hits = []
             per_corpus[corpus] = filter_corpus(corpus, hits)
+        per_corpus["news"] = within_news_window(per_corpus["news"], max_age_days=settings.rag_news_max_age_days)
 
         help_hits = per_corpus["help"]
         merged = merge_hits([*help_hits, *per_corpus["news"]], limit=top_k)

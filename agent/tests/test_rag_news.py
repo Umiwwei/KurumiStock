@@ -12,9 +12,12 @@ import math
 import random
 import uuid
 from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
+import httpx
 import psycopg
 import pytest
 from pgvector.psycopg import register_vector
@@ -36,6 +39,7 @@ from app.rag.news import (
     item_from_api,
     news_body,
     news_chunk_id,
+    prune_news,
     select_ingestable,
     strip_html,
     write_news,
@@ -44,6 +48,8 @@ from app.rag.news_ingest import (
     api_credentials,
     display_api_url,
     fetch_recent_news,
+    login_for_jwt,
+    possibly_missed,
 )
 from app.rag.news_ingest import (
     main as news_ingest_main,
@@ -78,11 +84,15 @@ RAG_ENV_VARS = (
     "RAG_TOP_K",
     "RAG_MIN_SCORE_HELP",
     "RAG_MIN_SCORE_NEWS",
+    "RAG_NEWS_MAX_AGE_DAYS",
     "RAG_EMBEDDING_MODEL",
     "RAG_EMBEDDING_DIM",
 )
 # --api 的三个环境变量
-API_ENV_VARS = ("KURUMI_API_URL", "AGENT_SERVICE_TOKEN", "KURUMI_USER_JWT")
+API_ENV_VARS = (
+    "KURUMI_API_URL", "AGENT_SERVICE_TOKEN", "KURUMI_USER_JWT", "KURUMI_INGEST_EMAIL", "KURUMI_INGEST_PASSWORD",
+    "ALLOW_INSECURE_INTERNAL_HTTP",
+)
 # vector(1024) 列要求正好 1024 维，造一行合法数据用
 ZERO_VECTOR_1024 = "[" + ",".join(["0"] * 1024) + "]"
 
@@ -295,6 +305,20 @@ def test_item_from_api_converts_contract_fields():
     assert item.link is None and item.published_at is not None
 
 
+def test_item_from_api_carries_published_at_from_contract_model():
+    """--api 的发布时间映射：契约生成物 NewsFeedItem.publishedAt（北京时间、无时区）→ 带时区的 published_at。"""
+    from app.contract.generated import NewsFeedItem
+
+    raw = NewsFeedItem.model_validate(
+        {"articleId": 7, "title": "标题", "summary": "摘要", "publishedAt": "2026-10-31T15:40:00"}
+    )
+    item = item_from_api(raw)
+    assert item.published_at == datetime(2026, 10, 31, 15, 40, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert chunk_news([item])[0].published_at == item.published_at
+    undated = item_from_api(NewsFeedItem.model_validate({"articleId": 8, "title": "标题", "publishedAt": None}))
+    assert undated.published_at is None
+
+
 @pytest.mark.anyio
 async def test_fetch_recent_news_calls_contract_operation_and_filters_nothing():
     items = [
@@ -320,8 +344,23 @@ async def test_fetch_recent_news_wraps_api_error_without_tokens():
     assert "user-jwt" not in str(excinfo.value)
 
 
+@pytest.mark.anyio
+async def test_fetch_recent_news_401_hints_stale_jwt():
+    client = FakeKurumiClient(error=KurumiApiError("unauthorized", 401))
+    with pytest.raises(NewsIngestError, match="HTTP 401") as excinfo:
+        await fetch_recent_news(client, user_token="user-jwt", limit=5)
+    message = str(excinfo.value)
+    assert "已过期" in message and "KURUMI_INGEST_EMAIL" in message
+    assert "user-jwt" not in message
+    # 别的错误不带这段提示
+    client = FakeKurumiClient(error=KurumiApiError("backend_unavailable", 503))
+    with pytest.raises(NewsIngestError) as excinfo:
+        await fetch_recent_news(client, user_token="user-jwt", limit=5)
+    assert "已过期" not in str(excinfo.value)
+
+
 def test_api_credentials_reports_missing_variable_names_only(monkeypatch):
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")
     with pytest.raises(Exception, match="KURUMI_USER_JWT") as excinfo:
         api_credentials()
@@ -481,7 +520,7 @@ def test_cli_fixture_ingests_idempotently(rag_db_url, clean_chunks, monkeypatch,
 
 def test_cli_api_missing_env_exits_2_without_leaking_token(rag_db_url, monkeypatch, capsys):
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "super-secret-service-token-value")
     code = news_ingest_main(["--api"])
     assert code == 2
@@ -493,14 +532,14 @@ def test_cli_api_missing_env_exits_2_without_leaking_token(rag_db_url, monkeypat
 def test_cli_api_ingests_fetched_news(rag_db_url, clean_chunks, monkeypatch, capsys):
     import app.rag.news_ingest as cli
 
-    async def fake_fetch(api_url, service_token, user_token, limit):
+    async def fake_fetch(credentials, limit):
         return [
             _news_item(101, title="接口新闻一", summary="接口摘要一"),
             _news_item(102, title="接口新闻二", summary=""),
         ]
 
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
-    monkeypatch.setenv("KURUMI_API_URL", "http://kurumi.test")
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
     monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
     monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
@@ -822,8 +861,11 @@ def test_news_threshold_is_calibrated_in_config():
 # ---- 服务检索装配（app/rag_retrieval.py）：帮助文档 + 新闻两路合并（T7 收尾） ----
 
 
-def _hit(chunk_id: str, score: float) -> SearchHit:
-    return SearchHit(id=chunk_id, title=f"标题 {chunk_id}", body="正文", score=score)
+def _hit(chunk_id: str, score: float, *, published_at: datetime | None = None) -> SearchHit:
+    # 新闻命中默认带「刚发布」的时间：服务默认只用最近 RAG_NEWS_MAX_AGE_DAYS=30 天的新闻
+    if published_at is None and chunk_id.startswith(NEWS_SOURCE_PREFIX):
+        published_at = datetime.now(UTC)
+    return SearchHit(id=chunk_id, title=f"标题 {chunk_id}", body="正文", score=score, published_at=published_at)
 
 
 def _retriever_settings(**overrides):
@@ -847,6 +889,7 @@ def _retriever_with_fake_search(
     top_k: int = 5,
     calls=None,
     errors: dict[str, Exception] | None = None,
+    settings: dict[str, str] | None = None,
 ):
     """构造 build_retriever，把模型与 search() 换成 fake，记录每路调用参数。
 
@@ -868,7 +911,7 @@ def _retriever_with_fake_search(
 
     monkeypatch.setattr(rag_retrieval, "SentenceTransformerEncoder", FakeST)
     monkeypatch.setattr(rag_retrieval, "search", fake_search)
-    return build_retriever(_retriever_settings(RAG_TOP_K=str(top_k)))
+    return build_retriever(_retriever_settings(RAG_TOP_K=str(top_k), **(settings or {})))
 
 
 def test_overfetch_k_takes_four_times_top_k_with_cap():
@@ -1053,7 +1096,7 @@ def test_display_api_url_strips_userinfo_and_path():
 def test_cli_api_print_does_not_leak_credentials(rag_db_url, clean_chunks, monkeypatch, capsys):
     import app.rag.news_ingest as cli
 
-    async def fake_fetch(api_url, service_token, user_token, limit):
+    async def fake_fetch(credentials, limit):
         return [_news_item(101, title="接口新闻", summary="接口摘要")]
 
     monkeypatch.setenv("RAG_DB_URL", rag_db_url)
@@ -1164,3 +1207,316 @@ def test_eval_cli_help_isolates_news_chunks_when_news_rows_present(monkeypatch, 
     state["collections"].clear()
     assert eval_module.main(["--db"]) == 0
     assert state["collections"] == [{}, {}]  # 开发集 + 留出集各一次，均不带额外参数
+
+
+
+# ---- 上线收口：发布时间（rag 迁移 V2）、增量入库、过期清理、登录换 JWT、漏取告警 ----
+
+BEIJING = ZoneInfo("Asia/Shanghai")
+
+
+def _dated_item(article_id: int, published_at: datetime | None, *, summary: str | None = None) -> NewsItem:
+    return NewsItem(
+        id=article_id,
+        title=f"新闻标题 {article_id}",
+        summary=f"新闻摘要 {article_id}" if summary is None else summary,
+        published_at=published_at,
+    )
+
+
+def test_naive_published_at_is_read_as_beijing_time():
+    item = NewsItem.model_validate({"id": 1, "title": "t", "summary": "s", "publishedAt": "2026-10-31 15:40"})
+    assert item.published_at == datetime(2026, 10, 31, 15, 40, tzinfo=BEIJING)
+    aware = NewsItem.model_validate({"id": 2, "title": "t", "summary": "s", "publishedAt": "2026-10-31T07:40:00Z"})
+    assert aware.published_at == datetime(2026, 10, 31, 7, 40, tzinfo=UTC)  # 带时区的不改
+    assert chunk_news([item])[0].published_at == item.published_at
+
+
+def test_ingest_writes_published_at(rag_db_url, clean_chunks):
+    published = datetime(2026, 10, 31, 15, 40, tzinfo=BEIJING)
+    stats = ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, published), _dated_item(2, None)])
+    assert stats.pre_existing is None  # 默认不多查已有行（--fixture/评测入库只连一次库）
+    tracked = ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, published)], track_existing=True)
+    assert tracked.pre_existing == 1
+    with psycopg.connect(rag_db_url) as conn:
+        rows = dict(conn.execute("select id, published_at from rag.chunk order by id").fetchall())
+    assert rows == {"news:1": published, "news:2": None}
+
+
+class CountingEncoder(FakeEncoder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.texts: list[str] = []
+
+    def encode(self, texts, *, batch_size=None):
+        self.texts.extend(texts)
+        return super().encode(texts, batch_size=batch_size)
+
+
+def test_only_changed_skips_unchanged_news(rag_db_url, clean_chunks):
+    published = datetime(2026, 10, 31, 15, 40, tzinfo=BEIJING)
+    items = [_dated_item(1, published), _dated_item(2, published)]
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=items)
+
+    encoder = CountingEncoder()
+    stats = ingest_news(rag_db_url, encoder=encoder, items=items, only_changed=True)
+    assert (stats.unchanged, stats.encoded, stats.written, stats.pre_existing) == (2, 0, 0, 2)
+    assert encoder.texts == []
+
+    # 摘要变了 / 发布时间变了 / 新条目：只编码这三条
+    changed = [
+        _dated_item(1, published, summary="改过的摘要"),
+        _dated_item(2, published + timedelta(hours=1)),
+        _dated_item(3, published),
+    ]
+    encoder = CountingEncoder()
+    stats = ingest_news(rag_db_url, encoder=encoder, items=changed, only_changed=True)
+    assert (stats.unchanged, stats.encoded, stats.inserted, stats.updated) == (0, 3, 1, 2)
+    assert len(encoder.texts) == 3
+
+
+def test_prune_deletes_only_old_dated_news(rag_db_url, clean_chunks):
+    now = datetime.now(UTC)
+    ingest_news(
+        rag_db_url,
+        encoder=FakeEncoder(),
+        items=[_dated_item(1, now - timedelta(days=40)), _dated_item(2, now - timedelta(days=1)), _dated_item(3, None)],
+    )
+    with psycopg.connect(rag_db_url) as conn:  # 一行帮助文档：published_at 为 null、前缀不同，不能被删
+        conn.execute(
+            "insert into rag.chunk (id, source, title, body, embedding) values (%s, %s, %s, %s, %s::vector)",
+            ("trading#market-order", "docs/help/trading.md", "帮助", "正文", ZERO_VECTOR_1024),
+        )
+    assert prune_news(rag_db_url, older_than=now - timedelta(days=30)) == 1
+    with psycopg.connect(rag_db_url) as conn:
+        ids = [row[0] for row in conn.execute("select id from rag.chunk order by id").fetchall()]
+    assert ids == ["news:2", "news:3", "trading#market-order"]
+    with pytest.raises(ValueError, match="时区"):
+        prune_news(rag_db_url, older_than=datetime(2026, 1, 1))
+
+
+def test_cli_prune_only_does_not_load_model(rag_db_url, clean_chunks, monkeypatch, capsys):
+    import app.rag.news_ingest as cli
+
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, datetime.now(UTC) - timedelta(days=40))])
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+
+    def no_model(*args, **kwargs):
+        raise AssertionError("只清理时不该加载模型")
+
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", no_model)
+    assert news_ingest_main(["--prune-older-than-days", "30"]) == 0
+    assert "新闻 1 行" in capsys.readouterr().out
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 0
+
+
+def test_cli_requires_a_source_or_prune():
+    with pytest.raises(SystemExit):
+        news_ingest_main([])
+    with pytest.raises(SystemExit):
+        news_ingest_main(["--prune-older-than-days", "0"])
+
+
+def test_cli_api_only_changed_and_missed_warning(rag_db_url, clean_chunks, monkeypatch, capsys):
+    import app.rag.news_ingest as cli
+
+    published = datetime(2026, 10, 31, 15, 40, tzinfo=BEIJING)
+    batch = [_dated_item(1, published), _dated_item(2, published)]
+
+    async def fake_fetch(credentials, limit):
+        return batch
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: FakeEncoder())
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+
+    # 空库第一次跑：全是新条目是初始状态，不告警
+    assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
+    assert "可能超过了" not in capsys.readouterr().err
+    # 第二轮：都已在库里且没变 → 不告警、不重新编码
+    assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
+    captured = capsys.readouterr()
+    assert "可能超过了" not in captured.err
+    assert "未变：2 条" in captured.out
+    # 库里已有新闻、这一轮取满 limit 条却全是新条目 → 可能漏取告警（退出码仍是 0）
+    batch[:] = [_dated_item(3, published), _dated_item(4, published)]
+    assert news_ingest_main(["--api", "--limit", "2", "--only-changed"]) == 0
+    assert "可能超过了" in capsys.readouterr().err
+
+
+def test_possibly_missed():
+    assert possibly_missed(fetched=100, limit=100, pre_existing=0, news_before=50)
+    assert not possibly_missed(fetched=100, limit=100, pre_existing=1, news_before=50)
+    assert not possibly_missed(fetched=99, limit=100, pre_existing=0, news_before=50)
+    # 空库第一次跑：全是新条目是初始状态，不是漏取
+    assert not possibly_missed(fetched=100, limit=100, pre_existing=0, news_before=0)
+
+
+def test_api_credentials_accepts_login_instead_of_jwt(monkeypatch):
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_INGEST_EMAIL", "ingest@example.com")
+    monkeypatch.setenv("KURUMI_INGEST_PASSWORD", "pw-secret-value")
+    credentials = api_credentials()
+    assert credentials.user_jwt is None and credentials.login == ("ingest@example.com", "pw-secret-value")
+    assert "pw-secret-value" not in repr(credentials) and "s" * 40 not in repr(credentials)
+    # JWT 优先
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    assert api_credentials().user_jwt == "u" * 40 and api_credentials().login is None
+    # 只有邮箱没有密码：报缺变量
+    monkeypatch.delenv("KURUMI_USER_JWT")
+    monkeypatch.delenv("KURUMI_INGEST_PASSWORD")
+    with pytest.raises(NewsIngestError, match="KURUMI_INGEST_PASSWORD"):
+        api_credentials()
+
+
+@pytest.mark.anyio
+async def test_login_for_jwt_success_and_failures_do_not_leak():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/login"
+        body = request.read().decode()
+        if "good" in body:
+            return httpx.Response(200, json={"api_token": "jwt-from-login", "user_id": 1})
+        if "notoken" in body:
+            return httpx.Response(200, json={"user_id": 1})
+        return httpx.Response(401, json={"detail": "bad"})
+
+    async with httpx.AsyncClient(base_url="http://kurumi.test", transport=httpx.MockTransport(handler)) as http:
+        assert await login_for_jwt(http, "a@example.com", "good") == "jwt-from-login"
+        with pytest.raises(NewsIngestError, match="HTTP 401") as excinfo:
+            await login_for_jwt(http, "a@example.com", "wrong-password-value")
+        assert "wrong-password-value" not in str(excinfo.value) and "a@example.com" not in str(excinfo.value)
+        with pytest.raises(NewsIngestError, match="api_token"):
+            await login_for_jwt(http, "a@example.com", "notoken")
+
+
+
+def test_news_window_drops_old_and_undated_news(monkeypatch):
+    now = datetime.now(UTC)
+    by_corpus = {
+        "help": [],
+        "news": [
+            _hit("news:1", 0.9, published_at=now - timedelta(days=40)),  # 过期
+            SearchHit(id="news:2", title="无日期", body="正文", score=0.85),  # 没有发布时间（V2 前入库）
+            _hit("news:3", 0.8, published_at=now - timedelta(days=2)),
+        ],
+    }
+    retriever = _retriever_with_fake_search(monkeypatch, by_corpus)
+    assert [hit.id for hit in retriever("最近有什么新闻")] == ["news:3"]
+    # RAG_NEWS_MAX_AGE_DAYS=0：不按时间过滤
+    retriever = _retriever_with_fake_search(monkeypatch, by_corpus, settings={"RAG_NEWS_MAX_AGE_DAYS": "0"})
+    assert [hit.id for hit in retriever("最近有什么新闻")] == ["news:1", "news:2", "news:3"]
+
+
+def test_within_news_window_boundary():
+    from app.rag_retrieval import within_news_window
+
+    now = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
+    hits = [
+        _hit("news:1", 0.9, published_at=now - timedelta(days=30)),  # 恰好在边界上：保留
+        _hit("news:2", 0.9, published_at=now - timedelta(days=30, seconds=1)),
+    ]
+    assert [hit.id for hit in within_news_window(hits, max_age_days=30, now=now)] == ["news:1"]
+
+
+def test_news_max_age_days_config():
+    assert RagSettings().rag_news_max_age_days == 30
+    with pytest.raises(Exception, match="RAG_NEWS_MAX_AGE_DAYS"):
+        RagSettings(RAG_NEWS_MAX_AGE_DAYS="-1")
+
+
+def test_format_context_labels_news_publish_time_in_beijing_time():
+    from app.citations import format_context
+
+    news = SearchHit(
+        id="news:2", title="白酒板块走弱", body="正文", score=0.9,
+        published_at=datetime(2026, 10, 31, 7, 40, tzinfo=UTC),
+    )
+    help_hit = SearchHit(id="trading#market-order", title="市价单", body="正文", score=0.8)
+    context = format_context([news, help_hit])
+    assert "[1] 白酒板块走弱（发布于 2026-10-31 15:40）\n正文" in context
+    assert "[2] 市价单\n正文" in context
+
+
+def test_cli_prunes_even_when_fetch_fails(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """清理是保底动作：--api 取数失败时照常清理过期新闻，退出码仍报失败。"""
+    import app.rag.news_ingest as cli
+
+    ingest_news(rag_db_url, encoder=FakeEncoder(), items=[_dated_item(1, datetime.now(UTC) - timedelta(days=40))])
+
+    async def failing_fetch(credentials, limit):
+        raise NewsIngestError("调用 Java 内部接口 list_recent_news 失败：backend_unavailable（HTTP 503）")
+
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "_fetch_via_api", failing_fetch)
+    assert news_ingest_main(["--api", "--limit", "100", "--prune-older-than-days", "30"]) == 1
+    assert "新闻 1 行" in capsys.readouterr().out
+    with psycopg.connect(rag_db_url) as conn:
+        assert conn.execute("select count(*) from rag.chunk").fetchone()[0] == 0
+
+
+def test_cli_does_not_ingest_news_that_this_run_would_prune(rag_db_url, clean_chunks, monkeypatch, capsys):
+    """带 --prune-older-than-days 时早于截止时间的新闻不入库，避免「写入 → 删除 → 下一轮重新编码」的抖动。"""
+    import app.rag.news_ingest as cli
+
+    now = datetime.now(UTC)
+    batch = [_dated_item(1, now - timedelta(days=40)), _dated_item(2, now - timedelta(days=1)), _dated_item(3, None)]
+
+    async def fake_fetch(credentials, limit):
+        return batch
+
+    encoder = CountingEncoder()
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("KURUMI_API_URL", "http://127.0.0.1:8080")
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_USER_JWT", "u" * 40)
+    monkeypatch.setattr(cli, "SentenceTransformerEncoder", lambda *args, **kwargs: encoder)
+    monkeypatch.setattr(cli, "_fetch_via_api", fake_fetch)
+    assert news_ingest_main(["--api", "--limit", "100", "--only-changed", "--prune-older-than-days", "30"]) == 0
+    assert "跳过发布时间早于 30 天前的新闻 1 条" in capsys.readouterr().err
+    assert len(encoder.texts) == 2  # 只编码 news:2 与没有发布时间的 news:3
+    with psycopg.connect(rag_db_url) as conn:
+        ids = [row[0] for row in conn.execute("select id from rag.chunk order by id").fetchall()]
+    assert ids == ["news:2", "news:3"]
+
+    # 取到的全是过期新闻：不报「没有可入库的新闻」，正常结束
+    batch = [_dated_item(1, now - timedelta(days=40))]
+    assert news_ingest_main(["--api", "--limit", "100", "--prune-older-than-days", "30"]) == 0
+    assert "本轮没有要入库的新闻" in capsys.readouterr().out
+
+
+def test_cli_warns_when_prune_days_shorter_than_news_window(rag_db_url, clean_chunks, monkeypatch, capsys):
+    monkeypatch.setenv("RAG_DB_URL", rag_db_url)
+    monkeypatch.setenv("RAG_NEWS_MAX_AGE_DAYS", "90")
+    assert news_ingest_main(["--prune-older-than-days", "30"]) == 0
+    assert "小于 RAG_NEWS_MAX_AGE_DAYS=90" in capsys.readouterr().err
+    monkeypatch.setenv("RAG_NEWS_MAX_AGE_DAYS", "30")
+    assert news_ingest_main(["--prune-older-than-days", "30"]) == 0
+    assert "RAG_NEWS_MAX_AGE_DAYS" not in capsys.readouterr().err
+
+
+
+def test_api_requires_https_for_non_loopback_url(monkeypatch):
+    """服务令牌、JWT、登录密码都经 KURUMI_API_URL 发送：非本机地址必须 https（与 MCP 适配器同一规则）。"""
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", "s" * 40)
+    monkeypatch.setenv("KURUMI_INGEST_EMAIL", "ingest@example.com")
+    monkeypatch.setenv("KURUMI_INGEST_PASSWORD", "pw-secret-value")
+    for ok in ("https://api.example.com", "http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"):
+        monkeypatch.setenv("KURUMI_API_URL", ok)
+        assert api_credentials().api_url == ok
+    monkeypatch.setenv("KURUMI_API_URL", "http://ops:pw-in-url@backend:8080")
+    with pytest.raises(NewsIngestError, match="ALLOW_INSECURE_INTERNAL_HTTP") as excinfo:
+        api_credentials()
+    assert "pw-in-url" not in str(excinfo.value) and "backend" not in str(excinfo.value)
+    monkeypatch.setenv("ALLOW_INSECURE_INTERNAL_HTTP", "true")
+    assert api_credentials().api_url == "http://ops:pw-in-url@backend:8080"
+    monkeypatch.setenv("KURUMI_API_URL", "ftp://backend")
+    with pytest.raises(NewsIngestError, match="http:// 或 https://"):
+        api_credentials()

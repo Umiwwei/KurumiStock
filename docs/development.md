@@ -155,6 +155,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `RAG_TOP_K` | 每轮检索返回条数（帮助与新闻两路合并后截断） | `5` |
 | `RAG_MIN_SCORE_HELP` | 帮助文档拒答阈值（余弦相似度，T4 用 232 条标注集标定） | `0.535` |
 | `RAG_MIN_SCORE_NEWS` | 新闻拒答阈值（T7 用 24 条 fixture 语料标定；真实 RSS 语料上线前重标） | `0.5842` |
+| `RAG_NEWS_MAX_AGE_DAYS` | 新闻时间窗口（天）：服务只用发布时间在最近 N 天内的新闻，`0` 不限；没有发布时间的新闻（rag 迁移 V2 前入库、未回填）在窗口打开时不参与检索。窗口在检索结果上过滤（每路 4×k 过取），依赖定时 `news_ingest --prune-older-than-days`（≥ 窗口天数）清掉过期新闻，否则过期新闻会占掉候选 | `30` |
 | `RAG_EMBEDDING_MODEL` / `RAG_EMBEDDING_DIM` | 向量模型与维度（[ADR 0015](adr/0015-embedding-model-selection.md)；改维度要同步改 `agent/db/rag` 列宽） | `Qwen/Qwen3-Embedding-0.6B` / `1024` |
 
 ## RAG 与新闻（P2）
@@ -179,7 +180,26 @@ uv run --extra rag python -m evals.rag --db                     # 帮助文档 D
 ```
 
 - 新闻生产入库：`app.rag.news_ingest --api` 会调 Java 内部只读接口 `list_recent_news`（读 `rss_articles`），
-  需要 `KURUMI_API_URL`、`AGENT_SERVICE_TOKEN`、`KURUMI_USER_JWT` 三个环境变量；缺哪个报哪个，不打印值。
+  需要 `KURUMI_API_URL`、`AGENT_SERVICE_TOKEN`，以及用户身份二选一：`KURUMI_USER_JWT`，或
+  `KURUMI_INGEST_EMAIL` + `KURUMI_INGEST_PASSWORD`（每次运行先 `POST /login` 换 JWT，定时任务用这组，免得维护
+  12 小时就过期的令牌）；缺哪个报哪个，不打印值。`KURUMI_API_URL` 指向非本机地址时必须 https（服务令牌、JWT、
+  登录密码都经它发送，与 MCP 适配器同一规则）；同一私有网络（如 compose 内网）里确需明文 http 时显式设置
+  `ALLOW_INSECURE_INTERNAL_HTTP=true`。登录用专用的普通权限账号，密码只放受限权限的 env 文件或 secret store。
+- 定时入库（上线口径）：每 10 分钟跑一次
+  `news_ingest --api --limit 100 --only-changed --prune-older-than-days 30`——`--only-changed` 跳过正文与发布时间
+  都没变的新闻（不重新编码），`--prune-older-than-days` 删掉发布时间早于 N 天前的新闻行（只删 `news:*`）。
+  接口没有游标，取满 100 条且没有一条是库里已有的会打印「可能漏取」警告（退出码仍是 0），出现时缩短间隔。
+  只清理不入库：`news_ingest --prune-older-than-days 30`（不加载模型）。
+  `--only-changed` 只比较正文与发布时间、不记录生成向量的模型：**换 `RAG_EMBEDDING_MODEL` 后必须跑一次不带
+  `--only-changed` 的全量新闻入库**（帮助文档 `app.rag.ingest --rebuild`），否则新旧模型的向量混在一起比较。
+- rag 迁移 V2 给 `rag.chunk` 加了可空的 `published_at`（新闻发布时间，无时区的时间按北京时间解释）；
+  升级后重跑一次新闻入库回填，否则旧新闻在 `RAG_NEWS_MAX_AGE_DAYS` 窗口打开时不参与检索。
+- 没有发布时间的新闻行在窗口打开时不参与检索，`--prune-older-than-days` 也不删它（不知道多旧）。正常不会出现：
+  Java 的 RSS 抓取（`RssFetchService`）在条目没有 `pubDate` 时用抓取时间填 `rss_articles.publish_date`，所以
+  `--api` 入库的新闻都有发布时间；只有 V2 之前入库、还没回填的行是 null，重跑一次入库即可。确需清理时手动
+  `delete from rag.chunk where id like 'news:%' and published_at is null`。
+- `rss_articles.publish_date` 是不带时区的 `timestamp`，Java 按**系统默认时区**写入、Agent 按北京时间解释：
+  后端进程必须跑在 `Asia/Shanghai` 时区（容器里设 `TZ=Asia/Shanghai`），否则发布时间会差 8 小时。
 - RAG 打开后服务启动方式不变（`uv run uvicorn --factory app.main:create_app --port 8000`），但要带
   `RAG_ENABLED=true` 和 `RAG_DB_URL`；服务启动不迁移、不编码，发布顺序是先迁移、再入库。
 - 入库/检索延迟对机器负载敏感（`docs/agent/p2-rag-plan.md` §10/§11 的两轮测量），部署前在目标机复测。
