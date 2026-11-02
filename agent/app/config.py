@@ -45,6 +45,10 @@ class RagSettings(BaseSettings):
     # 真实 RSS 新闻语料上线前需要按 evals/rag/news/queries.yaml 的口径重新标定（语料条数变化时也要重标）。
     rag_min_score_help: float = Field(default=0.535, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_HELP")
     rag_min_score_news: float = Field(default=0.5842, ge=-1.0, le=1.0, alias="RAG_MIN_SCORE_NEWS")
+    # 新闻时间窗口（天）：服务检索只用发布时间在最近 N 天内的新闻，0 = 不按时间过滤。
+    # 没有发布时间的新闻（rag 迁移 V2 之前入库、还没回填）在窗口打开时不参与检索——重跑一次
+    # news_ingest 即可回填。评测 CLI 直接调 search()，不受这个窗口影响（fixture 的日期是固定的）。
+    rag_news_max_age_days: int = Field(default=30, ge=0, le=3650, alias="RAG_NEWS_MAX_AGE_DAYS")
     # 向量模型与维度（ADR 0015：Qwen3-Embedding-0.6B，float32，1024 维）。
     # 改维度要同步改 agent/db/rag 里 rag.chunk.embedding 的列宽。
     rag_embedding_model: str = Field(default="Qwen/Qwen3-Embedding-0.6B", alias="RAG_EMBEDDING_MODEL")

@@ -25,9 +25,14 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from .config import MAX_TOP_K
+
+# 资料里的发布时间按北京时间展示（与 app/rag/news.py 的 NEWS_TIMEZONE 一致，这里不 import 检索模块）
+CONTEXT_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
 # 围栏代码块（``` 或 ~~~）与行内代码：里面的 [数字] 是代码（例如 arr[0]），不是引用，解析前整段剔除
 _FENCED_CODE = re.compile(r"```.*?```|~~~.*?~~~", re.DOTALL)
@@ -78,15 +83,31 @@ class CitationHit(Protocol):
     score: float
 
 
+def _published_label(hit: CitationHit) -> str:
+    """有发布时间（新闻，rag 迁移 V2）时在标题后标出北京时间，便于模型回答「最近」「哪天」这类问题。
+
+    不在 ``CitationHit`` 协议里声明：帮助文档命中和测试假对象没有这个字段也照常工作。
+    """
+    published_at = getattr(hit, "published_at", None)
+    if not isinstance(published_at, datetime):
+        return ""
+    if published_at.tzinfo is not None:
+        published_at = published_at.astimezone(CONTEXT_TIMEZONE)
+    return f"（发布于 {published_at:%Y-%m-%d %H:%M}）"
+
+
 def format_context(hits: Sequence[CitationHit]) -> str:
     """把检索命中拼成带固定编号的上下文：每条 ``[n] 标题\\n正文``，最后附使用指令。
 
     编号按传入顺序从 1 开始，与 ``parse_citations`` 的校验口径一致（第 n 条对应 ``hits[n - 1]``）。
+    有发布时间的命中（新闻）在标题后标出「（发布于 YYYY-MM-DD HH:MM）」（北京时间）。
     没有命中时返回空字符串（调用方本来就不会注入，这里只是兜底）。
     """
     if not hits:
         return ""
-    entries = "\n\n".join(f"[{index}] {hit.title}\n{hit.body}" for index, hit in enumerate(hits, start=1))
+    entries = "\n\n".join(
+        f"[{index}] {hit.title}{_published_label(hit)}\n{hit.body}" for index, hit in enumerate(hits, start=1)
+    )
     return f"{CONTEXT_HEADER}\n\n{entries}\n\n{CONTEXT_INSTRUCTIONS}"
 
 
