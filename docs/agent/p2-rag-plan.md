@@ -391,7 +391,8 @@ P3 记忆与 P4 写操作。
 验收后复查发现 RAG 与 MCP 只在本地评测里跑过，按维护者决定补三个 PR（明细与审阅处置见 [p2-progress.md](p2-progress.md) 「上线收口」）：
 
 - **#62 新闻发布时间与定时入库**：rag 迁移 V2 给 `rag.chunk` 加可空 `published_at`（D9 之外的表结构变更，维护者在会话里同意）；
-  `news_ingest` 写发布时间（无时区按北京时间，后端必须跑在 `Asia/Shanghai`）、`--only-changed`、`--prune-older-than-days`、
+  `news_ingest` 写发布时间（无时区按北京时间，所以后端必须跑在 `Asia/Shanghai`：部署栈在 `deploy/app/backend.Dockerfile` 里固定
+  `TZ=Asia/Shanghai` 与 `-Duser.timezone=Asia/Shanghai`；不用部署栈时要自己配，否则发布时间整体偏 8 小时）、`--only-changed`、`--prune-older-than-days`、
   取满 `--limit` 且全是新条目时告警可能漏取、`KURUMI_INGEST_EMAIL/PASSWORD` 每次登录换 JWT；Agent 侧新闻时间窗口
   `RAG_NEWS_MAX_AGE_DAYS`（默认 30；`app/rag_retrieval.py` 在检索结果上按 `published_at` 过滤，不改检索 SQL 与评测口径，Java 不参与），资料上下文标「（发布于 …）」。没有改接口契约（不加游标）。
 - **#63 部署栈**：`deploy/app/`（docker compose），对外只开 nginx（默认绑 127.0.0.1:8088，TLS 由宿主机反代）；compose 内网
