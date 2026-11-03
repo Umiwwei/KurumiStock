@@ -35,6 +35,7 @@ from app.rag.ingest import (
     write_chunks,
 )
 from app.rag.migrate import migrate
+from evals.rag import BASELINE_HELP_CHUNKS
 from evals.retrieval import Chunk, load_chunks
 
 AGENT_DIR = Path(__file__).resolve().parents[1]
@@ -156,7 +157,8 @@ def clean_chunks(rag_db_url) -> Iterator[None]:
 
 def test_select_chunks_by_source_prefix():
     chunks = load_chunks()
-    assert len(select_chunks(chunks)) == len(chunks) == 75  # 75 块语料基线（p2-rag-plan §1）
+    # 语料基线块数（p2-rag-plan §1 是 75 块，P3 T4 加了 3 节长期记忆）
+    assert len(select_chunks(chunks)) == len(chunks) == BASELINE_HELP_CHUNKS
     trading = select_chunks(chunks, ["docs/help/trading"])
     assert len(trading) == len([chunk_id for chunk_id in chunks if chunk_id.startswith("trading#")])
     assert {source_for(chunk.id) for chunk in trading} == {"docs/help/trading.md"}
