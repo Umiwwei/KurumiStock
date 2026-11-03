@@ -190,8 +190,13 @@ async function load() {
     listMemories(),
     getMemorySettings(),
   ]);
-  if (list.status === "fulfilled") items.value = list.value.items;
-  else loadFailed.value = true;
+  if (list.status === "fulfilled") {
+    items.value = list.value.items;
+  } else {
+    // 不留上一次的列表：删除不能恢复，不能让人对着过期的内容删
+    items.value = [];
+    loadFailed.value = true;
+  }
   if (s.status === "fulfilled") settings.value = s.value;
   loading.value = false;
 }
