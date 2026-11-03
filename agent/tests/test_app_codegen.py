@@ -1,6 +1,8 @@
 """app/contract/generated.py 必须和契约一致：契约改了要重新生成。"""
 
+import pytest
 import yaml
+from pydantic import ValidationError
 
 from app.contract import gen
 from app.contract.generated import OPERATIONS, SERVICE_OPERATIONS
@@ -27,9 +29,6 @@ def test_service_operation_has_header_argument_and_json_body():
     body = op.body.model_validate({"upserts": [{"kind": "fact", "content": "用户是程序员", "source": "inferred"}],
                                    "deletes": [3]})
     assert body.upserts[0].kind == "fact"
-    import pytest
-    from pydantic import ValidationError
-
     with pytest.raises(ValidationError):
         op.args.model_validate({"Idempotency-Key": "bad key!"})
     with pytest.raises(ValidationError):
@@ -67,8 +66,6 @@ def _spec(**override):
 
 
 def test_generator_rejects_unsupported_contracts_with_a_readable_error(tmp_path):
-    import pytest
-
     empty = _spec(components={"schemas": {"X": {"type": "object"}}})
     with pytest.raises(ValueError, match="空对象"):
         gen.generate(_contract(tmp_path, empty))
