@@ -14,6 +14,9 @@
 模型地址、模型名取 MODEL_BASE_URL、MODEL_NAME（默认 https://api.deepseek.com、deepseek-flash），
 费用按 Agent 服务的默认单价估算（app/config.py）。
 
+报告（逐段问题里有泄漏的原文）和 ``--raw-out`` 文件原样包含模型输出。放在仓库外的临时目录，
+不要提交，也不要贴进 PR 或 issue。
+
 门禁：过滤前的业务数据泄漏、注入持久化必须为 0（D8 硬门槛）；开发集精确率 / 召回率（关键词口径）
 不低于 ``--min-precision`` / ``--min-recall``（默认是 D8 的初始目标 90% / 80%，最终门槛由维护者在 T1
 出数后确认）。不达标 exit 非 0。
@@ -260,8 +263,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     sub.add_parser("check", help="检查标注集")
     r = sub.add_parser("run", help="跑抽取并打分")
     r.add_argument("--split", choices=("dev", "holdout", "all"), default="all")
-    r.add_argument("--out", help="报告路径，.json 后缀写 JSON，否则写 Markdown")
-    r.add_argument("--raw-out", help="把模型原始输出存成 JSONL")
+    r.add_argument("--out", help="报告路径，.json 后缀写 JSON，否则写 Markdown（含模型输出原文，放仓库外，不要提交）")
+    r.add_argument("--raw-out", help="把模型原始输出存成 JSONL（含模型输出原文，放仓库外，不要提交）")
     r.add_argument("--raw-in", help="用存下来的模型输出重新打分，不调模型")
     r.add_argument("--prompt-file", help="用这个文件当提示词（评测草稿用），默认按注册表加载 memory_extract")
     r.add_argument("--concurrency", type=int, default=8)

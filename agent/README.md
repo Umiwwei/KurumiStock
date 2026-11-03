@@ -477,6 +477,8 @@ uv run python -m evals.memory run --raw-in /tmp/raw.jsonl     # 用存下来的�
 DEEPSEEK_API_KEY=... uv run python -m evals.memory run --prompt-file draft.md   # 评还没发布的提示词草稿
 ```
 
+报告的逐段问题里有泄漏内容的原文，`--raw-out` 文件里是模型的原始输出。这两类文件都放在仓库外的临时目录，不要提交，也不要贴进 PR 或 issue。
+
 口径（D8）：
 - 精确率 / 召回率在过滤后的结果上算，给两种口径：
   - 严格：规范化后文本完全相同；
