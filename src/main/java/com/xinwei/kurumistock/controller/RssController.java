@@ -130,8 +130,9 @@ public class RssController {
     }
 
     /**
-     * 获取RSS源列表
+     * 获取RSS源列表（含源地址和抓取状态，只在管理员的「资讯源」页面使用）
      */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/sources")
     public ResponseEntity<List<RssSources>> listRssSources() {
         QueryWrapper<RssSources> queryWrapper = new QueryWrapper<>();
@@ -172,6 +173,7 @@ public class RssController {
     }
 
     //统计抓取次数
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/fetch-stats")
     public ResponseEntity<Map<String, Object>> getFetchStats() {
         Map<String, Object> stats = new HashMap<>();
@@ -197,6 +199,10 @@ public class RssController {
     }
 
 
+    /**
+     * 分页查询抓取记录（含失败原因）
+     */
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/fetch-records")
     public ResponseEntity<Page<RssFetchLogs>> listFetchRecords(
             @RequestParam(defaultValue = "1") int page,

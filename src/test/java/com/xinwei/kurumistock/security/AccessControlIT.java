@@ -518,9 +518,9 @@ class AccessControlIT extends IntegrationTest {
         assertThat(count("weather_data", "id", weather)).isOne();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'evil'", Integer.class)).isZero();
 
-        // 读接口不受影响
-        for (String path : new String[]{"/news/" + news, "/rss/sources", "/wxnews/get/" + article,
-                "/weather/get/" + weather}) {
+        // 读接口不受影响（RSS 源列表和抓取记录除外，见 rssSourcesAndFetchRecordsAreAdminOnly）
+        for (String path : new String[]{"/news/" + news, "/rss/articles", "/rss/article/" + article, "/rss/stats",
+                "/wxnews/get/" + article, "/weather/get/" + weather}) {
             mvc.perform(as(aliceToken, get(path))).andExpect(status().isOk());
         }
     }
@@ -586,6 +586,23 @@ class AccessControlIT extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM project_todo WHERE title = 'added'", Integer.class)).isOne();
         mvc.perform(as(adminToken, delete("/projectTodo/delete/" + todo))).andExpect(status().isOk());
         assertThat(count("project_todo", "id", todo)).isZero();
+    }
+
+    @Test
+    void rssSourcesAndFetchRecordsAreAdminOnly() throws Exception {
+        int source = insert("INSERT INTO rss_sources (name, url) VALUES ('s', 'http://example.invalid/rss') "
+                + "RETURNING source_id");
+        insert("INSERT INTO rss_fetch_logs (source_id, fetch_time, status, error_message) "
+                + "VALUES (?, now(), 'FAILED', 'boom') RETURNING log_id", source);
+
+        for (String path : new String[]{"/rss/sources", "/rss/fetch-records", "/rss/fetch-stats"}) {
+            mvc.perform(as(aliceToken, get(path))).andExpect(status().isForbidden());
+            mvc.perform(as(adminToken, get(path))).andExpect(status().isOk());
+        }
+        mvc.perform(as(adminToken, get("/rss/sources")))
+                .andExpect(jsonPath("$[?(@.sourceId == %d)].url".formatted(source)).value("http://example.invalid/rss"));
+        mvc.perform(as(adminToken, get("/rss/fetch-records").param("status", "failed")))
+                .andExpect(jsonPath("$.records[?(@.sourceId == %d)].errorMessage".formatted(source)).value("boom"));
     }
 
     @Test
