@@ -185,15 +185,15 @@ const groups = computed(() => [
 async function load() {
   loading.value = true;
   loadFailed.value = false;
-  try {
-    const [list, s] = await Promise.all([listMemories(), getMemorySettings()]);
-    items.value = list.items;
-    settings.value = s;
-  } catch {
-    loadFailed.value = true;
-  } finally {
-    loading.value = false;
-  }
+  // 列表和设置分开处理：一个接口失败不连累另一个
+  const [list, s] = await Promise.allSettled([
+    listMemories(),
+    getMemorySettings(),
+  ]);
+  if (list.status === "fulfilled") items.value = list.value.items;
+  else loadFailed.value = true;
+  if (s.status === "fulfilled") settings.value = s.value;
+  loading.value = false;
 }
 
 async function remove(m: MemoryItem) {
