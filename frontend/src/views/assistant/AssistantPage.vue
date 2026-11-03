@@ -627,6 +627,8 @@ export default defineComponent({
     let memoryCursor: string | null = null
     // 已经提示过的「id@updatedAt」：拉取区间首尾相接（含边界），同一条不重复提示
     const shownMemories = new Set<string>()
+    // 同一时刻只有一轮在拉：上一轮还在等的时候新一轮 done 了，就停掉上一轮，免得两轮交替改 memoryCursor
+    let memoryPoll: AbortController | null = null
 
     const loadMemoryState = async (): Promise<void> => {
       try {
@@ -666,7 +668,11 @@ export default defineComponent({
     // 这一轮之后拉取新增或修改的记忆，挂到回答下方；全程不抛异常，失败就不提示
     const collectMemories = async (reply: AIMessage): Promise<void> => {
       if (!memoryActive()) return
-      const signal = lifecycle.signal
+      memoryPoll?.abort()
+      const poll = new AbortController()
+      memoryPoll = poll
+      const combined = combineSignals([poll.signal, lifecycle.signal])
+      const signal = combined.signal
       try {
         // 打开页面时没拿到起点：现在取一次。这一轮的抽取在 done 之后才开始，所以不会漏掉
         if (!memoryCursor) memoryCursor = (await listMemories(undefined, signal)).serverTime
@@ -684,6 +690,9 @@ export default defineComponent({
         }
       } catch {
         // 拉不到不影响对话，管理页照样能看到
+      } finally {
+        combined.dispose()
+        if (memoryPoll === poll) memoryPoll = null
       }
     }
 
