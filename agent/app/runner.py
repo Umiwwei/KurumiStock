@@ -110,13 +110,14 @@ class TurnRunner:
             hits = await self._retrieve(text, deadline=deadline)
             history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
             messages = [{"role": "system", "content": self.prompt.text}]
-            # 长期记忆：用户关闭记忆或没看过说明时不抽取（D4）；关闭时 items 本来就是空的，不注入
+            # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
+            # 这里再判断一次开关，不依赖服务端
             extract_after = False
             if self.memories is not None:
                 snapshot = await self.memories.load(user)
                 if snapshot is not None:
                     extract_after = snapshot.enabled and snapshot.noticeAcknowledged
-                    context = format_memories(snapshot.items)
+                    context = format_memories(snapshot.items if extract_after else [])
                     # 追踪里只记条数和 ID（§3.3 第 5 条）
                     span.child("memory", "span", metadata={"items": len(context.ids), "ids": context.ids,
                                                            "dropped": context.dropped}).end()

@@ -375,6 +375,7 @@ async def test_extractor_gets_raw_user_message_and_redacted_answer(http, java):
 
 @pytest.mark.parametrize(("enabled", "acknowledged"), [(True, False), (False, True)])
 async def test_extraction_is_skipped_when_disabled_or_not_acknowledged(http, java, enabled, acknowledged):
+    # 关闭时假 Java 返回空列表；另一条用例检查服务端没清空时 Agent 也不注入
     java.enabled, java.acknowledged = enabled, acknowledged
     java.memories = [item(1, "不该被注入")]
     model = FakeModel(reply("好的。"))
@@ -383,8 +384,25 @@ async def test_extraction_is_skipped_when_disabled_or_not_acknowledged(http, jav
     await drain(memories)
     assert len(model.calls) == 1  # 没有抽取调用
     assert java.memory_requests("POST") == []
-    if not enabled:
-        assert [m["role"] for m in model.calls[0][0]] == ["system", "user"]
+    assert [m["role"] for m in model.calls[0][0]] == ["system", "user"]
+
+
+async def test_disabled_snapshot_with_items_is_not_injected(http, java):
+    # 防御：即使服务端关闭后还返回了记忆，Agent 也按开关不注入
+    java.enabled = False
+    java.memories = [item(1, "关闭后不该出现")]
+    original = java.__call__
+
+    def leaky(request):
+        response = original(request)
+        if request.method == "GET" and request.url.path.endswith("/memories"):
+            return httpx.Response(200, json={"enabled": False, "noticeAcknowledged": True, "items": java.memories})
+        return response
+
+    async with httpx.AsyncClient(base_url=BASE, transport=httpx.MockTransport(leaky)) as leaky_http:
+        model = FakeModel(reply("好的。"))
+        await collect(make_runner(leaky_http, model, memories=make_memories(leaky_http, model)), text="你好")
+    assert [m["role"] for m in model.calls[0][0]] == ["system", "user"]
 
 
 async def test_filtered_items_are_not_written(http, java, caplog):
