@@ -583,3 +583,22 @@ async def test_waiting_for_the_previous_extraction_respects_the_turn_deadline(ht
     snapshot = await memories.load(USER, deadline=time.monotonic() + 0.2)
     assert snapshot is not None and time.monotonic() - started < 1
     await memories.aclose()
+
+
+async def test_queued_extractions_do_not_stack_their_waits(http, java):
+    import time
+
+    class Hang:
+        name = "hang"
+
+        async def stream(self, *_):
+            await asyncio.sleep(10)
+            yield None
+
+    memories = make_memories(http, Hang(), timeout_s=0.3)
+    started = time.monotonic()
+    for text in ("一", "二", "三"):
+        memories.schedule(USER, "c" * 32, text, "好", set())
+    await drain(memories)
+    # 每轮都超时。第三轮最多等第二轮 timeout_s，不会排成 3 × timeout_s 的长队（约 0.6 秒，不是 0.9 秒）
+    assert time.monotonic() - started < 0.8

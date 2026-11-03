@@ -151,8 +151,9 @@ class MemoryService:
     async def _run(self, previous: asyncio.Task[None] | None, user: CurrentUser, conversation_id: str,
                    user_message: str, answer: str, entity_names: set[str]) -> None:
         if previous is not None and not previous.done():
-            # 前一轮的抽取自己有超时，这里不会无限等；它失败了也不影响这一轮
-            await asyncio.wait({previous})
+            # 最多等 timeout_s：连着好几轮排队时等待不叠加，每个任务的寿命不超过 2 × timeout_s。
+            # 前一轮失败也不影响这一轮；万一还没结束，两轮各自读写，Java 按 ID 和内容哈希兜底
+            await asyncio.wait({previous}, timeout=self.timeout_s)
         try:
             async with asyncio.timeout(self.timeout_s):
                 await self._extract_and_write(user, conversation_id, user_message, answer, entity_names)
