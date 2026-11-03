@@ -18,29 +18,33 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 | `npm run dev` | 开发服务器 |
 | `npm run build-only` | 生产构建，输出到 `dist/` |
 | `npm run check-baseline` | 类型错误和 lint 错误不能超过 `quality-baseline.json`（CI 也跑这个） |
-| `npm run type-check` | 只做类型检查（目前有存量错误，会失败） |
+| `npm run type-check` | 只做类型检查 |
 | `npm run lint` | ESLint，**带 `--fix`，会直接改文件** |
-| `npm run build` | 类型检查 + 构建；存量类型错误清完之前会失败，先用 `build-only` |
+| `npm run build` | 类型检查 + 构建 |
 
 ## 约定
 
-- **请求后端**：用 `ApiService`，或者直接 `import axios`。全局 axios 拦截器会自动带上 `Authorization: Bearer <token>`，令牌过期时跳回登录页。后端地址取 `.env` 里的 `VITE_APP_API_URL`。
+- **请求后端**：按领域写在 `src/api/`（`trading`、`community`、`personal`、`admin`）里，页面只调这些函数；新接口也加到这里。全局 axios 拦截器会自动带上 `Authorization: Bearer <token>`，令牌过期时跳回登录页。后端地址取 `.env` 里的 `VITE_APP_API_URL`。
 - **显示别人的用户名、头像**：用 `core/services/ProfileService.ts` 的 `fetchProfile` / `fetchProfiles`，不要请求 `/users`（只有管理员能用）或 `/users/{id}`（只能看本人）。
 - **不要在前端放任何密钥**：`VITE_` 开头的变量会被打包进浏览器代码。前端也不直接调用大模型，智能助手由后端提供。
-- **智能助手「小祥」**（`src/views/crafted/Financial/Chat.vue`）：通过 `core/services/AgentService.ts` 调 Agent 服务的 `POST /v1/chat`（SSE），地址取 `.env` 里的 `VITE_AGENT_API_URL`，带同一个登录令牌。给用户看的错误提示、工具进度文案都在 `core/data/agentMessages.ts`，按错误码映射，不用模型生成的文字。模型的回答先转义 HTML 再渲染 Markdown。
-- **质量基线**：不要新增类型错误或 lint 错误；修掉一些之后，把 `quality-baseline.json` 里的数字改小。
-- **新页面**用 Element Plus 组件和 `@element-plus/icons-vue` 图标，颜色、间距用 `src/styles/theme.scss` 里的 `--kc-*` 变量，不再用 Bootstrap / Metronic 的类名和 keenicons。部分旧页面还没迁移，仍依赖 Metronic 的样式和 JS 组件；移除完成之前仍视为未完成（见 [docs/agent/design.md](../docs/agent/design.md#已定事项)）。
-- **侧栏菜单**改 `src/layouts/menu.ts`，页面标题和面包屑取路由的 `meta.pageTitle`、`meta.breadcrumbs`。
+- **智能助手「小祥」**（`src/views/assistant/AssistantPage.vue`）：通过 `core/services/AgentService.ts` 调 Agent 服务的 `POST /v1/chat`（SSE），地址取 `.env` 里的 `VITE_AGENT_API_URL`，带同一个登录令牌。给用户看的错误提示、工具进度文案都在 `core/data/agentMessages.ts`，按错误码映射，不用模型生成的文字。模型的回答先转义 HTML 再渲染 Markdown。
+- **质量基线**：类型错误和 lint 错误都已清零（`quality-baseline.json` 是 0），不要再新增。
+- **界面**：只用 Element Plus 组件和 `@element-plus/icons-vue` 图标。颜色、圆角、阴影只用 `src/styles/theme.scss` 里的 `--kc-*` 变量，不要在页面里写死颜色（深色模式靠这些变量切换）。行情颜色按 A 股习惯红涨绿跌：`--kc-rise`、`--kc-fall`，涨跌数字用 `KcChange`。
+- **页面骨架**：页面根元素用 `.kc-page`，并排的区块用 `.kc-grid`（`--stats` 指标卡、`--main-side` 主内容加侧栏、`--halves`、`--thirds`）。内容卡片一律用 `KcPanel`（标题、副标题、右上角操作区；表格贴边时加 `flush`），指标卡用 `KcStat`，头像用 `KcAvatar`，图表用 `KcChart`（已套好主题，切换明暗自动重绘）。这几个组件在 `src/components/ui/`。
+- **侧栏菜单**改 `src/layouts/menu.ts`，只有一级；同一模块的子功能放在页面里用 `el-segmented` 切换。管理员菜单放在 `admin: true` 的分组里，对应路由加 `meta.admin`。顶栏标题取路由的 `meta.pageTitle`，子页面用 `meta.parent` 显示上级链接。
+- **改版前的地址**（`/financial/table` 等）在 `src/router/index.ts` 的 `legacyRedirects` 里跳到新页面，不要删。
 
 ## 目录
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面，按功能分目录（`forum/`、`chat/`、`news/`、`crafted/finance/` 等） |
-| `src/components/` | 通用组件，以及还没迁移的 Metronic 组件 |
-| `src/core/services/` | `ApiService`、`JwtService`、`ProfileService` |
+| `src/views/` | 页面，按模块分目录：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`、`news/`、`forum/`、`messages/`、`personal/`（待办、笔记、天气、意见反馈）、`admin/`、`auth/`、`errors/` |
+| `src/api/` | 按领域封装的后端接口和类型 |
+| `src/components/ui/` | 全站通用组件：`KcPanel`、`KcStat`、`KcAvatar`、`KcChange`、`KcChart` |
+| `src/composables/` | `useQuotes`：股票名称和最新价的页面级缓存 |
+| `src/core/` | `services/`（`ApiService`、`JwtService`、`ProfileService`、`AgentService`）、`helpers/`（格式化、下载、安全 Markdown）、`data/`（智能助手文案） |
 | `src/stores/` | Pinia：`auth`、`theme` |
 | `src/router/` | 路由 |
 | `src/layouts/` | 布局外壳：`AppLayout`、`AuthLayout`、`SystemLayout`，菜单 `menu.ts` |
-| `src/styles/` | 全局样式和设计变量 |
+| `src/styles/` | `theme.scss`（设计变量）、`page.scss`（全局基础样式和工具类） |
 | `scripts/` | `check-baseline.mjs` |

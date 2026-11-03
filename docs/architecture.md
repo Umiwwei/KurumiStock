@@ -77,11 +77,13 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面：`auth/`（登录注册）、`errors/`、`forum/`、`chat/`、`news/`（RSS 源、抓取记录、文章）、`crafted/finance/`（行情与交易）、`users/`、`Weather/`、`project_todo/` |
-| `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料） |
+| `src/views/` | 页面：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`（智能助手）、`news/`、`forum/`、`messages/`（私信）、`personal/`（待办、笔记、天气、意见反馈）、`admin/`（用户与权限、反馈处理、资讯源）、`auth/`、`errors/` |
+| `src/api/` | 按领域封装的后端接口：`trading`、`community`、`personal`、`admin` |
+| `src/components/ui/` | 通用组件：`KcPanel`（内容卡片）、`KcStat`（指标卡）、`KcAvatar`、`KcChange`（红涨绿跌）、`KcChart`（套好主题的 ApexCharts） |
+| `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料）、`AgentService`（智能助手） |
 | `src/stores/` | Pinia：`auth`（登录状态）、`theme`（浅色 / 深色 / 跟随系统） |
 | `src/layouts/` | 布局外壳（Element Plus）：`AppLayout`（侧栏 + 顶栏）、`AuthLayout`（登录注册）、`SystemLayout`（错误页）；侧栏菜单在 `menu.ts` |
-| `src/styles/` | 自己写的全局样式和设计变量（`theme.scss`） |
+| `src/styles/` | 自己写的设计变量（`theme.scss`）和全局基础样式（`page.scss`）；不依赖 Bootstrap / Metronic |
 
 前端不直连任何大模型，也不保存第三方 Key。前端的开发说明见 [frontend/README.md](../frontend/README.md)。
 
