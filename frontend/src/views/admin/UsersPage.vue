@@ -310,8 +310,9 @@ const rules: FormRules = {
   ],
   password: [
     {
+      // 编辑时可以留空（不修改），但填了就要满 6 位
       validator: (_r, v, cb) =>
-        form.userId || (v && v.length >= 6)
+        (form.userId && !v) || (v && v.length >= 6)
           ? cb()
           : cb(new Error("密码至少 6 位")),
       trigger: "blur",
