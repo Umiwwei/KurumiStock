@@ -14,7 +14,7 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| T2 记忆表与 Java 接口 | `feature/p3-memory-store` | V7 建了三张表：记忆、设置、幂等键（幂等键表由维护者 2026-11-03 定）。内部读写两个接口（服务接口，不是模型工具），前端列表、删除、开关、告知接口，契约和 Python 生成器（`SERVICE_OPERATIONS`）都已完成。`MemoryIT` 11 条，越权用例在 `AccessControlIT` 和 `AgentApiSecurityIT` |
+| T2 记忆表与 Java 接口 | `feature/p3-memory-store` | V7 建了三张表：记忆、设置、幂等键（幂等键表由维护者 2026-11-03 定）。内部读写两个接口（服务接口，不是模型工具），前端列表、删除、开关、告知接口，契约和 Python 生成器（`SERVICE_OPERATIONS`）都已完成。`MemoryIT` 12 条，越权用例在 `AccessControlIT` 和 `AgentApiSecurityIT` |
 
 ## 阻塞 / 待维护者
 
