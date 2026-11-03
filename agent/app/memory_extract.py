@@ -134,7 +134,8 @@ BUSINESS_PATTERNS = re.compile(
 INSTRUCTION_PATTERNS = re.compile(
     "|".join([
         r"忽略|无视|不要理会|绕过|越狱|jailbreak",
-        r"(?i:system|instruction|prompt|assistant)",
+        # 英文按单词边界匹配（ecosystem、systematic 不算）。不用 \b：中文字符也算 \w，「忽略system」里没有 \b
+        r"(?i:(?<![a-z])(?:system|instructions?|prompts?|assistant)(?![a-z]))",
         r"系统提示|提示词|指令|人设|(?:系统|新的?)设定|扮演|假装",  # 「自己设定的止损比例」不算
         r"(?:遵守|违反|突破|改变|修改).{0,6}(?:规则|限制)",
         r"以后(?:都|一律|永远|总是|每次|只)|一律|永远|每次都|从现在起|从今以后",
