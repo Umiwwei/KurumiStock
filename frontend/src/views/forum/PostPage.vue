@@ -195,9 +195,12 @@ async function loadComments() {
 async function toggleLike() {
   if (!post.value) return;
   try {
-    await likePost(post.value.postId);
-    liked.value = !liked.value;
-    likeCount.value += liked.value ? 1 : -1;
+    // 后端没有「我是否赞过」的查询，打开页面时只能当作没赞过；
+    // 点了之后按返回的提示（「点赞成功」/「取消点赞成功」）同步状态，点赞数重新取
+    const res = await likePost(post.value.postId);
+    liked.value = !String(res.data).startsWith("取消");
+    const fresh = await getPost(post.value.postId);
+    likeCount.value = fresh.likeCount ?? 0;
   } catch {
     ElMessage.error("操作失败");
   }
