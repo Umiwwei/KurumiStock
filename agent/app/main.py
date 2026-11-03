@@ -117,12 +117,13 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
     app.state.settings = s
     app.include_router(router)
     app.include_router(task_router)
-    # 只用 Authorization 头传令牌，不用 Cookie，所以不开 allow_credentials
+    # 只用 Authorization 头传令牌，不用 Cookie，所以不开 allow_credentials。
+    # 请求头逐个放行前端实际发的：建任务带 Idempotency-Key，事件流重连带 Last-Event-ID；不要放宽成 *
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in s.cors_allowed_origins.split(",") if o.strip()],
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
         expose_headers=["Retry-After"],
     )
 

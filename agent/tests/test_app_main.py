@@ -217,6 +217,22 @@ def test_cors_allows_only_configured_frontend(settings):
     assert "access-control-allow-origin" not in bad.headers
 
 
+def test_cors_allows_task_headers_but_not_arbitrary_ones(settings):
+    def preflight(c, method, path, headers):
+        return c.options(path, headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": method,
+                                        "Access-Control-Request-Headers": headers})
+
+    with client(settings) as c:
+        create = preflight(c, "POST", "/v1/tasks", "authorization,content-type,idempotency-key")
+        resume = preflight(c, "GET", "/v1/tasks/t1/events", "authorization,last-event-id")
+        other = preflight(c, "POST", "/v1/tasks", "authorization,x-evil")
+    assert create.status_code == 200 and create.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert resume.status_code == 200
+    allowed = {h.strip().lower() for h in create.headers["access-control-allow-headers"].split(",")}
+    assert {"idempotency-key", "last-event-id"} <= allowed and "*" not in allowed and "x-evil" not in allowed
+    assert other.status_code == 400
+
+
 def test_requests_during_breaker_do_not_use_rate_limit(settings):
     with client(settings, reply("好"), quota=QuotaConfig(requests_per_minute=1)) as c:
         c.app.state.breaker.trip()
