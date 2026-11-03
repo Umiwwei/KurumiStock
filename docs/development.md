@@ -175,7 +175,7 @@ export RAG_DB_URL="${RAG_DB_URL:?}"   # 只放环境变量，不要写进命令�
 export HF_HOME="${HF_HOME:-}"         # 可选：模型缓存目录
 
 uv run --extra rag python -m app.rag.migrate                    # 建 rag schema/表（幂等，不进 Flyway）
-uv run --extra rag python -m app.rag.ingest                     # 帮助文档 75 块入库（幂等）
+uv run --extra rag python -m app.rag.ingest                     # 帮助文档 78 块入库（幂等）
 uv run --extra rag python -m app.rag.news_ingest --fixture evals/rag/news/corpus.yaml   # 新闻 fixture
 uv run --extra rag python -m app.rag.search "怎么下市价单"       # 检索冒烟
 uv run --extra rag python -m evals.rag --db                     # 帮助文档 D8 门禁

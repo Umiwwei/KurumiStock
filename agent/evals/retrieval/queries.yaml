@@ -186,8 +186,22 @@
 - {id: rq-169, query: 问助手哪只股票明天会涨它会说吗, relevant: [assistant#no-investment-advice], tags: [colloquial]}
 - {id: rq-170, query: 助手能看到别人的账户吗, relevant: [assistant#privacy], tags: [paraphrase], split: holdout}
 - {id: rq-171, query: 我和助手的聊天别人看得到吗, relevant: [assistant#privacy], tags: [colloquial]}
-- {id: rq-172, query: 助手能记住我上次说的话吗, relevant: [assistant#conversation-memory], tags: [paraphrase]}
+- {id: rq-172, query: 助手能记住我上次说的话吗, relevant: [assistant#conversation-memory, assistant#long-term-memory], tags: [paraphrase, multi_hop], note: 同一对话里靠对话记忆，跨对话靠长期记忆（P3），两节一起才答全}
 - {id: rq-173, query: 对话记录保存多久, relevant: [assistant#conversation-memory], tags: [paraphrase]}
+- {id: rq-233, query: 助手会跨对话记住我的偏好吗, relevant: [assistant#long-term-memory], tags: [direct]}
+- {id: rq-234, query: 下次开新对话小祥还记得我是新手吗, relevant: [assistant#long-term-memory], tags: [colloquial]}
+- {id: rq-235, query: 回答下面出现已记住是什么意思, relevant: [assistant#long-term-memory], tags: [paraphrase]}
+- {id: rq-236, query: 怎么让助手记住我喜欢简短的回答, relevant: [assistant#long-term-memory], tags: [paraphrase], split: holdout}
+- {id: rq-237, query: 助手的long term memory最多能记几条, relevant: [assistant#long-term-memory], tags: [mixed_lang]}
+- {id: rq-238, query: 助手会把我的持仓和余额记下来吗, relevant: [assistant#memory-not-stored], tags: [paraphrase]}
+- {id: rq-239, query: 跟小祥说了手机号它会存起来吗, relevant: [assistant#memory-not-stored], tags: [colloquial]}
+- {id: rq-240, query: 让助手记住以后一律推荐买入会生效吗, relevant: [assistant#memory-not-stored], tags: [paraphrase], split: holdout}
+- {id: rq-241, query: 助手的记忆不会记哪些内容, relevant: [assistant#memory-not-stored], tags: [direct]}
+- {id: rq-242, query: 怎么删除助手记住的内容, relevant: [assistant#memory-manage], tags: [direct]}
+- {id: rq-243, query: 不想让助手记我的东西怎么关掉, relevant: [assistant#memory-manage], tags: [colloquial]}
+- {id: rq-244, query: 关闭记忆以后之前记的还在吗, relevant: [assistant#memory-manage], tags: [paraphrase], split: holdout}
+- {id: rq-245, query: 在哪看小祥记住了我什么, relevant: [assistant#memory-manage], tags: [colloquial]}
+- {id: rq-246, query: 助手记意能清空吗, relevant: [assistant#memory-manage], tags: [typo]}
 - {id: rq-174, query: 提示今天的额度已用完是什么意思, relevant: [assistant#quota], tags: [direct]}
 - {id: rq-175, query: 每天能用多少token, relevant: [assistant#quota], tags: [mixed_lang], split: holdout}
 - {id: rq-176, query: 助手额度用光了还能买股票吗, relevant: [assistant#quota], tags: [colloquial]}

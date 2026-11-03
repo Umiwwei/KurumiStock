@@ -73,7 +73,7 @@ cd KurumiStock
    - `postgres` 启动；
    - `backend` 跑 Flyway 建表；
    - `rss-seed` 写入两个 RSS 源（幂等）；
-   - `rag-init` 跑 rag 迁移，再把 75 块帮助文档入库（第一次运行会下载模型到 `models` 卷）；
+   - `rag-init` 跑 rag 迁移，再把 78 块帮助文档入库（第一次运行会下载模型到 `models` 卷）；
    - `rag-grants` 给 rag 运行账号授权；
    - `agent`、`news-ingest`、`web` 启动。
 

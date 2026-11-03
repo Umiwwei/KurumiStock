@@ -49,6 +49,12 @@ const appRoutes: RouteRecordRaw[] = [
     component: () => import("@/views/assistant/AssistantPage.vue"),
     meta: { pageTitle: "AI 助手" },
   },
+  {
+    path: "/memory",
+    name: "memory",
+    component: () => import("@/views/assistant/MemoryPage.vue"),
+    meta: { pageTitle: "助手记忆" },
+  },
 
   // 资讯与社区
   {
