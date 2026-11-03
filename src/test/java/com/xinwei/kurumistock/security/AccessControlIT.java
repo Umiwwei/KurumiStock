@@ -595,9 +595,12 @@ class AccessControlIT extends IntegrationTest {
         insert("INSERT INTO rss_fetch_logs (source_id, fetch_time, status, error_message) "
                 + "VALUES (?, now(), 'FAILED', 'boom') RETURNING log_id", source);
 
+        // 断言带上路径，失败时能看出是哪个接口漏了注解
         for (String path : new String[]{"/rss/sources", "/rss/fetch-records", "/rss/fetch-stats"}) {
-            mvc.perform(as(aliceToken, get(path))).andExpect(status().isForbidden());
-            mvc.perform(as(adminToken, get(path))).andExpect(status().isOk());
+            assertThat(mvc.perform(as(aliceToken, get(path))).andReturn().getResponse().getStatus()).as(path)
+                    .isEqualTo(403);
+            assertThat(mvc.perform(as(adminToken, get(path))).andReturn().getResponse().getStatus()).as(path)
+                    .isEqualTo(200);
         }
         mvc.perform(as(adminToken, get("/rss/sources")))
                 .andExpect(jsonPath("$[?(@.sourceId == %d)].url".formatted(source)).value("http://example.invalid/rss"));
