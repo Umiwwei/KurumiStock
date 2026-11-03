@@ -17,10 +17,15 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.time.Instant;
+import java.util.Set;
+import java.util.TreeSet;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -41,6 +46,7 @@ class AgentApiSecurityIT extends IntegrationTest {
     @Autowired JwtEncoder jwtEncoder;
     @Autowired TestData data;
     @Autowired JdbcTemplate jdbc;
+    @Autowired RequestMappingHandlerMapping handlerMapping;
     @Value("${app.agent.service-token}") String serviceToken;
 
     MockMvc mvc;
@@ -127,9 +133,24 @@ class AgentApiSecurityIT extends IntegrationTest {
     }
 
     @Test
-    void internalApiIsReadOnly() throws Exception {
+    void readEndpointsRejectWrites() throws Exception {
         mvc.perform(withUser(withService(post(AgentApi.PREFIX + "/positions")), aliceToken))
                 .andExpect(status().is4xxClientError());
+    }
+
+    /**
+     * 内部接口里唯一的写接口是记忆写入（P3，不是模型工具）。新增写接口要先过 AGENTS.md 的人工确认，
+     * 再改这里的清单；P4 的待确认写操作不会走这条路。
+     */
+    @Test
+    void theOnlyInternalWriteEndpointIsMemoryWrite() {
+        Set<String> writes = new TreeSet<>();
+        handlerMapping.getHandlerMethods().forEach((info, method) -> info.getPathPatternsCondition().getPatternValues()
+                .stream().filter(path -> path.startsWith("/internal/"))
+                .forEach(path -> info.getMethodsCondition().getMethods().stream()
+                        .filter(m -> m != RequestMethod.GET)
+                        .forEach(m -> writes.add(m + " " + path))));
+        assertThat(writes).containsExactly("POST " + AgentApi.PREFIX + "/memories");
     }
 
     @Test

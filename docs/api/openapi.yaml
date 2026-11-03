@@ -7,6 +7,9 @@ servers:
 - url: /
 security:
 - bearerAuth: []
+tags:
+- description: 助手记住的当前用户的偏好和事实
+  name: 记忆
 paths:
   /api/feedback/:
     get:
@@ -755,6 +758,96 @@ paths:
           description: OK
       tags:
       - article-controller
+  /api/v1/memories:
+    delete:
+      operationId: deleteAll
+      responses:
+        "204":
+          description: No Content
+      summary: 清空我的全部记忆（硬删除），不改变开关
+      tags:
+      - 记忆
+    get:
+      description: 给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容
+      operationId: list_1
+      parameters:
+      - description: 只返回这个时间之后（含）新增或修改的，例如 2026-11-03T14:30:00
+        in: query
+        name: updatedSince
+        required: false
+        schema:
+          type: string
+          format: date-time
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryList"
+          description: OK
+      summary: 我的全部记忆：画像在前，其余按更新时间倒序
+      tags:
+      - 记忆
+  /api/v1/memories/notice:
+    post:
+      operationId: acknowledgeNotice
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemorySettings"
+          description: OK
+      summary: 记录我已经看过记忆说明；之后助手才会开始记（D4：先告知、后保存）。重复调用保留第一次的时间
+      tags:
+      - 记忆
+  /api/v1/memories/settings:
+    get:
+      operationId: settings
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemorySettings"
+          description: OK
+      summary: 我的记忆设置：是否开启、是否看过记忆说明
+      tags:
+      - 记忆
+    put:
+      operationId: updateSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemorySettingsUpdate"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemorySettings"
+          description: OK
+      summary: 开启或关闭记忆；关闭时可以同时删除全部记忆（deleteAll=true）
+      tags:
+      - 记忆
+  /api/v1/memories/{id}:
+    delete:
+      operationId: delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: No Content
+      summary: 删除我的一条记忆（硬删除）；不存在或不是自己的返回 404
+      tags:
+      - 记忆
   /api/v1/user-management:
     get:
       operationId: getAllUsers_1
@@ -5158,6 +5251,81 @@ components:
         user_id:
           type: integer
           format: int32
+    MemoryItem:
+      type: object
+      description: 一条记忆：画像字段或一条长期事实
+      properties:
+        content:
+          type: string
+          description: 内容，最多 100 字
+        createdAt:
+          type: string
+          format: date-time
+        id:
+          type: integer
+          format: int64
+          description: 记忆 ID
+        kind:
+          type: string
+          description: profile：画像字段，每个字段一条；fact：长期事实
+          enum:
+          - profile
+          - fact
+        profileKey:
+          type:
+          - string
+          - "null"
+          description: 画像字段名；事实为空
+          enum:
+          - market_focus
+          - risk_preference
+          - experience
+          - answer_style
+        source:
+          type: string
+          description: user_explicit：用户明说「记住」；inferred：从对话推断
+          enum:
+          - user_explicit
+          - inferred
+        updatedAt:
+          type: string
+          format: date-time
+          description: 最近一次新增或修改的时间；事实超过上限时先淘汰最早的
+    MemoryList:
+      type: object
+      description: 记忆列表：画像在前，其余按更新时间倒序
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemoryItem"
+    MemorySettings:
+      type: object
+      description: 用户级记忆设置。默认开启，但用户看过一次性说明（noticeAcknowledgedAt 不为空）之前不会记任何东西
+      properties:
+        enabled:
+          type: boolean
+          description: 是否开启记忆；关闭后不抽取、不注入
+        noticeAcknowledgedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: 用户看过记忆说明的时间；为空表示还没看过
+    MemorySettingsUpdate:
+      type: object
+      description: 修改记忆设置
+      properties:
+        deleteAll:
+          type:
+          - boolean
+          - "null"
+          description: 关闭时是否同时删除全部记忆；只能和 enabled=false 一起用
+        enabled:
+          type: boolean
+          description: 是否开启记忆
+      required:
+      - enabled
     News:
       type: object
       properties:

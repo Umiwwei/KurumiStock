@@ -238,6 +238,8 @@ async def test_tools_list_matches_read_catalog_and_contract(mcp):
     read_tools = read_tools_from_catalog()
     # 一一对应：tools/list == tools.yaml 的只读工具 == 契约里的内部只读接口
     assert set(listed) == set(read_tools) == set(OPERATIONS)
+    # 记忆读写是服务接口，不对外暴露（p3-memory-plan §2：MCP 不暴露记忆）
+    assert not set(listed) & {"get_memories", "write_memories"}
     for name, tool in listed.items():
         assert tool["description"] == read_tools[name].description
         # 参数 Schema 直接来自契约的参数模型

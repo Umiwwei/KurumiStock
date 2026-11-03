@@ -67,6 +67,22 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
 
+### 长期记忆接口（P3）
+
+记忆读写（`GET` / `POST /internal/agent/v1/memories`）是内部接口里**唯一的写接口**，`AgentApiSecurityIT` 会检查这一点。它们是**服务接口，不是模型工具**：
+- 契约里标了 `x-agent-tool: "false"`，Agent 生成类型时放进 `SERVICE_OPERATIONS`，不进工具表；
+- 模型在对话里调不到它们，MCP 也不暴露（[p3-memory-plan.md](agent/p3-memory-plan.md) D2、§2）。
+
+规则如下：
+- **只按 JWT 识别用户**：拿别人的记忆 ID 删除或改写，等同于 ID 不存在，列进响应的 `ignored`，不报错；前端接口按 ID 删除时返回 404。管理员也只能看、只能删自己的记忆。
+- **先告知、后保存**：用户关闭记忆或还没看过记忆说明时，写接口返回 409 `memory_disabled`；关闭后读接口返回空列表，防止关了还被注入。
+- **幂等**：写接口必须带 `Idempotency-Key`，键存在 `memory_write_key` 表里，按人隔离，保留 24 小时。
+  - 同一个键重放同样的请求体：原样返回第一次的结果，不再执行。所以用户在这期间删掉的记忆不会被重放写回。
+  - 同一个键配不同请求体：返回 409 `idempotency_key_reused`。
+  - 开关拒绝和参数错误发生在占用键之前，被拒绝的请求不会留下键。
+- **内容过滤在 Agent 侧**：指令、敏感信息、业务数据的过滤在调用写接口之前做（§3.3），Java 不重复做。错误详情只写字段名和规则，不回显请求体内容。
+- 用户删除时，三张表都会级联删除。
+
 ## MCP 只读适配器
 
 对外 MCP 适配器（`agent/mcp_server/`，[ADR 0017](adr/0017-mcp-readonly-adapter.md)）把内部只读接口暴露给外部

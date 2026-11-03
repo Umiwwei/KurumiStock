@@ -19,6 +19,8 @@ public enum AgentError {
     STOCK_NOT_FOUND(HttpStatus.NOT_FOUND, "股票代码不存在"),
     QUOTE_NOT_FOUND(HttpStatus.NOT_FOUND, "这只股票暂无行情数据"),
     NOT_FOUND(HttpStatus.NOT_FOUND, "接口不存在"),
+    MEMORY_DISABLED(HttpStatus.CONFLICT, "用户关闭了记忆，或还没看过记忆说明"),
+    IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "同一个 Idempotency-Key 已经用于另一个请求体"),
     INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "服务内部错误");
 
     private final HttpStatus status;

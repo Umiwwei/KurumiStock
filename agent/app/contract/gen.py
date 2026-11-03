@@ -6,7 +6,10 @@
 生成的内容：
 - 每个 components.schemas 对应一个 pydantic 响应模型；
 - 每个接口（operationId 就是工具名）对应一个参数模型 `<工具名>Args`，模型的工具参数 Schema 就从它导出；
-- `OPERATIONS`：工具名 → 请求方法、路径、参数位置、响应模型、说明。
+- `OPERATIONS`：工具名 → 请求方法、路径、参数位置、响应模型、说明。这张表就是模型工具表（app/tools/registry.py）
+  和 MCP 只读工具的来源；
+- `SERVICE_OPERATIONS`：契约里标了 `x-agent-tool: "false"` 的接口（例如记忆读写，P3），只给 Agent 服务自己调用，
+  **不是模型工具**，不进 `OPERATIONS`，MCP 也看不到。这类接口可以有请求头参数和 JSON 请求体。
 
 只支持契约里实际用到的那部分 OpenAPI 3.1；遇到不认识的写法直接报错，而不是生成错的类型。
 """
@@ -82,6 +85,8 @@ def _field_args(prop: dict[str, Any], *, description: str | None = None) -> list
     mapping = {"minLength": "min_length", "maxLength": "max_length", "minimum": "ge", "maximum": "le",
                "pattern": "pattern"}
     for key, arg in mapping.items():
+        if key == "pattern" and "enum" in prop:
+            continue  # 已经是 Literal，正则重复且对 Literal 没有意义
         if key in prop:
             args.append(f"{arg}={prop[key]!r}")
     desc = description or prop.get("description")
@@ -97,9 +102,12 @@ def _check_name(name: str) -> str:
 
 
 def _param_name(name: str) -> tuple[str, list[str]]:
-    """参数名是 Python 关键字（例如 from）时，字段名加下划线，用 alias 保留原名。"""
+    """参数名是 Python 关键字（例如 from）时，字段名加下划线，用 alias 保留原名。
+    请求头（Idempotency-Key）转成小写下划线的字段名，同样用 alias 保留原名。"""
     if keyword.iskeyword(name):
         return name + "_", [f"alias={name!r}"]
+    if "-" in name:
+        return _check_name(name.lower().replace("-", "_")), [f"alias={name!r}"]
     return _check_name(name), []
 
 
@@ -132,14 +140,16 @@ def _resolve(node: dict[str, Any]) -> dict[str, Any]:
     return node
 
 
-def _args_model(op_id: str, op: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
+def _args_model(op_id: str, op: dict[str, Any], *, tool: bool) -> tuple[list[str], dict[str, str]]:
     lines = [f"class {op_id}_args(_Args):"]
     where: dict[str, str] = {}
     params = [_resolve(p) for p in op.get("parameters", [])]
     if not params:
         lines.append("    pass")
+    # 模型工具的参数只能在路径和查询串里；请求头只给服务接口用（模型不该能指定请求头）
+    allowed = ("path", "query") if tool else ("path", "query", "header")
     for p in params:
-        if p["in"] not in ("path", "query"):
+        if p["in"] not in allowed:
             raise ValueError(f"{op_id}: 不支持 in={p['in']} 的参数")
         name, alias = _param_name(p["name"])
         where[p["name"]] = p["in"]
@@ -192,8 +202,9 @@ def generate(contract: Path = CONTRACT) -> str:
         "    summary: str",
         "    description: str | None",
         "    args: type[_Args]",
-        "    params_in: dict[str, str]  # 参数原名 → path / query",
+        "    params_in: dict[str, str]  # 参数原名 → path / query / header",
         "    response: type[_Model]",
+        "    body: type[_Model] | None = None  # JSON 请求体的模型；只有服务接口（SERVICE_OPERATIONS）会有",
         "",
     ]
     for name, schema in sorted(spec["components"]["schemas"].items()):
@@ -205,22 +216,45 @@ def generate(contract: Path = CONTRACT) -> str:
             if key not in _METHODS:
                 raise ValueError(f"{path}: 不支持路径级别的 {key}，生成器只认识 {sorted(_METHODS)}")
             ops.append((op["operationId"], key.upper(), path, op))
-    entries = []
+    entries: list[str] = []
+    service_entries: list[str] = []
     for op_id, method, path, op in sorted(ops):
-        lines, where = _args_model(op_id, op)
+        flag = op.get("x-agent-tool", "true")
+        if str(flag).lower() not in ("true", "false"):
+            raise ValueError(f"{op_id}: x-agent-tool 只能是 true 或 false，收到 {flag!r}")
+        tool = str(flag).lower() == "true"
+        lines, where = _args_model(op_id, op, tool=tool)
         out += ["", *lines, ""]
         ok = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
         if not ok or "$ref" not in ok:
             raise ValueError(f"{op_id}: 需要 200 响应，内容是 application/json 并 $ref 到 components.schemas")
-        entries.append(
+        body = _request_body(op_id, op)
+        if body and tool:
+            raise ValueError(f"{op_id}: 模型工具不能有请求体（写操作走 P4 的待确认机制）")
+        (entries if tool else service_entries).append(
             f"    {op_id!r}: Operation({op_id!r}, {method!r}, {path!r}, {op.get('summary', '')!r}, "
-            f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}),"
+            f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}"
+            f"{', ' + body if body else ''}),"
         )
     # 模型按名字排序输出，前面的可能引用后面的（Watchlist → WatchlistItem）：显式重建，不依赖隐式重建
     names = sorted(spec["components"]["schemas"])
     out += ["", f"for _m in ({', '.join(names)},):", "    _m.model_rebuild()"]
-    out += ["", "OPERATIONS: dict[str, Operation] = {", *entries, "}", ""]
+    out += ["", "# 模型工具：tools.yaml 的工具、MCP 只读工具都从这里来",
+            "OPERATIONS: dict[str, Operation] = {", *entries, "}"]
+    out += ["", "# 只给 Agent 服务自己调用的接口（x-agent-tool: false），不是模型工具",
+            "SERVICE_OPERATIONS: dict[str, Operation] = {", *service_entries, "}", ""]
     return "\n".join(out)
+
+
+def _request_body(op_id: str, op: dict[str, Any]) -> str | None:
+    """JSON 请求体的模型名；没有请求体时返回 None。"""
+    body = op.get("requestBody")
+    if body is None:
+        return None
+    schema = body.get("content", {}).get("application/json", {}).get("schema")
+    if not schema or "$ref" not in schema or not body.get("required"):
+        raise ValueError(f"{op_id}: 请求体必须是必填的 application/json，并 $ref 到 components.schemas")
+    return _ref_name(schema["$ref"])
 
 
 def main() -> int:

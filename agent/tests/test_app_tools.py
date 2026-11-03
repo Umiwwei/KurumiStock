@@ -18,6 +18,13 @@ def test_agent_exposes_exactly_the_read_tools_of_the_catalog(ds):
     assert {s.name for s in tool_specs()} == read_tools
 
 
+def test_service_operations_are_not_model_tools():
+    from app.contract.generated import SERVICE_OPERATIONS
+
+    assert set(SERVICE_OPERATIONS) == {"get_memories", "write_memories"}
+    assert not {s.name for s in tool_specs()} & set(SERVICE_OPERATIONS)
+
+
 def test_no_tool_lets_the_model_choose_a_user():
     for spec in tool_specs():
         names = {n.lower() for n in spec.parameters.get("properties", {})}
@@ -65,7 +72,8 @@ async def test_invalid_arguments_explain_which_parameter(executor):
 
 @pytest.mark.anyio
 async def test_unknown_and_write_tools_are_not_executable(executor):
-    for name in ("place_order", "drop_table"):
+    # 记忆读写是服务接口（x-agent-tool: false），模型调不到（P3 D2：模型没有写记忆的工具）
+    for name in ("place_order", "drop_table", "get_memories", "write_memories"):
         assert (await executor.execute(name, {}, USER)).error == "unknown_tool"
 
 
