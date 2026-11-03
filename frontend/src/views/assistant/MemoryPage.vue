@@ -218,6 +218,7 @@ async function remove(m: MemoryItem) {
     // 404：已经被删掉了（例如在另一个标签页），列表里去掉即可
     if ((err as { response?: { status?: number } }).response?.status === 404) {
       items.value = items.value.filter((x) => x.id !== m.id);
+      ElMessage.success("已删除");
       return;
     }
     ElMessage.error("删除失败");
