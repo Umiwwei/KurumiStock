@@ -108,12 +108,12 @@ public class MemoryService {
         return repo.deleteAll(userId);
     }
 
-    /** 开关记忆；关闭时 deleteAll 为 true 就同时删除全部记忆（D4）。 */
+    /**
+     * 开关记忆；deleteAll 为 true 就同时删除全部记忆（D4）。「开启时不能带 deleteAll」由接口层校验
+     * （MemoryController 返回 400），这里不重复。
+     */
     @Transactional
     public MemorySettings updateSettings(int userId, boolean enabled, boolean deleteAll) {
-        if (enabled && deleteAll) {
-            throw new IllegalArgumentException("deleteAll 只能在关闭记忆时使用");
-        }
         repo.lockSettings(userId);  // 同 deleteAll：和写入串行
         repo.setEnabled(userId, enabled);
         if (deleteAll) {
