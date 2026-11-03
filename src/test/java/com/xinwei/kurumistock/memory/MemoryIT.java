@@ -198,6 +198,17 @@ class MemoryIT extends IntegrationTest {
     }
 
     @Test
+    void upsertsKeepWorkingAfterStatementsArePrepared() throws Exception {
+        // pgjdbc 同一条语句执行 5 次后改用服务端预编译；部分唯一索引的 ON CONFLICT 之后也要照常工作
+        acknowledge(aliceToken);
+        for (int i = 0; i < 12; i++) {
+            write(aliceToken, "loop-" + i, body(List.of(profile("answer_style", "风格" + i, "inferred"),
+                    fact("重复的事实")), List.of())).andExpect(status().isOk());
+        }
+        assertThat(contents(alice)).containsExactly("风格11", "重复的事实");
+    }
+
+    @Test
     void factsBeyondTheLimitEvictTheLeastRecentlyUpdated() throws Exception {
         acknowledge(aliceToken);
         for (int i = 0; i < MemoryService.MAX_FACTS; i++) {

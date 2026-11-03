@@ -21,7 +21,12 @@ import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
 
-/** 记忆三张表的读写（V7）。每条语句都带 user_id 条件：按 ID 操作别人的记忆等于操作不存在的记录。 */
+/**
+ * 记忆三张表的读写（V7）。每条语句都带 user_id 条件：按 ID 操作别人的记忆等于操作不存在的记录。
+ * <p>
+ * {@code ON CONFLICT ... WHERE} 的部分索引谓词一律写成字面量（{@code inline}），不依赖 PostgreSQL 能否从绑定参数
+ * 推断出部分唯一索引（pgjdbc 默认执行 5 次后改用服务端预编译）。本地连续 12 次写入，两种写法都正常，这里只是加固。
+ */
 @Repository
 public class MemoryRepository {
 
@@ -81,7 +86,7 @@ public class MemoryRepository {
         var m = USER_MEMORY;
         return dsl.insertInto(m, m.USER_ID, m.KIND, m.PROFILE_KEY, m.CONTENT, m.SOURCE, m.SOURCE_CONVERSATION_ID)
                 .values(userId, "profile", profileKey, content, source, conversationId)
-                .onConflict(m.USER_ID, m.PROFILE_KEY).where(m.KIND.eq("profile"))
+                .onConflict(m.USER_ID, m.PROFILE_KEY).where(m.KIND.eq(inline("profile")))  // 部分索引谓词写成字面量，见类注释
                 .doUpdate()
                 .set(m.CONTENT, content)
                 .set(m.SOURCE, source)
@@ -99,7 +104,7 @@ public class MemoryRepository {
         var m = USER_MEMORY;
         return dsl.insertInto(m, m.USER_ID, m.KIND, m.CONTENT, m.SOURCE, m.CONTENT_HASH, m.SOURCE_CONVERSATION_ID)
                 .values(userId, "fact", content, source, contentHash, conversationId)
-                .onConflict(m.USER_ID, m.CONTENT_HASH).where(m.KIND.eq("fact"))
+                .onConflict(m.USER_ID, m.CONTENT_HASH).where(m.KIND.eq(inline("fact")))
                 .doUpdate()
                 .set(m.SOURCE, when(m.SOURCE.eq(inline("user_explicit")), m.SOURCE).otherwise(source))
                 .set(m.UPDATED_AT, currentLocalDateTime())
