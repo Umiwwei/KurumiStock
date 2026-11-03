@@ -100,8 +100,10 @@ public class MemoryService {
         return repo.delete(userId, memoryId);
     }
 
+    /** 和 {@link #write} 拿同一把锁（设置行）：清空时如果正好有一轮抽取在写，等它写完再清，不会清了又冒出来。 */
     @Transactional
     public int deleteAll(int userId) {
+        repo.lockSettings(userId);
         return repo.deleteAll(userId);
     }
 
@@ -111,6 +113,7 @@ public class MemoryService {
         if (enabled && deleteAll) {
             throw new IllegalArgumentException("deleteAll 只能在关闭记忆时使用");
         }
+        repo.lockSettings(userId);  // 同 deleteAll：和写入串行
         repo.setEnabled(userId, enabled);
         if (deleteAll) {
             repo.deleteAll(userId);
