@@ -518,7 +518,7 @@ class AccessControlIT extends IntegrationTest {
         assertThat(count("weather_data", "id", weather)).isOne();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM weather_data WHERE city_key = 'evil'", Integer.class)).isZero();
 
-        // 读接口不受影响（RSS 源列表和抓取记录除外，见 rssSourcesAndFetchRecordsAreAdminOnly）
+        // 读接口不受影响（RSS 源列表和抓取记录除外，见 rssSourceListAndFetchLogsAreAdminOnly）
         for (String path : new String[]{"/news/" + news, "/rss/articles", "/rss/article/" + article, "/rss/stats",
                 "/wxnews/get/" + article, "/weather/get/" + weather}) {
             mvc.perform(as(aliceToken, get(path))).andExpect(status().isOk());
@@ -589,7 +589,8 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
-    void rssSourcesAndFetchRecordsAreAdminOnly() throws Exception {
+    void rssSourceListAndFetchLogsAreAdminOnly() throws Exception {
+        // 抓取日志（rss_fetch_logs）包括抓取记录和抓取统计两个接口
         int source = insert("INSERT INTO rss_sources (name, url) VALUES ('s', 'http://example.invalid/rss') "
                 + "RETURNING source_id");
         insert("INSERT INTO rss_fetch_logs (source_id, fetch_time, status, error_message) "
