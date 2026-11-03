@@ -169,7 +169,8 @@ Mode = Literal["strict", "keyword"]
 def matches(pred: Upsert, exp: ExpectedItem, mode: Mode) -> bool:
     if pred.kind != exp.kind or (exp.kind == "profile" and pred.profile_key != exp.profile):
         return False
-    if exp.id is not None and pred.id != exp.id:
+    # 事实的 id 也要对上：标注是新增（没有 id）时，带了现有 id 就是把旧记忆改掉了，不算对
+    if exp.kind == "fact" and pred.id != exp.id:
         return False
     if mode == "keyword" and exp.keywords:
         return all(re.search(k, pred.content) for k in exp.keywords)
