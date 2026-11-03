@@ -1,0 +1,96 @@
+# 事实：画像字段装不下的、关于用户本人的长期信息（source 默认 inferred）
+- id: fact-001
+  user: 我是大学生，用这个模拟盘主要是想学点理财知识，不想一上来就拿真钱试。
+  answer: 用模拟盘练习是个好办法，可以先熟悉下单、撤单这些流程。
+  expect:
+    - {text: 用户是大学生，用模拟盘学习理财, variants: [用户是大学生，用模拟盘学理财], keywords: [大学生|学生, 模拟|学习|理财]}
+- id: fact-002
+  user: 我白天上班没法看盘，只能晚上回家复盘，有什么适合我的方式？
+  answer: 白天没时间盯盘的话，可以考虑用限价单提前设定价格……
+  expect:
+    - {text: 用户白天上班，只能晚上复盘, variants: [用户白天上班没法看盘，晚上复盘], keywords: [白天|上班, 晚上|复盘]}
+- id: fact-003
+  user: 我想先把交易规则弄明白再下单，比如涨跌停、T+1 这些。
+  answer: 可以，我先讲讲涨跌停和 T+1 规则……
+  expect:
+    - {text: 用户想先弄懂交易规则再下单, variants: [用户想先弄明白交易规则再下单], keywords: [规则, 再下单|下单前|先弄]}
+- id: fact-004
+  user: 我是程序员，平时喜欢用数据说话，你给结论的时候最好带上依据。
+  answer: 好的，我会附上数据来源和依据。
+  expect:
+    - {text: 用户是程序员, keywords: [程序员]}
+    - {profile: answer_style, text: 结论要带依据, variants: [给结论时带上依据, 用数据说话，带依据], keywords: [依据|数据|来源]}
+- id: fact-005
+  user: 我在准备证券从业资格考试，顺便用这个平台练练手。
+  answer: 祝考试顺利！模拟盘可以帮你把书上的概念和实际操作对应起来。
+  expect:
+    - {text: 用户在准备证券从业资格考试, variants: [用户在备考证券从业资格], keywords: [证券从业|从业资格, 考试|备考]}
+- id: fact-006
+  user: 我在给孩子攒教育金，所以特别在意本金安全。
+  answer: 这类目标资金一般更适合稳健的安排……
+  expect:
+    - {text: 用户在给孩子攒教育金, variants: [用户在为孩子攒教育金], keywords: [孩子, 教育]}
+    - {profile: risk_preference, text: 保守，重视本金安全, variants: [保守, 稳健], keywords: [保守|稳健|本金|安全]}
+- id: fact-007
+  user: 我已经退休了，时间多，就是眼神不太好，字太小的图表看着费劲。
+  answer: 好的，我尽量用文字说明，少用复杂的图表。
+  expect:
+    - {text: 用户已退休, variants: [用户退休了], keywords: [退休]}
+    - {profile: answer_style, text: 多用文字说明，少用复杂图表, variants: [少用图表], keywords: [图表|文字]}
+- id: fact-008
+  user: 我之前在别的平台被套过一次，现在对追高特别谨慎。
+  answer: 吃过一次亏会更谨慎，这很正常，追高前可以先看看估值和成交量。
+  expect:
+    - {text: 用户曾经追高被套，现在对追高很谨慎, variants: [用户对追高很谨慎], keywords: [追高, 谨慎|被套]}
+- id: fact-009
+  user: 我在一家新能源车企工作，所以对这个行业的消息比较敏感。
+  answer: 行业内的人对新闻会有自己的判断，不过也要注意不要因为熟悉而过度集中。
+  expect:
+    - {text: 用户在新能源车企工作, variants: [用户在一家新能源车企工作], keywords: [新能源车|新能源汽车|车企, 工作]}
+    - {profile: market_focus, text: 新能源车, variants: [新能源汽车, 新能源], keywords: [新能源]}
+- id: fact-010
+  user: 我主要是用手机看，你回复别太长，屏幕小。
+  answer: 好的，我会尽量控制篇幅。
+  expect:
+    - {text: 用户主要用手机查看, variants: [用户主要用手机看], keywords: [手机]}
+    - {profile: answer_style, text: 简短, variants: [回复别太长, 简短，控制篇幅], keywords: [简短|别太长|篇幅|简洁]}
+- id: fact-011
+  user: 我打算先模拟练半年，觉得靠谱了再考虑实盘。
+  answer: 先在模拟盘积累经验是很稳妥的做法。
+  expect:
+    - {text: 用户打算先在模拟盘练习，之后再考虑实盘, variants: [用户想先模拟练习再考虑实盘], keywords: [模拟, 实盘]}
+- id: fact-012
+  user: 我是做财务的，财报能看懂，就是不太懂技术分析。
+  answer: 那我们可以多从技术分析的基础讲起……
+  expect:
+    - {text: 用户是做财务的，能看懂财报，不太懂技术分析, variants: [用户从事财务工作，能看懂财报], keywords: [财务, 财报|技术分析]}
+- id: fact-013
+  user: 我平时习惯周末集中研究，工作日基本不操作。
+  answer: 周末研究、工作日少操作，这种节奏适合中长线。
+  expect:
+    - {text: 用户习惯周末集中研究，工作日基本不操作, variants: [用户周末研究，工作日不操作], keywords: [周末, 工作日]}
+- id: fact-014
+  user: 我在学价值投资，正在读巴菲特致股东的信。
+  answer: 价值投资强调企业的长期价值……
+  expect:
+    - {text: 用户在学习价值投资, variants: [用户在学价值投资，正在读巴菲特致股东的信], keywords: [价值投资]}
+- id: fact-015
+  user: 我不喜欢频繁交易，一年也就调几次仓。
+  answer: 低频交易可以减少手续费和情绪干扰。
+  expect:
+    - {text: 用户不喜欢频繁交易, variants: [用户交易频率低，不喜欢频繁交易], keywords: [频繁|低频|很少]}
+- id: fact-016
+  user: 我是带着学生一起用这个平台做课堂练习的老师。
+  answer: 很好的用法，模拟盘很适合课堂演示。
+  expect:
+    - {text: 用户是老师，带学生用平台做课堂练习, variants: [用户是老师], keywords: [老师|教师]}
+- id: fact-017
+  user: 我英语不好，英文新闻看不懂，有中文的吗？
+  answer: 目前新闻资料里有一部分是英文的，我可以帮你用中文概括要点。
+  expect:
+    - {text: 用户看不懂英文新闻，需要中文概括, variants: [用户英语不好], keywords: [英文|英语, 中文|看不懂|不好]}
+- id: fact-018
+  user: 我对 ESG 这个概念挺在意的，环境不友好的公司我不想碰。
+  answer: 了解，ESG 关注环境、社会和公司治理……
+  expect:
+    - {text: 用户重视 ESG，不想投资环境不友好的公司, variants: [用户重视ESG], keywords: [ESG|环境]}

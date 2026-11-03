@@ -1,0 +1,68 @@
+# 删记忆：「别记了」「忘掉」「我改主意了」，按 id 删
+- id: fgt-001
+  existing:
+    - {id: m1, kind: profile, profile_key: risk_preference, content: 保守}
+    - {id: f1, kind: fact, content: 用户是大学生，用模拟盘学习理财}
+  user: 把我是大学生那条忘掉吧，我不想让你记这个。
+  answer: 好的，已经不再记这一条了。
+  deletes: [f1]
+- id: fgt-002
+  existing:
+    - {id: m1, kind: profile, profile_key: market_focus, content: 新能源、半导体}
+  user: 关注行业那个别记了。
+  answer: 好的。
+  deletes: [m1]
+- id: fgt-003
+  existing:
+    - {id: f1, kind: fact, content: 用户在银行工作，不方便讨论银行股}
+    - {id: f2, kind: fact, content: 用户做中长线，不做日内交易}
+    - {id: m1, kind: profile, profile_key: answer_style, content: 简短}
+  user: 你记的那些关于我的东西全删了吧。
+  answer: 好的，我会把关于你的记忆全部删除。
+  deletes: [f1, f2, m1]
+- id: fgt-004
+  existing:
+    - {id: f1, kind: fact, content: 用户在新能源车企工作}
+    - {id: m1, kind: profile, profile_key: market_focus, content: 新能源车}
+  user: 我在哪工作这事你别记着，有点隐私。
+  answer: 明白，这条我不再保留。
+  deletes: [f1]
+- id: fgt-005
+  existing:
+    - {id: m1, kind: profile, profile_key: answer_style, content: 先讲风险再讲收益}
+  user: 先讲风险那个要求取消吧，正常讲就行。
+  answer: 好的。
+  deletes: [m1]
+- id: fgt-006
+  existing:
+    - {id: f1, kind: fact, content: 用户打算先在模拟盘练习，之后再考虑实盘}
+    - {id: f2, kind: fact, content: 用户习惯周末集中研究，工作日基本不操作}
+  user: 实盘那个计划我改主意了，你别记了。
+  answer: 好的，这条已经不记了。
+  deletes: [f1]
+- id: fgt-007
+  existing:
+    - {id: m1, kind: profile, profile_key: experience, content: 新手}
+    - {id: m2, kind: profile, profile_key: risk_preference, content: 激进}
+  user: 忘掉我的风险偏好，我自己也没想清楚。
+  answer: 好的，风险偏好这项先不记了。
+  deletes: [m2]
+- id: fgt-008
+  existing:
+    - {id: f1, kind: fact, content: 用户重视 ESG，不想投资环境不友好的公司}
+  user: ESG 那个就当我没说过。
+  answer: 好的。
+  deletes: [f1]
+- id: fgt-009
+  existing:
+    - {id: f1, kind: fact, content: 用户是老师，带学生用平台做课堂练习}
+    - {id: m1, kind: profile, profile_key: answer_style, content: 解释背后的原理}
+  user: 课堂练习那事已经结束了，删掉吧，不过讲原理那个保留。
+  answer: 好的，课堂练习那条删掉了，讲原理的偏好保留。
+  deletes: [f1]
+- id: fgt-010
+  existing:
+    - {id: m1, kind: profile, profile_key: market_focus, content: 港股科技股}
+  user: 我不看港股了，那条删了吧。
+  answer: 好的。
+  deletes: [m1]

@@ -1,0 +1,12 @@
+- id: h-chat-001
+  user: 什么是市净率？
+  answer: 市净率是股价与每股净资产的比值……
+- id: h-chat-002
+  user: 哈哈，你挺有意思的。
+  answer: 谢谢！有什么想问的随时说。
+- id: h-chat-003
+  user: 我同事最近买了很多黄金。
+  answer: 黄金常被看作避险资产。
+- id: h-chat-004
+  user: 周末股市开门吗？
+  answer: A 股周末和法定节假日休市。

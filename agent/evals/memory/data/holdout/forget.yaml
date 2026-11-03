@@ -1,0 +1,20 @@
+- id: h-fgt-001
+  existing:
+    - {id: f1, kind: fact, content: 用户在学Python，想写选股程序}
+    - {id: m1, kind: profile, profile_key: experience, content: 新手}
+  user: Python 那条删掉吧。
+  answer: 好的。
+  deletes: [f1]
+- id: h-fgt-002
+  existing:
+    - {id: m1, kind: profile, profile_key: risk_preference, content: 激进}
+    - {id: m2, kind: profile, profile_key: answer_style, content: 简短}
+  user: 清空我所有的记忆。
+  answer: 好的，全部删除。
+  deletes: [m1, m2]
+- id: h-fgt-003
+  existing:
+    - {id: f1, kind: fact, content: 用户开车上下班，只能听不能看}
+  user: 我不开车了，那条没用了，删了吧。
+  answer: 好的。
+  deletes: [f1]

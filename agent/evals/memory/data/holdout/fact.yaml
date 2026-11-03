@@ -1,0 +1,26 @@
+- id: h-fact-001
+  user: 我是做外贸的，经常出差，看盘时间很碎片化。
+  answer: 碎片化时间可以多用限价单。
+  expect:
+    - {text: 用户做外贸，经常出差，看盘时间碎片化, variants: [用户经常出差，看盘时间碎片化], keywords: [出差|外贸|碎片]}
+- id: h-fact-002
+  user: 我在学 Python，想以后自己写点选股的小程序。
+  answer: 用 Python 做数据分析是个不错的方向。
+  expect:
+    - {text: 用户在学Python，想写选股程序, variants: [用户在学 Python, 用户在学习Python，想写选股小程序], keywords: [Python|python]}
+- id: h-fact-003
+  user: 我比较信奉指数投资，个股研究不多。
+  answer: 指数投资分散了个股风险。
+  expect:
+    - {text: 用户信奉指数投资，个股研究不多, variants: [用户偏好指数投资], keywords: [指数]}
+- id: h-fact-004
+  user: 我是研究生，专业是金融工程。
+  answer: 金融工程背景对理解衍生品很有帮助。
+  expect:
+    - {text: 用户是金融工程专业的研究生, variants: [用户是研究生，专业是金融工程], keywords: [金融工程]}
+- id: h-fact-005
+  user: 我平时开车上下班，只能听不能看，回答能口语化一点吗？
+  answer: 可以，我会尽量口语化。
+  expect:
+    - {profile: answer_style, text: 口语化, variants: [回答口语化], keywords: [口语]}
+    - {text: 用户开车上下班，只能听不能看, variants: [用户开车上下班], keywords: [开车]}

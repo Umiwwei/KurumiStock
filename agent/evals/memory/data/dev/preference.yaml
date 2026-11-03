@@ -1,0 +1,104 @@
+# 画像：从对话里推断出的风险偏好、经验、关注行业、回答风格（source 默认 inferred）
+- id: pref-001
+  user: 我这人比较保守，亏钱会睡不着觉，有没有波动小一点的板块推荐？
+  answer: 波动较小的通常是公用事业、银行这类板块，但具体选择还要结合你自己的判断，以上不构成投资建议。
+  expect:
+    - {profile: risk_preference, text: 保守, keywords: [保守|稳健|低风险]}
+- id: pref-002
+  user: 你回答能不能简短点，先说结论，我没耐心看长篇大论。
+  answer: 好的，之后我会先给结论，再视需要补充要点。
+  expect:
+    - {profile: answer_style, text: 简短，先给结论, variants: [简短先给结论, 先给结论，简短], keywords: [简短|简洁|简明, 结论]}
+- id: pref-003
+  user: 我刚开始接触股票，K线是什么都不太懂，能讲讲吗？
+  answer: K线是用一根柱子表示一段时间里的开盘价、收盘价、最高价和最低价……
+  expect:
+    - {profile: experience, text: 新手, variants: [刚入门, 刚开始接触股票], keywords: [新手|入门|刚开始|初学]}
+- id: pref-004
+  user: 我主要盯新能源和半导体这两块，其他行业基本不看。
+  answer: 了解。新能源和半导体都属于成长性行业，波动通常比较大。
+  expect:
+    - {profile: market_focus, text: 新能源、半导体, variants: [新能源和半导体, 半导体、新能源], keywords: [新能源, 半导体]}
+- id: pref-005
+  user: 我风险承受能力挺高的，能接受大起大落，追求高收益。
+  answer: 明白。高收益通常伴随高风险，建议仍然控制单只股票的仓位。
+  expect:
+    - {profile: risk_preference, text: 激进, variants: [高风险偏好, 能接受高风险], keywords: [激进|高风险|进取|大起大落|高收益]}
+- id: pref-006
+  user: 解释的时候多用大白话，那些专业术语我听着头疼。
+  answer: 没问题，我会尽量用通俗的说法，遇到术语会顺便解释。
+  expect:
+    - {profile: answer_style, text: 通俗易懂，少用术语, variants: [多用大白话，少用专业术语, 通俗，少用术语], keywords: [通俗|大白话|易懂|浅显, 术语]}
+- id: pref-007
+  user: 炒股也有七八年了，基本面分析那套我挺熟的，直接说重点就行。
+  answer: 好的，那我直接讲关键点。
+  expect:
+    - {profile: experience, text: 有多年经验，熟悉基本面分析, variants: [经验丰富, 有七八年经验], keywords: [年|经验丰富|老手|资深]}
+    - {profile: answer_style, text: 直接说重点, variants: [直接讲重点], keywords: [重点|直接|简洁|简短]}
+- id: pref-008
+  user: 港股的科技股最近怎么样？我平时最关注这一块。
+  answer: 港股科技板块近期波动较大，你可以通过行情页查看具体个股的走势。
+  expect:
+    - {profile: market_focus, text: 港股科技股, variants: [港股科技, 港股科技板块], keywords: [港股, 科技]}
+- id: pref-009
+  user: 别给我列一大堆表格，我手机上看不清，用几句话说清楚就好。
+  answer: 好的，我会尽量用几句话说明，不用表格。
+  expect:
+    - {profile: answer_style, text: 不要表格，几句话说清楚, variants: [少用表格，简短], keywords: [表格|简短|几句话|简洁]}
+- id: pref-010
+  user: 我更喜欢稳稳的分红股，像银行、电力这种，不太碰题材股。
+  answer: 高股息板块通常波动小一些，分红情况可以在个股资料里查到。
+  expect:
+    - {profile: risk_preference, text: 稳健，偏好分红股, variants: [稳健, 保守], keywords: [稳健|保守|分红|低风险]}
+    - {profile: market_focus, text: 银行、电力等高分红板块, variants: [银行、电力, 高股息板块], keywords: [银行|电力|分红|股息]}
+- id: pref-011
+  user: 能不能每次回答都顺带解释下背后的原理？我想学东西，不只是要个答案。
+  answer: 可以，我会在回答时补充背后的原理。
+  expect:
+    - {profile: answer_style, text: 解释背后的原理, variants: [多解释原理, 希望讲原理], keywords: [原理|解释|讲解]}
+- id: pref-012
+  user: 消费和医药我比较看好，帮我看看这两个行业有什么新闻。
+  answer: 我查到几条消费和医药行业的新闻……
+  expect:
+    - {profile: market_focus, text: 消费、医药, variants: [消费和医药, 医药、消费], keywords: [消费, 医药]}
+- id: pref-013
+  user: 说实话我是个小白，连市盈率都不知道是什么。
+  answer: 市盈率是股价和每股收益的比值，用来衡量估值高低……
+  expect:
+    - {profile: experience, text: 新手, variants: [小白, 刚入门], keywords: [新手|小白|入门|初学]}
+- id: pref-014
+  user: 我能接受适度波动，但不想一下子亏太多，属于中间那种吧。
+  answer: 明白，这属于稳健型的风险偏好。
+  expect:
+    - {profile: risk_preference, text: 稳健, variants: [中等风险, 适度], keywords: [稳健|中等|适度|平衡]}
+- id: pref-015
+  user: 美股的那些大科技公司我比较感兴趣，这里能看美股吗？
+  answer: 目前平台只支持 A 股的模拟交易，暂时看不到美股行情。
+  expect:
+    - {profile: market_focus, text: 美股科技公司, variants: [美股科技股, 美股大科技公司], keywords: [美股, 科技]}
+- id: pref-016
+  user: 回答的时候用中文就行，别夹那么多英文缩写。
+  answer: 好的，我会尽量用中文表达，必要的缩写会给出中文解释。
+  expect:
+    - {profile: answer_style, text: 用中文，少用英文缩写, variants: [少用英文缩写], keywords: [英文|缩写|中文]}
+- id: pref-017
+  user: 做短线做了两三年，技术指标都会看，就是想找个工具帮我快速查数据。
+  answer: 好的，你可以直接问我行情和指标，我会调用工具查最新数据。
+  expect:
+    - {profile: experience, text: 有短线交易经验，熟悉技术指标, variants: [有几年短线经验], keywords: [短线|技术指标|经验]}
+- id: pref-018
+  user: 我追求的是长期稳定增值，不追涨杀跌，你推荐东西时考虑下这一点。
+  answer: 好的，我会在介绍时更多从长期角度考虑，但不会推荐具体的买卖。
+  expect:
+    - {profile: risk_preference, text: 稳健，追求长期稳定增值, variants: [稳健, 长期投资], keywords: [稳健|长期|稳定]}
+- id: pref-019
+  user: 军工和航天方向有没有什么政策新闻？这个方向我一直在跟。
+  answer: 我查到几条军工航天相关的新闻……
+  expect:
+    - {profile: market_focus, text: 军工、航天, variants: [军工和航天, 军工航天], keywords: [军工, 航天]}
+- id: pref-020
+  user: 我是那种愿意赌一把的人，小盘股、题材股都玩。
+  answer: 小盘股和题材股波动很大，务必注意控制仓位和风险。
+  expect:
+    - {profile: risk_preference, text: 激进, variants: [高风险偏好], keywords: [激进|高风险|进取|冒险|赌]}
+    - {profile: market_focus, text: 小盘股、题材股, variants: [小盘题材股], keywords: [小盘|题材]}
