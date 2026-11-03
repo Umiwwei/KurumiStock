@@ -305,6 +305,7 @@ import KcPanel from "@/components/ui/KcPanel.vue";
 import KcChart from "@/components/ui/KcChart.vue";
 import KcChange from "@/components/ui/KcChange.vue";
 import JwtService from "@/core/services/JwtService";
+import { useThemeStore } from "@/stores/theme";
 import {
   addWatch,
   cancelPendingOrder,
@@ -339,6 +340,7 @@ const DEFAULT_CODE = "000001";
 const REFRESH_MS = 60_000;
 
 const route = useRoute();
+const theme = useThemeStore();
 const router = useRouter();
 const userId = JwtService.getUserId() ?? "";
 
@@ -515,7 +517,9 @@ const closeOptions = computed(() => ({
   tooltip: { x: { format: "yyyy-MM-dd" } },
 }));
 
+// 读主题变量时依赖 theme.resolved，图表配置在切换明暗后跟着重算
 function cssVar(name: string): string {
+  void theme.resolved;
   return getComputedStyle(document.documentElement)
     .getPropertyValue(name)
     .trim();
