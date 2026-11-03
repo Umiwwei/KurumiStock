@@ -11,6 +11,6 @@ export function saveBlob(data: Blob | string, filename: string): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  // 等浏览器开始读取 Blob 之后再释放，部分浏览器立即释放会下载失败
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // 等浏览器读完 Blob 再释放，释放太早大文件会下载失败（FileSaver.js 也是延迟 40 秒）
+  setTimeout(() => URL.revokeObjectURL(url), 40_000);
 }
