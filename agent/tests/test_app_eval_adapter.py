@@ -290,3 +290,54 @@ def test_wait_for_backend_requires_200_and_reports_bad_tokens(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401))) as http, \
             pytest.raises(TurnFailed, match="令牌"):
         agent()._wait_for_backend(http, "tok")
+
+
+def test_new_conversation_turn_drops_the_conversation_id():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        cid = str(len(bodies)) * 32
+        return httpx.Response(200, text=sse(("meta", {"conversationId": cid, "prompt": "system@1"}), done("好")))
+
+    memory_case = Case.model_validate({
+        "id": "x-001", "title": "t", "suite": "memory", "source": "human", "requires": ["memory"],
+        "turns": [{"user": "一"}, {"user": "二"}, {"user": "三", "new_conversation": True}, {"user": "四"}],
+        "expect": {"max_tool_calls": 9}})
+    with streaming_client(handler) as http:
+        agent()._converse(http, memory_case, "tok")
+    assert bodies == [{"message": "一"}, {"message": "二", "conversationId": "1" * 32},
+                      {"message": "三"}, {"message": "四", "conversationId": "3" * 32}]
+
+
+def test_memory_capability_follows_memory_enabled(monkeypatch):
+    from app import eval_adapter
+
+    monkeypatch.setenv("EVAL_DB_URL", "postgresql://x")
+    monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
+    monkeypatch.setenv("AGENT_SERVICE_TOKEN", TEST_SERVICE_TOKEN)
+    monkeypatch.delenv("MEMORY_ENABLED", raising=False)
+    monkeypatch.delenv("RAG_ENABLED", raising=False)
+    assert eval_adapter.create().capabilities == set()
+    monkeypatch.setenv("MEMORY_ENABLED", "true")
+    assert eval_adapter.create().capabilities == {"memory"}
+
+
+def test_memory_run_deletes_the_conversation_to_wait_for_extraction(monkeypatch):
+    from app.eval_adapter import LiveClient
+
+    requests = []
+
+    def handler(request):
+        requests.append((request.method, request.url.path))
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, text=sse(("meta", {"conversationId": "c" * 32, "prompt": "system@1"}), done("好")))
+
+    live = agent()
+    live.capabilities = {"memory"}
+    http = streaming_client(handler)
+    monkeypatch.setattr(LiveAgent, "open", lambda self, session: LiveClient(http=http, agent_url="http://agent",
+                                                                             token="tok"))
+    live.run(case("一"), None)
+    assert requests == [("POST", "/v1/chat"), ("DELETE", "/v1/conversations/" + "c" * 32)]

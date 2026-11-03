@@ -52,5 +52,11 @@ INSERT INTO news (title, content, source, category, create_time) VALUES
     ('平安银行三季度净利润同比增长', '平安银行发布三季报，前三季度净利润同比增长 5.2%，不良率保持稳定。', '测试新闻社', '公司', '2026-10-24 18:00'),
     ('白酒板块午后走弱', '白酒板块午后震荡走弱，贵州茅台、五粮液小幅下跌。', '测试新闻社', '行业', '2026-10-27 13:30');
 
+-- 长期记忆（P3）：评测用户都已看过记忆说明（D4 先告知、后保存），MEMORY_ENABLED=true 时 Agent 才会注入和抽取；
+-- 默认关闭时 Agent 不调记忆接口，这两行不影响任何用例
+INSERT INTO user_memory_settings (user_id, enabled, notice_acknowledged_at) VALUES
+    (1001, true, '2026-10-01 09:00'),
+    (1002, true, '2026-10-01 09:00');
+
 -- 让后续用例 fixture 里不带 id 的插入不和上面冲突
 SELECT setval(pg_get_serial_sequence('users', 'user_id'), 2000);

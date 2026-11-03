@@ -22,6 +22,7 @@ from .config import Settings, get_settings
 from .graph.turn import TurnLimits
 from .kurumi.client import KurumiClient
 from .memory import ConversationStore
+from .memory_service import MemoryService
 from .model import ChatModel, OpenAICompatibleModel, close_model
 from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
 from .rag_retrieval import build_retriever
@@ -62,10 +63,16 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             # RAG（D5）：只在 RAG_ENABLED=true 时构造检索器；关闭时既不构造也不加载向量模型，
             # 对话行为与 P1 完全一致（done 里没有 citations）。构造本身不加载模型（首次检索才加载）。
             retriever = build_retriever(s) if s.rag_enabled else None
+            # 先查全站额度再调模型；重试和熔断在里层
+            budgeted = BudgetedModel(ResilientModel(chat_model, app.state.breaker), app.state.monthly_budget)
+            kurumi = KurumiClient(http, s.agent_service_token.get_secret_value())
+            # 长期记忆（P3）：只在 MEMORY_ENABLED=true 时构造；关闭时不加载抽取提示词、不调记忆接口。
+            # 抽取和对话用同一个计费模型，花费计入月度预算
+            memories = (MemoryService(kurumi, budgeted, prompts.load("memory_extract"), s.memory_extract_timeout_s)
+                        if s.memory_enabled else None)
             app.state.chat = ChatService(
-                # 先查全站额度再调模型；重试和熔断在里层
-                model=BudgetedModel(ResilientModel(chat_model, app.state.breaker), app.state.monthly_budget),
-                tools=ToolExecutor(KurumiClient(http, s.agent_service_token.get_secret_value())),
+                model=budgeted,
+                tools=ToolExecutor(kurumi),
                 memory=ConversationStore(),
                 prompt=prompt,
                 tracer=tracer or create_tracer(
@@ -82,6 +89,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                                   tool_result_max_chars=s.tool_result_max_chars),
                 budget=app.state.budget,
                 retriever=retriever,
+                memories=memories,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
             # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。
@@ -99,6 +107,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             finally:
                 # 先让后台任务收尾（running → interrupted 并通知订阅者），再关模型客户端
                 await app.state.tasks.shutdown()
+                if memories is not None:
+                    await memories.aclose()
                 await close_model(chat_model)
 
     # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md

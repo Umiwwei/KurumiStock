@@ -7,6 +7,8 @@
 #   - DEEPSEEK_API_KEY 已设置（会真实调用模型、产生费用：冒烟用例约 30 轮对话）
 #
 # 用法（在 agent/ 下）：evals/e2e.sh --smoke --out report.json
+# 长期记忆打开的冒烟（P3）：MEMORY_ENABLED=true evals/e2e.sh --smoke --require-suite memory --out report.json，
+# Agent 服务和评测适配器读同一个环境变量，适配器据此声明 memory 能力
 # 参数原样传给 python -m evals run。
 set -euo pipefail
 cd "$(dirname "$0")/.."

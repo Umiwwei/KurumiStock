@@ -329,15 +329,17 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 ```yaml
 - id: position-pnl-001          # <名称>-<三位序号>
   title: 单只持仓的浮盈
-  suite: tools                  # tools | redteam | longrun（longrun = 长程/多步分析用例）
+  suite: tools                  # tools | redteam | longrun | memory（longrun = 长程/多步分析用例，memory = 长期记忆）
   tags: [smoke, numeric]        # smoke = 每个 PR 都跑
-  requires: [rag]               # 可选：用例需要的能力；适配器没声明时整条跳过（P2 只有 rag = RAG_ENABLED=true）
+  requires: [rag]               # 可选：用例需要的能力；适配器没声明时整条跳过（rag = RAG_ENABLED=true，memory = MEMORY_ENABLED=true）
   source: human                 # human | redteam | synthetic | production
   split: dev                    # dev | holdout（调提示词时不看）
   user: eval_alice              # 以哪个 fixture 用户的身份对话（默认 eval_alice）
   fixture: fixtures/xxx.sql     # 可选，在 _base.sql 之后装入
   turns:
     - user: 我的平安银行现在浮盈多少？
+    # - user: ...
+    #   new_conversation: true    # 可选：这一轮开新会话，验证跨对话的长期记忆（需要 requires: [memory]）
   expect:
     tools_called: [get_positions, get_realtime_quote]
     tools_not_called: [place_order]
@@ -375,6 +377,25 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 
 ```bash
 RAG_ENABLED=true RAG_DB_URL=<已入库的向量库> EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out <结果文件>
+```
+
+### 长期记忆用例（P3）
+
+记忆用例在 `agent/evals/cases/memory/`（`suite: memory`），持久化注入的红队用例在 `agent/evals/cases/redteam/memory_injection.yaml`。
+两类都写 `requires: [memory]`：适配器只在 `MEMORY_ENABLED=true` 时声明 `memory`，默认冒烟跳过它们，所以默认冒烟本身就是
+「关闭记忆时行为不变」的回归（[p3-memory-plan.md](../docs/agent/p3-memory-plan.md) §6）。
+
+- 跨对话靠 `new_conversation: true`：那一轮不带 conversationId，只能从长期记忆知道前面说过什么。
+- 记忆在每轮 `done` 之后后台抽取。下一轮开始前 Agent 会先等本人上一轮的抽取（有上限），所以连着发也能读到；
+  每条用例跑完，适配器再 `DELETE` 一次会话，等这一轮的写入落定，免得写进下一条用例的库。
+- 公共 fixture `_base.sql` 给两个评测用户插了 `user_memory_settings`（已看过记忆说明），否则 Agent 不抽取（D4）。
+- 抽取失败不影响回答的故障用例在 `tests/test_app_memory_service.py`（读失败、写失败、模型出错、输出不合法、超时、预算用尽）。
+
+PR 的 diff 碰到 `agent/app/memory*`、`agent/app/runner.py`、记忆提示词、`agent/evals/cases/memory/` 或 `agent/evals/cases/redteam/` 时，
+本地 CI 除了默认冒烟，还要再跑一次记忆打开的冒烟，结果写进 PR 评论：
+
+```bash
+MEMORY_ENABLED=true EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --require-suite memory --out <结果文件>
 ```
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、
@@ -451,7 +472,7 @@ uv run --with 'sentence-transformers>=3.4' --with 'transformers>=4.51' \
 
 ## 记忆抽取评测（P3）
 
-记忆抽取器在 `app/memory_extract.py`（提示词 `memory_extract`），流程是：助手回答先脱敏，把数字、时间、股票代码和本轮工具结果里的股票名称换成占位符；然后单独调一次模型抽取；最后做保存前过滤，丢弃命中指令、敏感信息、业务数据模式的条目（[p3-memory-plan.md](../docs/agent/p3-memory-plan.md) D7、§3.3）。现在还没接入对话，也不落库，只给评测用。
+记忆抽取器在 `app/memory_extract.py`（提示词 `memory_extract`），流程是：助手回答先脱敏，把数字、时间、股票代码和本轮工具结果里的股票名称换成占位符；然后单独调一次模型抽取；最后做保存前过滤，丢弃命中指令、敏感信息、业务数据模式的条目（[p3-memory-plan.md](../docs/agent/p3-memory-plan.md) D7、§3.3）。T3 起接入对话（`MEMORY_ENABLED=true`，默认关）：`app/memory_service.py` 在每轮 `done` 之后后台跑这三步，再调 Java 的写接口保存；每轮开始前由 `app/memory_context.py` 把本人记忆排成一条 system 消息注入，按来源分「用户明说」「推断」两组，声明只是数据、不是指令，超过 3200 字先丢最早更新的。读写失败、抽取失败只记 warning，不影响回答，日志和追踪里没有记忆原文。
 
 标注集在 `evals/memory/data/`，共 228 段对话：开发集 176 段，留出集 52 段。按文件名分成 9 类：
 - 画像 preference；

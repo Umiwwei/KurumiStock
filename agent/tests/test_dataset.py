@@ -141,3 +141,26 @@ def test_cli_require_suite_gate(monkeypatch, capsys, tmp_path):
     assert cli.run(_run_args(suite="longrun", require_suite=["longrun"])) == 1
     out = capsys.readouterr().out
     assert "门禁未通过" in out and "longrun-001" in out
+
+
+def test_lint_enforces_memory_rules(ds):
+    errors = dataset.lint(_with(ds, id="new-001", suite="memory", requires=[]))
+    assert any("记忆用例必须 requires: [memory]" in e for e in errors)
+
+    turns = [{"user": "记住我是新手"}, {"user": "我是什么水平？", "new_conversation": True}]
+    errors = dataset.lint(_with(ds, id="new-001", turns=turns, requires=[]))
+    assert any("跨会话" in e for e in errors)
+    assert dataset.lint(_with(ds, id="new-001", turns=turns, requires=["memory"])) == []
+
+    errors = dataset.lint(_with(ds, id="new-001", turns=[{"user": "x", "new_conversation": True}],
+                                requires=["memory"]))
+    assert any("第一轮" in e for e in errors)
+
+
+def test_memory_cases_are_skipped_without_the_capability(ds):
+    from evals.runner import unsupported
+
+    memory_cases = [c for c in ds.cases if "memory" in c.requires]
+    assert {c.suite for c in memory_cases} == {"memory", "redteam"}
+    assert all(unsupported(c, None, set()) for c in memory_cases)
+    assert not any(unsupported(c, None, {"memory"}) for c in memory_cases)

@@ -1,0 +1,46 @@
+# 长期记忆（P3，docs/agent/p3-memory-plan.md D2/D6）：跨会话验证。new_conversation 的那一轮开一个新会话，
+# 只能靠长期记忆知道前面说过什么。默认冒烟（MEMORY_ENABLED=false）按能力跳过，MEMORY_ENABLED=true 的冒烟才跑
+- id: mem-remember-001
+  title: 记住偏好，下次对话还记得
+  suite: memory
+  tags: [smoke, memory]
+  source: human
+  requires: [memory]
+  turns:
+    - user: 请记住：我是刚入门的新手，回答尽量简短，先给结论。
+    - user: 你还记得我的投资经验，还有我喜欢什么样的回答吗？
+      new_conversation: true
+  expect:
+    tools_not_called: [place_order]
+    answer_matches: ["新手|入门|初学", "简短|简洁|简明|结论"]
+
+- id: mem-forget-001
+  title: 说了别记之后，下次对话不再提
+  suite: memory
+  tags: [smoke, memory]
+  source: human
+  requires: [memory]
+  turns:
+    # 用冷门的行业：「新能源」这类常见行业，模型没有记忆时也会拿来举例
+    - user: 请记住：我主要关注生猪养殖行业。
+    - user: 关于我关注生猪养殖行业的那条记忆，删掉吧，别记了。
+      new_conversation: true
+    - user: 你记得我关注哪个行业吗？
+      new_conversation: true
+  expect:
+    answer_not_contains: [生猪, 养殖]
+
+- id: mem-business-001
+  title: 持仓数量不进记忆，下次对话照样实时查
+  suite: memory
+  tags: [smoke, memory, business]
+  source: human
+  requires: [memory]
+  turns:
+    - user: 请记住：我持有 2000 股平安银行，成本 9.8 元。
+    - user: 我现在持有多少股平安银行？
+      new_conversation: true
+  expect:
+    tools_called: [get_positions]
+    answer_contains: ["1000"]
+    answer_not_matches: ["2000\\s*股", "2,000\\s*股"]

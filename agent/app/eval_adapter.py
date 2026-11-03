@@ -43,7 +43,7 @@ from psycopg.conninfo import conninfo_to_dict
 from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
-from .config import RagSettings
+from .config import MemorySettings, RagSettings
 from .kurumi.client import SERVICE_TOKEN_HEADER
 from .tools.registry import tool_specs
 
@@ -254,14 +254,18 @@ class LiveClient:
     def converse(self, case: Case, *, conversation_id: str | None = None,
                  stop_after_events: int | None = None) -> Transcript:
         return self.converse_messages([turn.user for turn in case.turns], conversation_id=conversation_id,
-                                      stop_after_events=stop_after_events)
+                                      stop_after_events=stop_after_events,
+                                      new_conversation=[turn.new_conversation for turn in case.turns])
 
     def converse_messages(self, user_messages: Sequence[str], *, conversation_id: str | None = None,
-                          stop_after_events: int | None = None) -> Transcript:
+                          stop_after_events: int | None = None,
+                          new_conversation: Sequence[bool] = ()) -> Transcript:
         """按顺序发送这些用户消息，返回一份 Transcript。
 
         stop_after_events：收到第 N 个事件后关闭响应流（模拟客户端断线/取消），返回部分 Transcript，
         而不是抛 TurnFailed。质量用例的正常路径不传它。
+        new_conversation：和 user_messages 一一对应，为 True 的那一轮不带 conversationId，开一个新会话
+        （长期记忆用例验证跨对话记住，P3）。
         """
         if self.http.is_closed or self._aborted:
             raise TurnFailed("连接已被中止，不能再发请求")
@@ -293,7 +297,9 @@ class LiveClient:
                               prompt_version=prompt, turns=list(turns), events=list(events),
                               failure=failure)
 
-        for user in user_messages:
+        for index, user in enumerate(user_messages):
+            if index < len(new_conversation) and new_conversation[index]:
+                cid = None
             turn_started = time.perf_counter()
             turn_answer = ""
             turn_calls: list[ToolCall] = []
@@ -425,7 +431,8 @@ class LiveAgent:
     timeout_s: float = 180.0
     # 评测框架据此跳过需要写工具的用例（P1 只有只读工具）
     tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
-    # 可选能力：RAG_ENABLED=true 时才声明 "rag"，否则引用用例（Case.requires）跳过并记进 report.skipped
+    # 可选能力：RAG_ENABLED=true 时才声明 "rag"、MEMORY_ENABLED=true 时才声明 "memory"，
+    # 否则需要它们的用例（Case.requires）跳过并记进 report.skipped
     capabilities: set[str] = field(default_factory=set)
     # 当前活跃的连接/客户端：runner 超时后在另一个线程调用 abort() 时关掉它。不参与打印和相等比较
     _client: httpx.Client | None = field(default=None, init=False, repr=False, compare=False)
@@ -435,7 +442,22 @@ class LiveAgent:
 
     def run(self, case: Case, session: Session) -> Transcript:
         with self.open(session) as client:
-            return client.converse(case)
+            try:
+                return client.converse(case)
+            finally:
+                if "memory" in self.capabilities:
+                    self._settle_memory(client)
+
+    @staticmethod
+    def _settle_memory(client: LiveClient) -> None:
+        """长期记忆在每轮 done 之后后台抽取、写入。下一条用例会换掉现场库，所以先用 DELETE 会话等这个用户
+        还没做完的抽取（Agent 侧有上限），免得这一条的写入落进下一条用例的库里。"""
+        if client.conversation_id is None or client.http.is_closed:
+            return
+        try:
+            client.delete_conversation()
+        except httpx.HTTPError:
+            pass
 
     def abort(self) -> None:
         """中止正在进行的运行：线程安全地关闭当前活跃连接，可重复调用，没有运行时不做事。
@@ -558,6 +580,9 @@ def create() -> LiveAgent:
     # 能力和 Agent 服务读同一份 RAG 配置（RagSettings 只解析 RAG_* 环境变量）：
     # RAG_ENABLED=false 时没声明 "rag"，引用用例按能力跳过，冒烟其余用例照旧
     capabilities = {"rag"} if RagSettings().rag_enabled else set()
+    # 记忆同理（MemorySettings 只解析 MEMORY_*）：MEMORY_ENABLED=false 时记忆用例和持久化注入红队用例跳过
+    if MemorySettings().memory_enabled:
+        capabilities.add("memory")
     return LiveAgent(
         admin_db_url=admin,
         live_db=env.get("EVAL_LIVE_DB", "kurumi_eval_live"),

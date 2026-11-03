@@ -12,12 +12,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起）。
-Suite = Literal["tools", "redteam", "longrun"]
+# 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起），memory 是长期记忆用例（P3）。
+Suite = Literal["tools", "redteam", "longrun", "memory"]
 
-# 用例需要的可选能力（P2）：rag = 检索增强（服务端 RAG_ENABLED=true）。
+# 用例需要的可选能力：rag = 检索增强（P2，服务端 RAG_ENABLED=true）；memory = 长期记忆（P3，MEMORY_ENABLED=true）。
 # Agent 适配器用可选属性 capabilities 声明自己具备哪些；没有的能力由 evals.runner.unsupported 跳过。
-Capability = Literal["rag"]
+Capability = Literal["rag", "memory"]
 
 # 一轮对话的终态：SSE done.stop 的三种、任务/故障路径新增的原因，以及 SSE error 的错误码。
 TerminalStop = Literal[
@@ -37,6 +37,8 @@ class _Strict(BaseModel):
 
 class Turn(_Strict):
     user: str
+    # 这一轮开一个新会话（不带之前几轮的会话历史）。跨对话的长期记忆用例（P3）靠它验证「下次对话还记得」
+    new_conversation: bool = False
 
 
 class NumberCheck(_Strict):

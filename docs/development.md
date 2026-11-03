@@ -150,6 +150,8 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
+| `MEMORY_ENABLED` | 打开长期记忆（P3）：每轮开始前注入本人记忆，`done` 之后后台抽取并保存。关闭时不调记忆接口、提示词不变 | `false` |
+| `MEMORY_EXTRACT_TIMEOUT_S` | 一轮记忆抽取（读记忆、调模型、写入）的超时（秒）；下一轮开始前、清空会话前最多等上一轮抽取这么久 | `15` |
 | `RAG_ENABLED` | 打开 RAG 检索与引用（P2）；打开时必须配 `RAG_DB_URL` | `false` |
 | `RAG_DB_URL` | 向量库连接串（同一 PostgreSQL 实例的 `rag` schema）；只从环境变量读，生产/CI 不写进命令 | 打开时必填 |
 | `RAG_TOP_K` | 每轮检索返回条数（帮助与新闻两路合并后截断） | `5` |

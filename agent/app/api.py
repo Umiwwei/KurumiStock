@@ -1,7 +1,7 @@
 """对话接口（给前端用）。用户身份只来自 Authorization: Bearer <Java 签发的 JWT>。
 
     POST /v1/chat                          {"message": "...", "conversationId": "可选"} → text/event-stream
-    DELETE /v1/conversations/{id}          清空一个会话
+    DELETE /v1/conversations/{id}          清空一个会话（开了长期记忆时先等本人还没做完的记忆抽取）
     GET /v1/quota                          今天已用和可用的 token
     GET /v1/budget                         全站本月、今日的花费和限额（只给管理员）
 
@@ -72,7 +72,11 @@ async def chat(body: ChatRequest, request: Request, user: User) -> StreamingResp
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_conversation(conversation_id: Annotated[str, Path(pattern=CONVERSATION_ID)], request: Request,
                               user: User) -> Response:
-    request.app.state.chat.memory.delete(user.user_id, conversation_id)
+    service: ChatService = request.app.state.chat
+    if service.memories is not None:
+        # 先等这个用户还在后台做的记忆抽取（有上限），清空之后不会再有来自之前几轮的写入
+        await service.memories.wait_idle(user.user_id)
+    service.memory.delete(user.user_id, conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
