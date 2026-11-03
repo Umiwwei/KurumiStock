@@ -374,7 +374,8 @@ const ranges = [
   { label: "近一年", value: 365 },
 ];
 
-const todayKey = () => new Date().toISOString().slice(0, 10);
+// 日线日期是交易所本地日期，要和本地日期比；toISOString 是 UTC，东八区早上 8 点前会差一天
+const todayKey = () => new Date().toLocaleDateString("en-CA");
 const lastBar = computed(() => bars.value[bars.value.length - 1]);
 // 昨收：最后一根日线如果是今天，就取它前一根
 const prevClose = computed(() => {
