@@ -229,7 +229,8 @@ def test_cors_allows_task_headers_but_not_arbitrary_ones(settings):
     assert create.status_code == 200 and create.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert resume.status_code == 200 and resume.headers["access-control-allow-origin"] == "http://localhost:5173"
     # 白名单精确比对，误加别的头也会失败；accept、accept-language、content-language 是 Starlette 固定带上的安全列表头
-    allowed = {h.strip().lower() for h in create.headers.get("access-control-allow-headers", "").split(",") if h.strip()}
+    allow_headers = create.headers.get("access-control-allow-headers", "")
+    allowed = {h.strip().lower() for h in allow_headers.split(",") if h.strip()}
     assert allowed == {"accept", "accept-language", "content-language", "content-type",
                        "authorization", "idempotency-key", "last-event-id"}
     assert other.status_code == 400
