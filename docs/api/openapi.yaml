@@ -760,7 +760,7 @@ paths:
       - article-controller
   /api/v1/memories:
     delete:
-      operationId: deleteAll
+      operationId: deleteAllMemories
       responses:
         "204":
           description: No Content
@@ -770,7 +770,7 @@ paths:
     get:
       description: 给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容。updatedSince
         要用上一次响应里的 serverTime 推算，不要用浏览器时钟
-      operationId: list_1
+      operationId: listMemories
       parameters:
       - description: 只返回这个时间之后（含）新增或修改的，例如 2026-11-03T14:30:00
         in: query
@@ -791,7 +791,7 @@ paths:
       - 记忆
   /api/v1/memories/notice:
     post:
-      operationId: acknowledgeNotice
+      operationId: acknowledgeMemoryNotice
       responses:
         "200":
           content:
@@ -804,7 +804,7 @@ paths:
       - 记忆
   /api/v1/memories/settings:
     get:
-      operationId: settings
+      operationId: getMemorySettings
       responses:
         "200":
           content:
@@ -816,7 +816,7 @@ paths:
       tags:
       - 记忆
     put:
-      operationId: updateSettings
+      operationId: updateMemorySettings
       requestBody:
         content:
           application/json:
@@ -835,7 +835,7 @@ paths:
       - 记忆
   /api/v1/memories/{id}:
     delete:
-      operationId: delete
+      operationId: deleteMemory
       parameters:
       - in: path
         name: id

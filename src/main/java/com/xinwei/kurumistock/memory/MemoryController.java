@@ -41,7 +41,7 @@ public class MemoryController {
     }
 
     @GetMapping
-    @Operation(summary = "我的全部记忆：画像在前，其余按更新时间倒序",
+    @Operation(operationId = "listMemories", summary = "我的全部记忆：画像在前，其余按更新时间倒序",
             description = "给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容。"
                     + "updatedSince 要用上一次响应里的 serverTime 推算，不要用浏览器时钟")
     public MemoryList list(
@@ -52,7 +52,7 @@ public class MemoryController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "删除我的一条记忆（硬删除）；不存在或不是自己的返回 404")
+    @Operation(operationId = "deleteMemory", summary = "删除我的一条记忆（硬删除）；不存在或不是自己的返回 404")
     public void delete(@PathVariable long id) {
         if (!memory.delete(CurrentUser.id(), id)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "记录不存在");
@@ -61,19 +61,19 @@ public class MemoryController {
 
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "清空我的全部记忆（硬删除），不改变开关")
+    @Operation(operationId = "deleteAllMemories", summary = "清空我的全部记忆（硬删除），不改变开关")
     public void deleteAll() {
         memory.deleteAll(CurrentUser.id());
     }
 
     @GetMapping("/settings")
-    @Operation(summary = "我的记忆设置：是否开启、是否看过记忆说明")
+    @Operation(operationId = "getMemorySettings", summary = "我的记忆设置：是否开启、是否看过记忆说明")
     public MemorySettings settings() {
         return memory.settings(CurrentUser.id());
     }
 
     @PutMapping(path = "/settings", consumes = MediaType.APPLICATION_JSON_VALUE)
-    @Operation(summary = "开启或关闭记忆；关闭时可以同时删除全部记忆（deleteAll=true）")
+    @Operation(operationId = "updateMemorySettings", summary = "开启或关闭记忆；关闭时可以同时删除全部记忆（deleteAll=true）")
     public MemorySettings updateSettings(@Valid @RequestBody MemorySettingsUpdate update) {
         boolean deleteAll = Boolean.TRUE.equals(update.deleteAll());
         if (update.enabled() && deleteAll) {
@@ -83,7 +83,7 @@ public class MemoryController {
     }
 
     @PostMapping("/notice")
-    @Operation(summary = "记录我已经看过记忆说明；之后助手才会开始记（D4：先告知、后保存）。重复调用保留第一次的时间")
+    @Operation(operationId = "acknowledgeMemoryNotice", summary = "记录我已经看过记忆说明；之后助手才会开始记（D4：先告知、后保存）。重复调用保留第一次的时间")
     public MemorySettings acknowledgeNotice() {
         return memory.acknowledgeNotice(CurrentUser.id());
     }
