@@ -138,7 +138,7 @@ class MemoryWriteRequest(_Model):
 
 
 class MemoryWriteResult(_Model):
-    '写入结果。用同一个 Idempotency-Key 重放时原样返回第一次的结果'
+    '写入结果。用同一个 Idempotency-Key 重放时返回第一次涉及的 ID，written 按 ID 取当前内容（之后被删掉的不返回）'
 
     deleted: list[int] = Field(description='删掉的记忆 ID')
     evicted: list[int] = Field(description='因为事实超过上限被淘汰的记忆 ID')
@@ -336,5 +336,5 @@ OPERATIONS: dict[str, Operation] = {
 # 只给 Agent 服务自己调用的接口（x-agent-tool: false），不是模型工具
 SERVICE_OPERATIONS: dict[str, Operation] = {
     'get_memories': Operation('get_memories', 'GET', '/internal/agent/v1/memories', '读取当前用户的开关状态和全部记忆（每轮开始前注入、每轮结束后交给抽取器）', '关闭记忆时 items 为空；没看过记忆说明（noticeAcknowledged=false）时不要抽取。', get_memories_args, {}, MemorySnapshot),
-    'write_memories': Operation('write_memories', 'POST', '/internal/agent/v1/memories', '写入一轮的抽取结果（已经过 Agent 侧的保存前过滤）', '必须带 Idempotency-Key：同一个键重放同样的请求体时原样返回第一次的结果，配不同请求体返回 409 idempotency_key_reused。用户关闭记忆或还没看过说明时返回 409 memory_disabled。不存在或不属于本人的 ID 不报错，列在 ignored 里。', write_memories_args, {'Idempotency-Key': 'header'}, MemoryWriteResult, MemoryWriteRequest),
+    'write_memories': Operation('write_memories', 'POST', '/internal/agent/v1/memories', '写入一轮的抽取结果（已经过 Agent 侧的保存前过滤）', '必须带 Idempotency-Key：同一个键重放同样的请求体时不再执行，返回第一次涉及的 ID（written 取当前内容），配不同请求体返回 409 idempotency_key_reused。用户关闭记忆或还没看过说明时返回 409 memory_disabled。不存在或不属于本人的 ID 不报错，列在 ignored 里。', write_memories_args, {'Idempotency-Key': 'header'}, MemoryWriteResult, MemoryWriteRequest),
 }

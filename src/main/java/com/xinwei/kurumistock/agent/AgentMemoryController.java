@@ -50,7 +50,7 @@ public class AgentMemoryController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(operationId = "write_memories",
             summary = "写入一轮的抽取结果（已经过 Agent 侧的保存前过滤）",
-            description = "必须带 Idempotency-Key：同一个键重放同样的请求体时原样返回第一次的结果，配不同请求体返回 409"
+            description = "必须带 Idempotency-Key：同一个键重放同样的请求体时不再执行，返回第一次涉及的 ID（written 取当前内容），配不同请求体返回 409"
                     + " idempotency_key_reused。用户关闭记忆或还没看过说明时返回 409 memory_disabled。"
                     + "不存在或不属于本人的 ID 不报错，列在 ignored 里。",
             extensions = @Extension(properties = @ExtensionProperty(name = AgentApi.TOOL_EXTENSION, value = "false")))

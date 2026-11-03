@@ -35,12 +35,13 @@ CREATE TABLE user_memory_settings (
 );
 
 -- 记忆写接口的幂等键（ADR 0003：写接口必须带 Idempotency-Key；维护者 2026-11-03 定用单独的表）。
--- 同一个键重放时返回第一次的响应；同一个键配不同请求体时拒绝。只保留 24 小时，写入时顺手清理本人过期的键
+-- 同一个键重放时不再执行、返回第一次涉及的 ID；同一个键配不同请求体时拒绝。只保留 24 小时，写入时顺手清理本人过期的键
 CREATE TABLE memory_write_key (
     user_id         INT         NOT NULL REFERENCES users (user_id) ON DELETE CASCADE,
     idempotency_key VARCHAR(64) NOT NULL,
     request_hash    CHAR(64)    NOT NULL,
-    -- 第一次写入的响应（JSON）。处理完成前为 NULL，处理在同一个事务里，所以别人读不到 NULL 的行
+    -- 第一次写入涉及的记忆 ID（JSON：written / deleted / evicted / ignored），**不存记忆正文**：用户删除记忆后
+    -- 这里不能留副本。处理完成前为 NULL，处理在同一个事务里，所以别人读不到 NULL 的行
     response        TEXT,
     created_at      TIMESTAMP   NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, idempotency_key)

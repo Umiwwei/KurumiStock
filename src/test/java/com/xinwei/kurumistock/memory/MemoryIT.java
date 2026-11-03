@@ -253,12 +253,17 @@ class MemoryIT extends IntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         long coder = id(alice, "用户是程序员");
 
-        // 用户在两次之间删掉了这条：重放不会把它写回来，返回的还是第一次的结果
+        assertThat(write(aliceToken, "turn-1", request).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).isEqualTo(first);
+
+        // 用户在两次之间删掉了这条：重放不会把它写回来，written 里也不再有它
         api(aliceToken, delete("/api/v1/memories/" + coder)).andExpect(status().isNoContent());
-        String replay = write(aliceToken, "turn-1", request).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(replay).isEqualTo(first);
+        write(aliceToken, "turn-1", request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.written", hasSize(0)));
         assertThat(contents(alice)).isEmpty();
+        // 键表里没有记忆正文
+        assertThat(jdbc.queryForObject("SELECT response FROM memory_write_key WHERE user_id = ?", String.class, alice))
+                .doesNotContain("程序员").contains(String.valueOf(coder));
 
         write(aliceToken, "turn-1", body(List.of(fact("别的内容")), List.of()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("idempotency_key_reused"));

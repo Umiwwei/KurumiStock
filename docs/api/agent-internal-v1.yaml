@@ -150,8 +150,9 @@ paths:
       - Agent：记忆
       x-agent-tool: "false"
     post:
-      description: 必须带 Idempotency-Key：同一个键重放同样的请求体时原样返回第一次的结果，配不同请求体返回 409 idempotency_key_reused。用户关闭记忆或还没看过说明时返回
-        409 memory_disabled。不存在或不属于本人的 ID 不报错，列在 ignored 里。
+      description: 必须带 Idempotency-Key：同一个键重放同样的请求体时不再执行，返回第一次涉及的 ID（written 取当前内容），配不同请求体返回
+        409 idempotency_key_reused。用户关闭记忆或还没看过说明时返回 409 memory_disabled。不存在或不属于本人的
+        ID 不报错，列在 ignored 里。
       operationId: write_memories
       parameters:
       - description: 幂等键，1–64 位字母、数字、- 或 _；建议每轮生成一个 UUID
@@ -892,7 +893,7 @@ components:
       - upserts
     MemoryWriteResult:
       type: object
-      description: 写入结果。用同一个 Idempotency-Key 重放时原样返回第一次的结果
+      description: 写入结果。用同一个 Idempotency-Key 重放时返回第一次涉及的 ID，written 按 ID 取当前内容（之后被删掉的不返回）
       properties:
         deleted:
           type: array

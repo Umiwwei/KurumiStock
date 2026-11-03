@@ -78,7 +78,7 @@ public final class MemoryModels {
             @Size(min = 1, max = 64) @Pattern(regexp = "^[A-Za-z0-9_-]+$") String conversationId) {
     }
 
-    @Schema(description = "写入结果。用同一个 Idempotency-Key 重放时原样返回第一次的结果")
+    @Schema(description = "写入结果。用同一个 Idempotency-Key 重放时返回第一次涉及的 ID，written 按 ID 取当前内容（之后被删掉的不返回）")
     public record MemoryWriteResult(
             @Schema(description = "这次新增或修改后的记忆") List<MemoryItem> written,
             @Schema(description = "删掉的记忆 ID") List<Long> deleted,

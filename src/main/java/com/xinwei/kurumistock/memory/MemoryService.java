@@ -129,8 +129,9 @@ public class MemoryService {
     /**
      * 写入一轮的抽取结果（§4.2）：先删除，再新增或修改，最后按上限淘汰。整个过程一个事务。
      * <p>
-     * 幂等（ADR 0003）：同一个人用同一个 key 重放同样的请求体，原样返回第一次的结果，不再执行；
-     * 同一个 key 配不同请求体拒绝。键保留 24 小时。
+     * 幂等（ADR 0003）：同一个人用同一个 key 重放同样的请求体，不再执行，返回第一次涉及的 ID；
+     * 同一个 key 配不同请求体拒绝。键保留 24 小时。键表里只存 ID、不存记忆正文：重放时 written 按 ID 从当前库里取，
+     * 之后被用户删掉的不再返回（也不会被写回来），删除记忆时不用再管这张表。
      */
     @Transactional
     public MemoryWriteResult write(int userId, String idempotencyKey, MemoryWriteRequest request) {
@@ -154,7 +155,8 @@ public class MemoryService {
                 // 正常情况下读不到：占键和写响应在同一个事务里提交
                 throw new IllegalStateException("幂等键没有对应的响应");
             }
-            return json.readValue(stored.response(), MemoryWriteResult.class);
+            WrittenIds ids = json.readValue(stored.response(), WrittenIds.class);
+            return new MemoryWriteResult(current(userId, ids.written()), ids.deleted(), ids.evicted(), ids.ignored());
         }
 
         String conversationId = request.conversationId();
@@ -200,10 +202,18 @@ public class MemoryService {
 
         List<Long> evicted = repo.evictFactsBeyond(userId, MAX_FACTS);
         evicted.forEach(written::remove);
-        List<MemoryItem> items = written.stream().map(id -> repo.find(userId, id)).flatMap(Optional::stream).toList();
-        MemoryWriteResult result = new MemoryWriteResult(items, deleted, evicted, List.copyOf(ignored));
-        repo.saveResponse(userId, idempotencyKey, json.writeValueAsString(result));
-        return result;
+        WrittenIds ids = new WrittenIds(List.copyOf(written), deleted, evicted, List.copyOf(ignored));
+        repo.saveResponse(userId, idempotencyKey, json.writeValueAsString(ids));
+        return new MemoryWriteResult(current(userId, ids.written()), deleted, evicted, ids.ignored());
+    }
+
+    /** 幂等键表里存的结果：只有 ID，没有记忆正文（用户删除记忆后库里不能留副本）。 */
+    record WrittenIds(List<Long> written, List<Long> deleted, List<Long> evicted, List<Long> ignored) {
+    }
+
+    /** 按 ID 取当前库里的记忆；已经被删掉的不返回。 */
+    private List<MemoryItem> current(int userId, List<Long> ids) {
+        return ids.stream().map(id -> repo.find(userId, id)).flatMap(Optional::stream).toList();
     }
 
     private static void validate(MemoryUpsert upsert) {
