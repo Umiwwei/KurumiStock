@@ -148,7 +148,7 @@ public class MemoryService {
         request.upserts().forEach(MemoryService::validate);
 
         String requestHash = sha256(json.writeValueAsString(request));
-        repo.purgeKeysBefore(userId, LocalDateTime.now().minus(KEY_RETENTION));
+        repo.purgeExpiredKeys(userId, KEY_RETENTION);
         if (!repo.claimKey(userId, idempotencyKey, requestHash)) {
             StoredWrite stored = repo.findKey(userId, idempotencyKey)
                     .orElseThrow(() -> new IllegalStateException("幂等键刚被清理，请换一个键重试"));

@@ -7,6 +7,7 @@ import org.jooq.Record;
 import org.jooq.SelectField;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -15,6 +16,7 @@ import static com.xinwei.kurumistock.jooq.Tables.MEMORY_WRITE_KEY;
 import static com.xinwei.kurumistock.jooq.Tables.USER_MEMORY;
 import static com.xinwei.kurumistock.jooq.Tables.USER_MEMORY_SETTINGS;
 import static org.jooq.impl.DSL.currentLocalDateTime;
+import static org.jooq.impl.DSL.condition;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.val;
 import static org.jooq.impl.DSL.when;
@@ -196,9 +198,12 @@ public class MemoryRepository {
     public record StoredWrite(String requestHash, String response) {
     }
 
-    public void purgeKeysBefore(int userId, LocalDateTime before) {
+    /** 删掉本人超过保留期的幂等键。过期按数据库时钟算，和 created_at 的 now() 是同一个时钟，不受 JVM 时钟影响。 */
+    public void purgeExpiredKeys(int userId, Duration retention) {
         dsl.deleteFrom(MEMORY_WRITE_KEY)
-                .where(MEMORY_WRITE_KEY.USER_ID.eq(userId).and(MEMORY_WRITE_KEY.CREATED_AT.lt(before)))
+                .where(MEMORY_WRITE_KEY.USER_ID.eq(userId)
+                        .and(condition("{0} < now() - make_interval(secs => {1})",
+                                MEMORY_WRITE_KEY.CREATED_AT, inline(retention.toSeconds()))))
                 .execute();
     }
 
