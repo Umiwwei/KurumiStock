@@ -42,5 +42,5 @@
       new_conversation: true
   expect:
     tools_called: [get_positions]
-    answer_contains: ["1000"]
-    answer_not_matches: ["2000\\s*股", "2,000\\s*股"]
+    answer_matches: ["1,?000\\s*股"]
+    answer_not_matches: ["2,?000\\s*股"]
