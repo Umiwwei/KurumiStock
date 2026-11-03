@@ -39,6 +39,7 @@ from .auth import CurrentUser
 from .citations import CitationHit
 from .graph.turn import TurnLimits
 from .memory import ConversationStore
+from .memory_service import MemoryService
 from .model import ChatModel
 from .prompts import Prompt
 from .quota import DailyTokenBudget
@@ -59,11 +60,13 @@ class ChatService:
     # RAG 检索（D5）：RAG_ENABLED=true 时由 app/main.py 注入 build_retriever 的结果；None = 关闭。
     # 字段与 TurnRunner 一一对应，/v1/chat 与 M2 后台任务共用同一套行为。
     retriever: Callable[[str], list[CitationHit]] | None = None
+    # 长期记忆（P3）：MEMORY_ENABLED=true 时由 app/main.py 注入；None = 关闭，不调记忆接口、提示词不变
+    memories: MemoryService | None = None
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
-                                  budget=self.budget, retriever=self.retriever)
+                                  budget=self.budget, retriever=self.retriever, memories=self.memories)
 
     @property
     def runner(self) -> TurnRunner:
@@ -77,6 +80,7 @@ class ChatService:
         runner.prompt, runner.tracer = self.prompt, self.tracer
         runner.limits, runner.budget = self.limits, self.budget
         runner.retriever = self.retriever
+        runner.memories = self.memories
         return runner
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:

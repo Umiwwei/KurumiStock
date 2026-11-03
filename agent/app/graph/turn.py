@@ -32,6 +32,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
+from ..memory_context import MEMORY_CONTEXT_HEADER, MEMORY_TRACE_PLACEHOLDER
 from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from ..tools.compact import compact_tool_result
 from ..tools.registry import ToolExecutor, ToolResult, ToolSpec
@@ -248,8 +249,17 @@ TOOL_RESULT_PLACEHOLDER = "[工具结果不写进追踪]"
 
 
 def redact_tool_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """写进追踪前去掉工具结果（持仓、余额等业务数据），只留工具调用的 id。"""
-    return [{**m, "content": TOOL_RESULT_PLACEHOLDER} if m.get("role") == "tool" else m for m in messages]
+    """写进追踪前去掉工具结果（持仓、余额等业务数据），只留工具调用的 id；长期记忆的注入消息也去掉原文
+    （p3-memory-plan §3.3 第 5 条：Langfuse 不保留记忆原文，条数和 ID 记在 memory span 上）。"""
+    return [{**m, "content": TOOL_RESULT_PLACEHOLDER} if m.get("role") == "tool"
+            else {**m, "content": MEMORY_TRACE_PLACEHOLDER} if _is_memory_context(m)
+            else m for m in messages]
+
+
+def _is_memory_context(message: dict[str, Any]) -> bool:
+    content = message.get("content")
+    return message.get("role") == "system" and isinstance(content, str) \
+        and content.startswith(MEMORY_CONTEXT_HEADER)
 
 
 def _result(messages: list[dict[str, Any]], answer: str, usage: ModelUsage, stop: StopReason,

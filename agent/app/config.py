@@ -63,8 +63,23 @@ class RagSettings(BaseSettings):
         return self
 
 
-# 服务配置 = RAG 配置（RagSettings，独立成组是为了迁移 CLI 不需要 Agent 服务的必填密钥）+ 下面这些
-class Settings(RagSettings):
+class MemorySettings(BaseSettings):
+    """长期记忆（P3）配置，见 docs/agent/p3-memory-plan.md D2–D7。
+
+    单独成一组：评测适配器（app/eval_adapter.py）按它声明 memory 能力，不需要 Agent 服务的必填密钥。
+    """
+
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
+
+    # 总开关，默认关闭：关闭时不调记忆接口、提示词不变，对话行为和接入前完全一致（p3-memory-plan §7 回滚）
+    memory_enabled: bool = Field(default=False, alias="MEMORY_ENABLED")
+    # 一轮结束后的抽取（读记忆、调模型、写入）整体的超时（秒）。抽取在后台做，超时只记 warning；
+    # 下一轮开始前最多等上一轮的抽取这么久，好让它读到刚写进去的记忆
+    memory_extract_timeout_s: float = Field(default=15.0, gt=0, le=120, alias="MEMORY_EXTRACT_TIMEOUT_S")
+
+
+# 服务配置 = RAG 配置（RagSettings，独立成组是为了迁移 CLI 不需要 Agent 服务的必填密钥）+ 记忆配置 + 下面这些
+class Settings(RagSettings, MemorySettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
 
     # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）

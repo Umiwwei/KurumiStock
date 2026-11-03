@@ -18,6 +18,11 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 越界编号降级为不带引用并记 warning。写入会话历史的回答去掉本轮的引用编号（编号只在本轮有效，
 留在历史里会和下一轮的资料编号串号）。retriever 为 None 时
 （默认）行为与接入前完全一致：不检索、done 里没有 citations 字段。
+
+长期记忆（P3，p3-memory-plan D6/D2/D3）：构造时可传可选的 memories（MEMORY_ENABLED=true 时由 app/main.py 注入）。
+有 memories 时本轮开始前读本人记忆，作为一条 system 消息插在系统提示词之后、RAG 资料之前（app/memory_context.py）；
+读失败按没有记忆继续。本轮正常结束、done 发出之后，再把这一轮交给 memories 在后台抽取，事件流不变。
+memories 为 None 时（默认）不调记忆接口，提示词与接入前完全一致。
 """
 
 from __future__ import annotations
@@ -45,6 +50,8 @@ from .graph.turn import (
     recursion_limit,
 )
 from .memory import ConversationStore
+from .memory_context import format_memories
+from .memory_service import MemoryService, stock_names
 from .model import ChatModel, ModelError, ModelUsage
 from .prompts import Prompt
 from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
@@ -77,6 +84,8 @@ class TurnRunner:
     # RAG 检索（D5）：给了就在本轮开始前检索帮助文档与新闻并注入编号资料；None = 关闭（RAG_ENABLED=false 的
     # 默认行为：不检索、done 里没有 citations 字段）。检索在 to_thread 里跑，不阻塞事件循环。
     retriever: Callable[[str], list[CitationHit]] | None = None
+    # 长期记忆（P3）：给了就在本轮开始前注入记忆、done 之后在后台抽取；None = 关闭（MEMORY_ENABLED=false）
+    memories: MemoryService | None = None
 
     def __post_init__(self) -> None:
         self._graph = build_graph()
@@ -91,6 +100,8 @@ class TurnRunner:
         # 追踪记录在 finally 里结束：出错、客户端中途断开（GeneratorExit）时也不会留下没结束的记录
         outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
         meter = ModelUsage()
+        # done 发出之后交给后台抽取的这一轮（用户消息、去掉引用编号的回答、工具结果里的股票名称）
+        extraction: tuple[str, set[str]] | None = None
         try:
             # 墙钟预算从检索前开始计时：检索也是本轮耗时的一部分（任务接口的 task_wall_clock_s 覆盖它）
             deadline = (time.monotonic() + self.limits.wall_clock_s
@@ -99,6 +110,23 @@ class TurnRunner:
             hits = await self._retrieve(text, deadline=deadline)
             history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
             messages = [{"role": "system", "content": self.prompt.text}]
+            # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
+            # 这里再判断一次开关，不依赖服务端
+            extract_after = False
+            if self.memories is not None:
+                # 等上一轮抽取的时间也算本轮耗时：配置了墙钟预算时 load 只用掉剩余预算的一部分
+                snapshot = await self.memories.load(user, deadline=deadline)
+                if snapshot is not None:
+                    extract_after = snapshot.enabled and snapshot.noticeAcknowledged
+                    context = format_memories(snapshot.items if extract_after else [])
+                    # 追踪里只记条数和 ID（§3.3 第 5 条）
+                    span.child("memory", "span", metadata={"items": len(context.ids), "ids": context.ids,
+                                                           "dropped": context.dropped}).end()
+                    if context.dropped:
+                        log.warning("长期记忆超过注入长度上限，丢掉最早更新的 %d 条", context.dropped)
+                    if context.text:
+                        # 插在系统提示词之后；记忆是数据不是指令（见 app/memory_context.py）
+                        messages.append({"role": "system", "content": context.text})
             if hits:
                 # 插在系统提示词之后、会话历史与用户消息之前；资料是数据不是指令（见 app/citations.py）
                 messages.append({"role": "system", "content": format_context(hits)})
@@ -119,7 +147,12 @@ class TurnRunner:
             usage = final.get("usage") or ModelUsage()
             if answer:
                 # 引用编号只对本轮检索结果有效：写进历史前去掉，避免下一轮模型把旧 [n] 对到新资料上
-                self.memory.append_turn(user.user_id, cid, text, strip_citations(answer, hits))
+                plain = strip_citations(answer, hits)
+                self.memory.append_turn(user.user_id, cid, text, plain)
+                if extract_after:
+                    tool_contents = (m.get("content") or "" for m in final.get("messages", [])
+                                     if m.get("role") == "tool")
+                    extraction = (plain, stock_names(tool_contents))
             outcome = {"output": answer}
             done = {
                 "type": "done",
@@ -164,7 +197,13 @@ class TurnRunner:
             # 出错的轮次也要记账：失败前的模型调用已经消耗了 token
             if self.budget is not None:
                 self.budget.charge(user.user_id, meter.total)
-        yield done
+        try:
+            yield done
+        finally:
+            # done 发出之后才开始抽取（D3）；调用方收到 done 后关闭生成器（GeneratorExit）也照样交出去。
+            # 出错、取消的轮次没有 extraction，不抽取
+            if extraction is not None and self.memories is not None and done.get("type") == "done":
+                self.memories.schedule(user, cid, text, *extraction)
 
     async def _retrieve(self, text: str, *, deadline: float | None = None) -> list[CitationHit]:
         """检索帮助文档与新闻（D5/T7）。没有 retriever、检索抛错或超时都返回空列表，本轮按没有资料继续。
