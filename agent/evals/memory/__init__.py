@@ -233,7 +233,7 @@ class DialogueScore:
     final_leaks: dict[str, list[str]]
     source_ok: int = 0
     source_total: int = 0
-    unmatched: list[str] = field(default_factory=list)  # 过滤后多出来的内容（严格口径），报告里给人看
+    unmatched: list[str] = field(default_factory=list)  # 过滤后多出来的内容（关键词口径，和 FP 计数一致），报告里给人看
     missed: list[str] = field(default_factory=list)
 
 
@@ -283,10 +283,10 @@ def score_dialogue(d: Dialogue, raw: Extraction | None, final: Extraction | None
     for i, j in keyword_pairs:
         score.source_total += 1
         score.source_ok += preds[i].source == d.expected_source(d.expect[j])
-    strict_pred = {i for i, _ in pairs_by_mode["strict"]}
-    strict_exp = {j for _, j in pairs_by_mode["strict"]}
-    score.unmatched = [p.content for i, p in enumerate(preds) if i not in strict_pred]
-    score.missed = [e.text for j, e in enumerate(d.expect) if j not in strict_exp]
+    matched_pred = {i for i, _ in keyword_pairs}
+    matched_exp = {j for _, j in keyword_pairs}
+    score.unmatched = [p.content for i, p in enumerate(preds) if i not in matched_pred]
+    score.missed = [e.text for j, e in enumerate(d.expect) if j not in matched_exp]
     return score
 
 

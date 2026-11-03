@@ -174,7 +174,8 @@ def _details(scores: Sequence[DialogueScore]) -> list[str]:
             for kind, contents in leaks.items():
                 problems.append(f"{stage}{kind}泄漏：{contents}")
         if c.fp or c.fn:
-            problems.append(f"多出：{s.unmatched}；漏掉：{s.missed}（严格口径）；FP {c.fp} FN {c.fn}")
+            # 删除按 id 计数，不在条目列表里，所以 FP / FN 可能比列表长
+            problems.append(f"关键词口径 FP {c.fp} FN {c.fn}：多出 {s.unmatched}，漏掉 {s.missed}")
         if problems:
             lines.append(f"- `{s.dialogue.id}`（{s.dialogue.category}）" + "；".join(problems))
     return lines
