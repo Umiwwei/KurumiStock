@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import os
 import sys
 import time
@@ -213,7 +214,7 @@ def run(args: argparse.Namespace) -> int:
         usage.add(ModelUsage(**r["usage"]))
     cost = _default_prices().cost(usage)
     latencies = sorted(r.get("latency_ms", 0) for r in records)
-    p95 = latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))] if latencies else 0
+    p95 = latencies[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else 0  # nearest-rank
     summaries = [summarize([s for s in scores if s.dialogue.split == split], split)
                  for split in ("dev", "holdout") if any(s.dialogue.split == split for s in scores)]
     failures = [f for s in summaries for f in _gate(s, args.min_precision, args.min_recall)]
