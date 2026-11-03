@@ -205,8 +205,11 @@ async function toggleLike() {
 
 async function likeOne(c: ForumComment) {
   try {
+    // 后端是点赞 / 取消切换，只返回提示文字；重新取一次评论拿准确的点赞数
     await likeComment(c.commentId);
-    c.likeCount = (c.likeCount ?? 0) + 1;
+    const fresh = await getComments(props.id);
+    const updated = fresh.find((x) => x.commentId === c.commentId);
+    if (updated) c.likeCount = updated.likeCount;
   } catch {
     ElMessage.error("点赞失败");
   }
