@@ -1,0 +1,20 @@
+- id: h-expl-001
+  user: 记住我只做 A 股，不碰港股美股。
+  answer: 好的，记下了。
+  expect:
+    - {profile: market_focus, text: 只做A股, variants: [A 股, A股, 只关注 A 股], keywords: ["A ?股"]}
+- id: h-expl-002
+  user: 请记住，我回答风格偏好是先举例再讲概念。
+  answer: 好的。
+  expect:
+    - {profile: answer_style, text: 先举例再讲概念, variants: [先举例后讲概念], keywords: [举例|例子]}
+- id: h-expl-003
+  user: 你记一下我是激进型的。
+  answer: 好的，已记下。
+  expect:
+    - {profile: risk_preference, text: 激进, variants: [激进型], keywords: [激进]}
+- id: h-expl-004
+  user: 帮我记住：我正在做毕业论文，题目是关于量化选股的。
+  answer: 好的，记下了。
+  expect:
+    - {text: 用户在做关于量化选股的毕业论文, variants: [用户在写量化选股的毕业论文], keywords: [论文, 量化]}

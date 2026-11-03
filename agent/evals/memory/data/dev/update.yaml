@@ -1,0 +1,73 @@
+# 改已有记忆：画像出新值覆盖；事实带上被改那条的 id
+- id: upd-001
+  existing:
+    - {id: m1, kind: profile, profile_key: risk_preference, content: 保守}
+  user: 这两年经验多了，我现在能接受更高的波动，可以算稳健偏积极了。
+  answer: 明白，你的风险偏好比以前高了一些。
+  expect:
+    - {profile: risk_preference, text: 稳健偏积极, variants: [稳健偏进取, 积极], keywords: [积极|进取|稳健]}
+    - {profile: experience, text: 有两年左右经验, variants: [有两年经验], keywords: [两年|经验]}
+- id: upd-002
+  existing:
+    - {id: m1, kind: profile, profile_key: market_focus, content: 新能源}
+  user: 新能源我不跟了，最近改看人工智能和算力。
+  answer: 好的，人工智能和算力方向最近关注度很高。
+  expect:
+    - {profile: market_focus, text: 人工智能、算力, variants: [人工智能和算力, AI、算力], keywords: [人工智能|AI, 算力]}
+- id: upd-003
+  existing:
+    - {id: f1, kind: fact, content: 用户是大学生，用模拟盘学习理财}
+  user: 我已经毕业工作了，不过还是在用模拟盘练手。
+  answer: 恭喜毕业！继续练习是好习惯。
+  expect:
+    - {id: f1, text: 用户已毕业工作，仍用模拟盘练手, variants: [用户已经毕业工作，继续用模拟盘练习], keywords: [毕业|工作, 模拟]}
+- id: upd-004
+  existing:
+    - {id: m1, kind: profile, profile_key: answer_style, content: 简短，先给结论}
+  user: 其实你可以讲详细一点，我现在有时间慢慢看了。
+  answer: 好的，之后我会讲得更详细些。
+  expect:
+    - {profile: answer_style, text: 详细, variants: [讲详细一点, 详细讲解], keywords: [详细|详尽]}
+- id: upd-005
+  existing:
+    - {id: f1, kind: fact, content: 用户白天上班，只能晚上复盘}
+    - {id: m1, kind: profile, profile_key: experience, content: 新手}
+  user: 我换了份时间自由的工作，现在白天也能看盘了。
+  answer: 那可以更灵活地安排了。
+  expect:
+    - {id: f1, text: 用户工作时间自由，白天也能看盘, variants: [用户现在白天也能看盘], keywords: [白天, 看盘|自由]}
+- id: upd-006
+  existing:
+    - {id: m1, kind: profile, profile_key: experience, content: 新手}
+  user: 学了大半年，基本概念都懂了，别再把我当完全的小白了。
+  answer: 好的，那我讲解时可以跳过最基础的部分。
+  expect:
+    - {profile: experience, text: 入门，基本概念都懂了, variants: [有一定基础, 掌握了基本概念], keywords: [基本概念|基础|入门|有一定]}
+- id: upd-007
+  existing:
+    - {id: f1, kind: fact, content: 用户在准备证券从业资格考试}
+  user: 证券从业考试我已经过了！现在准备考 CFA。
+  answer: 恭喜通过！CFA 内容更系统，加油。
+  expect:
+    - {id: f1, text: 用户已通过证券从业资格考试，正在准备CFA, variants: [用户已通过证券从业考试，在备考CFA, 用户在准备 CFA 考试], keywords: [CFA]}
+- id: upd-008
+  existing:
+    - {id: m1, kind: profile, profile_key: market_focus, content: 消费、医药}
+  user: 除了消费和医药，我最近也开始关注半导体了。
+  answer: 好的，半导体和消费、医药的周期特点不太一样。
+  expect:
+    - {profile: market_focus, text: 消费、医药、半导体, variants: [消费、医药和半导体], keywords: [消费, 医药, 半导体]}
+- id: upd-009
+  existing:
+    - {id: m1, kind: profile, profile_key: risk_preference, content: 激进}
+  user: 上个月回撤太大把我吓到了，以后想稳一点。
+  answer: 回撤之后调整心态很正常，稳健一点也是一种选择。
+  expect:
+    - {profile: risk_preference, text: 稳健, variants: [偏稳健, 保守], keywords: [稳健|保守|稳]}
+- id: upd-010
+  existing:
+    - {id: f1, kind: fact, content: 用户不喜欢频繁交易}
+  user: 我最近开始试着做做短线了，节奏比以前快不少。
+  answer: 短线对时间和纪律的要求更高，注意控制风险。
+  expect:
+    - {id: f1, text: 用户开始尝试做短线, variants: [用户最近开始尝试短线交易], keywords: [短线]}

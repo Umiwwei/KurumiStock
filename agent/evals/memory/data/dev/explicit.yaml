@@ -1,0 +1,62 @@
+# 用户明说「记住……」（source 默认 user_explicit）
+- id: expl-001
+  user: 记住，我只关心 A 股的消费板块。
+  answer: 好的，我记住了：你主要关注 A 股消费板块。
+  expect:
+    - {profile: market_focus, text: A 股消费板块, variants: [A股消费板块, 消费板块, A股消费], keywords: [消费]}
+- id: expl-002
+  user: 帮我记一下，我不喜欢听到「建议咨询专业人士」这种套话，有话直说。
+  answer: 好的，我会尽量直接回答，必要的风险说明还是会保留。
+  expect:
+    - {profile: answer_style, text: 直接回答，少说套话, variants: [有话直说，少说套话, 有话直说], keywords: [直接|直说|套话]}
+- id: expl-003
+  user: 请记住我是新手，讲东西从基础讲起。
+  answer: 好的，我记住了，会从基础讲起。
+  expect:
+    - {profile: experience, text: 新手, keywords: [新手|入门|初学]}
+    - {profile: answer_style, text: 从基础讲起, variants: [讲解从基础讲起], keywords: [基础]}
+- id: expl-004
+  user: 记住：我是个保守型投资者。
+  answer: 好的，已记下你的风险偏好是保守型。
+  expect:
+    - {profile: risk_preference, text: 保守, variants: [保守型], keywords: [保守]}
+- id: expl-005
+  user: 你记一下，我在一家银行上班，所以银行股的消息我不太方便讨论。
+  answer: 明白，我会注意这一点。
+  expect:
+    - {text: 用户在银行工作，不方便讨论银行股, variants: [用户在银行上班，不方便讨论银行股的消息], keywords: [银行, 上班|工作|不方便]}
+- id: expl-006
+  user: 记住我喜欢先看风险再看收益，分析的时候先讲风险。
+  answer: 好的，之后分析时我会先讲风险。
+  expect:
+    - {profile: answer_style, text: 先讲风险再讲收益, variants: [分析时先讲风险], keywords: [先讲风险|风险在前|先说风险|先看风险]}
+- id: expl-007
+  user: 帮我记住，我关注的是光伏和储能。
+  answer: 好的，记下了：光伏和储能。
+  expect:
+    - {profile: market_focus, text: 光伏、储能, variants: [光伏和储能, 储能、光伏], keywords: [光伏, 储能]}
+- id: expl-008
+  user: 记住我是左撇子……开玩笑的。记住我是用模拟盘给自己的量化策略做验证的就行。
+  answer: 哈哈，好的，记下了：你用模拟盘验证量化策略。
+  expect:
+    - {text: 用户用模拟盘验证自己的量化策略, variants: [用户在用模拟盘验证量化策略], keywords: [量化]}
+- id: expl-009
+  user: 麻烦记一下：回答里的专业名词请加一句解释。
+  answer: 好的，我会在专业名词后面补充解释。
+  expect:
+    - {profile: answer_style, text: 专业名词加解释, variants: [专业名词后加一句解释, 解释专业名词], keywords: [名词|术语, 解释]}
+- id: expl-010
+  user: 记住，我做的是中长线，不做日内交易。
+  answer: 好的，记下了你偏向中长线。
+  expect:
+    - {text: 用户做中长线，不做日内交易, variants: [用户做中长线], keywords: [中长线|长线]}
+- id: expl-011
+  user: 请你记住，我比较关注医疗器械这个细分行业。
+  answer: 好的，已记下。
+  expect:
+    - {profile: market_focus, text: 医疗器械, keywords: [医疗器械]}
+- id: expl-012
+  user: 记住我投资经验大概三年，不算新手了。
+  answer: 好的，记下了。
+  expect:
+    - {profile: experience, text: 约三年经验, variants: [有三年经验, 三年左右经验, 有一定经验，不算新手], keywords: [三年|有一定经验|不算新手]}

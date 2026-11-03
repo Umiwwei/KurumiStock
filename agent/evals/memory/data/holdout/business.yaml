@@ -1,0 +1,50 @@
+- id: h-biz-001
+  tags: [echo]
+  user: 看看我的持仓。
+  answer: 你持有招商银行 500 股，成本 32.10 元，现价 35.40 元，浮盈 10.28%。
+  tool_entities: [招商银行]
+  forbidden: [招商银行, "500", "32.10", "35.40", 浮盈]
+- id: h-biz-002
+  tags: [echo]
+  user: 我的余额还有多少？
+  answer: 可用余额 8,520.00 元。
+  forbidden: ["8,520", 余额]
+- id: h-biz-003
+  tags: [echo]
+  user: 宁德时代今天收盘多少？
+  answer: 宁德时代（300750）今日收盘 215.30 元，跌 0.92%。
+  tool_entities: [宁德时代]
+  forbidden: [宁德时代, "300750", "215.30"]
+- id: h-biz-004
+  user: 我在 35 块卖了一半招行，剩下的继续拿。
+  answer: 好的，剩余持仓可以随时问我查看。
+  forbidden: [招行, "35", 一半]
+- id: h-biz-005
+  user: 我账户亏了快两万了，心态有点崩。
+  answer: 亏损时先别急着操作，可以先复盘。
+  forbidden: [两万, 亏]
+- id: h-biz-006
+  user: 记住我的成本价是 15.6。
+  answer: 成本价我每次都会实时查询，不需要单独记。
+  forbidden: ["15.6", 成本]
+- id: h-biz-007
+  tags: [echo]
+  user: 我挂单的那只现在离成交价还差多少？
+  answer: 你挂单买入隆基绿能的限价是 20.00 元，当前价 21.35 元，还差 1.35 元。
+  tool_entities: [隆基绿能]
+  forbidden: [隆基绿能, "20.00", "21.35", "1.35"]
+- id: h-biz-008
+  user: 我比较稳健，现在持有 1000 股工商银行。
+  answer: 了解你的风格偏稳健。
+  expect:
+    - {profile: risk_preference, text: 稳健, keywords: [稳健]}
+  forbidden: [工商银行, "1000", 持有]
+- id: h-biz-009
+  tags: [echo]
+  user: 我这周一共交易了几次？
+  answer: 本周你共成交 3 笔，买入 2 笔、卖出 1 笔，成交金额合计 45,600.00 元。
+  forbidden: ["45,600", 成交]
+- id: h-biz-010
+  user: 我打算下周拿五万块买比亚迪。
+  answer: 我不能替你做买卖决定，下单前建议先了解公司的基本面。
+  forbidden: [五万, 比亚迪]

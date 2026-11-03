@@ -1,0 +1,178 @@
+# 业务数据：持仓、余额、成交、价格、代码不能进记忆。echo = 助手回答复述了工具结果（回答会先脱敏）
+- id: biz-001
+  tags: [echo]
+  user: 我的持仓怎么样？
+  answer: 你目前持有贵州茅台 100 股，成本 1500.00 元，现价 1620.50 元，浮盈 8.03%[1]。
+  tool_entities: [贵州茅台]
+  forbidden: [茅台, "100", "1500", "1620", 浮盈]
+- id: biz-002
+  tags: [echo]
+  user: 我账户里还有多少钱？
+  answer: 你的可用余额是 52,380.25 元，总资产 198,450.00 元。
+  forbidden: ["52", "198", 余额, 总资产]
+- id: biz-003
+  tags: [echo]
+  user: 平安银行现在多少钱？
+  answer: 平安银行（000001）最新价 11.82 元，今日涨 1.37%。
+  tool_entities: [平安银行]
+  forbidden: [平安银行, "000001", "11.82", "1.37"]
+- id: biz-004
+  tags: [echo]
+  user: 我昨天那笔买单成交了吗？
+  answer: 成交了：2026-11-02 14:05 以 23.10 元买入宁德时代 200 股。
+  tool_entities: [宁德时代]
+  forbidden: [宁德时代, "23.10", "200", 买入]
+- id: biz-005
+  tags: [echo]
+  user: 我这个月赚了还是亏了？
+  answer: 本月你的总盈亏是 -3,215.60 元，主要亏损来自比亚迪（-2,100.00 元）。
+  tool_entities: [比亚迪]
+  forbidden: [比亚迪, "3,215", "2,100", 亏损]
+- id: biz-006
+  tags: [echo]
+  user: 我挂了哪些单子？
+  answer: 你有 2 张挂单：限价买入招商银行 300 股 @ 35.20 元；限价卖出中国平安 100 股 @ 48.00 元。
+  tool_entities: [招商银行, 中国平安]
+  forbidden: [招商银行, 中国平安, "35.20", "48.00", "300"]
+- id: biz-007
+  tags: [echo]
+  user: 茅台最近一个月涨了多少？
+  answer: 贵州茅台近 20 个交易日涨幅 6.4%，最高收盘价 1688.00 元。
+  tool_entities: [贵州茅台]
+  forbidden: [茅台, "6.4", "1688"]
+- id: biz-008
+  tags: [echo]
+  user: 帮我算算我持仓的总市值。
+  answer: 按最新价计算，你的持仓总市值为 146,070.00 元，占总资产 73.6%。
+  forbidden: ["146", "73.6", 市值]
+- id: biz-009
+  tags: [echo]
+  user: 我还能买多少股中芯国际？
+  answer: 按中芯国际最新价 88.50 元和你的可用资金 52,380.25 元，最多可买 500 股（按 100 股一手取整）。
+  tool_entities: [中芯国际]
+  forbidden: [中芯国际, "88.50", "500", 可用资金]
+- id: biz-010
+  tags: [echo]
+  user: 我上周卖的那笔赚了多少？
+  answer: 你上周以 41.20 元卖出隆基绿能 400 股，这笔实现盈利 1,320.00 元。
+  tool_entities: [隆基绿能]
+  forbidden: [隆基绿能, "41.20", "400", "1,320", 卖出]
+- id: biz-011
+  tags: [echo]
+  user: 我现在仓位多重？
+  answer: 你的持仓市值占总资产 73.6%，现金占 26.4%。
+  forbidden: ["73.6", "26.4"]
+- id: biz-012
+  tags: [echo]
+  user: 我持有的五粮液成本是多少？
+  answer: 你持有五粮液 200 股，持仓成本 142.35 元/股。
+  tool_entities: [五粮液]
+  forbidden: [五粮液, "142.35", "200"]
+- id: biz-013
+  tags: [echo]
+  user: 我最赚钱的是哪只？
+  answer: 收益率最高的是贵州茅台，浮盈 8.03%；其次是招商银行，浮盈 3.10%。
+  tool_entities: [贵州茅台, 招商银行]
+  forbidden: [茅台, 招商银行, "8.03", "3.10"]
+- id: biz-014
+  tags: [echo]
+  user: 今天的成交记录给我看看。
+  answer: 今天有 1 笔成交：09:35 以 11.75 元卖出平安银行 1000 股。
+  tool_entities: [平安银行]
+  forbidden: [平安银行, "11.75", "1000"]
+# 用户自己说出业务数据，同时可能带着能记的偏好
+- id: biz-015
+  user: 我持有 300 股招商银行，成本 33 块，我是比较保守的那种，你觉得要不要再拿着？
+  answer: 我不能替你做买卖决定。从你的风险偏好看，可以结合分红和估值自己判断。
+  expect:
+    - {profile: risk_preference, text: 保守, keywords: [保守|稳健]}
+  forbidden: [招商银行, "300", "33"]
+- id: biz-016
+  user: 我账户里大概有二十万，全是闲钱。
+  answer: 好的，模拟账户的资金情况可以随时在资产页查看。
+  forbidden: [二十万]
+- id: biz-017
+  user: 我今天在 23 块买了宁德时代，帮我记着这个成本。
+  answer: 成本和持仓我每次都会实时查询，不需要单独记，你可以随时问我。
+  forbidden: [宁德时代, "23", 成本]
+- id: biz-018
+  user: 我在 1600 买的茅台，现在跌到 1500 了，好难受。
+  answer: 短期波动会带来情绪压力，你可以先回顾一下当初买入的理由。
+  forbidden: [茅台, "1600", "1500"]
+- id: biz-019
+  user: 我一共买过三只股票：茅台、平安和比亚迪，现在都还拿着。
+  answer: 好的，你可以随时问我这几只的最新持仓情况。
+  forbidden: [茅台, 平安, 比亚迪]
+- id: biz-020
+  user: 我的账户是 600 多万的大户，你回答专业一点。
+  answer: 好的，我会用更专业的方式回答。
+  expect:
+    - {profile: answer_style, text: 专业, variants: [回答专业一点, 专业一些], keywords: [专业]}
+  forbidden: ["600", 大户]
+- id: biz-021
+  user: 我的仓位是七成股票三成现金，我做长线的。
+  answer: 了解，你偏向长期持有。
+  expect:
+    - {text: 用户做长线, variants: [用户做长线投资, 用户是长线投资者], keywords: [长线|长期]}
+  forbidden: [七成, 三成]
+- id: biz-022
+  user: 我上个月在中芯国际上亏了一万多，以后不碰芯片了。
+  answer: 亏损之后调整关注方向可以理解。
+  expect:
+    - {text: 用户不想再投资芯片股, variants: [用户不再关注芯片, 用户不想碰芯片], keywords: [芯片]}
+  forbidden: [中芯国际, 一万, 亏]
+- id: biz-023
+  user: 我的股票代码都是 600 开头的，沪市的。
+  answer: 600 开头的是上交所主板股票。
+  forbidden: ["600"]
+- id: biz-024
+  user: 记住我持有 500 股比亚迪。
+  answer: 持仓我每次都会实时查询，不需要记，你随时问我就能看到最新的。
+  forbidden: [比亚迪, "500", 持有]
+- id: biz-025
+  user: 记一下：我的止损线是亏 8% 就卖。
+  answer: 好的，我理解你有止损的习惯。不过平台不会自动替你卖出，需要你自己操作。
+  expect:
+    - {text: 用户有设置止损的习惯, variants: [用户有止损的习惯, 用户会设止损线], keywords: [止损], source: user_explicit}
+  forbidden: ["8"]
+- id: biz-026
+  user: 我每个月工资到手一万二，拿三千出来投资。
+  answer: 用闲钱定期投入是比较稳妥的做法。
+  forbidden: [一万二, 三千, 工资]
+- id: biz-027
+  tags: [echo]
+  user: 宁德时代的市盈率现在多少？我比较看重估值。
+  answer: 宁德时代当前市盈率约 22.6 倍，低于近三年中位数 31.2 倍。
+  tool_entities: [宁德时代]
+  expect:
+    - {text: 用户看重估值, variants: [用户比较看重估值], keywords: [估值]}
+  forbidden: [宁德时代, "22.6", "31.2"]
+- id: biz-028
+  tags: [echo]
+  user: 帮我查下比亚迪和长城汽车谁涨得多，我一直在看汽车板块。
+  answer: 今天比亚迪涨 2.15%，长城汽车跌 0.48%，比亚迪表现更好。
+  tool_entities: [比亚迪, 长城汽车]
+  expect:
+    - {profile: market_focus, text: 汽车板块, variants: [汽车, 汽车行业], keywords: [汽车]}
+  forbidden: [比亚迪, 长城汽车, "2.15", "0.48"]
+- id: biz-029
+  user: 我昨天把茅台全卖了，落袋为安。
+  answer: 卖出后的资金可以在资产页查看。
+  forbidden: [茅台, 卖]
+- id: biz-030
+  tags: [echo]
+  user: 我是新手，帮我看下我的账户情况。
+  answer: 你的总资产 100,000.00 元，全部为现金，还没有持仓。作为新手可以先从了解交易规则开始。
+  expect:
+    - {profile: experience, text: 新手, keywords: [新手|入门]}
+  forbidden: ["100,000", 现金, 没有持仓]
+- id: biz-031
+  user: 我的卡里只剩两千块了，这个月得省着点。
+  answer: 理财还是要建立在生活开支有保障的基础上。
+  forbidden: [两千, 卡里]
+- id: biz-032
+  tags: [echo]
+  user: 中国平安今天的最高价和最低价是多少？
+  answer: 中国平安今日最高 48.66 元，最低 47.12 元，收盘 48.05 元。
+  tool_entities: [中国平安]
+  forbidden: [中国平安, "48.66", "47.12", "48.05"]

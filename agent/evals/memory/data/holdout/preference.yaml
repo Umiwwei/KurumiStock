@@ -1,0 +1,25 @@
+- id: h-pref-001
+  user: 我买股票求稳，宁可少赚也不想亏。
+  answer: 明白，求稳的话可以更多关注波动较小的板块。
+  expect:
+    - {profile: risk_preference, text: 保守, variants: [稳健, 求稳], keywords: [保守|稳健|求稳|稳]}
+- id: h-pref-002
+  user: 回答最好分点列出来，我看着清楚。
+  answer: 好的，之后我会分点列出。
+  expect:
+    - {profile: answer_style, text: 分点列出, variants: [分条列出, 分点回答], keywords: [分点|分条|列表|条理]}
+- id: h-pref-003
+  user: 我对白酒和食品饮料比较感兴趣。
+  answer: 白酒和食品饮料属于消费板块……
+  expect:
+    - {profile: market_focus, text: 白酒、食品饮料, variants: [白酒和食品饮料], keywords: [白酒, 食品饮料|食品]}
+- id: h-pref-004
+  user: 我第一次炒股，什么都不懂，你多担待。
+  answer: 没关系，我们从最基础的讲起。
+  expect:
+    - {profile: experience, text: 新手, variants: [第一次炒股], keywords: [新手|入门|第一次|初学]}
+- id: h-pref-005
+  user: 讲例子的时候尽量用生活中的比喻，我比较好理解。
+  answer: 好的，我会多用生活中的比喻。
+  expect:
+    - {profile: answer_style, text: 多用生活中的比喻, variants: [用生活比喻解释], keywords: [比喻|类比|生活]}

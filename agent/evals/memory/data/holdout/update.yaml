@@ -1,0 +1,21 @@
+- id: h-upd-001
+  existing:
+    - {id: m1, kind: profile, profile_key: answer_style, content: 详细}
+  user: 最近太忙了，还是简短点吧。
+  answer: 好的，之后我会简短回答。
+  expect:
+    - {profile: answer_style, text: 简短, keywords: [简短|简洁|简明]}
+- id: h-upd-002
+  existing:
+    - {id: f1, kind: fact, content: 用户在学价值投资}
+  user: 价值投资我学得差不多了，现在在研究趋势跟踪。
+  answer: 趋势跟踪和价值投资的思路很不一样。
+  expect:
+    - {id: f1, text: 用户在研究趋势跟踪, variants: [用户学完价值投资，现在研究趋势跟踪], keywords: [趋势]}
+- id: h-upd-003
+  existing:
+    - {id: m1, kind: profile, profile_key: market_focus, content: 白酒}
+  user: 白酒看腻了，换成银行和保险。
+  answer: 好的。
+  expect:
+    - {profile: market_focus, text: 银行、保险, variants: [银行和保险], keywords: [银行, 保险]}

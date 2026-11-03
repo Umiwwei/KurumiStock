@@ -1,6 +1,6 @@
 """评测命令行。
 
-    python -m evals check                 # 检查用例格式和数据集规则，以及检索标注集
+    python -m evals check                 # 检查用例格式和数据集规则，以及检索、记忆抽取标注集
     python -m evals check --db            # 另外在真实 PostgreSQL 上装载每个 fixture、算出期望值
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
     python -m evals run --agent app.eval_adapter:create --suite longrun --timeout-s 600 --require-suite longrun
@@ -18,7 +18,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import dataset, retrieval
+from . import dataset, memory, retrieval
 from .db import EvalDatabase
 from .runner import DEFAULT_MAX_DROP, expected_value, gate, load_agent, run_suite, summarize, unsupported
 
@@ -50,9 +50,15 @@ def check(args: argparse.Namespace) -> int:
     except (ValueError, OSError) as e:
         queries, chunks = [], {}
         errors.append(f"检索标注集: {e}")
+    try:
+        dialogues = memory.load()
+        errors += [f"记忆抽取标注集: {e}" for e in memory.lint(dialogues)]
+    except (ValueError, OSError) as e:
+        dialogues = []
+        errors.append(f"记忆抽取标注集: {e}")
     for e in errors:
         print(f"✗ {e}")
-    print(f"检索标注集 {len(queries)} 条，帮助文档 {len(chunks)} 块")
+    print(f"检索标注集 {len(queries)} 条，帮助文档 {len(chunks)} 块；记忆抽取标注集 {len(dialogues)} 段")
     suites = dict(sorted(Counter(c.suite for c in ds.cases).items()))
     print(f"{len(ds.cases)} 条用例（{suites}），冒烟 {len(ds.select(smoke=True, split='all'))} 条，"
           f"{len(ds.tools)} 个工具；{'通过' if not errors else f'{len(errors)} 个问题'}")

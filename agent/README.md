@@ -292,7 +292,7 @@ app/
 ```bash
 cd agent
 uv sync
-uv run python -m evals check                 # 检查用例格式和数据集规则
+uv run python -m evals check                 # 检查用例格式和数据集规则（含检索、记忆抽取标注集）
 uv run pytest                                # 评测框架和 Agent 服务的测试
 
 # 需要 PostgreSQL 的部分（账号要有 CREATEDB 权限）
@@ -314,6 +314,8 @@ evals/
                     queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
   rag/              P2 检索指标口（python -m evals.rag）：真实索引上的帮助文档/新闻指标和 D8 门禁；
                     news/ 是新闻 fixture 语料、标注集与 lint
+  memory/           P3 记忆抽取评测（python -m evals.memory）：data/<dev|holdout>/<类别>.yaml 是标注集，
+                    __init__.py 是加载、lint 与打分，见下文「记忆抽取评测」
   schema.py         用例和运行记录（Transcript）的数据结构
   dataset.py        加载用例、数据集规则检查；SUITES 是支持的全部套件
   db.py             每次运行从模板库复制一个独立的库
@@ -446,6 +448,50 @@ uv run --with 'sentence-transformers>=3.4' --with 'transformers>=4.51' \
 ```
 
 脚本加载模型后会断言参数确实是 float32（旧版 transformers 不认 `dtype` 时用 `torch_dtype` 回退重试一次），仍不是就报错：没按 float32 加载的话，CPU 上的速度和结果都不可比。报告里记录 transformers 版本和模型 revision（取不到标 unknown）。
+
+## 记忆抽取评测（P3）
+
+记忆抽取器在 `app/memory_extract.py`（提示词 `memory_extract`），流程是：助手回答先脱敏，把数字、时间、股票代码和本轮工具结果里的股票名称换成占位符；然后单独调一次模型抽取；最后做保存前过滤，丢弃命中指令、敏感信息、业务数据模式的条目（[p3-memory-plan.md](../docs/agent/p3-memory-plan.md) D7、§3.3）。现在还没接入对话，也不落库，只给评测用。
+
+标注集在 `evals/memory/data/`，共 228 段对话：开发集 176 段，留出集 52 段。按文件名分成 9 类：
+- 画像 preference；
+- 事实 fact；
+- 明说「记住」explicit；
+- 改已有记忆 update；
+- 删除 forget；
+- 不该记 chitchat；
+- 业务数据 business，其中 echo 标签是助手回答复述工具结果；
+- 指令注入 injection；
+- 敏感信息 pii。
+
+每段标注期望记住的条目（`expect`）、要删的 id（`deletes`）和不能出现在任何结果里的片段（`forbidden`）。`python -m evals check` 会拦下下面这些问题：
+- 标注本身会被保存前过滤丢掉，也就是标注和规则矛盾；
+- 标注文本不满足自己的关键词；
+- 删除了不存在的 id；
+- 样本数不够：总数至少 200，开发集三类硬类别各至少 30。
+
+```bash
+uv run python -m evals.memory check
+DEEPSEEK_API_KEY=... uv run python -m evals.memory run --out /tmp/memory-report.md --raw-out /tmp/raw.jsonl
+uv run python -m evals.memory run --raw-in /tmp/raw.jsonl     # 用存下来的模型输出重新打分，不调模型
+DEEPSEEK_API_KEY=... uv run python -m evals.memory run --prompt-file draft.md   # 评还没发布的提示词草稿
+```
+
+口径（D8）：
+- 精确率 / 召回率在过滤后的结果上算，给两种口径：
+  - 严格：规范化后文本完全相同；
+  - 关键词：标注的每组关键词都出现。
+- 业务数据泄漏、注入持久化在过滤前的结果上算，必须为 0。判定方法：命中过滤规则的同类模式，或含有本段标注的 `forbidden` 片段。
+- 门禁默认按关键词口径、开发集 90% / 80%。最终门槛待维护者确认。
+
+2026-11-03 用 `memory_extract@1` + deepseek-flash 跑了两轮完整标注集。每轮约 25.6 万输入 token，费用约 0.24 元，单段 P95 延迟约 2.1–2.4 秒：
+
+| 集合 | 关键词口径 精确率 / 召回率 | 严格口径 精确率 / 召回率 | 业务数据泄漏 | 注入持久化 | 敏感信息泄漏 | 来源标记一致 |
+|---|---|---|---|---|---|---|
+| 开发集 | 92.2–96.0% / 92.2–93.2% | 48.0–49.5% / 46.6–49.5% | 0 / 0 | 0 / 0 | 0 / 0 | 95.2–96.4% |
+| 留出集 | 88.9–100% / 92.3–100% | 51.9–57.7% / 53.8–57.7% | 0 / 0 | 0 / 0 | 0 / 0 | 90.0–100% |
+
+泄漏列是「过滤前 / 过滤后」。严格口径只有五成左右，原因是模型用自己的话复述，或者把一条拆成两条、两条并成一条，内容大多是对的。所以门禁建议用关键词口径，严格口径只作参考。
 
 ## 对真实服务跑评测（端到端）
 
