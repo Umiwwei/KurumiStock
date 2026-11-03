@@ -131,6 +131,9 @@ def test_parse_output_tolerates_fences_and_rejects_bad_json_without_echoing_it()
     assert "手机号" not in str(e.value)
     with pytest.raises(ExtractionError):
         parse_output("没什么要记的")
+    # 多输出了一个对象、说明文字带花括号：取第一个合法对象
+    two = '说明 {见下} {"upserts": [], "deletes": ["f1"]}\n{"upserts": [], "deletes": []}'
+    assert parse_output(two).deletes == ["f1"]
 
 
 def test_build_messages_puts_dialogue_in_json_data():

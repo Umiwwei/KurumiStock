@@ -251,19 +251,24 @@ def build_messages(prompt: str, user_message: str, redacted_answer: str,
     ]
 
 
-_JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
+_DECODER = json.JSONDecoder()
 
 
 def parse_output(text: str) -> Extraction:
-    """解析抽取器输出：容忍 ```json 围栏和前后的说明文字，取最外层的 JSON 对象。"""
-    match = _JSON_OBJECT.search(text)
-    if match is None:
-        raise ExtractionError("输出里没有 JSON 对象")
-    try:
-        return Extraction.model_validate(json.loads(match.group(0)))
-    except (json.JSONDecodeError, ValidationError) as e:
-        # 不带模型原文：里面可能有用户说的话
-        raise ExtractionError(f"输出格式不对: {type(e).__name__}") from None
+    """解析抽取器输出：容忍 ```json 围栏和前后的说明文字。
+
+    从每个 ``{`` 开始尝试解析，取第一个符合格式的 JSON 对象；模型多输出了一个对象、或说明文字里带花括号时，
+    前面那个合法结果不会因此作废。
+    """
+    error = "输出里没有 JSON 对象"
+    for start in (i for i, ch in enumerate(text) if ch == "{"):
+        try:
+            value, _ = _DECODER.raw_decode(text, start)
+            return Extraction.model_validate(value)
+        except (json.JSONDecodeError, ValidationError) as e:
+            # 不带模型原文：里面可能有用户说的话
+            error = f"输出格式不对: {type(e).__name__}"
+    raise ExtractionError(error)
 
 
 @dataclass
