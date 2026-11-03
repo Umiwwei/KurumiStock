@@ -152,7 +152,7 @@ def lint(dialogues: Sequence[Dialogue]) -> list[str]:
             for text in (item.text, *item.variants):
                 if hits := violations(text):
                     errors.append(f"{where}: 「{text}」会被保存前过滤丢掉（{hits}），标注和过滤规则矛盾")
-                if bad := [k for k in item.keywords if not re.search(k, text)]:
+                if bad := [k for k in item.keywords if not re.search(k, text, re.IGNORECASE)]:
                     errors.append(f"{where}: 「{text}」不满足自己的关键词 {bad}")
                 if hit := [f for f in d.forbidden if f in text]:
                     errors.append(f"{where}: 含有本段的 forbidden 片段 {hit}")
@@ -190,7 +190,8 @@ def matches(pred: Upsert, exp: ExpectedItem, mode: Mode) -> bool:
     if exp.kind == "fact" and pred.id != exp.id:
         return False
     if mode == "keyword" and exp.keywords:
-        return all(re.search(k, pred.content) for k in exp.keywords)
+        # 不区分大小写，和严格口径的 normalize（转小写）一致：ESG / esg 都算
+        return all(re.search(k, pred.content, re.IGNORECASE) for k in exp.keywords)
     return normalize(pred.content) in {normalize(t) for t in (exp.text, *exp.variants)}
 
 

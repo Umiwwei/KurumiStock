@@ -80,6 +80,7 @@ def test_matches_strict_and_keyword():
     with_id = ExpectedItem(text="用户已毕业", keywords=["毕业"], id="f1")
     assert not matches(_u("用户已毕业"), with_id, "keyword")
     assert matches(_u("用户已毕业", id="f1"), with_id, "keyword")
+    assert matches(_u("用户在学 python"), ExpectedItem(text="用户在学Python", keywords=["Python"]), "keyword")
     new_fact = ExpectedItem(text="用户是程序员", keywords=["程序员"])
     assert not matches(_u("用户是程序员", id="f1"), new_fact, "keyword")
 
