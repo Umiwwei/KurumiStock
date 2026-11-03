@@ -17,9 +17,10 @@
           }}
         </span>
       </div>
-      <router-link to="/memory" class="assistant__memory-link">
-        <el-button :icon="Collection" text>记忆</el-button>
-      </router-link>
+      <!-- 用按钮跳转而不是 router-link 套按钮：<a> 里不能再放 <button> -->
+      <el-button :icon="Collection" text class="assistant__memory-link" @click="router.push('/memory')"
+        >记忆</el-button
+      >
     </header>
 
     <!-- 首次使用的记忆说明（P3 D4）：确认之前助手不会记任何东西 -->
@@ -163,7 +164,7 @@ import {
 } from '@/api/memory'
 import { useAuthStore } from '@/stores/auth'
 import { getAssetPath } from "@/core/helpers/assets"
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import {
   AgentServiceError,
   cancelTask,
@@ -263,6 +264,7 @@ export default defineComponent({
     // 当前任务的 id：非空说明走的是任务接口（界面据此显示「取消」按钮）
     const taskId = ref<string | null>(null)
     const route = useRoute()
+    const router = useRouter()
     // 同一个页面里的多轮对话共用一个会话，服务端据此记住上下文
     let conversationId: string | null = null
     let controller: AbortController | null = null
@@ -1062,6 +1064,7 @@ export default defineComponent({
       memoryHintText,
       forgetMemory,
       Collection,
+      router,
       suggestions: AGENT_SUGGESTIONS,
       assistantAvatar: getAssetPath('media/avatars/sakiko.png'),
       Promotion,
