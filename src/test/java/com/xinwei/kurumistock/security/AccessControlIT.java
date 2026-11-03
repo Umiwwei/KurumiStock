@@ -402,6 +402,22 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
+    void memoriesOfOthersCannotBeReadOrDeleted() throws Exception {
+        long memory = jdbc.queryForObject("INSERT INTO user_memory (user_id, kind, content, source, content_hash) "
+                + "VALUES (?, 'fact', 'bob 的事实', 'inferred', 'h') RETURNING memory_id", Long.class, bob);
+
+        mvc.perform(as(aliceToken, get("/api/v1/memories"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+        mvc.perform(as(aliceToken, delete("/api/v1/memories/" + memory))).andExpect(status().isNotFound());
+        mvc.perform(as(aliceToken, delete("/api/v1/memories"))).andExpect(status().isNoContent());
+        mvc.perform(as(adminToken, delete("/api/v1/memories/" + memory))).andExpect(status().isNotFound());
+        mvc.perform(json(aliceToken, put("/api/v1/memories/settings?userId=" + bob), "{\"enabled\":false,\"deleteAll\":true}"))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_memory WHERE user_id = ?", Integer.class, bob))
+                .isEqualTo(1);
+    }
+
+    @Test
     void listAllEndpointsAreAdminOnly() throws Exception {
         for (String path : new String[]{"/api/pending-orders", "/api/feedback/", "/api/feedback/export", "/api/feedback/stats"}) {
             mvc.perform(as(aliceToken, get(path))).andExpect(status().isForbidden());

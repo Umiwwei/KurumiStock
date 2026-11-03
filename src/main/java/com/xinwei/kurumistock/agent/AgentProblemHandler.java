@@ -7,7 +7,11 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.ErrorResponseException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -46,6 +50,31 @@ public class AgentProblemHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ProblemDetail> handle(MissingServletRequestParameterException e) {
         return respond(AgentError.INVALID_ARGUMENT, e.getParameterName() + ": 必填");
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ResponseEntity<ProblemDetail> handle(MissingRequestHeaderException e) {
+        return respond(AgentError.INVALID_ARGUMENT, e.getHeaderName() + ": 必填");
+    }
+
+    /** 请求体字段校验失败（@Valid）。只报字段名和规则，不回显字段值（可能是用户说的话）。 */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handle(MethodArgumentNotValidException e) {
+        String detail = e.getBindingResult().getFieldErrors().stream()
+                .map(err -> err.getField() + ": " + err.getDefaultMessage())
+                .collect(Collectors.joining(", "));
+        return respond(AgentError.INVALID_ARGUMENT, detail);
+    }
+
+    /** 请求体不是合法 JSON 或类型不对。不带解析器的原始消息：里面可能有请求体片段。 */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> handle(HttpMessageNotReadableException e) {
+        return respond(AgentError.INVALID_ARGUMENT, "请求体不是合法的 JSON，或字段类型不对");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ProblemDetail> handle(HttpMediaTypeNotSupportedException e) {
+        return respond(AgentError.INVALID_ARGUMENT, "请求体要用 application/json");
     }
 
     /** 带状态码的 Spring 异常，比如 OwnershipInterceptor 的 403、不支持的请求方法。 */

@@ -138,6 +138,12 @@ public class OpenApiConfig {
         openApi.getPaths().values().forEach(path -> path.readOperations().forEach(operation ->
                 responses.forEach((status, description) -> operation.getResponses()
                         .addApiResponse(status, new ApiResponse().description(description).content(content)))));
+        // 记忆写入另外可能返回 409：开关拒绝写入、幂等键配了不同请求体。按 operationId 挂，
+        // 以后别的写接口（P4）有自己的拒绝原因，不能自动继承这两个错误码
+        openApi.getPaths().values().forEach(path -> path.readOperations().stream()
+                .filter(operation -> "write_memories".equals(operation.getOperationId()))
+                .forEach(operation -> operation.getResponses().addApiResponse("409", new ApiResponse()
+                        .description("写入被拒绝（memory_disabled、idempotency_key_reused），不要重试").content(content))));
     }
 
     private static SecurityScheme bearerScheme() {
