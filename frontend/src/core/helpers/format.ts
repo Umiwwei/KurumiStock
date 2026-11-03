@@ -30,3 +30,46 @@ export function safeExternalUrl(url?: string | null): string | undefined {
     return undefined;
   }
 }
+
+/** 只显示日期部分：「2026-10-30」 */
+export function formatDate(value?: string | null): string {
+  if (!value) return "";
+  return value.replace("T", " ").slice(0, 10);
+}
+
+/** 数字按千分位显示，默认两位小数；空值显示「—」 */
+export function formatNumber(
+  value?: number | string | null,
+  digits = 2
+): string {
+  if (value == null || value === "") return "—";
+  const n = Number(value);
+  if (Number.isNaN(n)) return "—";
+  return n.toLocaleString("zh-CN", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/** 金额：¥ + 千分位两位小数 */
+export function formatMoney(value?: number | string | null): string {
+  const text = formatNumber(value, 2);
+  return text === "—" ? text : `¥${text}`;
+}
+
+/** 「3 分钟前」「昨天」这类相对时间，超过一周显示日期 */
+export function formatRelative(value?: string | null): string {
+  if (!value) return "";
+  const t = new Date(value).getTime();
+  if (Number.isNaN(t)) return formatDateTime(value);
+  const diff = Date.now() - t;
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (diff < minute) return "刚刚";
+  if (diff < hour) return `${Math.floor(diff / minute)} 分钟前`;
+  if (diff < day) return `${Math.floor(diff / hour)} 小时前`;
+  if (diff < 2 * day) return "昨天";
+  if (diff < 7 * day) return `${Math.floor(diff / day)} 天前`;
+  return formatDate(value);
+}

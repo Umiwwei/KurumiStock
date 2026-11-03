@@ -35,8 +35,6 @@ export const useThemeStore = defineStore("theme", () => {
     const root = document.documentElement;
     // Element Plus 的暗色变量挂在 html.dark 上
     root.classList.toggle("dark", resolved.value === "dark");
-    // 还没迁移的页面仍然用 Bootstrap 的 data-bs-theme，页面迁移完后去掉
-    root.setAttribute("data-bs-theme", resolved.value);
   }
 
   function setThemeMode(payload: ThemeMode) {

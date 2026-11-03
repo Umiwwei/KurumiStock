@@ -1,25 +1,47 @@
-// 全站设计变量。布局外壳和迁移后的页面都只用这里的变量，不再用 Bootstrap/Metronic 的变量。
+// 全站设计变量。所有页面和组件只用这里的变量，颜色、圆角、阴影不要在页面里写死。
 
 :root {
+  // 品牌色：绿色
   --kc-brand: #17c653;
   --kc-brand-strong: #04b440;
   --kc-brand-soft: #dfffea;
 
+  // 行情颜色按 A 股习惯：红涨绿跌
+  --kc-rise: #f8285a;
+  --kc-rise-soft: #ffeef3;
+  --kc-fall: #17c653;
+  --kc-fall-soft: #dfffea;
+
+  --kc-info: #1b84ff;
+  --kc-info-soft: #e9f3ff;
+  --kc-warning: #f6b100;
+  --kc-warning-soft: #fff8dd;
+  --kc-danger: #f8285a;
+  --kc-danger-soft: #ffeef3;
+  --kc-violet: #7239ea;
+  --kc-violet-soft: #f8f5ff;
+
   --kc-bg: #f6f7f9;
   --kc-surface: #ffffff;
-  --kc-surface-muted: #f9f9f9;
+  --kc-surface-muted: #f9f9fb;
+  --kc-surface-hover: #f3f4f6;
   --kc-border: #eef0f3;
+  --kc-border-strong: #e1e3ea;
   --kc-text: #1f2430;
   --kc-text-muted: #7e8299;
   --kc-text-faint: #a1a5b7;
   --kc-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+  --kc-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.08);
 
-  --kc-sidebar-width: 264px;
+  --kc-sidebar-width: 248px;
   --kc-sidebar-collapsed-width: 72px;
-  --kc-header-height: 72px;
-  --kc-radius: 10px;
+  --kc-header-height: 64px;
+  --kc-radius: 12px;
+  --kc-radius-sm: 8px;
+  --kc-gap: 20px;
+  --kc-content-max: 1440px;
 
-  // Element Plus 主色跟品牌色一致
+  // Element Plus 跟着品牌走
   --el-color-primary: var(--kc-brand);
   --el-color-primary-light-3: #5dd786;
   --el-color-primary-light-5: #8be3a9;
@@ -27,20 +49,35 @@
   --el-color-primary-light-8: #d1f4dd;
   --el-color-primary-light-9: #e8f9ee;
   --el-color-primary-dark-2: #12a142;
-  --el-font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --el-color-danger: var(--kc-danger);
+  --el-color-warning: var(--kc-warning);
+  --el-border-radius-base: var(--kc-radius-sm);
+  --el-border-radius-small: 6px;
+  --el-border-color-lighter: var(--kc-border);
+  --el-font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui,
+    sans-serif;
 }
 
 html.dark {
   --kc-brand-soft: rgba(23, 198, 83, 0.14);
+  --kc-rise-soft: rgba(248, 40, 90, 0.14);
+  --kc-fall-soft: rgba(23, 198, 83, 0.14);
+  --kc-info-soft: rgba(27, 132, 255, 0.14);
+  --kc-warning-soft: rgba(246, 177, 0, 0.14);
+  --kc-danger-soft: rgba(248, 40, 90, 0.14);
+  --kc-violet-soft: rgba(114, 57, 234, 0.16);
 
   --kc-bg: #0f1014;
   --kc-surface: #17181d;
-  --kc-surface-muted: #1d1e24;
+  --kc-surface-muted: #1c1d23;
+  --kc-surface-hover: #22232a;
   --kc-border: #26272f;
+  --kc-border-strong: #31323c;
   --kc-text: #e6e7ec;
   --kc-text-muted: #9a9cae;
   --kc-text-faint: #6d6f80;
   --kc-shadow: none;
+  --kc-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.4);
 
   // Element Plus 的暗色变量文件在 html.dark 上把主色设回了蓝色，这里要再覆盖一次
   --el-color-primary: var(--kc-brand);
@@ -50,29 +87,7 @@ html.dark {
   --el-color-primary-light-8: #0e4722;
   --el-color-primary-light-9: #0d331b;
   --el-color-primary-dark-2: #45d175;
-}
-
-html,
-body {
-  margin: 0;
-  min-height: 100%;
-  background: var(--kc-bg);
-  color: var(--kc-text);
-  font-family: var(--el-font-family);
-}
-
-// 顶栏上的圆形图标按钮
-.kc-header-icon-btn.el-button {
-  width: 40px;
-  height: 40px;
-  color: var(--kc-text-muted);
-
-  &:hover {
-    color: var(--kc-brand);
-  }
-}
-
-// 手机上侧栏放在抽屉里（抽屉挂在 body 下，作用域样式管不到）
-.kc-shell__drawer .el-drawer__body {
-  padding: 0;
+  --el-border-color-lighter: var(--kc-border);
+  --el-bg-color: var(--kc-surface);
+  --el-bg-color-overlay: var(--kc-surface);
 }

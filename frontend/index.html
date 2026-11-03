@@ -26,7 +26,6 @@
         mode = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
       }
       document.documentElement.classList.toggle("dark", mode === "dark");
-      document.documentElement.setAttribute("data-bs-theme", mode);
     })();
   </script>
 

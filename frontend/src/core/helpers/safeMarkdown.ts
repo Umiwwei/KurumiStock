@@ -34,7 +34,9 @@ const marked = new Marked({
       const label = this.parser.parseInline(tokens);
       if (!isSafeUrl(href)) return label;
       const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-      return `<a href="${escapeHtml(href)}"${titleAttr} target="_blank" rel="noopener noreferrer nofollow">${label}</a>`;
+      return `<a href="${escapeHtml(
+        href
+      )}"${titleAttr} target="_blank" rel="noopener noreferrer nofollow">${label}</a>`;
     },
     image({ text }) {
       return escapeHtml(text || "");

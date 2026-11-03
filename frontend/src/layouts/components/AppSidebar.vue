@@ -5,72 +5,73 @@
     </router-link>
 
     <el-scrollbar class="kc-sidebar__scroll">
-      <el-menu
-        router
-        :default-active="activeRoute"
-        :collapse="collapsed"
-        :collapse-transition="false"
-        class="kc-sidebar__menu"
-        @select="emit('navigate')"
-      >
-        <template v-for="(section, si) in menu" :key="si">
+      <nav class="kc-sidebar__nav" aria-label="主导航">
+        <template v-for="(section, si) in sections" :key="si">
           <div v-if="section.heading && !collapsed" class="kc-sidebar__heading">
             {{ section.heading }}
           </div>
           <div v-else-if="section.heading" class="kc-sidebar__divider" />
 
-          <template v-for="entry in section.entries" :key="entry.title">
-            <el-menu-item v-if="entry.route" :index="entry.route">
-              <el-icon><component :is="entry.icon" /></el-icon>
-              <template #title>{{ entry.title }}</template>
-            </el-menu-item>
-
-            <el-sub-menu v-else :index="entry.title">
-              <template #title>
-                <el-icon><component :is="entry.icon" /></el-icon>
-                <span>{{ entry.title }}</span>
-              </template>
-              <el-menu-item
-                v-for="link in entry.children"
-                :key="link.route"
-                :index="link.route"
-              >
-                {{ link.title }}
-              </el-menu-item>
-            </el-sub-menu>
-          </template>
+          <el-tooltip
+            v-for="entry in section.entries"
+            :key="entry.route"
+            :content="entry.title"
+            placement="right"
+            :disabled="!collapsed"
+          >
+            <router-link
+              :to="entry.route"
+              class="kc-sidebar__link"
+              :class="{ 'is-active': isActive(entry.route) }"
+              @click="emit('navigate')"
+            >
+              <el-icon :size="18"><component :is="entry.icon" /></el-icon>
+              <span v-if="!collapsed" class="kc-sidebar__label">{{
+                entry.title
+              }}</span>
+            </router-link>
+          </el-tooltip>
         </template>
-      </el-menu>
+      </nav>
     </el-scrollbar>
+
+    <router-link
+      v-if="!collapsed"
+      to="/assistant"
+      class="kc-sidebar__promo"
+      @click="emit('navigate')"
+    >
+      <el-icon :size="20"><MagicStick /></el-icon>
+      <div>
+        <strong>问问小祥</strong>
+        <span>行情、持仓、新闻都可以问</span>
+      </div>
+    </router-link>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import { useRoute } from "vue-router";
+import { MagicStick } from "@element-plus/icons-vue";
 import BrandLogo from "@/layouts/components/BrandLogo.vue";
 import { menu } from "@/layouts/menu";
+import { useAuthStore } from "@/stores/auth";
 
 defineProps<{ collapsed?: boolean }>();
 const emit = defineEmits<{ navigate: [] }>();
 
 const route = useRoute();
-const menuRoutes = menu.flatMap((s) =>
-  s.entries.flatMap((e) =>
-    e.route ? [e.route] : (e.children ?? []).map((c) => c.route)
-  )
+const auth = useAuthStore();
+
+const sections = computed(() =>
+  menu.filter((s) => !s.admin || auth.user.admin)
 );
 
-// 帖子详情这类不在菜单里的页面，高亮它所属模块里最接近的菜单项
-const activeRoute = computed(() => {
-  const path = route.path;
-  if (menuRoutes.includes(path)) return path;
-  const parent =
-    route.matched.length > 1
-      ? route.matched[route.matched.length - 2].path
-      : "";
-  return menuRoutes.find((r) => parent && r.startsWith(parent + "/")) ?? path;
-});
+// 帖子详情这类子页面也高亮所属的菜单项
+function isActive(path: string): boolean {
+  return route.path === path || route.path.startsWith(path + "/");
+}
 </script>
 
 <style scoped lang="scss">
@@ -93,7 +94,6 @@ const activeRoute = computed(() => {
     height: var(--kc-header-height);
     padding: 0 20px;
     flex-shrink: 0;
-    text-decoration: none;
   }
 
   &--collapsed &__brand {
@@ -106,48 +106,90 @@ const activeRoute = computed(() => {
     min-height: 0;
   }
 
+  &__nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 12px 16px;
+  }
+
+  &--collapsed &__nav {
+    padding: 4px 12px 16px;
+    align-items: center;
+  }
+
   &__heading {
-    padding: 18px 24px 6px;
+    padding: 16px 12px 6px;
     font-size: 12px;
+    font-weight: 500;
     color: var(--kc-text-faint);
-    letter-spacing: 0.5px;
   }
 
   &__divider {
-    margin: 10px 16px;
+    width: 24px;
+    margin: 10px auto;
     border-top: 1px solid var(--kc-border);
   }
 
-  &__menu {
-    border-right: none;
-    padding: 0 12px 16px;
-    background: transparent;
-    --el-menu-bg-color: transparent;
-    --el-menu-hover-bg-color: var(--kc-surface-muted);
-    --el-menu-text-color: var(--kc-text-muted);
-    --el-menu-active-color: var(--kc-brand);
-    --el-menu-item-height: 44px;
-    --el-menu-sub-item-height: 40px;
-  }
-
-  &--collapsed &__menu {
-    padding: 0 8px 16px;
-  }
-
-  :deep(.el-menu-item),
-  :deep(.el-sub-menu__title) {
-    border-radius: 8px;
-    margin: 2px 0;
+  &__link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: var(--kc-radius-sm);
+    color: var(--kc-text-muted);
     font-weight: 500;
+    transition: background 0.15s, color 0.15s;
+
+    &:hover {
+      background: var(--kc-surface-hover);
+      color: var(--kc-text);
+    }
+
+    &.is-active {
+      background: var(--kc-brand-soft);
+      color: var(--kc-brand);
+      font-weight: 600;
+    }
   }
 
-  :deep(.el-menu-item.is-active) {
-    background: var(--kc-brand-soft);
-    font-weight: 600;
+  &--collapsed &__link {
+    width: 44px;
+    justify-content: center;
+    padding: 0;
   }
 
-  :deep(.el-sub-menu .el-menu-item) {
-    padding-left: 52px !important;
+  &__label {
+    white-space: nowrap;
+  }
+
+  &__promo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 12px;
+    padding: 14px;
+    border-radius: var(--kc-radius);
+    background: linear-gradient(140deg, #0f5132 0%, #12a142 60%, #17c653 100%);
+    color: #fff;
+
+    strong {
+      display: block;
+      font-size: 13px;
+    }
+
+    span {
+      font-size: 12px;
+      opacity: 0.85;
+    }
+  }
+}
+
+// 矮屏幕上把位置让给菜单
+@media (max-height: 940px) {
+  .kc-sidebar__promo {
+    display: none;
   }
 }
 </style>

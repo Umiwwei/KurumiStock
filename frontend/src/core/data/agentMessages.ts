@@ -4,11 +4,15 @@
 export const AGENT_ERROR_MESSAGES: Record<string, string> = {
   unauthenticated: "登录已过期，请重新登录后再试。",
   rate_limited: "提问太频繁了，请稍等一会儿再问。",
-  daily_quota_exceeded: "今天的智能助手额度已用完，明天再来吧。行情、交易等功能不受影响。",
-  agent_unavailable: "智能助手暂时不可用，请稍后再试。行情、交易等功能不受影响。",
+  daily_quota_exceeded:
+    "今天的智能助手额度已用完，明天再来吧。行情、交易等功能不受影响。",
+  agent_unavailable:
+    "智能助手暂时不可用，请稍后再试。行情、交易等功能不受影响。",
   // 全站额度用尽（和模型故障区分开），见 docs/agent/design.md「已定事项 · 月度预算」
-  budget_daily_exhausted: "智能助手今日额度已用完，明天恢复。行情、交易等功能不受影响。",
-  budget_monthly_exhausted: "智能助手本月额度已用完，下月 1 日恢复。行情、交易等功能不受影响。",
+  budget_daily_exhausted:
+    "智能助手今日额度已用完，明天恢复。行情、交易等功能不受影响。",
+  budget_monthly_exhausted:
+    "智能助手本月额度已用完，下月 1 日恢复。行情、交易等功能不受影响。",
   model_error: "智能助手刚才出了点问题，请重新发送一次。",
   internal: "智能助手遇到内部错误，请稍后再试。",
   network: "连接智能助手失败，请检查网络后重试。",
@@ -38,7 +42,8 @@ export const AGENT_STOP_NOTES: Record<string, string> = {
 // 任务终态不是故障、但回答没写完（取消/服务重启）时，在已生成内容末尾追加的说明
 export const AGENT_TASK_END_NOTES: Record<string, string> = {
   cancelled: "（已取消本次回答，以上是已生成的内容。）",
-  interrupted: "（智能助手服务刚刚重启，本次回答已中断。以上是已生成的内容，请重新提问。）",
+  interrupted:
+    "（智能助手服务刚刚重启，本次回答已中断。以上是已生成的内容，请重新提问。）",
 };
 
 // 调用工具时显示的进度提示，工具名见 agent/evals/tools.yaml
@@ -59,3 +64,11 @@ export const AGENT_WELCOME =
 
 export const agentErrorMessage = (code?: string | null): string =>
   (code && AGENT_ERROR_MESSAGES[code]) || AGENT_UNKNOWN_ERROR;
+
+// 对话开始前给的示例问题，点一下直接发送
+export const AGENT_SUGGESTIONS: string[] = [
+  "我现在的持仓赚了还是亏了？",
+  "帮我看看 000001 最近一个月的走势",
+  "我的自选股里今天谁涨得最多？",
+  "最近有哪些和银行股相关的新闻？",
+];

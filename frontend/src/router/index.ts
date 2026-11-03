@@ -5,228 +5,172 @@ import {
 } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 
-const routes: Array<RouteRecordRaw> = [
+// meta.pageTitle：顶栏标题和浏览器标签页标题
+// meta.parent：子页面在标题前显示的上级链接
+// meta.admin：只有管理员能进，其他人跳回 Dashboard
+const appRoutes: RouteRecordRaw[] = [
+  {
+    path: "/dashboard",
+    name: "dashboard",
+    component: () => import("@/views/dashboard/DashboardPage.vue"),
+    meta: { pageTitle: "Dashboard" },
+  },
+
+  // 交易
+  {
+    path: "/trade",
+    name: "trade",
+    component: () => import("@/views/trade/TradePage.vue"),
+    meta: { pageTitle: "行情交易" },
+  },
+  {
+    path: "/portfolio",
+    name: "portfolio",
+    component: () => import("@/views/trade/PortfolioPage.vue"),
+    meta: { pageTitle: "持仓与订单" },
+  },
+  {
+    path: "/watchlist",
+    name: "watchlist",
+    component: () => import("@/views/trade/WatchlistPage.vue"),
+    meta: { pageTitle: "自选股" },
+  },
+  {
+    path: "/market",
+    name: "market",
+    component: () => import("@/views/trade/MarketHistoryPage.vue"),
+    meta: { pageTitle: "历史行情" },
+  },
+
+  // 智能助手
+  {
+    path: "/assistant",
+    name: "assistant",
+    component: () => import("@/views/assistant/AssistantPage.vue"),
+    meta: { pageTitle: "AI 助手" },
+  },
+
+  // 资讯与社区
+  {
+    path: "/news",
+    name: "news",
+    component: () => import("@/views/news/NewsPage.vue"),
+    meta: { pageTitle: "新闻资讯" },
+  },
+  {
+    path: "/forum",
+    name: "forum",
+    component: () => import("@/views/forum/ForumPage.vue"),
+    meta: { pageTitle: "社区" },
+  },
+  {
+    path: "/forum/new",
+    name: "forum-new",
+    component: () => import("@/views/forum/PostEditorPage.vue"),
+    meta: { pageTitle: "发布帖子", parent: { title: "社区", to: "/forum" } },
+  },
+  {
+    path: "/forum/post/:id",
+    name: "forum-post",
+    component: () => import("@/views/forum/PostPage.vue"),
+    props: true,
+    meta: { pageTitle: "帖子详情", parent: { title: "社区", to: "/forum" } },
+  },
+  {
+    path: "/messages",
+    name: "messages",
+    component: () => import("@/views/messages/MessagesPage.vue"),
+    meta: { pageTitle: "私信" },
+  },
+
+  // 个人
+  {
+    path: "/todos",
+    name: "todos",
+    component: () => import("@/views/personal/TodosPage.vue"),
+    meta: { pageTitle: "待办" },
+  },
+  {
+    path: "/notes",
+    name: "notes",
+    component: () => import("@/views/personal/NotesPage.vue"),
+    meta: { pageTitle: "笔记" },
+  },
+  {
+    path: "/weather",
+    name: "weather",
+    component: () => import("@/views/personal/WeatherPage.vue"),
+    meta: { pageTitle: "天气" },
+  },
+  {
+    path: "/feedback",
+    name: "feedback",
+    component: () => import("@/views/personal/FeedbackPage.vue"),
+    meta: { pageTitle: "意见反馈" },
+  },
+
+  // 管理
+  {
+    path: "/admin/users",
+    name: "admin-users",
+    component: () => import("@/views/admin/UsersPage.vue"),
+    meta: { pageTitle: "用户与权限", admin: true },
+  },
+  {
+    path: "/admin/feedback",
+    name: "admin-feedback",
+    component: () => import("@/views/admin/FeedbackAdminPage.vue"),
+    meta: { pageTitle: "反馈处理", admin: true },
+  },
+  {
+    path: "/admin/news-sources",
+    name: "admin-news-sources",
+    component: () => import("@/views/admin/NewsSourcesPage.vue"),
+    meta: { pageTitle: "资讯源", admin: true },
+  },
+];
+
+// 改版前的地址：收藏夹、旧链接继续可用，带着查询参数跳到新页面
+const legacyRedirects: Record<string, string> = {
+  "/financial/table": "/trade",
+  "/financial/predict": "/trade",
+  "/financial/ai-chat": "/assistant",
+  "/financial/detail-query": "/market",
+  "/financial/pick-stock": "/watchlist",
+  "/financial/trade-record": "/portfolio",
+  "/financial/feedback": "/feedback",
+  "/financial/feedback-manage": "/feedback",
+  "/news/articles": "/news",
+  "/news/sources": "/admin/news-sources",
+  "/news/fetch-logs": "/admin/news-sources",
+  "/tools/weather": "/weather",
+  "/tools/todo": "/todos",
+  "/tools/users": "/notes",
+  "/tools/userrole": "/admin/users",
+  "/tools/usermanage": "/admin/users",
+  "/chat/main": "/messages",
+  "/chat/friendCheck": "/messages",
+  "/forum/list": "/forum",
+  "/forum/create": "/forum/new",
+  "/forum/user-posts": "/forum",
+};
+
+const routes: RouteRecordRaw[] = [
   {
     path: "/",
     redirect: "/dashboard",
     component: () => import("@/layouts/AppLayout.vue"),
     meta: { middleware: "auth" },
-    children: [
-      // 仪表盘
-      {
-        path: "/dashboard",
-        name: "dashboard",
-        component: () => import("@/views/Dashboard.vue"),
-        meta: { pageTitle: "驾驶舱", breadcrumbs: ["用户重要信息"] },
-      },
-
-      // 金融模块
-      {
-        path: "/financial",
-        name: "financial",
-        redirect: "/financial/table",
-        meta: { pageTitle: "金融交易", breadcrumbs: ["金融"] },
-        children: [
-          {
-            path: "table",
-            name: "financial-table",
-            component: () => import("@/views/crafted/finance/Table.vue"),
-            meta: { pageTitle: "数据仓库", breadcrumbs: ["金融", "数据仓库"] },
-          },
-          {
-            path: "ai-chat",
-            name: "financial-ai-chat",
-            component: () => import("@/views/crafted/Financial/Chat.vue"),
-            meta: { pageTitle: "AI客服", breadcrumbs: ["金融", "AI客服"] },
-          },
-          {
-            path: "predict",
-            name: "financial-predict",
-            component: () => import("@/views/crafted/finance/predict.vue"),
-            meta: { pageTitle: "股票预测", breadcrumbs: ["金融", "股票预测"] },
-          },
-          {
-            path: "detail-query",
-            name: "financial-detail-query",
-            component: () => import("@/views/crafted/finance/DetailQuery.vue"),
-            meta: { pageTitle: "高级查询", breadcrumbs: ["金融", "高级查询"] },
-          },
-          {
-            path: "pick-stock",
-            name: "financial-pick-stock",
-            component: () =>
-              import("@/views/crafted/Financial/PickStockManagement.vue"),
-            meta: { pageTitle: "自选管理", breadcrumbs: ["金融", "自选"] },
-          },
-          {
-            path: "feedback",
-            name: "financial-feedback",
-            component: () => import("@/views/crafted/Financial/Feedback.vue"),
-            meta: { pageTitle: "投诉反馈", breadcrumbs: ["金融", "反馈"] },
-          },
-          {
-            path: "feedback-manage",
-            name: "financial-feedback-manage",
-            component: () =>
-              import("@/views/crafted/Financial/FeedbackManagement.vue"),
-            meta: { pageTitle: "投诉反馈管理", breadcrumbs: ["金融", "反馈"] },
-          },
-          {
-            path: "trade-record",
-            name: "financial-trade-record",
-            component: () =>
-              import("@/views/crafted/Financial/TradeRecordManagement.vue"),
-            meta: { pageTitle: "交易记录", breadcrumbs: ["金融", "交易记录"] },
-          },
-        ],
-      },
-
-      // 新闻模块
-      {
-        path: "/news",
-        name: "news",
-        redirect: "/news/sources",
-        meta: { pageTitle: "新闻", breadcrumbs: ["新闻"] },
-        children: [
-          {
-            path: "sources",
-            name: "news-sources",
-            component: () => import("@/views/news/RssSourcesListing.vue"),
-            meta: { pageTitle: "RSS源列表", breadcrumbs: ["新闻", "RSS源"] },
-          },
-          {
-            path: "fetch-logs",
-            name: "news-fetch-logs",
-            component: () => import("@/views/news/RssFetchLogsListing.vue"),
-            meta: { pageTitle: "获取记录", breadcrumbs: ["新闻", "获取记录"] },
-          },
-          {
-            path: "articles",
-            name: "news-articles",
-            component: () => import("@/views/news/RssArticlesListing.vue"),
-            meta: { pageTitle: "文章列表", breadcrumbs: ["新闻", "文章"] },
-          },
-        ],
-      },
-
-      // 工具模块
-      {
-        path: "/tools",
-        name: "tools",
-        redirect: "/tools/weather",
-        meta: { pageTitle: "工具", breadcrumbs: ["工具"] },
-        children: [
-          {
-            path: "weather",
-            name: "tools-weather",
-            component: () => import("@/views/Weather/weather.vue"),
-            meta: { pageTitle: "天气", breadcrumbs: ["工具", "天气"] },
-          },
-          {
-            path: "todo",
-            name: "tools-todo",
-            component: () => import("@/views/project_todo/TodoList.vue"),
-            meta: { pageTitle: "待办事项", breadcrumbs: ["工具", "待办"] },
-          },
-          {
-            path: "users",
-            name: "tools-users",
-            component: () => import("@/views/users/UserHomepage.vue"),
-            meta: {
-              pageTitle: "用户主页",
-              breadcrumbs: ["工具", "用户主页"],
-            },
-          },
-          {
-            path: "userrole",
-            name: "tools-userroles",
-            component: () => import("@/views/users/UserRole.vue"),
-            meta: {
-              pageTitle: "用户权限管理",
-              breadcrumbs: ["工具", "用户权限管理"],
-            },
-          },
-          {
-            path: "usermanage",
-            name: "tools-usermanage",
-            component: () => import("@/views/users/UserManagement.vue"),
-            meta: {
-              pageTitle: "用户管理",
-              breadcrumbs: ["工具", "用户管理"],
-            },
-          },
-        ],
-      },
-
-      // 聊天模块
-      {
-        path: "/chat/main",
-        name: "financial-chat",
-        component: () => import("@/views/chat/Chat.vue"),
-        meta: {
-          pageTitle: "聊天界面",
-          breadcrumbs: ["聊天", "主界面"],
-        },
-      },
-      {
-        path: "/chat/friendCheck",
-        name: "financial-chat-check",
-        component: () => import("@/views/chat/ChatFriendCheck.vue"),
-        meta: {
-          pageTitle: "好友申请界面",
-          breadcrumbs: ["HASACI", "金融交易子模块"],
-        },
-      },
-
-      // 论坛模块
-      {
-        path: "/forum",
-        name: "forum",
-        redirect: "/forum/list",
-        meta: { pageTitle: "社区论坛", breadcrumbs: ["论坛"] },
-        children: [
-          {
-            path: "list",
-            name: "forum-list",
-            component: () => import("@/views/forum/ForumList.vue"),
-            meta: {
-              pageTitle: "论坛列表",
-              breadcrumbs: ["论坛", "列表"],
-            },
-          },
-          {
-            path: "create",
-            name: "forum-create",
-            component: () => import("@/views/forum/ForumCreate.vue"),
-            meta: {
-              pageTitle: "创建帖子",
-              breadcrumbs: ["论坛", "创建"],
-            },
-          },
-          {
-            path: "user-posts",
-            name: "forum-user-posts",
-            component: () => import("@/views/forum/UserPosts.vue"),
-            meta: {
-              pageTitle: "我的帖子",
-              breadcrumbs: ["论坛", "我的帖子"],
-            },
-          },
-          {
-            path: "post/:id",
-            name: "forum-post-detail",
-            component: () => import("@/views/forum/PostDetail.vue"),
-            meta: {
-              pageTitle: "帖子详情",
-              breadcrumbs: ["论坛", "详情"],
-            },
-          },
-        ],
-      },
-    ],
+    children: appRoutes,
   },
+  ...Object.entries(legacyRedirects).map(
+    ([from, to]): RouteRecordRaw => ({
+      path: from,
+      redirect: (r) => ({ path: to, query: r.query }),
+    })
+  ),
 
-  // 认证路由
+  // 登录、注册
   {
     path: "/",
     component: () => import("@/layouts/AuthLayout.vue"),
@@ -246,7 +190,7 @@ const routes: Array<RouteRecordRaw> = [
     ],
   },
 
-  // 系统错误页面
+  // 错误页
   {
     path: "/",
     component: () => import("@/layouts/SystemLayout.vue"),
@@ -266,64 +210,44 @@ const routes: Array<RouteRecordRaw> = [
     ],
   },
 
-  // 通配符路由，重定向到404
-  {
-    path: "/:pathMatch(.*)*",
-    redirect: "/404",
-  },
+  { path: "/:pathMatch(.*)*", redirect: "/404" },
 ];
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior(to) {
-    // 如果路由有哈希值，滚动到指定ID的section；否则滚动到页面顶部
-    if (to.hash) {
-      return {
-        el: to.hash,
-        top: 80,
-        behavior: "smooth",
-      };
-    } else {
-      return {
-        top: 0,
-        left: 0,
-        behavior: "smooth",
-      };
-    }
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved;
+    if (to.hash) return { el: to.hash, top: 80, behavior: "smooth" };
+    // 同一页面只改查询参数（切换股票、标签页）时不滚动
+    if (to.path === from.path) return false;
+    return { top: 0 };
   },
 });
 
-// 全局路由守卫
-router.beforeEach((to, from, next) => {
+router.beforeEach((to) => {
   const authStore = useAuthStore();
 
-  // 更新页面标题
   document.title = `${to.meta.pageTitle || "页面"} - ${
     import.meta.env.VITE_APP_NAME
   }`;
 
-  // 验证认证状态
   authStore.verifyAuth();
 
-  // 路由访问权限控制
-  if (to.meta.middleware === "auth") {
-    if (authStore.isAuthenticated) {
-      next();
-    } else {
-      // 未认证，跳到登录页，登录后回到原来要去的页面
-      next({ name: "sign-in", query: { redirect: to.fullPath } });
+  if (to.matched.some((r) => r.meta.middleware === "auth")) {
+    if (!authStore.isAuthenticated) {
+      // 登录后回到原来要去的页面
+      return { name: "sign-in", query: { redirect: to.fullPath } };
     }
-  } else {
-    // 公共路由直接放行
-    next();
+    if (to.meta.admin && !authStore.user.admin) {
+      return { name: "dashboard" };
+    }
   }
+  return true;
 });
 
-// 路由错误处理
 router.onError((error) => {
   console.error("路由错误:", error);
-  // 可以添加全局错误处理逻辑
 });
 
 export default router;
