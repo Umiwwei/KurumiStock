@@ -22,6 +22,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from collections import Counter
 from collections.abc import Iterable
@@ -102,21 +103,27 @@ class MemoryService:
     # 全部还在跑的抽取：保持引用，免得任务被垃圾回收；关闭服务时取消
     _tasks: set[asyncio.Task[None]] = field(default_factory=set, init=False, repr=False)
 
-    async def load(self, user: CurrentUser) -> MemorySnapshot | None:
-        """每轮开始前读记忆。先等这个用户上一轮的抽取（最多 timeout_s）；读失败返回 None，本轮不注入。"""
-        await self.wait_idle(user.user_id)
+    async def load(self, user: CurrentUser, *, deadline: float | None = None) -> MemorySnapshot | None:
+        """每轮开始前读记忆。先等这个用户上一轮的抽取（最多 timeout_s，配置了本轮墙钟预算时不超过剩余预算的
+        一半，留给回答）；读失败返回 None，本轮不注入。"""
+        wait = self.timeout_s
+        if deadline is not None:
+            wait = min(wait, max(0.0, (deadline - time.monotonic()) / 2))
+        await self.wait_idle(user.user_id, timeout=wait)
         try:
             return await self._get(user)
         except (KurumiApiError, ValidationError) as e:
             log.warning("读取长期记忆失败，本轮不注入: %s", _reason(e))
             return None
 
-    async def wait_idle(self, user_id: int) -> None:
-        """等这个用户还没做完的抽取，最多 timeout_s。不取消它：超时的抽取自己会在 timeout_s 后结束。"""
+    async def wait_idle(self, user_id: int, *, timeout: float | None = None) -> None:
+        """等这个用户还没做完的抽取，最多 timeout（默认 timeout_s）。不取消它：抽取自己有超时。"""
         task = self._pending.get(user_id)
         if task is None or task.done():
             return
-        await asyncio.wait({task}, timeout=self.timeout_s)
+        limit = self.timeout_s if timeout is None else timeout
+        if limit > 0:
+            await asyncio.wait({task}, timeout=limit)
 
     def schedule(self, user: CurrentUser, conversation_id: str, user_message: str, answer: str,
                  entity_names: Iterable[str]) -> None:

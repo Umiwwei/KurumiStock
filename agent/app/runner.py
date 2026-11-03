@@ -114,7 +114,8 @@ class TurnRunner:
             # 这里再判断一次开关，不依赖服务端
             extract_after = False
             if self.memories is not None:
-                snapshot = await self.memories.load(user)
+                # 等上一轮抽取的时间也算本轮耗时：配置了墙钟预算时 load 只用掉剩余预算的一部分
+                snapshot = await self.memories.load(user, deadline=deadline)
                 if snapshot is not None:
                     extract_after = snapshot.enabled and snapshot.noticeAcknowledged
                     context = format_memories(snapshot.items if extract_after else [])

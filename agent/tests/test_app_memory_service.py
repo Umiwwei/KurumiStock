@@ -564,3 +564,22 @@ async def test_delete_conversation_waits_for_pending_extraction(settings, java):
             gate.set()
             assert (await delete).status_code == 204
     assert len(java.memory_requests("POST")) == 1
+
+
+async def test_waiting_for_the_previous_extraction_respects_the_turn_deadline(http, java):
+    import time
+
+    class Hang:
+        name = "hang"
+
+        async def stream(self, *_):
+            await asyncio.sleep(10)
+            yield None
+
+    memories = make_memories(http, Hang(), timeout_s=30)
+    memories.schedule(USER, "c" * 32, "你好", "好的", set())
+    started = time.monotonic()
+    # 本轮只剩 0.2 秒墙钟：最多等一半，然后照常读记忆
+    snapshot = await memories.load(USER, deadline=time.monotonic() + 0.2)
+    assert snapshot is not None and time.monotonic() - started < 1
+    await memories.aclose()
