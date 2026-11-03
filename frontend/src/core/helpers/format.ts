@@ -37,6 +37,18 @@ export function formatDate(value?: string | null): string {
   return value.replace("T", " ").slice(0, 10);
 }
 
+/**
+ * 带时区的时间（java.util.Date 序列化成 UTC）按本地时区取日期，YYYY-MM-DD。
+ * LocalDateTime 这类不带时区的字符串用 formatDate 直接截取即可。
+ */
+export function formatLocalDate(value?: string | null): string {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime())
+    ? value.slice(0, 10)
+    : d.toLocaleDateString("en-CA");
+}
+
 /** 数字按千分位显示，默认两位小数；空值显示「—」 */
 export function formatNumber(
   value?: number | string | null,

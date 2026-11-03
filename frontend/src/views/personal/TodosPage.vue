@@ -195,6 +195,7 @@ import {
 import KcPanel from "@/components/ui/KcPanel.vue";
 import KcStat from "@/components/ui/KcStat.vue";
 import { deleteTodo, getTodos, saveTodo, type Todo } from "@/api/personal";
+import { formatLocalDate } from "@/core/helpers/format";
 
 const todos = ref<Todo[]>([]);
 const loading = ref(true);
@@ -207,13 +208,7 @@ const filters = [
 ];
 
 // 后端是 java.util.Date，序列化成 UTC 时间；按本地时区显示日期
-function localDate(v?: string | null): string {
-  if (!v) return "";
-  const d = new Date(v);
-  return Number.isNaN(d.getTime())
-    ? v.slice(0, 10)
-    : d.toLocaleDateString("en-CA");
-}
+const localDate = formatLocalDate;
 const todayStr = () => new Date().toLocaleDateString("en-CA");
 const isOverdue = (t: Todo) =>
   t.status !== "finished" &&
@@ -439,6 +434,14 @@ onMounted(load);
   :deep(.el-select),
   :deep(.el-date-editor) {
     width: 100%;
+  }
+}
+
+// 手机宽度下两列太窄，改成一列
+@media (max-width: 767px) {
+  .form-row {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 }
 </style>

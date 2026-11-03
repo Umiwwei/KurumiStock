@@ -128,10 +128,16 @@ export const getPendingOrders = (userId: string) =>
 export const cancelPendingOrder = (id: number) =>
   axios.delete(`/api/pending-orders/${id}`);
 
+/**
+ * 已成交的记录。限价单的记录在成交前是 PENDING、撤单后是 CANCELLED，
+ * 这两种不算成交，在「订单」里按挂单状态看
+ */
 export const getTrades = (userId: string) =>
   axios
     .get<TradeRecord[]>(`/api/trade-records/user/${userId}`)
-    .then((r) => r.data ?? []);
+    .then((r) =>
+      (r.data ?? []).filter((t) => (t.status ?? "EXECUTED") === "EXECUTED")
+    );
 
 export const exportTrades = (tradeIds: number[]) =>
   axios

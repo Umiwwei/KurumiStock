@@ -195,9 +195,12 @@ async function loadComments() {
 async function toggleLike() {
   if (!post.value) return;
   try {
-    await likePost(post.value.postId);
-    liked.value = !liked.value;
-    likeCount.value += liked.value ? 1 : -1;
+    // 后端没有「我是否赞过」的查询，打开页面时只能当作没赞过；
+    // 点了之后按返回的提示（「点赞成功」/「取消点赞成功」）同步状态，点赞数重新取
+    const res = await likePost(post.value.postId);
+    liked.value = !String(res.data).startsWith("取消");
+    const fresh = await getPost(post.value.postId);
+    likeCount.value = fresh.likeCount ?? 0;
   } catch {
     ElMessage.error("操作失败");
   }
@@ -205,8 +208,11 @@ async function toggleLike() {
 
 async function likeOne(c: ForumComment) {
   try {
+    // 后端是点赞 / 取消切换，只返回提示文字；重新取一次评论拿准确的点赞数
     await likeComment(c.commentId);
-    c.likeCount = (c.likeCount ?? 0) + 1;
+    const fresh = await getComments(props.id);
+    const updated = fresh.find((x) => x.commentId === c.commentId);
+    if (updated) c.likeCount = updated.likeCount;
   } catch {
     ElMessage.error("点赞失败");
   }

@@ -131,7 +131,8 @@ const appRoutes: RouteRecordRaw[] = [
 ];
 
 // 改版前的地址：收藏夹、旧链接继续可用，带着查询参数跳到新页面
-const legacyRedirects: Record<string, string> = {
+type LegacyTarget = string | { path: string; query: Record<string, string> };
+const legacyRedirects: Record<string, LegacyTarget> = {
   "/financial/table": "/trade",
   "/financial/predict": "/trade",
   "/financial/ai-chat": "/assistant",
@@ -152,7 +153,7 @@ const legacyRedirects: Record<string, string> = {
   "/chat/friendCheck": "/messages",
   "/forum/list": "/forum",
   "/forum/create": "/forum/new",
-  "/forum/user-posts": "/forum",
+  "/forum/user-posts": { path: "/forum", query: { mine: "1" } },
 };
 
 const routes: RouteRecordRaw[] = [
@@ -166,7 +167,10 @@ const routes: RouteRecordRaw[] = [
   ...Object.entries(legacyRedirects).map(
     ([from, to]): RouteRecordRaw => ({
       path: from,
-      redirect: (r) => ({ path: to, query: r.query }),
+      redirect: (r) =>
+        typeof to === "string"
+          ? { path: to, query: r.query }
+          : { path: to.path, query: { ...r.query, ...to.query } },
     })
   ),
 

@@ -233,6 +233,7 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  toRaw,
   watch,
 } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -359,6 +360,9 @@ function scrollToBottom() {
   });
 }
 
+// 已经显示、还在等服务端确认的消息
+const sending = new Set<ChatMessage>();
+
 async function loadMessages() {
   if (!active.value) return;
   const windowId = active.value.messageWindow;
@@ -367,8 +371,11 @@ async function loadMessages() {
     const list = await getMessages(windowId);
     // 切换了好友就丢弃旧请求的结果
     if (active.value?.messageWindow !== windowId) return;
-    const grew = list.length !== messages.value.length;
-    messages.value = list;
+    // 轮询可能在刚发出的消息落库前就返回了，还没确认的消息先留在列表末尾
+    const unsent = [...sending].filter((m) => m.windowId === windowId);
+    const merged = [...list, ...unsent];
+    const grew = merged.length !== messages.value.length;
+    messages.value = merged;
     if (grew) scrollToBottom();
   } catch {
     ElMessage.error("加载消息失败");
@@ -403,14 +410,18 @@ async function send() {
     sendTime: nowText(),
   };
   draft.value = "";
+  sending.add(msg);
   messages.value.push(msg);
   scrollToBottom();
   try {
     await sendMessage(msg);
   } catch {
-    messages.value = messages.value.filter((m) => m !== msg);
+    // 列表里拿到的是响应式代理，要和原对象比较
+    messages.value = messages.value.filter((m) => toRaw(m) !== msg);
     draft.value = text;
     ElMessage.error("发送失败");
+  } finally {
+    sending.delete(msg);
   }
 }
 

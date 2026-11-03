@@ -10,7 +10,14 @@
     }"
     :title="name"
   >
-    <img v-if="showImage" :src="src" :alt="name" @error="broken = true" />
+    <!-- 头像地址可能是外站：不带 Referer，不让对方知道是从哪个页面看的 -->
+    <img
+      v-if="showImage"
+      :src="src"
+      :alt="name"
+      referrerpolicy="no-referrer"
+      @error="broken = true"
+    />
     <template v-else>{{ initial }}</template>
   </span>
 </template>

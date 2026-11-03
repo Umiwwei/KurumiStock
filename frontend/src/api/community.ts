@@ -1,6 +1,5 @@
 import axios from "axios";
 import JwtService from "@/core/services/JwtService";
-import type { PageResult } from "@/api/trading";
 
 // 论坛、好友私信相关接口
 
@@ -45,13 +44,6 @@ export const getPosts = () =>
 
 export const getPost = (id: number | string) =>
   axios.get<ForumPost>(`/posts/${id}`).then((r) => r.data);
-
-export const getUserPosts = (userId: string, page = 1, size = 50) =>
-  axios
-    .get<PageResult<ForumPost>>(`/posts/user/${userId}`, {
-      params: { page, size },
-    })
-    .then((r) => r.data);
 
 export const createPost = (post: Partial<ForumPost>) =>
   axios.post("/posts", post, { headers: userHeader() });

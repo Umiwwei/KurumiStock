@@ -196,7 +196,9 @@
             <div class="dash-list__main">
               <strong class="kc-ellipsis">{{ t.title }}</strong>
               <span class="kc-faint">{{
-                t.limit_Time ? `截止 ${formatDate(t.limit_Time)}` : "无截止日期"
+                t.limit_Time
+                  ? `截止 ${formatLocalDate(t.limit_Time)}`
+                  : "无截止日期"
               }}</span>
             </div>
             <el-tag v-if="isOverdue(t.limit_Time)" size="small" type="danger"
@@ -277,7 +279,7 @@ import {
 import { getTodos, type Todo } from "@/api/personal";
 import type { PageResult, RssArticle } from "@/views/news/types";
 import {
-  formatDate,
+  formatLocalDate,
   formatMoney,
   formatNumber,
   formatRelative,

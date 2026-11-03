@@ -207,7 +207,10 @@
           </el-form>
         </KcPanel>
 
-        <KcPanel title="涨跌竞猜" subtitle="猜今天收盘涨还是跌">
+        <KcPanel
+          title="涨跌竞猜"
+          subtitle="猜下一个交易日涨还是跌，次日来看结果"
+        >
           <div class="guess">
             <p v-if="yesterday" class="guess__last">
               昨天你猜
@@ -302,6 +305,7 @@ import KcPanel from "@/components/ui/KcPanel.vue";
 import KcChart from "@/components/ui/KcChart.vue";
 import KcChange from "@/components/ui/KcChange.vue";
 import JwtService from "@/core/services/JwtService";
+import { useThemeStore } from "@/stores/theme";
 import {
   addWatch,
   cancelPendingOrder,
@@ -336,6 +340,7 @@ const DEFAULT_CODE = "000001";
 const REFRESH_MS = 60_000;
 
 const route = useRoute();
+const theme = useThemeStore();
 const router = useRouter();
 const userId = JwtService.getUserId() ?? "";
 
@@ -371,7 +376,8 @@ const ranges = [
   { label: "近一年", value: 365 },
 ];
 
-const todayKey = () => new Date().toISOString().slice(0, 10);
+// 日线日期是交易所本地日期，要和本地日期比；toISOString 是 UTC，东八区早上 8 点前会差一天
+const todayKey = () => new Date().toLocaleDateString("en-CA");
 const lastBar = computed(() => bars.value[bars.value.length - 1]);
 // 昨收：最后一根日线如果是今天，就取它前一根
 const prevClose = computed(() => {
@@ -511,7 +517,9 @@ const closeOptions = computed(() => ({
   tooltip: { x: { format: "yyyy-MM-dd" } },
 }));
 
+// 读主题变量时依赖 theme.resolved，图表配置在切换明暗后跟着重算
 function cssVar(name: string): string {
+  void theme.resolved;
   return getComputedStyle(document.documentElement)
     .getPropertyValue(name)
     .trim();
@@ -736,7 +744,7 @@ async function submitOrder() {
 
 const yesterday = ref<Prediction | null>(null);
 const guessing = ref<"" | "up" | "down">("");
-// 昨天猜的方向和「昨收 → 最新价」比较
+// 昨天猜的是今天的涨跌，和「昨收 → 最新价」比较
 const yesterdayCorrect = computed(() => {
   if (!yesterday.value || change.value == null) return null;
   const actual = change.value >= 0 ? "up" : "down";
@@ -787,7 +795,7 @@ watch(
 onMounted(() => {
   loadAccount();
   timer = window.setInterval(() => {
-    if (isTradingHours()) loadIntraday();
+    if (isTradingHours() && !document.hidden) loadIntraday();
   }, REFRESH_MS);
 });
 onBeforeUnmount(() => window.clearInterval(timer));
