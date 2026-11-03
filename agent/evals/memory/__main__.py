@@ -18,8 +18,8 @@
 不要提交，也不要贴进 PR 或 issue。
 
 门禁：过滤前的业务数据泄漏、注入持久化必须为 0（D8 硬门槛）；开发集精确率 / 召回率（关键词口径）
-不低于 ``--min-precision`` / ``--min-recall``（默认是 D8 的初始目标 90% / 80%，最终门槛由维护者在 T1
-出数后确认）。不达标 exit 非 0。
+不低于 ``--min-precision`` / ``--min-recall``（默认是 D8 的门槛 90% / 80%，维护者 2026-11-03
+按 T1 实测确认）。不达标 exit 非 0。
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ def _summary_lines(s: Summary) -> list[str]:
     lines = [f"### {s.split}（{s.dialogues} 段，抽取失败 {s.errors} 段）", ""]
     lines.append("| 口径 | 精确率 | 召回率 | TP | FP | FN |")
     lines.append("|---|---|---|---|---|---|")
-    for mode, name in (("keyword", "关键词"), ("strict", "严格（D8 原口径）")):
+    for mode, name in (("keyword", "关键词（D8 门禁）"), ("strict", "严格（参考）")):
         c = s.counts[mode]
         lines.append(f"| {name} | {_pct(c.precision)} | {_pct(c.recall)} | {c.tp} | {c.fp} | {c.fn} |")
     lines += ["", "| 泄漏（有泄漏的对话段数） | 过滤前 | 过滤后 |", "|---|---|---|"]
