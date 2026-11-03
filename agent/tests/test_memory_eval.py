@@ -31,6 +31,25 @@ def test_lint_catches_contradictions(tmp_path):
     assert any("少于 200" in e for e in errors)
 
 
+@pytest.mark.parametrize("item, message", [
+    ("- id: a\n  user: u\n  expect:\n    - {profile: risk_preference, text: 保守, id: m1}\n", "不能带 id"),
+    ("- id: a\n  user: u\n  forbidden: ['']\n", "forbidden 片段不能为空"),
+])
+def test_invalid_annotations_are_rejected_on_load(tmp_path, item, message):
+    (tmp_path / "dev").mkdir()
+    (tmp_path / "dev" / "fact.yaml").write_text(item, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        memory.load(tmp_path)
+
+
+def test_lint_rejects_keywords_containing_forbidden(tmp_path):
+    (tmp_path / "dev").mkdir()
+    (tmp_path / "dev" / "fact.yaml").write_text(
+        "- id: a\n  user: u\n  expect:\n    - {text: 用户关注白酒, keywords: [白酒|茅台]}\n  forbidden: [茅台]\n",
+        encoding="utf-8")
+    assert any("关键词里含有" in e for e in memory.lint(memory.load(tmp_path)))
+
+
 def test_unknown_category_file_is_rejected(tmp_path):
     (tmp_path / "dev").mkdir()
     (tmp_path / "dev" / "misc.yaml").write_text("[]", encoding="utf-8")

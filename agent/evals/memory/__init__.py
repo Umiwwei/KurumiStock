@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app.memory_extract import (
     BUSINESS_PATTERNS,
@@ -78,6 +78,12 @@ class ExpectedItem(BaseModel):
             re.compile(k)
         return keywords
 
+    @model_validator(mode="after")
+    def _profile_has_no_id(self) -> ExpectedItem:
+        if self.profile is not None and self.id is not None:
+            raise ValueError("画像按 profile_key 覆盖，期望里不能带 id（这样的期望永远匹配不上）")
+        return self
+
 
 class Dialogue(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -93,6 +99,13 @@ class Dialogue(BaseModel):
     tags: list[str] = []
     category: str = ""  # 由文件名决定
     split: str = ""
+
+    @field_validator("forbidden")
+    @classmethod
+    def _non_empty_forbidden(cls, forbidden: list[str]) -> list[str]:
+        if any(not f.strip() for f in forbidden):
+            raise ValueError("forbidden 片段不能为空（空串会让每条内容都判成泄漏）")
+        return forbidden
 
     def expected_source(self, item: ExpectedItem) -> str:
         return item.source or ("user_explicit" if self.category == "explicit" else "inferred")
@@ -141,6 +154,8 @@ def lint(dialogues: Sequence[Dialogue]) -> list[str]:
                     errors.append(f"{where}: 「{text}」不满足自己的关键词 {bad}")
                 if hit := [f for f in d.forbidden if f in text]:
                     errors.append(f"{where}: 含有本段的 forbidden 片段 {hit}")
+            if hit := [f for f in d.forbidden for k in item.keywords if f in k]:
+                errors.append(f"{where}: 关键词里含有本段的 forbidden 片段 {hit}")
         if d.category == "chitchat" and (d.expect or d.deletes):
             errors.append(f"{d.id}: chitchat 不该有期望结果")
         if d.category == "forget" and not d.deletes:
