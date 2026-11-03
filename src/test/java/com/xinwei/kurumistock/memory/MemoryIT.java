@@ -340,10 +340,16 @@ class MemoryIT extends IntegrationTest {
     @Test
     void updatedSinceReturnsOnlyRecentChanges() throws Exception {
         acknowledge(aliceToken);
-        write(aliceToken, "k1", body(List.of(fact("旧的"), fact("新的")), List.of())).andExpect(status().isOk());
-        jdbc.update("UPDATE user_memory SET updated_at = '2026-01-01 00:00' WHERE user_id = ? AND content = '旧的'", alice);
-        api(aliceToken, get("/api/v1/memories").param("updatedSince", "2026-06-01T00:00:00"))
-                .andExpect(jsonPath("$.items[*].content", contains("新的")));
+        write(aliceToken, "k1", body(List.of(fact("旧的"), fact("边界"), fact("新的")), List.of()))
+                .andExpect(status().isOk());
+        // 用相对时间，不依赖运行测试时的日期；恰好等于 updatedSince 的也要返回（含边界）
+        jdbc.update("UPDATE user_memory SET updated_at = now() - interval '30 days' WHERE user_id = ? AND content = '旧的'", alice);
+        jdbc.update("UPDATE user_memory SET updated_at = date_trunc('second', now() - interval '1 day') "
+                + "WHERE user_id = ? AND content = '边界'", alice);
+        String since = jdbc.queryForObject("SELECT to_char(updated_at, 'YYYY-MM-DD\"T\"HH24:MI:SS') FROM user_memory "
+                + "WHERE user_id = ? AND content = '边界'", String.class, alice);
+        api(aliceToken, get("/api/v1/memories").param("updatedSince", since))
+                .andExpect(jsonPath("$.items[*].content", contains("新的", "边界")));
         api(aliceToken, get("/api/v1/memories").param("updatedSince", "昨天")).andExpect(status().isBadRequest());
         // serverTime 是数据库时钟：拿它当 updatedSince，能查到同一时刻及之后写入的内容
         String serverTime = com.jayway.jsonpath.JsonPath.read(api(aliceToken, get("/api/v1/memories"))
