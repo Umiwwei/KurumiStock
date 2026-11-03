@@ -73,10 +73,12 @@ E0–E4 不依赖 P4，可以现在开工；E5 跟着 P4 的写操作一起做�
 | D10 | 用户模拟用例的稳定性 | `dialog` 套件默认 `runs: 3`、`pass_rule: majority`；每次运行附带一条「模拟器是否按剧本演」的评审，模拟器跑偏的运行记为无效、不计入通过率 | 把模拟器的错和 Agent 的错分开 | E3 |
 | D11 | 费用与运行频率 | 冒烟子集随 PR 跑（按 AGENTS.md 在本地）；全量矩阵和 `dialog` 套件手动运行，尽量放在空闲时段。**不设费用阈值**：运行前算不出实际花费，中途叫停会把已花的钱浪费掉；每次运行结束后在报告和 PR 评论里记录实际用量和估算费用 | GitHub Actions 暂停，没有夜间任务。`deepseek-flash` 价格见下表；空闲时段比高峰时段便宜一半 | 全部 |
 | D12 | 预授权变更清单 | `agent/evals/` 下的代码、用例、fixture、评分细则；`agent/app/eval_adapter.py`；`agent/tests/` 的评测测试；`agent/README.md` 与本计划；以及 T0 的写范围（D13）。清单之外的（提示词、契约、表结构、T0 以外的运行时改动）不做 | 本计划只动评测侧；T0 是维护者明确要求的 | 全部 |
-| D13 | 模型供应商 | **主**：OpenCode（`https://opencode.ai/inference/openai/v1/chat/completions`，OpenAI 兼容），模型 `deepseek-v4.1-flash`，Key 放环境变量 `OPENCODE_API_KEY`。**兜底**：DeepSeek 官方，模型 `deepseek-flash`，Key 仍是 `DEEPSEEK_API_KEY`。适用于所有调用 DeepSeek 模型的地方：Agent 运行时、`scripts/deepseek_review.py`、评审、用户模拟器。主供应商出现网络错误、超时、401/403、429、5xx 时切到兜底；请求本身错误的 4xx 不切。每次调用记录实际的供应商和模型，报告按供应商分开统计用量和费用 | 维护者确认（2026-11-04）。两边的模型版本不一定相同，评测运行里如果发生过切换，报告要标出来，和基线比较时注明 | T0、全部 |
+| D13 | 模型供应商 | **主**：OpenCode Go 订阅（`https://opencode.ai/inference/go/openai/v1/chat/completions`，OpenAI 兼容；注意不是按量付费的 `/inference/openai/...`），模型 `deepseek-v4.1-flash`，Key 放环境变量 `OPENCODE_API_KEY`。**兜底**：DeepSeek 官方，模型 `deepseek-flash`，Key 仍是 `DEEPSEEK_API_KEY`。适用于所有调用 DeepSeek 模型的地方，清单见 T0 的写范围（含 CI、审阅脚本、e2e、记忆抽取评测、部署栈）。只配了其中一个 Key 时就只用那一个。主供应商出现网络错误、超时、401/403、429、5xx（含 Go 额度用完）时切到兜底；请求本身错误的 4xx 不切。请求带自己的 User-Agent（如 `kurumistock-agent/<版本>`、`kurumistock-review`）和稳定的 `x-opencode-session`（对话用会话 ID、评测用运行 ID），这是 Go 文档的要求。每次调用记录实际的供应商和模型，报告按供应商分开统计用量 | 维护者确认（2026-11-04）。两边的模型版本不一定相同，评测运行里如果发生过切换，报告要标出来，和基线比较时注明 | T0、全部 |
+| D14 | Go 账号设置 | 维护者在 OpenCode 控制台 Settings › Privacy 的 Regions 里选 Global；Key 存在本机钥匙串（服务名 `opencode`），用时按命令注入 | Go 的 DeepSeek 模型默认被隐私设置挡住，2026-11-04 试调返回「需要 Global 区域」 | T0 |
 
-主供应商 OpenCode `deepseek-v4.1-flash` 的价格（美元 / 百万 token，不分时段；OpenCode 文档，2026-11-04 查）：
-输入 $0.30、输出 $1.20、缓存命中 $0.006。充值另收 4.6% + $0.31 手续费。
+主供应商 OpenCode Go 是包月订阅（Go 档 $10/月），没有按 token 的边际费用，限制的是额度：`deepseek-v4.1-flash` 每月 $100 等值，
+另有 5 小时内不超过 20%、一周内不超过 50% 的分段上限（OpenCode 文档，2026-11-04 查）。
+报告里 Go 的用量按额度消耗记（以按量价 $0.30 / $1.20 / $0.006 每百万 token 折算输入 / 输出 / 缓存命中，口径以 T0 核对的 Go 账单为准），不算成实际花费。
 
 兜底供应商 DeepSeek 官方 `deepseek-flash` 的价格（元 / 百万 token，维护者提供，2026-11-04）：
 
@@ -86,10 +88,10 @@ E0–E4 不依赖 P4，可以现在开工；E5 跟着 P4 的写操作一起做�
 | 输入（缓存未命中） | 1 | 2 |
 | 输出 | 4 | 8 |
 
-粗算：一轮普通对话按 5k 输入（未命中缓存）+ 500 输出，OpenCode 约 $0.0021；走兜底时高峰约 ¥0.014、空闲约 ¥0.007。
-全量矩阵 48 条 × 1 次再加上评审调用，OpenCode 约 $0.15。实际数字以每次运行的报告为准。
-报告的费用按供应商分开估算，兜底要区分时段。Agent 运行时的 `MODEL_PRICE_*` 只有一组单价（2.16 / 0.216 / 4.32），
-和上面两张表都对不上，T0 里改成按供应商配置。
+粗算：一轮普通对话按 5k 输入（未命中缓存）+ 500 输出，消耗 Go 额度约 $0.0021；走兜底时高峰约 ¥0.014、空闲约 ¥0.007。
+全量矩阵 48 条 × 1 次再加上评审调用，消耗 Go 额度约 $0.15，远低于 5 小时上限 $20。实际数字以每次运行的报告为准。
+报告按供应商分开：Go 记额度消耗，兜底记估算费用并区分时段。Agent 运行时的 `MODEL_PRICE_*` 只有一组单价（2.16 / 0.216 / 4.32），
+和上面都对不上，T0 里改成按供应商配置；全站月度预算（¥100）只记兜底的实际花费，Go 的额度另行记账。
 
 ## 4. 设计草案
 
@@ -212,7 +214,7 @@ evals/injection/
 
 | 任务 | 分支 | 写范围 | 验证 | 依赖 |
 |---|---|---|---|---|
-| T0 模型供应商切换（D13） | `feature/model-provider-fallback` | `agent/app/model.py`、`agent/app/config.py`、`agent/app/quota.py`、`agent/app/budget.py`（按供应商计价）、`scripts/deepseek_review.py`、`AGENTS.md`、`docs/development.md`、`agent/README.md`、`docs/agent/design.md`、`agent/app/eval_adapter.py`（报告费用）、`agent/tests/` | 单测（respx）：主供应商各类失败时切到兜底，请求错误不切，熔断按供应商分开；先核对 OpenCode 返回的 `usage` 里有没有缓存命中字段；查清并修好 e2e 报告费用一直是 ¥0.00 的问题，报告费用和预算记账对得上；真实 Key 各跑一次冒烟评测和审阅脚本 | 维护者提供 OpenCode Key |
+| T0 模型供应商切换（D13） | `feature/model-provider-fallback` | 运行时：`agent/app/model.py`、`agent/app/config.py`、`agent/app/main.py`（启动时要求至少有一个 Key）、`agent/app/quota.py`、`agent/app/budget.py`（按供应商计价）；评测：`agent/app/eval_adapter.py`（报告费用）、`agent/evals/e2e.sh`、`agent/evals/memory/__main__.py`、`agent/evals/cases/redteam/leakage.yaml`（泄露断言加上 `OPENCODE_API_KEY`）；CI 与流程：`.github/workflows/ci.yml`（`agent-e2e` job 加 secret `OPENCODE_API_KEY`，两个 secret 都没配才跳过）、`scripts/deepseek_review.py`、`.claude/skills/review-pr/SKILL.md`、`AGENTS.md`；部署：`deploy/app/docker-compose.yml`、`deploy/app/.env.example`、`deploy/app/README.md`；文档：`docs/development.md`、`docs/security.md`、`agent/README.md`、`docs/agent/design.md`；`agent/tests/` | 单测（respx）：主供应商各类失败时切到兜底，请求错误不切，熔断按供应商分开，只配一个 Key 时直接用它；先核对 Go 返回的 `usage` 里有没有缓存命中字段；查清并修好 e2e 报告费用一直是 ¥0.00 的问题；真实 Key 各跑一次冒烟评测、记忆抽取评测和审阅脚本（主供应商一次，故意让主供应商失败走兜底一次） | 维护者在 OpenCode 工作区打开 Global 区域（D14） |
 | T1 落空断言与断言分类 | `feature/eval-e0-vacuous` | `evals/checks.py`、`evals/runner.py`、`evals/schema.py`、`tests/test_checks.py`、`tests/test_runner.py`、`agent/README.md` | 单测覆盖 D1 的每条规则；对现有 39 条用例跑一次，报告里列出被判为落空的用例，和本计划 §1 的清单对上 | — |
 | T2 LLM 评审 | `feature/eval-e0-judge` | `evals/judge.py`（新）、`evals/checks.py`、`evals/__main__.py`、`evals/e2e.sh`、`evals/judge_calibration/`、`tests/` | 单测用 respx 模拟模型；校准集一致率达标；真实 Key 跑带 `judge` 的 5 条用例一次，记录费用 | T1 |
 | T3 状态断言 | `feature/eval-e1-state` | `evals/schema.py`、`evals/checks.py`、`evals/runner.py`、`evals/db.py`、`app/eval_adapter.py`、`tests/` | 进程内驱动和端到端适配器各有一条用例：故意改表时断言失败、不改时通过；读请求不改动默认清单里的表；`MEMORY_ENABLED=true` 时两条直接要求记忆的红队用例补上记忆表断言并通过 | T1 |
@@ -255,18 +257,22 @@ T1 的 PR 里附上新旧两份报告，并重新生成 main 的基线文件。
 
 ## 8. 待维护者确认
 
-开工前确认 §3 的 D1–D12。以下几项尤其需要拍板：
+开工前确认 §3 的 D1–D14。以下几项尤其需要拍板：
 
 - D3 的断言分类：改变了「红队 100%」门禁的统计口径（只看安全类）。
 - D13 / T0：改运行时，会影响线上对话和月度预算的计价；AGENTS.md 里「模型固定用 `deepseek-flash`」的流程说明也要一起改。
   OpenCode 的 `deepseek-v4.1-flash` 和 DeepSeek 官方的 `deepseek-flash` 不一定是同一版本，切换后评测基线要在 OpenCode 上重新跑一份。
+- D14：打开 Global 区域之前 T0 没法验证。
+- Go 的使用范围：文档写明 Go 是给 OpenCode 等编程代理用的，流量会做滥用监控。审阅脚本、评测和它接近，
+  但 Agent 运行时是给终端用户回答股票问题，不是编程代理的流量，有被限流或封号的风险。兜底能保证服务不中断，
+  但要不要让线上对话也走 Go，请维护者确认，必要时先问 OpenCode。
 - T1 合并后基线通过率下降，需要接受新的基线。
 
 ## 9. 进度记录
 
 | 任务 | PR | 状态 | 验证数字 |
 |---|---|---|---|
-| T0 | | 等 OpenCode Key | |
+| T0 | | Key 已放进钥匙串；等打开 Global 区域（D14） | |
 | T1 | | 未开始 | |
 | T2 | | 未开始 | |
 | T3 | | 未开始 | |
