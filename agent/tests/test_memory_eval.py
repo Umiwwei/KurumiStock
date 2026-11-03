@@ -57,6 +57,17 @@ def test_matches_strict_and_keyword():
     assert not matches(_u("用户是程序员", id="f1"), new_fact, "keyword")
 
 
+def test_matching_is_maximal_not_greedy():
+    d = Dialogue.model_validate({
+        "id": "d", "user": "u", "category": "fact", "split": "dev",
+        "expect": [{"text": "用户关注新能源", "keywords": ["新能源"]}, {"text": "用户在车企工作", "keywords": ["车企"]}]})
+    # 第一条预测两条期望都满足，第二条只满足第一条期望。贪心按标注顺序让第一条期望占走第一条预测，
+    # 第二条期望就落空了（TP 1）；最大匹配是 2
+    preds = Extraction(upserts=[_u("用户在新能源车企工作"), _u("用户关注新能源")])
+    s = score_dialogue(d, preds, preds, None)
+    assert (s.counts["keyword"].tp, s.counts["keyword"].fp, s.counts["keyword"].fn) == (2, 0, 0)
+
+
 def _dialogue(**kw):
     return Dialogue.model_validate({"id": "d", "user": "u", "category": "business", "split": "dev", **kw})
 

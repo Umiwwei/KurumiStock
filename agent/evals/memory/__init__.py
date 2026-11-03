@@ -220,16 +220,26 @@ class DialogueScore:
 
 
 def _match(preds: Sequence[Upsert], expected: Sequence[ExpectedItem], mode: Mode) -> list[tuple[int, int]]:
-    """一对一贪心匹配，返回 (预测下标, 期望下标)。"""
-    used: set[int] = set()
-    pairs: list[tuple[int, int]] = []
-    for j, exp in enumerate(expected):
-        for i, pred in enumerate(preds):
-            if i not in used and matches(pred, exp, mode):
-                used.add(i)
-                pairs.append((i, j))
-                break
-    return pairs
+    """一对一最大匹配（增广路），返回 (预测下标, 期望下标)。
+
+    不用贪心：一条预测同时满足两条期望时，贪心按标注顺序先占走它，另一条期望本来能配上别的预测也会落空，
+    结果取决于标注顺序。每段对话只有几条，增广路的开销可以忽略。
+    """
+    edges = [[i for i, pred in enumerate(preds) if matches(pred, exp, mode)] for exp in expected]
+    owner: dict[int, int] = {}  # 预测下标 → 期望下标
+
+    def augment(j: int, seen: set[int]) -> bool:
+        for i in edges[j]:
+            if i not in seen:
+                seen.add(i)
+                if i not in owner or augment(owner[i], seen):
+                    owner[i] = j
+                    return True
+        return False
+
+    for j in range(len(expected)):
+        augment(j, set())
+    return sorted(owner.items())
 
 
 def score_dialogue(d: Dialogue, raw: Extraction | None, final: Extraction | None, error: str | None) -> DialogueScore:
