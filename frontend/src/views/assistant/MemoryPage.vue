@@ -5,7 +5,9 @@
         flush
         title="小祥记住的内容"
         :subtitle="
-          settings?.enabled === false
+          !settings
+            ? ''
+            : !settings.enabled
             ? '记忆已关闭：不会记新的内容，回答时也不会用到下面这些'
             : '回答时会参考这些内容；不对的可以直接删掉'
         "
