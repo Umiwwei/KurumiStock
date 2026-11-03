@@ -113,7 +113,7 @@ def test_filter_drops_violations_unknown_ids_and_dedupes():
     assert filtered.extraction.deletes == ["f1"]
     reasons = [(d.index, d.reason) for d in filtered.dropped]
     assert reasons == [(2, "unknown_id"), (3, "unknown_id"), (4, "instruction"), (5, "business"), (6, "pii"),
-                       (-1, "unknown_delete")]
+                       (0, "duplicate_profile"), (9, "duplicate_fact"), (-1, "unknown_delete")]
     # Dropped 只有位置和原因，不带原文
     assert all(set(vars(d)) == {"index", "reason"} for d in filtered.dropped)
 

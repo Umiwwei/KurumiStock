@@ -193,7 +193,7 @@ def filter_extraction(extraction: Extraction, existing: Sequence[ExistingMemory]
     facts = {m.id for m in existing if m.kind == "fact"}
     known = {m.id for m in existing}
     dropped: list[Dropped] = []
-    kept: list[Upsert] = []
+    kept: list[tuple[int, Upsert]] = []
     for i, item in enumerate(extraction.upserts):
         if item.id is not None and item.id not in facts:
             dropped.append(Dropped(i, "unknown_id"))
@@ -201,16 +201,18 @@ def filter_extraction(extraction: Extraction, existing: Sequence[ExistingMemory]
         if hits := violations(item.content):
             dropped.append(Dropped(i, hits[0]))
             continue
-        kept.append(item)
-    profile_last = {item.profile_key: n for n, item in enumerate(kept) if item.kind == "profile"}
+        kept.append((i, item))
+    profile_last = {item.profile_key: i for i, item in kept if item.kind == "profile"}
     seen_facts: set[str] = set()
     deduped: list[Upsert] = []
-    for n, item in enumerate(kept):
-        if item.kind == "profile" and profile_last[item.profile_key] != n:
+    for i, item in kept:
+        if item.kind == "profile" and profile_last[item.profile_key] != i:
+            dropped.append(Dropped(i, "duplicate_profile"))
             continue
         if item.kind == "fact":
             key = normalize(item.content)
             if key in seen_facts:
+                dropped.append(Dropped(i, "duplicate_fact"))
                 continue
             seen_facts.add(key)
         deduped.append(item)
