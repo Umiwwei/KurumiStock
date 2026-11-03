@@ -180,7 +180,7 @@ cd agent
 export RAG_DB_URL="${RAG_DB_URL:?}"
 
 uv run --extra rag python -m app.rag.migrate                    # 建 rag schema/表，幂等
-uv run --extra rag python -m app.rag.ingest                     # 帮助文档 75 块，幂等 upsert
+uv run --extra rag python -m app.rag.ingest                     # 帮助文档 78 块，幂等 upsert
 uv run --extra rag python -m app.rag.ingest --rebuild           # 清空后全量重建（不能与 --source 同用）
 uv run --extra rag python -m app.rag.ingest --source docs/help/trading.md   # 只更新一篇
 

@@ -2,6 +2,7 @@ import type { Component } from "vue";
 import {
   ChatDotRound,
   ChatLineSquare,
+  Collection,
   Connection,
   DataAnalysis,
   EditPen,
@@ -48,7 +49,10 @@ export const menu: MenuSection[] = [
   },
   {
     heading: "智能",
-    entries: [{ title: "AI 助手", icon: MagicStick, route: "/assistant" }],
+    entries: [
+      { title: "AI 助手", icon: MagicStick, route: "/assistant" },
+      { title: "助手记忆", icon: Collection, route: "/memory" },
+    ],
   },
   {
     heading: "资讯与社区",

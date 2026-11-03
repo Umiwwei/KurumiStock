@@ -33,9 +33,10 @@ from evals.retrieval import RetrievalQuery, recall_at_k, reciprocal_rank
 # 排名指标取这几档；评测时查询深度（RANK_DEPTH）要 >= max(KS) 且 >= 10（MRR@10）
 KS = (1, 3, 5)
 RANK_DEPTH = 10
-# 帮助文档基线块数（docs/help 当前 75 块，ADR 0015 的标定与门禁都基于它）。块数变化时拒答阈值
-# 需要重新标定：报告、评测 CLI 与测试都用这个常量对照（不再散落硬编码 75）。
-BASELINE_HELP_CHUNKS = 75
+# 帮助文档基线块数（docs/help 当前 78 块）。ADR 0015 的标定与门禁基于 75 块；P3 T4 加了 3 节长期记忆，
+# 重新标定的阈值仍是 0.5287（和 75 块时相同），配置默认值不变。块数变化时拒答阈值
+# 需要重新标定：报告、评测 CLI 与测试都用这个常量对照（不再散落硬编码块数）。
+BASELINE_HELP_CHUNKS = 78
 # 拒答阈值保留 95% 的可回答问题 → 取 top1 分数的 5% 分位（D4 / ADR 0015）
 KEEP_ANSWERABLE = 0.95
 # 评测要原始排名：显式关掉阈值过滤（余弦相似度下限就是 -1）

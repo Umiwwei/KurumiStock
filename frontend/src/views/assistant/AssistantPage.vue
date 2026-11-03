@@ -17,7 +17,30 @@
           }}
         </span>
       </div>
+      <router-link to="/memory" class="assistant__memory-link">
+        <el-button :icon="Collection" text>记忆</el-button>
+      </router-link>
     </header>
+
+    <!-- 首次使用的记忆说明（P3 D4）：确认之前助手不会记任何东西 -->
+    <section v-if="showMemoryNotice" class="memory-notice" aria-label="记忆说明">
+      <div class="memory-notice__body">
+        <h3>小祥会记住你的偏好</h3>
+        <p class="memory-notice__lead">
+          确认之后，小祥会在每轮回答之后记下以后用得上的偏好和事实，下次对话时参考，回答下方会提示「已记住」。
+        </p>
+        <MemoryScope />
+        <p class="memory-notice__lead">
+          记住的内容可以在「<router-link to="/memory">助手记忆</router-link>」页面查看、逐条删除或全部清空，也可以在那里关闭记忆。
+        </p>
+      </div>
+      <div class="memory-notice__actions">
+        <el-button type="primary" :loading="memoryNoticeBusy" @click="acknowledgeNotice"
+          >知道了，开始记忆</el-button
+        >
+        <el-button :disabled="memoryNoticeBusy" @click="declineMemory">先不用，关闭记忆</el-button>
+      </div>
+    </section>
 
     <div ref="scroller" class="assistant__messages">
       <div
@@ -62,6 +85,19 @@
               >
                 {{ citation.score.toFixed(2) }}
               </span>
+            </div>
+          </div>
+          <!-- 「已记住」提示（P3 D3）：done 之后按服务端时间拉取本轮新增或修改的记忆，尽力而为 -->
+          <div v-if="message.memories && message.memories.length" class="msg__memories">
+            <div class="msg__memories-title">
+              已记住：
+              <router-link to="/memory">管理记忆</router-link>
+            </div>
+            <div v-for="memory in message.memories" :key="memory.id" class="msg__memory">
+              <span class="msg__memory-text">{{ memoryHintText(memory) }}</span>
+              <button type="button" class="msg__memory-delete" @click="forgetMemory(message, memory)">
+                删除
+              </button>
             </div>
           </div>
         </div>
@@ -111,8 +147,20 @@
 
 <script lang="ts">
 import { ref, computed, defineComponent, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
-import { Promotion } from '@element-plus/icons-vue'
+import { Collection, Promotion } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import KcAvatar from '@/components/ui/KcAvatar.vue'
+import MemoryScope from '@/views/assistant/MemoryScope.vue'
+import {
+  acknowledgeMemoryNotice,
+  deleteMemory,
+  getMemorySettings,
+  listMemories,
+  memoryLabel,
+  updateMemorySettings,
+  type MemoryItem,
+  type MemorySettings,
+} from '@/api/memory'
 import { useAuthStore } from '@/stores/auth'
 import { getAssetPath } from "@/core/helpers/assets"
 import { useRoute } from 'vue-router'
@@ -156,6 +204,8 @@ interface AIMessage {
   status?: string
   // RAG 回答的来源（P2，D5）：done.citations 原样保存，渲染成回答下方的来源卡片；没有引用时为空
   citations?: AgentCitation[]
+  // 这一轮记下的长期记忆（P3 D3）：done 之后异步拉到才有，渲染成回答下方的「已记住」
+  memories?: MemoryItem[]
   messageType?: 'text' | 'stock'
   stockInfo?: {
     code: string
@@ -195,10 +245,13 @@ const RECONNECT_DELAYS_MS = [1000, 2000, 4000]
 const CANCEL_TIMEOUT_MS = 10000
 // 刷新恢复请求（listTasks/getTask）的上限：agent 服务不可达时不能一直禁用发送
 const RESTORE_TIMEOUT_MS = 15000
+// 「已记住」提示：记忆在 done 之后才异步抽取，等 3 秒拉一次，没有就再重试 2 次（D3）
+const MEMORY_POLL_DELAY_MS = 3000
+const MEMORY_POLL_RETRIES = 2
 
 export default defineComponent({
   name: 'AIStockAssistant',
-  components: { KcAvatar },
+  components: { KcAvatar, MemoryScope },
   setup() {
     const messages = ref<AIMessage[]>([])
     const newMessageText = ref('')
@@ -511,6 +564,7 @@ export default defineComponent({
                 if (data.citations?.length) reply.citations = data.citations
                 const note = AGENT_STOP_NOTES[data.stop]
                 if (note) reply.text += `\n\n${note}`
+                void collectMemories(reply)
               },
               onError: (code) => handleTerminalError(code, reply, writer),
             },
@@ -554,6 +608,104 @@ export default defineComponent({
         if (!result.terminalEvent) await restoreTerminalTask(taskIdValue, reply, writer, signal)
         return 'terminal'
       }
+    }
+
+    // ---- 长期记忆（P3）：首次说明、「已记住」提示 ----
+
+    // 拉不到设置（接口不可用）时为 null：不显示说明，也不拉取「已记住」
+    const memorySettings = ref<MemorySettings | null>(null)
+    const memoryNoticeBusy = ref(false)
+    const showMemoryNotice = computed(
+      () => !!memorySettings.value?.enabled && !memorySettings.value.noticeAcknowledgedAt,
+    )
+    // 只有开启且确认过说明时 Agent 才会抽取，其他情况不用拉
+    const memoryActive = (): boolean =>
+      !!memorySettings.value?.enabled && !!memorySettings.value.noticeAcknowledgedAt
+    // 下一次拉取的 updatedSince：总是上一次列表响应里的 serverTime（数据库时钟），不用浏览器时钟
+    let memoryCursor: string | null = null
+    // 已经提示过的「id@updatedAt」：拉取区间首尾相接（含边界），同一条不重复提示
+    const shownMemories = new Set<string>()
+
+    const loadMemoryState = async (): Promise<void> => {
+      try {
+        memorySettings.value = await getMemorySettings()
+        if (memoryActive()) memoryCursor = (await listMemories(undefined, lifecycle.signal)).serverTime
+      } catch {
+        // 记忆接口不可用不影响对话：不显示说明，也不提示「已记住」
+      }
+    }
+
+    const acknowledgeNotice = async (): Promise<void> => {
+      memoryNoticeBusy.value = true
+      try {
+        memorySettings.value = await acknowledgeMemoryNotice()
+        // 从确认这一刻起才会记，取一次服务端时间作为起点
+        memoryCursor = (await listMemories(undefined, lifecycle.signal)).serverTime
+      } catch {
+        if (!memorySettings.value?.noticeAcknowledgedAt) ElMessage.error('保存失败，请重试')
+      } finally {
+        memoryNoticeBusy.value = false
+      }
+    }
+
+    // 还没确认过说明，所以不会有已记住的内容，直接关闭即可，不用问保留还是删除
+    const declineMemory = async (): Promise<void> => {
+      memoryNoticeBusy.value = true
+      try {
+        memorySettings.value = await updateMemorySettings(false)
+        ElMessage.success('已关闭记忆，可以在「助手记忆」页面重新开启')
+      } catch {
+        ElMessage.error('关闭失败，请重试')
+      } finally {
+        memoryNoticeBusy.value = false
+      }
+    }
+
+    // 这一轮之后拉取新增或修改的记忆，挂到回答下方；全程不抛异常，失败就不提示
+    const collectMemories = async (reply: AIMessage): Promise<void> => {
+      if (!memoryActive()) return
+      const signal = lifecycle.signal
+      try {
+        // 打开页面时没拿到起点：现在取一次。这一轮的抽取在 done 之后才开始，所以不会漏掉
+        if (!memoryCursor) memoryCursor = (await listMemories(undefined, signal)).serverTime
+        for (let attempt = 0; attempt <= MEMORY_POLL_RETRIES; attempt += 1) {
+          await sleep(MEMORY_POLL_DELAY_MS, signal)
+          if (signal.aborted) return
+          const page = await listMemories(memoryCursor ?? undefined, signal)
+          memoryCursor = page.serverTime
+          const fresh = page.items.filter((m) => !shownMemories.has(`${m.id}@${m.updatedAt}`))
+          if (fresh.length) {
+            fresh.forEach((m) => shownMemories.add(`${m.id}@${m.updatedAt}`))
+            reply.memories = [...(reply.memories ?? []), ...fresh]
+            return
+          }
+        }
+      } catch {
+        // 拉不到不影响对话，管理页照样能看到
+      }
+    }
+
+    const memoryHintText = (memory: MemoryItem): string =>
+      memory.kind === 'profile' ? `${memoryLabel(memory)}：${memory.content}` : memory.content
+
+    const forgetMemory = async (message: AIMessage, memory: MemoryItem): Promise<void> => {
+      const ok = await ElMessageBox.confirm(`删除「${memory.content}」？删除后不能恢复。`, '删除记忆', {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+      }).catch(() => false)
+      if (!ok) return
+      try {
+        await deleteMemory(memory.id)
+      } catch (err) {
+        // 404：已经删掉了（例如在管理页），照样从提示里去掉
+        if ((err as { response?: { status?: number } }).response?.status !== 404) {
+          ElMessage.error('删除失败')
+          return
+        }
+      }
+      message.memories = (message.memories ?? []).filter((m) => m.id !== memory.id)
+      ElMessage.success('已删除')
     }
 
     // ---- 发送消息 ----
@@ -620,6 +772,7 @@ export default defineComponent({
           if (data.citations?.length) reply.citations = data.citations
           const note = AGENT_STOP_NOTES[data.stop]
           if (note) reply.text += `\n\n${note}`
+          void collectMemories(reply)
         },
         onError: (code) => {
           showChatError(code, reply, writer)
@@ -814,6 +967,8 @@ export default defineComponent({
     }
 
     onMounted(async () => {
+      // 和刷新恢复并行：记忆接口慢或不可用都不耽误对话
+      void loadMemoryState()
       let restored = false
       try {
         restored = await restoreTaskOnMount()
@@ -858,7 +1013,8 @@ export default defineComponent({
       if (el) stickToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80
     }
     watch(
-      () => messages.value.map((m) => m.text.length + (m.status ?? '')).join('|'),
+      // 「已记住」在回答结束几秒后才出现，也要滚到能看见
+      () => messages.value.map((m) => `${m.text.length}${m.status ?? ''}:${m.memories?.length ?? 0}`).join('|'),
       async () => {
         await nextTick()
         const el = scroller.value
@@ -899,6 +1055,13 @@ export default defineComponent({
       userName,
       showSuggestions,
       ask,
+      showMemoryNotice,
+      memoryNoticeBusy,
+      acknowledgeNotice,
+      declineMemory,
+      memoryHintText,
+      forgetMemory,
+      Collection,
       suggestions: AGENT_SUGGESTIONS,
       assistantAvatar: getAssetPath('media/avatars/sakiko.png'),
       Promotion,
@@ -956,6 +1119,10 @@ export default defineComponent({
     &.is-busy::before {
       background: var(--kc-warning);
     }
+  }
+
+  &__memory-link {
+    margin-left: auto;
   }
 
   &__messages {
@@ -1173,6 +1340,90 @@ export default defineComponent({
 
   &__citation-title {
     flex: 1;
+  }
+}
+
+.msg__memories {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--kc-border-strong);
+  font-size: 12px;
+  color: var(--kc-text-muted);
+}
+
+.msg__memories-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-weight: 600;
+
+  a {
+    font-weight: 400;
+  }
+}
+
+.msg__memory {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.msg__memory-text {
+  flex: 1;
+}
+
+.msg__memory-delete {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--kc-text-faint);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--kc-danger);
+  }
+}
+
+// 说明正文太长时只滚动正文，确认按钮始终看得到
+.memory-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  max-height: 55%;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--kc-border);
+  background: var(--kc-brand-soft);
+
+  &__body {
+    display: grid;
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+
+    h3 {
+      font-size: 14px;
+    }
+  }
+
+  &__lead {
+    font-size: 13px;
+    color: var(--kc-text-muted);
+    line-height: 1.7;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    gap: 8px;
+
+    .el-button {
+      margin: 0;
+    }
   }
 }
 
