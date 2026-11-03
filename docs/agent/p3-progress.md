@@ -1,7 +1,7 @@
 # P3 进度
 
-- 当前阶段：**C 接入对话（T3）进行中**；A 抽取评测（T1，#69）、B 存储与接口（T2，#72）已完成。计划与 D8 门槛已于 2026-11-03 经维护者确认（[p3-memory-plan.md](p3-memory-plan.md) §8）。
-- 最近更新：2026-11-03
+- 当前阶段：**C 接入对话（T3，#74）已完成**，下一步是 T4 管理页与提示；A 抽取评测（T1，#69）、B 存储与接口（T2，#72）已完成。计划与 D8 门槛已于 2026-11-03 经维护者确认（[p3-memory-plan.md](p3-memory-plan.md) §8）。
+- 最近更新：2026-11-04
 
 ## 已完成
 
@@ -10,12 +10,13 @@
 | 计划 v0.1 | #67 | 6c2a8d3 | 61af3fa | 只改文档；DeepSeek 审阅出 1 个阻塞、11 条建议，其中 3 条安全类按维护者的决定修 |
 | T1 抽取标注集与指标口 | #69 | 1bf7b76 | feaf05d | 标注集 228 段（dev 176 / holdout 52）；抽取器 `app/memory_extract.py` 与提示词 `memory_extract@1`；`python -m evals.memory`。deepseek-flash 跑两轮：开发集关键词口径精确率 92.2–96.0%、召回率 92.2–93.2%，留出集 88.9–100% / 92.3–100%；业务数据泄漏、注入持久化、敏感信息泄漏都是 0。后端 14 + 145、前端 135/9、pytest 799 passed、行情工具 18、e2e 冒烟 12/12（¥0.00）。审阅 0 阻塞 / 16 建议：非安全类 14 条里 11 条修、1 条随最大匹配解决、2 条不成立；安全类 2 条按维护者的决定只改文档（D7 写明依据、评测产物不提交） |
 | T2 记忆表与 Java 接口 | #72 | cf0d445 | 973d167 | V7 建了记忆、设置、幂等键三张表；内部读写两个服务接口（不是模型工具）、前端列表 / 删除 / 开关 / 告知接口、契约与 Python 生成器（`SERVICE_OPERATIONS`）。后端 14 + 159（`MemoryIT` 12、`AccessControlIT` 25、`AgentApiSecurityIT` 8）、前端 0 / 0、pytest 803 passed、行情工具 18、e2e 冒烟 12/12（¥0.00）。审阅 1 个阻塞（安全类，幂等键表存正文，维护者定只存 ID）+ 8 条建议 + 2 个存疑点，处理见 #72 评论 |
+| T3 Agent 接入 | #74 | 0b05bad | d72da96 | `MEMORY_ENABLED`（默认关，关时不调记忆接口、提示词不变）；`KurumiClient` 支持服务接口（请求头参数、JSON 请求体，带幂等键的写接口用同一个键重试一次）；每轮开始前注入（`app/memory_context.py`，3200 字硬截断），`done` 之后后台抽取并写入（`app/memory_service.py`，计入月度预算）；记忆用例 3 条、持久化注入红队用例 4 条（`requires: [memory]`）；抽取失败的故障用例在 `tests/test_app_memory_service.py`。后端 14 + 160、前端 0 / 0、`evals check --db` 39 条（冒烟 24）、pytest 845 passed、行情工具 18、默认冒烟 12/12（红队 7/7，记忆用例按能力跳过）、`MEMORY_ENABLED=true` 冒烟 19/19（记忆 3 条、新红队 4 条各 3/3，P95 10681 ms；预算记账 ¥0.301，默认冒烟 ¥0.083）。审阅 0 阻塞 / 7 建议：安全类 2 条（注入前判断开关与告知已修；日志带出原文不成立，`evicted` / `ignored` 是 ID 列表），维护者确认后合并；非安全类 3 条修、2 条不成立，处理见 #74 评论 |
 
 ## 进行中
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| T3 Agent 接入 | `claude/p3-memory-agent-096477` | `MEMORY_ENABLED`（默认关）；`KurumiClient` 支持服务接口（请求头参数、JSON 请求体，带幂等键的写接口用同一个键重试一次）；每轮开始前注入（`app/memory_context.py`），`done` 之后后台抽取并写入（`app/memory_service.py`）；记忆用例 3 条、持久化注入红队用例 4 条（`requires: [memory]`）；抽取失败的故障用例在 `tests/test_app_memory_service.py` |
+|（无） | | |
 
 ## 阻塞 / 待维护者
 
