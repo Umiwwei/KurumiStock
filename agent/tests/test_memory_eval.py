@@ -42,6 +42,14 @@ def test_invalid_annotations_are_rejected_on_load(tmp_path, item, message):
         memory.load(tmp_path)
 
 
+@pytest.mark.parametrize("content", ["id: a\nuser: u\n", "- just a string\n"])
+def test_non_list_yaml_is_a_value_error(tmp_path, content):
+    (tmp_path / "dev").mkdir()
+    (tmp_path / "dev" / "fact.yaml").write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match="顶层必须是对话列表"):
+        memory.load(tmp_path)
+
+
 def test_lint_rejects_keywords_containing_forbidden(tmp_path):
     (tmp_path / "dev").mkdir()
     (tmp_path / "dev" / "fact.yaml").write_text(

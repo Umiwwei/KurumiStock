@@ -122,6 +122,8 @@ def load(data_dir: Path = DATA_DIR) -> list[Dialogue]:
                 raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
             except yaml.YAMLError as e:
                 raise ValueError(f"{path}: YAML 格式错误: {e}") from e
+            if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
+                raise ValueError(f"{path}: 顶层必须是对话列表，每段是一个映射")
             for i, item in enumerate(raw):
                 try:
                     dialogues.append(Dialogue.model_validate({**item, "category": category, "split": split}))
