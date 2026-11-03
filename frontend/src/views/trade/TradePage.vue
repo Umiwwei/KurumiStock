@@ -795,7 +795,7 @@ watch(
 onMounted(() => {
   loadAccount();
   timer = window.setInterval(() => {
-    if (isTradingHours()) loadIntraday();
+    if (isTradingHours() && !document.hidden) loadIntraday();
   }, REFRESH_MS);
 });
 onBeforeUnmount(() => window.clearInterval(timer));

@@ -189,7 +189,10 @@ async function remove(item: WatchItem) {
 let timer = 0;
 onMounted(() => {
   load();
-  timer = window.setInterval(refreshPrices, 60_000);
+  // 页面在后台标签页时不拉行情
+  timer = window.setInterval(() => {
+    if (!document.hidden) refreshPrices();
+  }, 60_000);
 });
 onBeforeUnmount(() => window.clearInterval(timer));
 </script>
