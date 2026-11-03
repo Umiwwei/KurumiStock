@@ -31,8 +31,8 @@ PROFILE_KEYS: dict[str, str] = {
     "experience": "投资经验",
     "answer_style": "回答风格偏好",
 }
-MAX_CONTENT_CHARS = 100  # D5：每条 ≤ 100 字
-MAX_FACTS = 30  # D5：每人 ≤ 30 条事实
+MAX_CONTENT_CHARS = 100  # D5：每条 ≤ 100 字（硬上限；提示词要求写到 50 字以内，留出余量）
+# D5 的「每人 ≤ 30 条事实、满了按 updated_at 淘汰」由 T2 的写接口在库里执行，这里不重复定义
 
 Kind = Literal["profile", "fact"]
 Source = Literal["user_explicit", "inferred"]
