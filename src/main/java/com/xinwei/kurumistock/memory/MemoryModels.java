@@ -37,7 +37,10 @@ public final class MemoryModels {
     }
 
     @Schema(description = "记忆列表：画像在前，其余按更新时间倒序")
-    public record MemoryList(List<MemoryItem> items) {
+    public record MemoryList(
+            List<MemoryItem> items,
+            @Schema(description = "数据库的当前时间，和 updatedAt 同一个时钟。前端拿它算下一次的 updatedSince，"
+                    + "不要用浏览器的时钟（时区和时钟偏差会漏掉刚记下的内容）") LocalDateTime serverTime) {
     }
 
     @Schema(description = "用户级记忆设置。默认开启，但用户看过一次性说明（noticeAcknowledgedAt 不为空）之前不会记任何东西")

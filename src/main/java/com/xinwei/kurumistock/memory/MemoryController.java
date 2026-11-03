@@ -42,11 +42,12 @@ public class MemoryController {
 
     @GetMapping
     @Operation(summary = "我的全部记忆：画像在前，其余按更新时间倒序",
-            description = "给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容")
+            description = "给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容。"
+                    + "updatedSince 要用上一次响应里的 serverTime 推算，不要用浏览器时钟")
     public MemoryList list(
             @Parameter(description = "只返回这个时间之后（含）新增或修改的，例如 2026-11-03T14:30:00")
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime updatedSince) {
-        return new MemoryList(memory.list(CurrentUser.id(), updatedSince));
+        return memory.list(CurrentUser.id(), updatedSince);
     }
 
     @DeleteMapping("/{id}")

@@ -345,6 +345,11 @@ class MemoryIT extends IntegrationTest {
         api(aliceToken, get("/api/v1/memories").param("updatedSince", "2026-06-01T00:00:00"))
                 .andExpect(jsonPath("$.items[*].content", contains("新的")));
         api(aliceToken, get("/api/v1/memories").param("updatedSince", "昨天")).andExpect(status().isBadRequest());
+        // serverTime 是数据库时钟：拿它当 updatedSince，能查到同一时刻及之后写入的内容
+        String serverTime = com.jayway.jsonpath.JsonPath.read(api(aliceToken, get("/api/v1/memories"))
+                .andReturn().getResponse().getContentAsString(), "$.serverTime");
+        api(aliceToken, get("/api/v1/memories").param("updatedSince", serverTime))
+                .andExpect(jsonPath("$.items[*].content", contains("新的")));
     }
 
     @Test

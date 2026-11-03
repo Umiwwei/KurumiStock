@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.memory;
 
 import com.xinwei.kurumistock.memory.MemoryModels.MemoryItem;
+import com.xinwei.kurumistock.memory.MemoryModels.MemoryList;
 import com.xinwei.kurumistock.memory.MemoryModels.MemorySettings;
 import com.xinwei.kurumistock.memory.MemoryModels.MemorySnapshot;
 import com.xinwei.kurumistock.memory.MemoryModels.MemoryUpsert;
@@ -76,8 +77,8 @@ public class MemoryService {
     // ---- 读 ----
 
     @Transactional(readOnly = true)
-    public List<MemoryItem> list(int userId, LocalDateTime updatedSince) {
-        return repo.list(userId, updatedSince);
+    public MemoryList list(int userId, LocalDateTime updatedSince) {
+        return new MemoryList(repo.list(userId, updatedSince), repo.now());
     }
 
     @Transactional(readOnly = true)

@@ -768,7 +768,8 @@ paths:
       tags:
       - 记忆
     get:
-      description: 给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容
+      description: 给了 updatedSince 时只返回在它之后（含）新增或修改的，回答下方的「已记住」提示用它拉取本轮记下的内容。updatedSince
+        要用上一次响应里的 serverTime 推算，不要用浏览器时钟
       operationId: list_1
       parameters:
       - description: 只返回这个时间之后（含）新增或修改的，例如 2026-11-03T14:30:00
@@ -5299,6 +5300,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MemoryItem"
+        serverTime:
+          type: string
+          format: date-time
+          description: 数据库的当前时间，和 updatedAt 同一个时钟。前端拿它算下一次的 updatedSince，不要用浏览器的时钟（时区和时钟偏差会漏掉刚记下的内容）
     MemorySettings:
       type: object
       description: 用户级记忆设置。默认开启，但用户看过一次性说明（noticeAcknowledgedAt 不为空）之前不会记任何东西

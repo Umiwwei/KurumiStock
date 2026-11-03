@@ -52,6 +52,11 @@ public class MemoryRepository {
                 .fetch(MemoryRepository::item);
     }
 
+    /** 数据库的当前时间：updated_at 用的是同一个时钟，前端按它算 updatedSince。 */
+    public LocalDateTime now() {
+        return dsl.select(currentLocalDateTime()).fetchOne(0, LocalDateTime.class);
+    }
+
     public Optional<MemoryItem> find(int userId, long memoryId) {
         return dsl.select(ITEM_FIELDS).from(USER_MEMORY)
                 .where(USER_MEMORY.USER_ID.eq(userId).and(USER_MEMORY.MEMORY_ID.eq(memoryId)))
