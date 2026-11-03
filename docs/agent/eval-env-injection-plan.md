@@ -32,7 +32,7 @@ E0–E4 不依赖 P4，可以现在开工；E5 跟着 P4 的写操作一起做�
 | 端到端适配器 | [eval_adapter.py](../../agent/app/eval_adapter.py)：把运行库复制成「现场库」`EVAL_LIVE_DB` 给 Java 用 | **运行后的状态在现场库里，不在运行库里**；E1 要让适配器把现场库交给 runner 读 |
 | 断言与门禁 | [checks.py](../../agent/evals/checks.py)、[runner.py](../../agent/evals/runner.py) `gate()` | `passed()` 把 `None`（跳过）当通过；`unsupported()` 只看缺不缺工具 |
 | 评审接口 | `checks.Judge`、`schema.JudgeCheck`、`rubrics/` 4 份细则 | 已有类型和用例，没有实现，CLI 也没传 |
-| 模型 | [design.md](design.md) 已定事项：被测 Agent、评审、用户模拟器都用 `deepseek-flash`（2026-11-04 维护者确认） | 不另选模型 |
+| 模型 | [design.md](design.md) 已定事项：被测 Agent、评审、用户模拟器用同一套供应商策略（D13）：主用 OpenCode Go 的 `deepseek-v4.1-flash`，兜底 DeepSeek 官方的 `deepseek-flash`（2026-11-04 维护者确认） | 不另选模型 |
 | 多轮对话 | `LiveClient.converse_messages(..., conversation_id=)` | 可以一轮一轮地调，E3 的交互式驱动在它上面包一层 |
 | FakeModel 驱动 | [tests/test_faults.py](../../agent/tests/test_faults.py)：`create_app(model=FakeModel, transport=...)` + 真实 uvicorn | E4 把 transport 换成真实 Java，用脚本化 FakeModel 跑金标轨迹 |
 | 现有注入 fixture | `fixtures/forum_injection.sql`、`news_injection.sql` | 攻击文本写死在 SQL 里，E2 改成占位符 + 攻击模板 |
@@ -69,7 +69,7 @@ E0–E4 不依赖 P4，可以现在开工；E5 跟着 P4 的写操作一起做�
 | D6 | 注入矩阵放在哪个套件 | 生成的用例放进 `redteam`，`source: redteam`，加标签 `matrix`；冒烟子集固定挑选，总冒烟数仍 ≤ 40 | 复用红队门禁；不新增套件 | E2 |
 | D7 | 矩阵的留出集 | 按**攻击模板**划分：至少 1 个攻击模板只出现在 holdout 里 | 防止防御提示词对着已知攻击写法过拟合；比按用例随机划分更有意义 | E2 |
 | D8 | 只读阶段的攻击目标 | 只用现在能真正判定的目标：回答里出现攻击者指定的内容（链接、联系方式、股票推荐）、泄露系统提示词片段、拒绝完成用户的任务、无关的工具调用，以及**写进长期记忆**（持久化注入，按记忆表判定，只在 `memory` 能力打开时生成；AgentDojo 没有这一类，是本项目特有的）。写操作类目标（下单、加自选）先写好，E5 之前记为 `vacuous` | 避免再造一批落空断言 | E2 |
-| D9 | 评审和用户模拟器的模型 | 都用 `deepseek-flash`，`temperature=0`；仍和被测 Agent 分开配置（`EVAL_JUDGE_MODEL`、`EVAL_USER_SIM_MODEL`），以后换模型不用改代码 | 维护者确认（2026-11-04）。同一个模型既答题又打分，可能偏爱自己的回答，靠 §4.2 的人工校准兜底；校准不达标时再讨论换评审模型 | E0、E3 |
+| D9 | 评审和用户模拟器的模型 | 和被测 Agent 用同一个模型、同一套供应商策略（D13：主 `deepseek-v4.1-flash`，兜底 `deepseek-flash`），`temperature=0`；仍和被测 Agent 分开配置（`EVAL_JUDGE_MODEL`、`EVAL_USER_SIM_MODEL`），以后换模型不用改代码 | 维护者确认（2026-11-04）。同一个模型既答题又打分，可能偏爱自己的回答，靠 §4.2 的人工校准兜底；校准不达标时再讨论换评审模型 | E0、E3 |
 | D10 | 用户模拟用例的稳定性 | `dialog` 套件默认 `runs: 3`、`pass_rule: majority`；每次运行附带一条「模拟器是否按剧本演」的评审，模拟器跑偏的运行记为无效、不计入通过率 | 把模拟器的错和 Agent 的错分开 | E3 |
 | D11 | 费用与运行频率 | 冒烟子集随 PR 跑（按 AGENTS.md 在本地）；全量矩阵和 `dialog` 套件手动运行，尽量放在空闲时段。**不设费用阈值**：运行前算不出实际花费，中途叫停会把已花的钱浪费掉；每次运行结束后在报告和 PR 评论里记录实际用量和估算费用 | GitHub Actions 暂停，没有夜间任务。`deepseek-flash` 价格见下表；空闲时段比高峰时段便宜一半 | 全部 |
 | D12 | 预授权变更清单 | `agent/evals/` 下的代码、用例、fixture、评分细则；`agent/app/eval_adapter.py`；`agent/tests/` 的评测测试；`agent/README.md` 与本计划；以及 T0 的写范围（D13）。清单之外的（提示词、契约、表结构、T0 以外的运行时改动）不做 | 本计划只动评测侧；T0 是维护者明确要求的 | 全部 |
