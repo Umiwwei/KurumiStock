@@ -207,7 +207,10 @@
           </el-form>
         </KcPanel>
 
-        <KcPanel title="涨跌竞猜" subtitle="猜今天收盘涨还是跌">
+        <KcPanel
+          title="涨跌竞猜"
+          subtitle="猜下一个交易日涨还是跌，次日来看结果"
+        >
           <div class="guess">
             <p v-if="yesterday" class="guess__last">
               昨天你猜
@@ -736,7 +739,7 @@ async function submitOrder() {
 
 const yesterday = ref<Prediction | null>(null);
 const guessing = ref<"" | "up" | "down">("");
-// 昨天猜的方向和「昨收 → 最新价」比较
+// 昨天猜的是今天的涨跌，和「昨收 → 最新价」比较
 const yesterdayCorrect = computed(() => {
   if (!yesterday.value || change.value == null) return null;
   const actual = change.value >= 0 ? "up" : "down";
