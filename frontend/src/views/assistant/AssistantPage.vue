@@ -80,7 +80,7 @@
       </div>
     </div>
 
-    <form class="assistant__composer" @submit.prevent="addNewMessage">
+    <form class="assistant__composer" @submit.prevent="send">
       <el-input
         v-model="newMessageText"
         type="textarea"
@@ -88,7 +88,7 @@
         resize="none"
         placeholder="问问持仓、行情或新闻，Enter 发送，Shift + Enter 换行"
         maxlength="2000"
-        @keydown.enter.exact.prevent="addNewMessage"
+        @keydown.enter.exact.prevent="send"
       />
       <!-- 任务进行中（任务接口模式）才显示取消：调 DELETE /v1/tasks/{id}，等服务端补发 cancelled 终态 -->
       <el-button
@@ -874,10 +874,14 @@ export default defineComponent({
     const showSuggestions = computed(
       () => !sending.value && !restoring.value && messages.value.every((m) => m.type === 'in' && !m.status)
     )
-    const ask = (text: string) => {
-      newMessageText.value = text
+    // 自己发消息时总要看到它，即使之前往上翻过历史
+    const send = () => {
       stickToBottom = true
       void addNewMessage()
+    }
+    const ask = (text: string) => {
+      newMessageText.value = text
+      send()
     }
 
     return {
@@ -888,6 +892,7 @@ export default defineComponent({
       cancelling,
       taskId,
       addNewMessage,
+      send,
       cancelActiveTask,
       renderMarkdown,
       scroller,
