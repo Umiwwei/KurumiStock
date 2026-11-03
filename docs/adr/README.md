@@ -21,5 +21,6 @@
 | [0015](0015-embedding-model-selection.md) | RAG 向量模型在 CPU 上用自建标注集比较 Qwen3-Embedding-0.6B 和两个挑战者后定型 | 已接受 |
 | [0016](0016-rag-schema-and-agent-access.md) | RAG 向量存独立 `rag` schema，Agent 只访问该 schema，新闻经 Java 只读接口 | 已接受 |
 | [0017](0017-mcp-readonly-adapter.md) | MCP 只读适配器：独立进程、工具与内部只读接口双向一一对应、JWT + 服务令牌鉴权、OAuth 后置（OAuth 与 scope 按 p2-rag-plan §2 后置，另开 ADR） | 已接受 |
+| [0018](0018-frontend-own-ui-layer.md) | 前端去掉 Metronic，Element Plus 加一层自建组件，页面按功能扁平组织 | 提议中 |
 
 新增时复制 [template.md](template.md)，编号顺延。

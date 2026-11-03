@@ -7,7 +7,7 @@
       v-else
       v-model="drawerOpen"
       direction="ltr"
-      :size="264"
+      :size="248"
       :with-header="false"
       class="kc-shell__drawer"
     >
@@ -17,26 +17,21 @@
     <div class="kc-shell__main">
       <AppHeader :sidebar-open="sidebarOpen" @toggle-sidebar="toggleSidebar" />
       <main class="kc-shell__content">
-        <router-view />
+        <div class="kc-shell__inner">
+          <router-view />
+        </div>
       </main>
-      <footer class="kc-shell__footer">© {{ year }} KurumiStock</footer>
+      <footer class="kc-shell__footer">
+        © {{ year }} KurumiStock · 模拟交易，不构成投资建议
+      </footer>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  watch,
-} from "vue";
-import { useRoute } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import AppHeader from "@/layouts/components/AppHeader.vue";
 import AppSidebar from "@/layouts/components/AppSidebar.vue";
-import { reinitializeComponents } from "@/core/plugins/keenthemes";
 
 const COLLAPSED_LS_KEY = "kurumi_sidebar_collapsed";
 const mobileQuery = window.matchMedia("(max-width: 991px)");
@@ -76,17 +71,8 @@ function onMediaChange(e: MediaQueryListEvent) {
   drawerOpen.value = false;
 }
 
-// 还没迁移的页面里有 Metronic 的下拉菜单等 JS 组件，换页后要重新初始化；页面迁移完后删掉
-const route = useRoute();
-onMounted(() => {
-  mobileQuery.addEventListener("change", onMediaChange);
-  nextTick(reinitializeComponents);
-});
+onMounted(() => mobileQuery.addEventListener("change", onMediaChange));
 onBeforeUnmount(() => mobileQuery.removeEventListener("change", onMediaChange));
-watch(
-  () => route.path,
-  () => nextTick(reinitializeComponents)
-);
 </script>
 
 <style scoped lang="scss">
@@ -112,6 +98,11 @@ watch(
   &__content {
     flex: 1;
     padding: 24px;
+  }
+
+  &__inner {
+    max-width: var(--kc-content-max);
+    margin: 0 auto;
   }
 
   &__footer {

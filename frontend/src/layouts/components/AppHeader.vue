@@ -14,16 +14,23 @@
     </el-button>
 
     <div class="kc-header__title">
-      <h1 v-if="title">{{ title }}</h1>
-      <el-breadcrumb v-if="breadcrumbs.length" separator="/">
-        <el-breadcrumb-item :to="{ path: '/dashboard' }"
-          >首页</el-breadcrumb-item
-        >
-        <el-breadcrumb-item v-for="(b, i) in breadcrumbs" :key="i">{{
-          b
-        }}</el-breadcrumb-item>
-      </el-breadcrumb>
+      <div v-if="parent" class="kc-header__crumb">
+        <router-link :to="parent.to">{{ parent.title }}</router-link>
+        <el-icon><ArrowRight /></el-icon>
+      </div>
+      <h1>{{ title }}</h1>
     </div>
+
+    <form class="kc-header__search" role="search" @submit.prevent="goQuote">
+      <el-input
+        v-model="code"
+        :prefix-icon="Search"
+        placeholder="输入股票代码，回车看行情"
+        maxlength="12"
+        clearable
+        aria-label="股票代码"
+      />
+    </form>
 
     <div class="kc-header__actions">
       <ThemeSwitcher />
@@ -33,9 +40,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
-import { useRoute } from "vue-router";
-import { Expand, Fold } from "@element-plus/icons-vue";
+import { computed, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ArrowRight, Expand, Fold, Search } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
 import ThemeSwitcher from "@/layouts/components/ThemeSwitcher.vue";
 import UserMenu from "@/layouts/components/UserMenu.vue";
 
@@ -43,8 +51,24 @@ defineProps<{ sidebarOpen: boolean }>();
 const emit = defineEmits<{ "toggle-sidebar": [] }>();
 
 const route = useRoute();
+const router = useRouter();
+const code = ref("");
+
 const title = computed(() => (route.meta.pageTitle as string) || "");
-const breadcrumbs = computed(() => (route.meta.breadcrumbs as string[]) || []);
+// 子页面（帖子详情等）在标题前显示返回上级的链接
+const parent = computed(
+  () => route.meta.parent as { title: string; to: string } | undefined
+);
+
+function goQuote() {
+  const value = code.value.trim();
+  if (!/^[A-Za-z0-9.]{1,12}$/.test(value)) {
+    ElMessage.warning("请输入股票代码，例如 000001");
+    return;
+  }
+  code.value = "";
+  router.push({ path: "/trade", query: { code: value } });
+}
 </script>
 
 <style scoped lang="scss">
@@ -57,7 +81,8 @@ const breadcrumbs = computed(() => (route.meta.breadcrumbs as string[]) || []);
   gap: 12px;
   height: var(--kc-header-height);
   padding: 0 24px;
-  background: var(--kc-surface);
+  background: color-mix(in srgb, var(--kc-surface) 88%, transparent);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--kc-border);
 
   &__title {
@@ -65,30 +90,59 @@ const breadcrumbs = computed(() => (route.meta.breadcrumbs as string[]) || []);
     min-width: 0;
 
     h1 {
-      margin: 0 0 4px;
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 600;
       line-height: 1.3;
-      color: var(--kc-text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
+  }
 
-    :deep(.el-breadcrumb) {
-      font-size: 12px;
+  &__crumb {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--kc-text-faint);
+
+    a {
+      color: var(--kc-text-muted);
+
+      &:hover {
+        color: var(--kc-brand);
+      }
     }
+  }
+
+  &__search {
+    width: 260px;
   }
 
   &__actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
+  }
+}
+
+// 顶栏上的圆形图标按钮（含 ThemeSwitcher 子组件里的）
+:deep(.kc-header-icon-btn.el-button) {
+  width: 38px;
+  height: 38px;
+  color: var(--kc-text-muted);
+
+  &:hover {
+    color: var(--kc-brand);
   }
 }
 
 @media (max-width: 767px) {
   .kc-header {
     padding: 0 12px;
+    gap: 8px;
 
-    :deep(.el-breadcrumb) {
+    &__search {
       display: none;
     }
   }

@@ -59,7 +59,11 @@ export interface AgentHandlers {
   onMeta?: (data: { conversationId: string; prompt: string }) => void;
   onDelta?: (text: string) => void;
   onToolCall?: (data: { name: string; args: Record<string, unknown> }) => void;
-  onToolResult?: (data: { name: string; ok: boolean; error: string | null }) => void;
+  onToolResult?: (data: {
+    name: string;
+    ok: boolean;
+    error: string | null;
+  }) => void;
   // 任务事件流（/v1/tasks/{id}/events）的进度事件；/v1/chat 不会发
   onProgress?: (data: AgentTaskProgress) => void;
   onDone?: (data: AgentDone) => void;
@@ -97,7 +101,7 @@ const dispatch = (event: string, data: any, h: AgentHandlers): boolean => {
 
 /** 解析一个 SSE 块（以空行分隔），返回事件名、data 和可选的 `id:`（任务事件的 seq）。 */
 const parseBlock = (
-  block: string,
+  block: string
 ): { event: string; data: any; id: number | null } | null => {
   let event = "";
   let id: number | null = null;
@@ -149,7 +153,7 @@ export async function streamChat(
   message: string,
   conversationId: string | null,
   handlers: AgentHandlers,
-  signal?: AbortSignal,
+  signal?: AbortSignal
 ): Promise<void> {
   let response: Response;
   try {
@@ -160,7 +164,9 @@ export async function streamChat(
         Accept: "text/event-stream",
         Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
       },
-      body: JSON.stringify(conversationId ? { message, conversationId } : { message }),
+      body: JSON.stringify(
+        conversationId ? { message, conversationId } : { message }
+      ),
       signal,
     });
   } catch {
@@ -193,19 +199,24 @@ export async function streamChat(
       while (!finished && (index = buffer.indexOf("\n\n")) >= 0) {
         const parsed = parseBlock(buffer.slice(0, index));
         buffer = buffer.slice(index + 2);
-        if (parsed && dispatch(parsed.event, parsed.data, handlers)) finished = true;
+        if (parsed && dispatch(parsed.event, parsed.data, handlers))
+          finished = true;
       }
       // 流结束时最后一块可能没有以空行结尾
       if (final && !finished && buffer.trim()) {
         const parsed = parseBlock(buffer);
         buffer = "";
-        if (parsed && dispatch(parsed.event, parsed.data, handlers)) finished = true;
+        if (parsed && dispatch(parsed.event, parsed.data, handlers))
+          finished = true;
       }
     };
     while (!finished) {
       const { value, done } = await reader.read();
       // 先拼接再统一换行符：\r\n 可能被切在两个分块之间
-      buffer = (buffer + (done ? decoder.decode() : decoder.decode(value, { stream: true }))).replace(/\r\n/g, "\n");
+      buffer = (
+        buffer +
+        (done ? decoder.decode() : decoder.decode(value, { stream: true }))
+      ).replace(/\r\n/g, "\n");
       drain(done);
       if (done) break;
     }
@@ -315,8 +326,9 @@ const TERMINAL_TASK_STATUSES: AgentTaskStatus[] = [
   "interrupted",
 ];
 
-export const isTerminalTaskStatus = (status: AgentTaskStatus | string): boolean =>
-  TERMINAL_TASK_STATUSES.indexOf(status as AgentTaskStatus) >= 0;
+export const isTerminalTaskStatus = (
+  status: AgentTaskStatus | string
+): boolean => TERMINAL_TASK_STATUSES.indexOf(status as AgentTaskStatus) >= 0;
 
 const jsonHeaders = (): Record<string, string> => ({
   Accept: "application/json",
@@ -343,7 +355,7 @@ interface JsonRequestOptions {
 
 const requestJson = async <T>(
   path: string,
-  options: JsonRequestOptions = {},
+  options: JsonRequestOptions = {}
 ): Promise<T> => {
   let response: Response;
   try {
@@ -351,10 +363,13 @@ const requestJson = async <T>(
       method: options.method ?? "GET",
       headers: {
         ...jsonHeaders(),
-        ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(options.body === undefined
+          ? {}
+          : { "Content-Type": "application/json" }),
         ...(options.headers ?? {}),
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
   } catch {
@@ -379,10 +394,11 @@ const requestJson = async <T>(
 export async function createTask(
   message: string,
   conversationId: string | null,
-  options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  options: { idempotencyKey?: string; signal?: AbortSignal } = {}
 ): Promise<AgentTaskCreated> {
   const headers: Record<string, string> = {};
-  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
+  if (options.idempotencyKey)
+    headers["Idempotency-Key"] = options.idempotencyKey;
   return requestJson<AgentTaskCreated>("/v1/tasks", {
     method: "POST",
     headers,
@@ -394,34 +410,37 @@ export async function createTask(
 /** 任务快照（GET /v1/tasks/{taskId}）。 */
 export async function getTask(
   taskId: string,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal } = {}
 ): Promise<AgentTaskDetail> {
-  return requestJson<AgentTaskDetail>(`/v1/tasks/${encodeURIComponent(taskId)}`, {
-    signal: options.signal,
-  });
+  return requestJson<AgentTaskDetail>(
+    `/v1/tasks/${encodeURIComponent(taskId)}`,
+    {
+      signal: options.signal,
+    }
+  );
 }
 
 /** 任务发现（GET /v1/tasks），默认只列 active（queued/running）。 */
 export async function listTasks(
   status: AgentTaskListStatus = "active",
-  options: { limit?: number; signal?: AbortSignal } = {},
+  options: { limit?: number; signal?: AbortSignal } = {}
 ): Promise<{ items: AgentTaskSummary[]; nextCursor: string | null }> {
   const query = [`status=${encodeURIComponent(status)}`];
   if (options.limit) query.push(`limit=${options.limit}`);
   return requestJson<{ items: AgentTaskSummary[]; nextCursor: string | null }>(
     `/v1/tasks?${query.join("&")}`,
-    { signal: options.signal },
+    { signal: options.signal }
   );
 }
 
 /** 请求取消（DELETE /v1/tasks/{taskId}）：活动任务返回 cancelling，已终态返回当前状态。 */
 export async function cancelTask(
   taskId: string,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal } = {}
 ): Promise<{ taskId: string; status: string }> {
   return requestJson<{ taskId: string; status: string }>(
     `/v1/tasks/${encodeURIComponent(taskId)}`,
-    { method: "DELETE", signal: options.signal },
+    { method: "DELETE", signal: options.signal }
   );
 }
 
@@ -442,12 +461,14 @@ export async function cancelTask(
  */
 export async function streamTaskEvents(
   taskId: string,
-  options: AgentTaskStreamOptions = {},
+  options: AgentTaskStreamOptions = {}
 ): Promise<AgentTaskStreamResult> {
   const handlers = options.handlers ?? {};
   const signal = options.signal;
   const initialSeq =
-    typeof options.after === "number" && Number.isFinite(options.after) && options.after > 0
+    typeof options.after === "number" &&
+    Number.isFinite(options.after) &&
+    options.after > 0
       ? Math.floor(options.after)
       : 0;
   const result: AgentTaskStreamResult = {
@@ -461,16 +482,19 @@ export async function streamTaskEvents(
 
   let response: Response;
   try {
-    response = await fetch(`${AGENT_API_URL}/v1/tasks/${encodeURIComponent(taskId)}/events`, {
-      method: "GET",
-      headers: {
-        Accept: "text/event-stream",
-        Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
-        // 断线重连：带回已收到的事件 seq（服务端先发 snapshot，再补发 seq > after 的事件）
-        ...(initialSeq > 0 ? { "Last-Event-ID": String(initialSeq) } : {}),
-      },
-      signal,
-    });
+    response = await fetch(
+      `${AGENT_API_URL}/v1/tasks/${encodeURIComponent(taskId)}/events`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "text/event-stream",
+          Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+          // 断线重连：带回已收到的事件 seq（服务端先发 snapshot，再补发 seq > after 的事件）
+          ...(initialSeq > 0 ? { "Last-Event-ID": String(initialSeq) } : {}),
+        },
+        signal,
+      }
+    );
   } catch {
     if (signal?.aborted) {
       result.aborted = true;
@@ -480,7 +504,11 @@ export async function streamTaskEvents(
   }
 
   if (!response.ok || !response.body) {
-    throw new AgentServiceError(await errorCodeOf(response), response.status, initialSeq);
+    throw new AgentServiceError(
+      await errorCodeOf(response),
+      response.status,
+      initialSeq
+    );
   }
 
   let finished = false;
@@ -513,7 +541,9 @@ export async function streamTaskEvents(
       result.terminalEvent = parsed.event;
       if (parsed.event === "error") {
         result.errorCode =
-          parsed.data && typeof parsed.data.code === "string" ? parsed.data.code : "internal";
+          parsed.data && typeof parsed.data.code === "string"
+            ? parsed.data.code
+            : "internal";
       }
     }
   };
@@ -542,7 +572,9 @@ export async function streamTaskEvents(
       try {
         const read = await reader.read();
         done = read.done;
-        chunk = done ? decoder.decode() : decoder.decode(read.value, { stream: true });
+        chunk = done
+          ? decoder.decode()
+          : decoder.decode(read.value, { stream: true });
       } catch {
         if (signal?.aborted) {
           result.aborted = true;
@@ -563,7 +595,11 @@ export async function streamTaskEvents(
   }
 
   if (result.aborted) return result;
-  if (!finished && result.snapshot && isTerminalTaskStatus(result.snapshot.status)) {
+  if (
+    !finished &&
+    result.snapshot &&
+    isTerminalTaskStatus(result.snapshot.status)
+  ) {
     // 任务在断线期间已经结束：服务端发完 snapshot（和回放事件）就关闭，不会再有实时的终态事件
     result.terminal = true;
     result.errorCode = result.snapshot.error?.code ?? null;

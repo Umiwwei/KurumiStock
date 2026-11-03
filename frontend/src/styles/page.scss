@@ -1,15 +1,82 @@
-// 迁移后页面共用的样式（卡片、工具栏、统计块）。只用 theme.scss 里的变量。
+// 全局基础样式、页面骨架和少量工具类。只用 theme.scss 里的变量。
 
-.kc-page-card.el-card {
-  border-radius: var(--kc-radius);
-  border-color: var(--kc-border);
-  box-shadow: var(--kc-shadow);
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
 
-  & + & {
-    margin-top: 20px;
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--kc-bg);
+  color: var(--kc-text);
+  font-family: var(--el-font-family);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 600;
+  color: var(--kc-text);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--kc-brand);
+  text-decoration: none;
+}
+
+// ---------- 页面骨架 ----------
+
+// 每个页面的根元素：纵向排列各个区块
+.kc-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--kc-gap);
+  min-width: 0;
+}
+
+// 栅格：列数随宽度自动减少
+.kc-grid {
+  display: grid;
+  gap: var(--kc-gap);
+  grid-template-columns: minmax(0, 1fr);
+
+  &--stats {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+
+  // 主内容 + 侧栏
+  &--main-side {
+    @media (min-width: 1200px) {
+      grid-template-columns: minmax(0, 1fr) 360px;
+    }
+  }
+
+  &--halves {
+    @media (min-width: 992px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  &--thirds {
+    @media (min-width: 992px) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 }
 
+// 工具栏：搜索框、筛选、按钮排成一行，窄屏换行
 .kc-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -32,35 +99,132 @@
   margin-top: 16px;
 }
 
-.kc-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+// ---------- 文字工具类 ----------
+
+.kc-num {
+  font-variant-numeric: tabular-nums;
 }
 
-.kc-stat {
-  padding: 18px 20px;
-  border-radius: var(--kc-radius);
-  background: var(--kc-surface);
-  border: 1px solid var(--kc-border);
-  box-shadow: var(--kc-shadow);
+.kc-muted {
+  color: var(--kc-text-muted);
+}
 
-  &__label {
-    font-size: 13px;
-    color: var(--kc-text-muted);
+.kc-faint {
+  color: var(--kc-text-faint);
+}
+
+.kc-rise {
+  color: var(--kc-rise);
+}
+
+.kc-fall {
+  color: var(--kc-fall);
+}
+
+.kc-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 不显示但给读屏软件读
+.kc-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+// ---------- Element Plus 统一外观 ----------
+
+.el-card {
+  --el-card-border-radius: var(--kc-radius);
+  --el-card-border-color: var(--kc-border);
+  --el-card-bg-color: var(--kc-surface);
+}
+
+.el-table {
+  --el-table-border-color: var(--kc-border);
+  --el-table-header-bg-color: var(--kc-surface-muted);
+  --el-table-header-text-color: var(--kc-text-muted);
+  --el-table-row-hover-bg-color: var(--kc-surface-hover);
+  // 不能用透明：固定列下面会透出横向滚动的内容
+  --el-table-bg-color: var(--kc-surface);
+  --el-table-tr-bg-color: var(--kc-surface);
+  --el-table-expanded-cell-bg-color: var(--kc-surface);
+  font-size: 13px;
+
+  th.el-table__cell {
+    font-weight: 500;
+    font-size: 12px;
   }
 
-  &__value {
-    margin-top: 6px;
-    font-size: 24px;
-    font-weight: 700;
-    color: var(--kc-text);
+  .el-table__inner-wrapper::before {
+    display: none;
   }
+}
+
+.el-dialog {
+  --el-dialog-border-radius: var(--kc-radius);
+  --el-dialog-padding-primary: 20px;
+}
+
+.el-drawer__header {
+  margin-bottom: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--kc-border);
+  color: var(--kc-text);
+  font-weight: 600;
+}
+
+.el-tag {
+  --el-tag-border-radius: 6px;
+}
+
+.el-segmented {
+  --el-segmented-item-selected-color: #fff;
+  --el-segmented-item-selected-bg-color: var(--kc-brand);
+  --el-border-radius-base: var(--kc-radius-sm);
+}
+
+// 手机上侧栏放在抽屉里（抽屉挂在 body 下，作用域样式管不到）
+.kc-shell__drawer .el-drawer__body {
+  padding: 0;
 }
 
 @media (max-width: 767px) {
+  :root {
+    --kc-gap: 14px;
+  }
+
   .kc-toolbar__search {
     width: 100%;
+  }
+
+  .kc-grid--stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+// 表格里的股票单元格：名称在上、代码在下，点击去行情页
+.kc-stock-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  color: inherit;
+
+  strong {
+    font-weight: 600;
+  }
+
+  span {
+    font-size: 12px;
+    color: var(--kc-text-faint);
+  }
+
+  &:hover strong {
+    color: var(--kc-brand);
   }
 }
