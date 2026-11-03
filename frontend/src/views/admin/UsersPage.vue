@@ -383,4 +383,12 @@ onMounted(load);
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
+
+// 手机宽度下两列太窄，改成一列
+@media (max-width: 767px) {
+  .form-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
 </style>
