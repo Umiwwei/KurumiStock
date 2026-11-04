@@ -153,6 +153,23 @@ async def test_execute_fills_headers_by_code(http, java):
     assert body["stockNumber"] == "000001" and "limitPrice" not in body
 
 
+@pytest.mark.parametrize("name, args, path", [
+    ("place_order", BUY, "orders"),
+    ("cancel_order", {"pendingOrderId": 5}, "order-cancellations"),
+    ("add_to_watchlist", {"stockNumber": "000001"}, "watchlist-additions"),
+    ("remove_from_watchlist", {"stockNumber": "000001"}, "watchlist-removals"),
+])
+async def test_every_write_tool_executes_and_rejects_extra_fields(http, java, name, args, path):
+    tools = ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN))
+    origin = WriteOrigin("conv", "system_write@1")
+    bad = await tools.execute(name, {**args, "userId": 2}, USER, origin)
+    assert bad.error == "invalid_arguments" and java.requests == []
+    result = await tools.execute(name, args, USER, origin)
+    assert result.ok
+    assert java.requests[0].url.path == f"/internal/agent/v1/pending-actions/{path}"
+    assert java.requests[0].headers["Idempotency-Key"]
+
+
 @pytest.mark.parametrize("args", [
     {**BUY, "userId": 2},
     {**BUY, "referencePrice": 0.01},
