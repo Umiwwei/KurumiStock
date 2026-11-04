@@ -43,6 +43,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
+from evals.user_sim import Simulator, drive
 
 from .config import MemorySettings, RagSettings, WriteToolSettings
 from .kurumi.client import SERVICE_TOKEN_HEADER
@@ -462,6 +463,15 @@ class LiveAgent:
         with self.open(session) as client:
             try:
                 return client.converse(case)
+            finally:
+                if "memory" in self.capabilities:
+                    self._settle_memory(client)
+
+    def run_dialog(self, case: Case, session: Session, simulator: Simulator) -> Transcript:
+        """用户模拟用例：模拟器一句一句地说，都发在同一个会话里（LiveClient 记着 conversationId）。"""
+        with self.open(session) as client:
+            try:
+                return drive(case.user_sim, simulator, lambda message: client.converse_messages([message]))
             finally:
                 if "memory" in self.capabilities:
                     self._settle_memory(client)

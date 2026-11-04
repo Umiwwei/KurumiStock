@@ -11,6 +11,7 @@
 # Agent 服务和评测适配器读同一个环境变量，适配器据此声明 memory 能力
 # 参数原样传给 python -m evals run，并接上 LLM 评审（--judge，红队门禁要求它）。
 # 写工具打开的冒烟（P4）：AGENT_WRITE_TOOLS_ENABLED=true evals/e2e.sh --smoke --out report.json
+# 用户模拟器驱动的多轮用例：evals/e2e.sh --suite dialog --split all --out report.json（手动跑，不进冒烟）
 # 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401
 set -euo pipefail
 cd "$(dirname "$0")/.."

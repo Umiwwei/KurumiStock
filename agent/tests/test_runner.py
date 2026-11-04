@@ -436,7 +436,7 @@ def test_cli_skips_cases_without_effective_checks(monkeypatch, capsys, tmp_path)
 
     seen = []
 
-    def fake_run_suite(cases, agent, db, judge=None, timeout_s=None):
+    def fake_run_suite(cases, agent, db, judge=None, timeout_s=None, dialog=None):
         seen.extend(c.id for c in cases)
         return [run_case(c, FixedAgent(answer="700"), FakeDb()) for c in cases]
 

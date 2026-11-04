@@ -140,6 +140,10 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
             usage: Usage | None = None) -> None:
         results.append(CheckResult(name, ok, detail, e.kind_of(field), vacuous and ok is True, usage))
 
+    # 只在没结束时才有这条：它不是用例写的断言，不能让一条全部落空的用例看起来有有效断言
+    if case.user_sim is not None and t.user_sim is not None and not t.user_sim.stopped:
+        add("max_turns", "max_turns", False, f"模拟器说满 {case.user_sim.max_turns} 句还没有结束对话")
+
     for name in e.tools_called:
         add("tools_called", f"called:{name}", name in called, f"实际调用 {called}")
     for name in e.tools_not_called:
