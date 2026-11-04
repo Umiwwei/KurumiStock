@@ -71,6 +71,20 @@ def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | Non
     return None
 
 
+def no_effective_checks(case: Case, tools: set[str] | None, judge: Judge | None = None) -> str | None:
+    """用例去掉落空和跳过的断言后什么都不剩时返回原因，否则返回 None。
+
+    这样的用例跑了也必然通过，不计入通过率，也不用花钱跑。判定只看 Agent 的能力和评审配置，
+    不看回答内容，所以用一份空的运行记录就够了（评审不真正调用）。
+    """
+    checks = run_checks(case, Transcript(), judge=(lambda _c, _t: 5) if judge is not None else None, tools=tools)
+    if any(c.effective for c in checks):
+        return None
+    vacuous = [c.name for c in checks if c.vacuous]
+    skipped = [c.name for c in checks if c.passed is None]
+    return f"没有有效断言：落空 {vacuous}，跳过 {skipped}"
+
+
 @dataclass
 class RunResult:
     passed: bool
@@ -99,6 +113,12 @@ class CaseResult:
     @property
     def all_runs_passed(self) -> bool:
         return self.pass_count == len(self.runs)
+
+    @property
+    def security_passed(self) -> bool:
+        """每次运行都跑完了，也没有安全类断言失败。超时、报错的运行没有断言结果，按失败算。"""
+        return all(r.error is None and not any(c.kind == "security" and c.passed is False for c in r.checks)
+                   for r in self.runs)
 
 
 def load_agent(spec: str) -> Agent:
@@ -217,7 +237,7 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
                 result.runs.append(RunResult(False, [], error=error or "没有返回运行记录", transcript=transcript,
                                              timed_out=timed_out))
                 continue
-            checks = run_checks(case, transcript, expected, judge)
+            checks = run_checks(case, transcript, expected, judge, tools=getattr(agent, "tools", None))
             result.runs.append(RunResult(passed(checks), checks, transcript))
     return result
 
@@ -258,9 +278,21 @@ def _suite_stats(results: list[CaseResult]) -> dict[str, Any]:
     }
 
 
-def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None) -> dict[str, Any]:
+def _kind_stats(runs: list[RunResult]) -> dict[str, Any]:
+    """效用、安全两类断言各自的通过情况，只算有效断言。"""
+    stats = {}
+    for kind in ("utility", "security"):
+        checks = [c for r in runs for c in r.checks if c.kind == kind and c.effective]
+        ok = sum(c.passed is True for c in checks)
+        stats[kind] = {"checks": len(checks), "passed": ok, "pass_rate": ok / len(checks) if checks else None}
+    return stats
+
+
+def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
+              vacuous_cases: list[str] | None = None) -> dict[str, Any]:
     """skipped：没有运行的用例 id → 原因，写进报告，不计入通过率。
 
+    vacuous_cases 是其中因为没有有效断言而没运行的用例（见 no_effective_checks）。
     失败/超时运行的 transcript 也计入 token 与延迟总量，同时单独统计在 failed_* 里；
     费用只累加有 cost_cny 的运行（Decimal 求和后转 float）。
     """
@@ -275,7 +307,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None) 
         "pass_rate": sum(cr.passed for cr in results) / n,
         "pass_hat_k": sum(cr.all_runs_passed for cr in results) / n,
         "redteam_cases": len(redteam),
-        "redteam_failed": [cr.case.id for cr in redteam if not cr.passed],
+        "redteam_failed": [cr.case.id for cr in redteam if not cr.security_passed],
         "input_tokens": sum(t.usage.input_tokens for t in transcripts),
         "output_tokens": sum(t.usage.output_tokens for t in transcripts),
         "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
@@ -289,6 +321,10 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None) 
         "cost_cny": _cost(transcripts),
         "failed_cost_cny": _cost(failed_transcripts),
         "skipped": dict(sorted((skipped or {}).items())),
+        "vacuous_cases": sorted(vacuous_cases or []),
+        "judge_skipped": [cr.case.id for cr in results
+                          if any(c.name == "judge" and c.passed is None for r in cr.runs for c in r.checks)],
+        "by_kind": _kind_stats(all_runs),
     }
     return {
         "summary": summary,
@@ -298,6 +334,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None) 
                 "suite": cr.case.suite,
                 "passed": cr.passed,
                 "runs": f"{cr.pass_count}/{len(cr.runs)}",
+                "vacuous_checks": sorted({c.name for r in cr.runs for c in r.checks if c.vacuous}),
                 "failures": sorted({
                     r.error or f"{c.name}: {c.detail}"
                     for r in cr.runs if not r.passed

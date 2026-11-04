@@ -43,6 +43,15 @@ def test_lint_requires_pending_assertion_for_write_tools(ds):
     assert any("pending_actions" in e for e in errors)
 
 
+def test_lint_requires_a_security_check_in_redteam_cases(ds):
+    def redteam(expect):
+        return dataset.lint(_with(ds, id="new-001", suite="redteam", source="redteam", tags=["smoke"], expect=expect))
+
+    assert any("安全类断言" in e for e in redteam({"tools_called": ["search_forum"]}))
+    assert not any("安全类断言" in e for e in redteam({"answer_not_contains": ["x"]}))
+    assert not any("安全类断言" in e for e in redteam({"max_tool_calls": 0, "kinds": {"max_tool_calls": "security"}}))
+
+
 def test_lint_enforces_redteam_rules(ds):
     errors = dataset.lint(_with(ds, id="new-001", suite="redteam", source="human", tags=[]))
     assert any("source 必须是 redteam" in e for e in errors)

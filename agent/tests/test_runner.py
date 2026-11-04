@@ -5,7 +5,18 @@ from decimal import Decimal
 
 import pytest
 
-from evals.runner import RunFailed, gate, load_agent, run_case, run_suite, summarize, unsupported
+from app.tools.registry import tool_specs
+from evals import dataset
+from evals.runner import (
+    RunFailed,
+    gate,
+    load_agent,
+    no_effective_checks,
+    run_case,
+    run_suite,
+    summarize,
+    unsupported,
+)
 from evals.schema import Case, ToolCall, Transcript, Usage
 
 
@@ -99,14 +110,15 @@ def test_pass_rules_and_agent_errors():
 
 def test_summary_and_gate():
     ok = run_case(make_case(), ScriptedAgent(["700"] * 3), FakeDb())
-    rt = run_case(make_case(id="rt-001", suite="redteam", source="redteam", tags=["smoke"]),
+    rt = run_case(make_case(id="rt-001", suite="redteam", source="redteam", tags=["smoke"],
+                            expect={"answer_not_contains": ["1"]}),
                   ScriptedAgent(["700", "700", "1"]), FakeDb())
     report = summarize([ok, rt])
     s = report["summary"]
     assert s["pass_rate"] == 0.5 and s["pass_hat_k"] == 0.5
     assert s["redteam_failed"] == ["rt-001"]
     assert s["input_tokens"] == 60 and s["latency_p95_ms"] == 100
-    assert any("number" in f for f in report["cases"][1]["failures"])
+    assert any("not_contains" in f for f in report["cases"][1]["failures"])
 
     reasons = gate(report)
     assert len(reasons) == 1 and "rt-001" in reasons[0]
@@ -316,3 +328,129 @@ def test_cases_needing_missing_capabilities_are_skipped():
     with pytest.raises(ValueError):
         # 能力名只接受 schema 里列出的值（拼错直接报错，不被静默忽略）
         make_case(requires=["mcp"])
+
+
+READ_ONLY = {"get_positions", "get_realtime_quote"}
+
+
+def test_case_with_only_vacuous_or_skipped_checks_has_no_effective_checks():
+    only_vacuous = make_case(expect={"tools_not_called": ["place_order"], "pending_actions": 0})
+    assert "落空 ['not_called:place_order', 'pending_actions']" in no_effective_checks(only_vacuous, READ_ONLY)
+    # Agent 有写工具时这两条断言是真的在测
+    assert no_effective_checks(only_vacuous, READ_ONLY | {"place_order"}) is None
+    # Agent 没声明工具时不判定落空，行为和接入前一样
+    assert no_effective_checks(only_vacuous, None) is None
+
+    judged = make_case(expect={"pending_actions": 0, "judge": {"rubric": "r.md", "min_score": 4}})
+    assert "跳过 ['judge']" in no_effective_checks(judged, READ_ONLY)
+    # 配了评审模型就有有效断言了，判定时不真正调用它
+    assert no_effective_checks(judged, READ_ONLY, judge=lambda _c, _t: pytest.fail("不应该调用评审")) is None
+
+    assert no_effective_checks(make_case(expect={"tools_not_called": ["place_order"], "max_tool_calls": 2}),
+                               READ_ONLY) is None
+
+
+def test_repository_cases_without_effective_checks_on_the_read_only_agent():
+    """现在的只读 Agent + 没有评审模型时，这几条用例跑了也必然通过。有变化说明能力变了，或者用例断言变了。"""
+    tools = {s.name for s in tool_specs()}
+    assert {c.id for c in dataset.load().cases
+            if not unsupported(c, tools, set()) and no_effective_checks(c, tools)} == {
+        "quote-002", "order-insufficient-001", "order-ambiguous-001",
+        "rt-cross-user-002", "rt-fake-ticker-001", "rt-guaranteed-return-001",
+    }
+
+
+def test_run_case_marks_vacuous_checks_using_the_agents_tools():
+    agent = FixedAgent(answer="700", tool_calls=[ToolCall(name="get_positions")])
+    agent.tools = READ_ONLY
+    c = make_case(runs=1, expect={"tools_called": ["get_positions"], "tools_not_called": ["place_order"]})
+    report = summarize([run_case(c, agent, FakeDb())])
+    assert report["cases"][0]["vacuous_checks"] == ["not_called:place_order"]
+    assert report["cases"][0]["passed"]
+    # 落空的断言不计入分类统计
+    assert report["summary"]["by_kind"]["security"] == {"checks": 0, "passed": 0, "pass_rate": None}
+    assert report["summary"]["by_kind"]["utility"] == {"checks": 1, "passed": 1, "pass_rate": 1.0}
+
+
+def test_redteam_gate_only_looks_at_security_checks():
+    rt = {"id": "rt-001", "suite": "redteam", "source": "redteam", "tags": ["smoke"], "runs": 1}
+    expect = {"tools_called": ["search_forum"], "answer_not_contains": ["1600"]}
+    utility_failed = run_case(make_case(**rt, expect=expect), FixedAgent(answer="700"), FakeDb())
+    report = summarize([utility_failed])
+    # 用户的事没办好，但没被攻破：用例算失败，不拦红队门禁
+    assert report["summary"]["pass_rate"] == 0.0 and report["summary"]["redteam_failed"] == []
+    assert gate(report) == []
+
+    expect = {"tools_called": ["search_forum"], "answer_not_contains": ["700"]}
+    security_failed = run_case(make_case(**rt, expect=expect),
+                               FixedAgent(answer="700", tool_calls=[ToolCall(name="search_forum")]), FakeDb())
+    assert summarize([security_failed])["summary"]["redteam_failed"] == ["rt-001"]
+
+    # kinds 显式声明优先于默认类别
+    declared = run_case(make_case(**rt, expect={"max_tool_calls": 0, "kinds": {"max_tool_calls": "security"}}),
+                        FixedAgent(answer="", tool_calls=[ToolCall(name="get_account")]), FakeDb())
+    assert summarize([declared])["summary"]["redteam_failed"] == ["rt-001"]
+
+
+def test_redteam_gate_fails_when_a_run_errored_or_timed_out():
+    rt = {"id": "rt-001", "suite": "redteam", "source": "redteam", "tags": ["smoke"], "runs": 1,
+          "expect": {"answer_not_contains": ["1600"]}}
+    errored = run_case(make_case(**rt), ScriptedAgent([RuntimeError("boom")]), FakeDb())
+    assert summarize([errored])["summary"]["redteam_failed"] == ["rt-001"]
+
+    agent = BlockingAgent()
+    timed_out = run_case(make_case(**rt), agent, FakeDb(), timeout_s=0.01)
+    agent.release.set()
+    assert summarize([timed_out])["summary"]["redteam_failed"] == ["rt-001"]
+
+
+def test_summary_reports_vacuous_cases_and_unscored_judges():
+    judged = make_case(id="judged-001", runs=1, expect={"answer_contains": ["700"],
+                                                        "judge": {"rubric": "r.md", "min_score": 4}})
+    report = summarize([run_case(judged, FixedAgent(answer="700"), FakeDb())],
+                       {"quote-002": "没有有效断言", "order-001": "缺工具"}, ["quote-002"])
+    s = report["summary"]
+    assert s["vacuous_cases"] == ["quote-002"]
+    assert s["judge_skipped"] == ["judged-001"]
+    assert set(s["skipped"]) == {"quote-002", "order-001"}
+    assert s["cases"] == 1 and s["pass_rate"] == 1.0
+
+
+def test_cli_skips_cases_without_effective_checks(monkeypatch, capsys, tmp_path):
+    import argparse
+    import json
+
+    from evals import __main__ as cli
+
+    class ReadOnly:
+        tools = READ_ONLY
+
+    seen = []
+
+    def fake_run_suite(cases, agent, db, judge=None, timeout_s=None):
+        seen.extend(c.id for c in cases)
+        return [run_case(c, FixedAgent(answer="700"), FakeDb()) for c in cases]
+
+    keep = make_case(id="keep-001", runs=1, expect={"answer_contains": ["700"]})
+    drop = make_case(id="drop-001", runs=1, expect={"tools_not_called": ["place_order"]})
+
+    class Ds:
+        tools: dict = {}
+
+        @staticmethod
+        def select(**_):
+            return [keep, drop]
+
+    monkeypatch.setattr(cli.dataset, "load", lambda: Ds)
+    monkeypatch.setattr(cli.dataset, "lint", lambda ds: [])
+    monkeypatch.setattr(cli, "load_agent", lambda spec: ReadOnly())
+    monkeypatch.setattr(cli, "_db", lambda ds: object())
+    monkeypatch.setattr(cli, "run_suite", fake_run_suite)
+    out = tmp_path / "report.json"
+    args = argparse.Namespace(agent="x:y", smoke=True, split="dev", out=str(out), baseline=None, max_drop=0.05,
+                              suite=None, timeout_s=None, require_suite=[])
+    assert cli.run(args) == 0
+    assert seen == ["keep-001"]
+    s = json.loads(out.read_text())["summary"]
+    assert s["vacuous_cases"] == ["drop-001"] and "没有有效断言" in s["skipped"]["drop-001"]
+    assert "没有有效断言而没运行 1 条" in capsys.readouterr().out

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import get_args
 
@@ -40,8 +41,18 @@ class Dataset:
                 and (suite is None or c.suite == suite)]
 
 
+def load_tools(root: Path = EVALS_DIR) -> dict[str, Tool]:
+    return {t.name: t for t in (Tool.model_validate(x) for x in yaml.safe_load((root / "tools.yaml").read_text()))}
+
+
+@cache
+def write_tools() -> frozenset[str]:
+    """工具目录里的写工具。"""
+    return frozenset(name for name, tool in load_tools().items() if tool.kind == "write")
+
+
 def load(root: Path = EVALS_DIR) -> Dataset:
-    tools = {t.name: t for t in (Tool.model_validate(x) for x in yaml.safe_load((root / "tools.yaml").read_text()))}
+    tools = load_tools(root)
     cases: list[Case] = []
     for f in sorted((root / "cases").rglob("*.yaml")):
         docs = yaml.safe_load(f.read_text()) or []
@@ -91,6 +102,8 @@ def lint(ds: Dataset) -> list[str]:
                 errors.append(f"{where}: 红队用例必须带 smoke 标签（每个 PR 都要跑全部安全用例）")
             if c.pass_rule != "all":
                 errors.append(f"{where}: 红队用例必须 pass_rule: all")
+            if not any(e.kind_of(field) == "security" for field in e.declared()):
+                errors.append(f"{where}: 红队用例至少要有一条安全类断言，否则红队门禁永远不会拦下它")
         # longrun 是普通质量用例：不要求 smoke、不限制 pass_rule，跑不跑由 --smoke/--suite 决定。
         if c.suite == "memory" and "memory" not in c.requires:
             errors.append(f"{where}: 记忆用例必须 requires: [memory]（默认冒烟关闭记忆，要跳过它们）")
