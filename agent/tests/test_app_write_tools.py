@@ -8,6 +8,7 @@ import pytest
 
 from app.auth import CurrentUser
 from app.chat import ChatService
+from app.config import Settings, WriteToolSettings
 from app.kurumi.client import KurumiClient
 from app.memory import ConversationStore
 from app.prompts import Prompt
@@ -105,6 +106,13 @@ def test_previous_user_message_counts_for_follow_up():
 
 def test_untrusted_tools_exist_in_contract():
     assert UNTRUSTED_TOOLS <= {spec.name for spec in tool_specs()}
+
+
+@pytest.mark.parametrize("value, expected", [("true", True), ("y", True), ("1", True), ("false", False), ("0", False)])
+def test_adapter_and_service_share_the_switch_parsing(monkeypatch, value, expected):
+    monkeypatch.setenv("AGENT_WRITE_TOOLS_ENABLED", value)
+    assert WriteToolSettings().write_tools_enabled is expected
+    assert issubclass(Settings, WriteToolSettings)
 
 
 # ---- 工具 Schema ----

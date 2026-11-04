@@ -44,7 +44,7 @@ from psycopg.conninfo import conninfo_to_dict
 from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
-from .config import MemorySettings, RagSettings
+from .config import MemorySettings, RagSettings, WriteToolSettings
 from .kurumi.client import SERVICE_TOKEN_HEADER
 from .tools.registry import tool_specs, write_tool_specs
 
@@ -601,7 +601,7 @@ def create() -> LiveAgent:
     # RAG_ENABLED=false 时没声明 "rag"，引用用例按能力跳过，冒烟其余用例照旧
     capabilities = {"rag"} if RagSettings().rag_enabled else set()
     # 写工具（P4）：Agent 服务和适配器读同一个环境变量。关闭时写操作用例跳过
-    write_on = os.environ.get("AGENT_WRITE_TOOLS_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+    write_on = WriteToolSettings().write_tools_enabled
     if write_on:
         capabilities.add("write")
     # 记忆同理（MemorySettings 只解析 MEMORY_*）：MEMORY_ENABLED=false 时记忆用例和持久化注入红队用例跳过
