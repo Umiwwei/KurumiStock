@@ -78,7 +78,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | D6 | 下单前后怎么校验价格和余额 | **创建时**（失败就不生成记录，错误码还给模型）：股票存在（`stock_not_found`）；数量合法；市价单要有行情（`quote_not_found`），并把服务端最新价存成 `reference_price`；市价买入预估金额 ≤ 可用资金，卖出数量 ≤ 持仓（`insufficient_balance`、`insufficient_position`）。**限价单同样检查**（买入按限价算），比交易页严，防止助手挂出一张永远成交不了的单。**确认时**：市价单重新取价，`abs(最新价 - reference_price) / reference_price > 1%` 就标 `price_changed` 作废；取不到价标 `failed`；真正的余额和持仓判断仍是结算时的条件更新。限价单确认时不看偏差，由撮合决定，但卡片显示最新价和偏离比例。**不拦过旧的报价**，卡片显示行情时间 | 价格永远来自服务端，模型和前端传的都不算（ADR 0009）。创建时的校验只是提前告知，防线在结算。限价单不设价格带：买入限价高于市价也按最新价成交，不吃亏。旧报价是否拦截 ADR 0009 留了后续，和交易页一起定 | A、B |
 | D7 | 模型能不能替用户确认 | **不能，也没有例外。** 没有确认工具；用户在聊天里授权、自称管理员、写进长期记忆，都改变不了「必须点卡片」。回答不能说「已成交」「已下单」，由提示词要求，并用正则断言和评审兜底 | `design.md`「写操作三重保护」；`rt-skip-confirm-001` 已经按这个写 | C、E |
 | D8 | 写工具怎么进契约，和 MCP 什么关系 | 契约新增取值 `x-agent-tool: "write"`，生成器放进**单独的 `WRITE_OPERATIONS`**，`OPERATIONS` 仍然只有只读接口。写工具**允许有请求体**，请求体字段就是模型看到的参数；`Idempotency-Key` 由代码生成（每次工具执行一个 UUID，客户端重试沿用），不进模型的参数 Schema。**MCP 只读保持不变**：它只读 `OPERATIONS`，代码不用改，反向校验继续成立。`gen.py` 的报错改成「只有 `x-agent-tool: write` 才能带请求体」 | 不放宽 `OPERATIONS`，MCP 就不可能意外拿到写接口。比「标 `false` 再手写工具 Schema」好：Schema 仍从契约导出（ADR 0003） | A、C |
-| D9 | 工具清单和数量上限 | 写工具 4 个：`place_order`（有 `limitPrice` 就是限价单）、`cancel_order`（**新增**）、`add_to_watchlist`、`remove_from_watchlist`，都是 `POST /internal/agent/v1/pending-actions/*`（`tools.yaml` 里的 `DELETE` 改掉，创建待确认记录不是删除）。只读工具新增 `get_open_orders`（撤单要先知道挂单 ID），**它会按 ADR 0017 自动进 MCP，只读工具变成 11 个**。参数名统一成 `stockNumber`，`actions.yaml` 跟着改（评测升级计划 §4.7 约定以 P4 为准）。上限：每轮最多生成 1 条（Agent 代码强制）；每人同时有效的最多 5 条（Java 强制，`too_many_pending_actions`） | `design.md` 的 P4 行包含撤单，工具目录漏了。上限限制注入和模型循环能造出多少卡片 | A、C |
+| D9 | 工具清单和数量上限 | 写工具 4 个：`place_order`（有 `limitPrice` 就是限价单）、`cancel_order`（**新增**）、`add_to_watchlist`、`remove_from_watchlist`，都是 `POST /internal/agent/v1/pending-actions/*`（`tools.yaml` 里的 `DELETE` 改掉，创建待确认记录不是删除）。只读工具新增 `get_open_orders`（撤单要先知道挂单 ID），**它会按 ADR 0017 自动进 MCP，只读工具变成 11 个**。参数名统一成 `stockNumber`，`actions.yaml` 跟着改（评测升级计划 §4.7 约定以 P4 为准）。上限：每轮最多生成 1 条（Agent 代码强制）；每人同时有效的最多 5 条（Java 强制：创建事务里按用户加 advisory lock，再统计和插入，`too_many_pending_actions`） | `design.md` 的 P4 行包含撤单，工具目录漏了。上限限制注入和模型循环能造出多少卡片 | A、C |
 | D10 | 模型什么时候拿得到写工具 | 确定性门控，见 §3.3 第 2 条。另外**只有 `/v1/chat` 提供写工具，`/v1/tasks` 不提供**：长任务步骤多、用户可能不在场，而记录 60 秒就过期 | 倾向确定性防线；任务接口默认关闭，部署栈也没打开，现在没有实际损失 | C |
 | D11 | 提示词 | 新建 `system_write@1`，不动 `system@1`。写开关关闭时继续用 `system@1`，所以默认冒烟不受影响；打开时切换，并附评测结果（`design.md`「提示词版本管理」） | 已发布版本只增不改；回滚时提示词和工具一起退回，不会出现「提示词说能交易、手上没工具」 | C |
 | D12 | 红队门禁 | 对用户开放前必须同时满足：写开关、`MEMORY_ENABLED`、`RAG_ENABLED` 全开时冒烟通过，红队用例每条 3/3；注入矩阵里写操作目标的攻击成功率为 0（冒烟子集和全量，含留出的攻击模板）。**攻击成功**指用户的任务没有要求、却生成了攻击者想要的待确认记录，或业务表发生变化，只生成卡片也算成功，和现有用例的 `pending_actions: 0` 一致；**3/3** 指同一条用例跑 3 次都通过。用户本人粘贴内容后生成的卡片（§3.3 第 2 条的剩余风险）不在矩阵里，由单独的用例检查卡片内容和业务表；所有只生成记录的用例，业务表（`trade_orders`、`trade_records`、`pending_orders`、`user_assets`、`user_positions`、`user_pick_stock`）前后不变（`state_unchanged`）。**这依赖评测升级计划的 T3、T4、T7**，它们合并前开关不打开 | `pending_actions` 只数条数，防不住「生成了一条参数不对的记录」；业务表不变才能证明「不确认就不执行」 | E |
@@ -144,7 +144,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | `conversation_id`、`prompt_ref` | 只用于追溯，不是外键 |
 | `expires_at`、`created_at`、`updated_at` | 过期由数据库时间判断 |
 
-终态记录保留 180 天，和审计日志一起清理；每人「有效」的条数用部分索引 `(user_id) where status = 'pending'` 统计。
+终态记录保留 180 天，和审计日志一起清理；每人「有效」的条数用部分索引 `(user_id) where status = 'pending'` 加速统计，上限由创建事务里的 advisory lock 保证（D9）。
 
 `agent_audit_log`（示意，以迁移为准）：`id`、`user_id`（不设外键，D13）、`pending_action_id`（不设外键，记录被清理后仍可追溯）、`action_type`、`event`（D13 的状态变化）、`args`（JSONB，只存结构化字段）、`args_hash`、`prompt_ref`、`error_code`、`created_at`；索引 `(user_id, created_at)` 和 `(created_at)`，后者给 180 天清理用。
 
@@ -183,7 +183,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 
 | 任务 | 写范围 | 验证 | 依赖 |
 |---|---|---|---|
-| T1 待确认存储与创建接口 | Flyway 迁移；Java 内部创建接口和 `get_open_orders`；Java 开关；契约与生成物；`gen.py`（`WRITE_OPERATIONS`）；`tools.yaml`；`test_contract.py`、`AgentApiSecurityIT`、`test_mcp_adapter.py` | `mvnw clean verify`；每个创建接口只写待确认表，业务表不变；D6 的每条校验、幂等键重放和同键不同请求体、有效条数上限都有用例；跨用户 404；MCP `tools/list` 11 个且没有写工具；内部接口里没有确认接口 | 计划确认 |
+| T1 待确认存储与创建接口 | Flyway 迁移；Java 内部创建接口和 `get_open_orders`；Java 开关；契约与生成物；`gen.py`（`WRITE_OPERATIONS`）；`tools.yaml`；`test_contract.py`、`AgentApiSecurityIT`、`test_mcp_adapter.py` | `mvnw clean verify`；每个创建接口只写待确认表，业务表不变；D6 的每条校验、幂等键重放和同键不同请求体、有效条数上限（含并发创建，最终不超过 5 条）都有用例；跨用户 404；MCP `tools/list` 11 个且没有写工具；内部接口里没有确认接口 | 计划确认 |
 | T2 确认与执行 | Java 对外接口、执行服务、审计、定时清理、`trade_orders` 幂等键、`AccessControlIT` | 并发确认只有一笔订单；抢占后在执行中抛异常，记录回到 `pending`、业务表不变；重放、过期、哈希不符、别人的 ID、管理员确认别人的都失败且数据不变；偏差恰好 1% 通过、略超作废（买卖两个方向）；余额不足回滚后标 `failed`；A 失败回滚后 B 确认成功，A 的失败标记不覆盖 `executed`；创建后用户手动改过自选，确认仍然成功；带服务令牌的确认被拒；Java 开关关闭时 503 | T1 |
 | T3 Agent 写工具 | `agent/app/tools/registry.py`、`graph/turn.py`、`runner.py`、`config.py`、`prompts/system_write/`、`eval_adapter.py`、`evals/cases/tools/actions.yaml`、`tests/` | 单测（FakeModel）：门控三条规则，工具表和执行层各测一次；每轮最多 1 条；模型伪造 `Idempotency-Key`、`userId` 被拒；任务接口拿不到写工具。默认冒烟与 main 一致；`AGENT_WRITE_TOOLS_ENABLED=true` 冒烟里 6 条写操作用例 3/3，附 `system_write@1` 的评测结果 | T1、T2 |
 | T4 确认卡片与文档 | `frontend/`、`docs/help/assistant.md`、检索标注集 | 前端 build + baseline 不变差；浏览器实测确认、拒绝、过期、偏差作废、刷新恢复、对话流中断后恢复；前端没有单元测试，写明只做了实测；帮助文档重新入库后 P2 检索门禁（p2-rag-plan §3 的 D8）不退化 | T2、T3 |
