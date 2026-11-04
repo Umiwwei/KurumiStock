@@ -39,7 +39,7 @@ MCP_BASE = "http://127.0.0.1:19000"
 API_BASE = "https://kurumi.test"
 PROTOCOL_VERSION = "2025-11-25"
 CATALOG = Path(__file__).resolve().parents[1] / "evals" / "tools.yaml"
-WRITE_TOOLS = {"place_order", "add_to_watchlist", "remove_from_watchlist"}
+WRITE_TOOLS = {"place_order", "cancel_order", "add_to_watchlist", "remove_from_watchlist"}
 
 ACCOUNT = {
     "cash": 1000.5,

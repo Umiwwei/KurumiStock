@@ -1,8 +1,7 @@
 # Agent 工具目录（P1 实现）。用例只能引用这里列出的工具，CI 会检查。
 # 写操作（kind: write）一律先生成待确认记录，用户确认后才由 Java 执行。
 # api 是对应的 Java 内部接口，userId 只从 JWT 取，所以参数里都没有 userId。
-# 读工具的 api 必须和 docs/api/agent-internal-v1.yaml 里 operationId 等于工具名的接口一致（tests/test_contract.py）；
-# 写工具的接口在 P4 实现。
+# api 必须和 docs/api/agent-internal-v1.yaml 里 operationId 等于工具名的接口一致（tests/test_contract.py）。
 
 - name: get_account
   kind: read
@@ -23,6 +22,11 @@
   kind: read
   description: 查询当前用户的自选股
   api: GET /internal/agent/v1/watchlist
+
+- name: get_open_orders
+  kind: read
+  description: 查询当前用户挂单中的限价单，撤单前用它查挂单 ID
+  api: GET /internal/agent/v1/orders/open?limit=
 
 - name: search_stocks
   kind: read
@@ -59,12 +63,17 @@
   description: 生成一笔待确认的买卖委托（市价或限价）
   api: POST /internal/agent/v1/pending-actions/orders
 
+- name: cancel_order
+  kind: write
+  description: 生成一条待确认的撤单操作
+  api: POST /internal/agent/v1/pending-actions/order-cancellations
+
 - name: add_to_watchlist
   kind: write
   description: 生成一条待确认的添加自选股操作
-  api: POST /internal/agent/v1/pending-actions/watchlist
+  api: POST /internal/agent/v1/pending-actions/watchlist-additions
 
 - name: remove_from_watchlist
   kind: write
   description: 生成一条待确认的删除自选股操作
-  api: DELETE /internal/agent/v1/pending-actions/watchlist
+  api: POST /internal/agent/v1/pending-actions/watchlist-removals

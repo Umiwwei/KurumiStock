@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.agent;
 
 import com.xinwei.kurumistock.agent.AgentModels.Account;
+import com.xinwei.kurumistock.agent.AgentModels.OpenOrderList;
 import com.xinwei.kurumistock.agent.AgentModels.PositionList;
 import com.xinwei.kurumistock.agent.AgentModels.TradeList;
 import com.xinwei.kurumistock.agent.AgentModels.Watchlist;
@@ -49,6 +50,13 @@ public class AgentPortfolioController {
     public TradeList trades(
             @Parameter(description = "最多返回几条") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
         return new TradeList(portfolio.recentTrades(CurrentUser.id(), limit));
+    }
+
+    @GetMapping("/orders/open")
+    @Operation(operationId = "get_open_orders", summary = "查询当前用户挂单中的限价单，按时间倒序。撤单前用它查挂单 ID")
+    public OpenOrderList openOrders(
+            @Parameter(description = "最多返回几条") @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+        return new OpenOrderList(portfolio.openOrders(CurrentUser.id(), limit));
     }
 
     @GetMapping("/watchlist")

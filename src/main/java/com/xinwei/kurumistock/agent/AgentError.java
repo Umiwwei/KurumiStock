@@ -21,6 +21,13 @@ public enum AgentError {
     NOT_FOUND(HttpStatus.NOT_FOUND, "接口不存在"),
     MEMORY_DISABLED(HttpStatus.CONFLICT, "用户关闭了记忆，或还没看过记忆说明"),
     IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT, "同一个 Idempotency-Key 已经用于另一个请求体"),
+    INSUFFICIENT_BALANCE(HttpStatus.UNPROCESSABLE_CONTENT, "可用资金不足"),
+    INSUFFICIENT_POSITION(HttpStatus.UNPROCESSABLE_CONTENT, "持仓数量不足"),
+    ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "没有这张挂单中的订单"),
+    ALREADY_IN_WATCHLIST(HttpStatus.CONFLICT, "这只股票已经在自选里"),
+    NOT_IN_WATCHLIST(HttpStatus.CONFLICT, "这只股票不在自选里"),
+    TOO_MANY_PENDING_ACTIONS(HttpStatus.CONFLICT, "待确认的操作太多，请先处理已有的"),
+    AGENT_WRITES_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "助手的写操作已关闭"),
     INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "服务内部错误");
 
     private final HttpStatus status;
