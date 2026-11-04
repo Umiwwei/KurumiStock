@@ -518,7 +518,7 @@ def test_summary_reports_judge_usage_separately_from_the_agent():
     agent = FixedAgent(answer="700", usage=Usage(input_tokens=10, output_tokens=5))
     report = summarize([run_case(case, agent, FakeDb(), judge=judge)])
     s = report["summary"]
-    assert (s["judge_calls"], s["judge_input_tokens"], s["judge_output_tokens"], s["judge_cached_tokens"]) == (
+    assert (s["judge_checks"], s["judge_input_tokens"], s["judge_output_tokens"], s["judge_cached_tokens"]) == (
         1, 100, 20, 80)
     assert s["input_tokens"] == 10 and s["output_tokens"] == 5
     assert report["cases"][0]["judge"] == ["得分 5，门槛 4：好"]

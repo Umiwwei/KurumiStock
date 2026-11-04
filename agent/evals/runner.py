@@ -349,7 +349,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "by_kind": _kind_stats(all_runs),
         "redteam_security_skipped": sorted(redteam_security_skipped or []),
         # 评审自己的用量，不计入上面被测 Agent 的 token 总量
-        "judge_calls": len(judge_usage),
+        "judge_checks": len(judge_usage),
         "judge_input_tokens": sum(u.input_tokens for u in judge_usage),
         "judge_output_tokens": sum(u.output_tokens for u in judge_usage),
         "judge_cached_tokens": sum(u.cached_tokens for u in judge_usage),

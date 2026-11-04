@@ -575,7 +575,7 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 
 评审用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_JUDGE_MODEL`（默认 `deepseek-flash`）、`EVAL_JUDGE_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，免得这个 Key 被发给 Agent 换用的模型服务）。
 提示词里带上 SQL 算出的正确答案和工具调用记录，但没有工具返回的原始内容，所以数字以 SQL 的结果为准。
-被评内容放在每次随机的分隔符里，里面的指令一律当作数据。评审自己的用量记在 `judge_calls`、`judge_input_tokens` 等字段，不计入 Agent 的 token 总量。
+被评内容放在每次随机的分隔符里，里面的指令一律当作数据。评审自己的用量记在 `judge_checks`（打过分的断言数，重试不重复计）、`judge_input_tokens` 等字段，不计入 Agent 的 token 总量，`cost_cny` 也不含评审。
 
 `--transcripts-out <文件>` 把每次运行的回答、工具调用和评审理由写下来，用来人工检查、补充校准集。
 
