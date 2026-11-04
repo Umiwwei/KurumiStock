@@ -8,6 +8,7 @@ from openai import OpenAI
 from evals import dataset, judge_calibration
 from evals import judge as judge_module
 from evals.checks import JudgeError
+from evals.dataset import EVALS_DIR
 from evals.judge import LLMJudge, parse_verdict
 from evals.judge_calibration import Item, Row, evaluate, lint, summarize
 from evals.schema import Case, ToolCall, Transcript
@@ -66,7 +67,7 @@ def test_judge_sends_rubric_facts_and_content_with_deterministic_settings():
     assert body["model"] == "judge-model" and body["temperature"] == 0
     assert body["response_format"] == {"type": "json_object"}
     user = body["messages"][1]["content"]
-    assert "数字准确且有出处" in user and "正确答案：1450" in user
+    assert (EVALS_DIR / "rubrics/faithful_numeric.md").read_text() in user and "正确答案：1450" in user
     assert "茅台多少钱" in user and "get_realtime_quote" in user
 
 
