@@ -308,6 +308,30 @@ def test_abort_between_turns_does_not_send_next_turn_and_keeps_partial_result():
     assert e.value.transcript.turns[0].answer == "第一轮"
 
 
+def test_abort_during_delete_leaves_close_to_caller():
+    entered, release = threading.Event(), threading.Event()
+
+    def handler(request):
+        entered.set()
+        assert release.wait(5)
+        return httpx.Response(204)
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = LiveClient(http=http, agent_url="http://agent", token="tok", conversation_id="c")
+    live = agent()
+    live._client, live._live_client = http, client
+    statuses = []
+    thread = threading.Thread(target=lambda: statuses.append(client.delete_conversation()), daemon=True)
+    thread.start()
+    assert entered.wait(5)
+    live.abort()
+    assert not http.is_closed
+    release.set()
+    thread.join(5)
+    assert statuses == [204]
+    http.close()
+
+
 def test_settle_memory_skips_delete_after_abort():
     requests = []
 

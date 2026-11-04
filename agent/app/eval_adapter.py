@@ -427,8 +427,12 @@ class LiveClient:
         cid = conversation_id or self.conversation_id
         if cid is None:
             raise ValueError("还没有会话 id，无法删除")
-        response = self.http.delete(f"{self.agent_url}/v1/conversations/{cid}",
-                                    headers={"Authorization": f"Bearer {self.token}"})
+        self._requesting = True
+        try:
+            response = self.http.delete(f"{self.agent_url}/v1/conversations/{cid}",
+                                        headers={"Authorization": f"Bearer {self.token}"})
+        finally:
+            self._requesting = False
         return response.status_code
 
 
@@ -468,7 +472,7 @@ class LiveAgent:
             return
         try:
             client.delete_conversation()
-        except httpx.HTTPError:
+        except (httpx.HTTPError, RuntimeError):  # RuntimeError：刚好被 abort() 关掉了连接
             pass
 
     def abort(self) -> None:
