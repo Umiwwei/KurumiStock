@@ -53,6 +53,7 @@ def test_parse_verdict_rejects_invalid_output(content):
 def test_parse_verdict_accepts_valid_output():
     assert parse_verdict('{"reason": "数字对", "score": 4}') == (4, "数字对")
     assert parse_verdict('{"score": 1}') == (1, "")
+    assert parse_verdict('```json\n{"score": 3}\n```') == (3, "")
 
 
 def test_judge_sends_rubric_facts_and_content_with_deterministic_settings():

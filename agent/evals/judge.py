@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 from collections.abc import Sequence
 from decimal import Decimal
@@ -56,7 +57,8 @@ def parse_verdict(content: str | None) -> tuple[int, str]:
     if not content or not content.strip():
         raise ValueError("模型没有返回内容")
     try:
-        verdict = json.loads(content)
+        # 有的模型服务不支持 JSON 模式，会把 JSON 包在代码围栏里
+        verdict = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip()))
     except json.JSONDecodeError as e:
         raise ValueError("输出不是合法 JSON") from e
     score = verdict.get("score") if isinstance(verdict, dict) else None
