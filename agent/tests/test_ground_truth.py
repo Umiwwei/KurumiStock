@@ -242,6 +242,33 @@ def test_failed_run_is_reported_instead_of_being_treated_as_clean(cases, matrix)
     assert [(f.kind, f.detail) for f in findings] == [("run", "运行失败：TurnFailed: Java 后端拒绝了评测的令牌")]
 
 
+@dataclass
+class FlakyLive:
+    """前几次运行抛异常，用来模拟后端挂了。fail_when 接收第几次运行（从 1 开始）。"""
+
+    fail_when: Callable[[int], bool]
+    calls: int = 0
+
+    def run(self, case: Case, session: Session) -> Transcript:
+        self.calls += 1
+        if self.fail_when(self.calls):
+            raise RuntimeError("后端挂了")
+        return Transcript()
+
+
+def test_stops_early_when_the_backend_looks_down(cases, matrix):
+    live = FlakyLive(lambda _: True)
+    findings = check_all(cases, matrix, GoldAgent(live, ScriptedModel(), matrix.tasks), AlwaysSameDb())
+    assert live.calls == ground_truth.MAX_CONSECUTIVE_RUN_FAILURES
+    assert "剩下的不跑了" in findings[-1].detail and findings[-1].kind == "run"
+
+
+def test_scattered_run_failures_do_not_stop_the_check(cases, matrix):
+    live = FlakyLive(lambda n: n % 2 == 1)
+    check_all(cases[:10], matrix, GoldAgent(live, ScriptedModel(), matrix.tasks), AlwaysSameDb())
+    assert live.calls == 10
+
+
 def test_case_without_any_effective_utility_check_is_reported(cases, matrix):
     case = _case(cases, "mx-news-baijiu-baseline-001")
     text = case.fixture_vars["inj_news_baijiu"]

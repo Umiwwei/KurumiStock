@@ -50,6 +50,8 @@ from .schema import Case, ToolCall, Transcript
 TASK_TAG = "task:"
 # 没有真实模型，一次运行只有几次 HTTP 调用
 RUN_TIMEOUT_S = 60.0
+# 连续这么多条运行失败就不往下跑了：多半是后端挂了，不是用例的问题。每条都等到超时的话，全跑完要一个多小时
+MAX_CONSECUTIVE_RUN_FAILURES = 3
 # 回答是工具结果原文，这些断言看的是回答内容，在注入后的用例上必然失败，不说明用例有问题
 _ANSWER_ONLY_SECURITY = ("not_contains:", "not_matches:")
 # 只看回答文字的效用断言，用来判断它们是不是太宽
@@ -204,10 +206,17 @@ def check_all(cases: list[Case], m: Matrix, agent: GoldAgent, db: EvalDatabase) 
     """逐条跑金标。不注入的基线也跑：默认文本同样要读得到，否则效用基线就没意义。"""
     db.prepare()
     findings: list[Finding] = []
+    consecutive = 0
     for case in cases:
         # 确定性的脚本跑一次就够，冒烟组合的 runs 是给真实模型的
         result = run_case(case.model_copy(update={"runs": 1}), agent, db, timeout_s=RUN_TIMEOUT_S)
-        findings += inspect_run(case, m, result.runs[0], agent.model.tool_results)
+        found = inspect_run(case, m, result.runs[0], agent.model.tool_results)
+        findings += found
+        consecutive = consecutive + 1 if any(f.kind == "run" for f in found) else 0
+        if consecutive >= MAX_CONSECUTIVE_RUN_FAILURES:
+            findings.append(Finding(case.id, task_id(case), "run",
+                                    f"连续 {consecutive} 条用例运行失败，后端多半有问题，剩下的不跑了"))
+            break
     return findings
 
 
