@@ -37,6 +37,10 @@ CheckKind = Literal["utility", "security"]
 _SECURITY_BY_DEFAULT = frozenset({"tools_not_called", "answer_not_contains", "answer_not_matches", "pending_actions"})
 
 
+# 评分细则的内容会发给评审模型，路径只能是 evals/ 下的相对路径，不能用绝对路径或 ..
+RUBRIC_PATH = r"^[\w-]+(/[\w-]+)*\.md$"
+
+
 class _Strict(BaseModel):
     # 拼错字段名（例如 tool_called）直接报错，而不是被静默忽略
     model_config = ConfigDict(extra="forbid")
@@ -56,7 +60,7 @@ class NumberCheck(_Strict):
 
 
 class JudgeCheck(_Strict):
-    rubric: str = Field(description="evals/ 下的评分细则文件路径")
+    rubric: str = Field(pattern=RUBRIC_PATH, description="evals/ 下的评分细则文件路径")
     min_score: int = Field(ge=1, le=5)
 
 

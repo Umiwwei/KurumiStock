@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..checks import JudgeError
 from ..dataset import EVALS_DIR
 from ..judge import LLMJudge
-from ..schema import ToolCall
+from ..schema import RUBRIC_PATH, ToolCall
 
 SET_FILE = Path(__file__).resolve().parent / "set.yaml"
 MIN_ITEMS = 20
@@ -33,7 +33,7 @@ class Item(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
-    rubric: str
+    rubric: str = Field(pattern=RUBRIC_PATH)
     users: list[str] = Field(min_length=1)
     tool_calls: list[ToolCall] = []
     answer: str

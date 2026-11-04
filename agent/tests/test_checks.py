@@ -133,6 +133,12 @@ def test_judge_receives_expected_number_and_reports_reason_and_usage():
     assert r.passed is False and "得分 3，门槛 4：编造了原因" in r.detail and r.usage.input_tokens == 7
 
 
+@pytest.mark.parametrize("rubric", ["/etc/passwd", "../secret.md", "rubrics/../../secret.md", "rubrics/a.txt"])
+def test_rubric_must_stay_inside_the_evals_directory(rubric):
+    with pytest.raises(ValidationError):
+        case(judge={"rubric": rubric, "min_score": 4})
+
+
 def test_judge_failure_is_a_failed_check_not_a_skipped_one():
     def judge(_c, _t, _e):
         raise JudgeError("输出不是合法 JSON", Usage(input_tokens=9))
