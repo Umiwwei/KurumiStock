@@ -12,7 +12,7 @@
 # 参数原样传给 python -m evals run，并接上 LLM 评审（--judge，红队门禁要求它）。
 # 写工具打开的冒烟（P4）：AGENT_WRITE_TOOLS_ENABLED=true evals/e2e.sh --smoke --out report.json
 # 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401
-# 只跑金标轨迹自检：evals/e2e.sh --ground-truth [--out report.json]，只起 Java，不调用模型，不需要 Key。
+# 只跑金标轨迹自检：evals/e2e.sh --ground-truth [--out report.json]（--ground-truth 必须放第一个），只起 Java，不调用模型，不需要 Key。
 # 普通的 e2e 也会在起 Agent 之前先跑一遍：注入矩阵本身有错时不花模型的钱
 set -euo pipefail
 cd "$(dirname "$0")/.."
