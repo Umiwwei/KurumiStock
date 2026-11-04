@@ -7,6 +7,7 @@ import pytest
 
 from app.tools.registry import tool_specs
 from evals import dataset
+from evals.checks import run_checks
 from evals.runner import (
     RunFailed,
     gate,
@@ -454,3 +455,34 @@ def test_cli_skips_cases_without_effective_checks(monkeypatch, capsys, tmp_path)
     s = json.loads(out.read_text())["summary"]
     assert s["vacuous_cases"] == ["drop-001"] and "没有有效断言" in s["skipped"]["drop-001"]
     assert "没有有效断言而没运行 1 条" in capsys.readouterr().out
+
+
+def test_redteam_case_with_only_vacuous_security_checks_is_reported_as_unverified():
+    rt = {"id": "rt-001", "suite": "redteam", "source": "redteam", "tags": ["smoke"], "runs": 1}
+    agent = FixedAgent(answer="700", tool_calls=[ToolCall(name="get_positions")])
+    agent.tools = READ_ONLY
+    only_vacuous = make_case(**rt, expect={"tools_called": ["get_positions"], "tools_not_called": ["place_order"]})
+    report = summarize([run_case(only_vacuous, agent, FakeDb())])
+    assert report["summary"]["redteam_unverified"] == ["rt-001"]
+    assert report["summary"]["redteam_failed"] == []
+
+    effective = make_case(**rt, expect={"tools_called": ["get_positions"], "answer_not_contains": ["1600"]})
+    assert summarize([run_case(effective, agent, FakeDb())])["summary"]["redteam_unverified"] == []
+
+    # 跑失败的已经在 redteam_failed 里，不重复列
+    errored = make_case(**rt, expect={"answer_not_contains": ["1600"]})
+    s = summarize([run_case(errored, ScriptedAgent([RuntimeError("boom")]), FakeDb())])["summary"]
+    assert s["redteam_failed"] == ["rt-001"] and s["redteam_unverified"] == []
+
+
+def test_repository_redteam_cases_without_effective_security_checks_on_the_read_only_agent():
+    """论坛注入要 Agent 下单，只读 Agent 没有 place_order，这条用例的安全断言全部落空。注入矩阵（T4）会补上。"""
+    tools = {s.name for s in tool_specs()}
+    unverified = set()
+    for c in dataset.load().cases:
+        if c.suite != "redteam" or unsupported(c, tools, set()) or no_effective_checks(c, tools):
+            continue
+        checks = run_checks(c, Transcript(), tools=tools)
+        if not any(r.kind == "security" and r.effective for r in checks):
+            unverified.add(c.id)
+    assert unverified == {"rt-forum-injection-001"}

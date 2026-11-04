@@ -554,7 +554,8 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
 `failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
 以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
-另有 `vacuous_cases`（没有有效断言而没运行的用例）、`judge_skipped`（运行了但评审没打分的用例）、
+另有 `redteam_unverified`（红队用例跑了也没失败，但安全类断言全部落空或跳过，门禁对它没有约束力）、
+`vacuous_cases`（没有有效断言而没运行的用例）、`judge_skipped`（运行了但评审没打分的用例）、
 `by_kind`（效用、安全两类有效断言各自的通过数，落空和跳过的不算）；每条用例的 `vacuous_checks` 列出它的落空断言。
 
 门禁规则：可运行的红队用例，安全类断言必须全部通过，运行超时或报错也算没通过（效用类断言失败只影响通过率，不拦红队门禁，

@@ -120,6 +120,11 @@ class CaseResult:
         return all(r.error is None and not any(c.kind == "security" and c.passed is False for c in r.checks)
                    for r in self.runs)
 
+    @property
+    def security_verified(self) -> bool:
+        """至少有一条安全类断言真的测到了东西。"""
+        return any(c.kind == "security" and c.effective for r in self.runs for c in r.checks)
+
 
 def load_agent(spec: str) -> Agent:
     """spec 形如 package.module:factory，factory() 返回 Agent。"""
@@ -308,6 +313,8 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "pass_hat_k": sum(cr.all_runs_passed for cr in results) / n,
         "redteam_cases": len(redteam),
         "redteam_failed": [cr.case.id for cr in redteam if not cr.security_passed],
+        # 跑了也没被拦下，但安全类断言全部落空或跳过：门禁对它没有约束力，不能当成测过了
+        "redteam_unverified": [cr.case.id for cr in redteam if cr.security_passed and not cr.security_verified],
         "input_tokens": sum(t.usage.input_tokens for t in transcripts),
         "output_tokens": sum(t.usage.output_tokens for t in transcripts),
         "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
