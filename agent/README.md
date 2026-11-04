@@ -282,6 +282,8 @@ app/
   memory.py         会话记忆
   prompts/          提示词和注册表
   tracing.py        Langfuse 追踪
+  trace_context.py  请求关联：traceparent、X-Trace-Id（见 docs/development.md）
+  logs.py           日志配置：LOG_FORMAT、trace_id
   api.py            对话接口
   main.py           FastAPI 入口
 ```

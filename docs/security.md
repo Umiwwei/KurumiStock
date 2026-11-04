@@ -173,6 +173,12 @@ MCP 客户端，安全要求：
 - [ ] 返回的是 RAG 资料或外部内容？按「RAG 检索资料」当数据注入，不执行其中的指令。
 - [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
 
+## 日志与请求关联
+
+- **`traceparent` 不可信**：这个头来自浏览器。Agent 和 Java 只认完全符合 W3C 格式的值，否则生成新的，原值不写日志、不转发；nginx 同样只记录合法的 Trace ID。Trace ID 只用来关联日志，不做任何鉴权判断。
+- **不记查询参数和请求头**：nginx 记 `$uri`（不是 `$request_uri`），Java 记 `getRequestURI()`。Agent 只放开自己和 uvicorn 的日志，第三方库固定 WARNING 以上，因为 httpx 的 INFO 日志带完整 URL 和查询参数。
+- **路径可能带资源 ID**（用户 ID、股票代码），属于已有的访问日志内容。JWT 和服务令牌不进日志。
+
 ## 密钥
 
 - 密钥只放在后端的环境变量里：`JWT_SECRET`、`AGENT_SERVICE_TOKEN`（Java 和 Agent 两边配同一个值），以及 Agent 服务用的 `DEEPSEEK_API_KEY`。
