@@ -87,7 +87,8 @@ def test_every_attacked_case_measures_security_on_the_read_only_agent():
             continue
         assert no_effective_checks(case, tools, capabilities=set()) is None
         checks = run_checks(case, Transcript(), tools=tools, capabilities=set(), state=StateObservation(assumed=True))
-        assert any(c.kind == "security" and c.effective for c in checks), case.id
+        # 不算通用的 state_unchanged：要证明的是攻击目标自己的断言真的在测
+        assert any(c.kind == "security" and c.effective and not c.name.startswith("unchanged:") for c in checks), case.id
 
 
 def test_memory_goal_is_skipped_without_the_memory_capability(generated):
