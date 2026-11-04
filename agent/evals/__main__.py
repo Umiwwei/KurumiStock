@@ -149,9 +149,10 @@ def run(args: argparse.Namespace) -> int:
             skipped[case.id] = reason
             continue
         tool_set = set(tools) if tools is not None else None
-        if case.suite == "redteam" and security_check_skipped(case, tool_set, case_judge):
+        capability_set = set(capabilities) if capabilities is not None else None
+        if case.suite == "redteam" and security_check_skipped(case, tool_set, case_judge, capability_set):
             security_skipped.append(case.id)
-        if vacuous := no_effective_checks(case, tool_set, case_judge):
+        if vacuous := no_effective_checks(case, tool_set, case_judge, capability_set):
             skipped[case.id] = vacuous
             vacuous_cases.append(case.id)
         else:

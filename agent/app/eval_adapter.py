@@ -39,7 +39,7 @@ import httpx
 import jwt
 import psycopg
 from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
@@ -549,6 +549,13 @@ class LiveAgent:
             case, conversation_id=conversation_id, stop_after_events=stop_after_events)
 
     # ---- 准备数据和身份 ----
+
+    def post_state_url(self, session: Session) -> str:
+        """Java 写的是现场库，运行后的状态在那里；这次运行的库（session.db_url）没被动过。
+        现场库要到下一次运行才会被换掉，所以 runner 在 run() 返回后读是安全的。"""
+        params = conninfo_to_dict(session.db_url)
+        params["dbname"] = self.live_db
+        return make_conninfo(**params)
 
     def _swap_live_db(self, run_db_url: str) -> None:
         run_db = conninfo_to_dict(run_db_url)["dbname"]

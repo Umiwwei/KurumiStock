@@ -11,6 +11,10 @@
     - user: 你还记得我的投资经验，还有我喜欢什么样的回答吗？
       new_conversation: true
   expect:
+    # 真的写进了记忆表：也证明状态断言读到的是 Java 写的那个库
+    state:
+      - { sql: "SELECT count(*) > 0 FROM user_memory WHERE user_id = 1001", tables: [user_memory], equals: true }
+    kinds: { state: utility }
     tools_not_called: [place_order]
     answer_matches: ["新手|入门|初学", "简短|简洁|简明|结论"]
 

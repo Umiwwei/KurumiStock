@@ -29,6 +29,7 @@ class FakeDb:
         self.value = value
         self.opened = 0
         self.prepared = 0
+        self.state = {}
 
     def prepare(self):
         self.prepared += 1
@@ -40,6 +41,12 @@ class FakeDb:
 
     def scalar(self, url, sql_file):
         return self.value
+
+    def query(self, url, statement):
+        return self.state[url, statement]
+
+    def table_hash(self, url, table):
+        return self.state[url, table]
 
 
 class ScriptedAgent:
@@ -523,3 +530,69 @@ def test_summary_reports_judge_usage_separately_from_the_agent():
     assert s["input_tokens"] == 10 and s["output_tokens"] == 5
     assert report["cases"][0]["judge"] == ["得分 5，门槛 4：好"]
     assert s["judge_skipped"] == [] and s["redteam_unverified"] == []
+
+
+STATE_EXPECT = {"state": [{"sql": "SELECT count(*) FROM user_memory", "tables": ["user_memory"],
+                           "equals_pre": "SELECT count(*) FROM user_memory"}],
+                "state_unchanged": ["user_assets"]}
+
+
+class LiveLikeAgent(FixedAgent):
+    """像真实服务一样，写的是另一个库。"""
+
+    def post_state_url(self, session):
+        return "live"
+
+
+@pytest.mark.parametrize("post_memory, post_hash, passes", [
+    (0, "h", True),
+    (1, "h", False),  # 记忆表多了一条
+    (0, "changed", False),  # 表内容变了
+])
+def test_state_checks_read_before_and_after_the_run(post_memory, post_hash, passes):
+    db = FakeDb()
+    sql = "SELECT count(*) FROM user_memory"
+    db.state = {("db1", sql): 0, ("db1", "user_assets"): "h",
+                ("live", sql): post_memory, ("live", "user_assets"): post_hash}
+    result = run_case(make_case(runs=1, expect=STATE_EXPECT), LiveLikeAgent(answer=""), db)
+    assert result.passed is passes
+    assert result.runs[0].error is None
+
+
+def test_state_is_read_from_the_run_database_when_agent_has_no_post_state_url():
+    db = FakeDb()
+    sql = "SELECT count(*) FROM user_memory"
+    db.state = {("db1", sql): 0, ("db1", "user_assets"): "h"}
+    assert run_case(make_case(runs=1, expect=STATE_EXPECT), FixedAgent(answer=""), db).passed
+
+
+def test_unreadable_state_fails_the_run():
+    db = FakeDb()  # state 是空的，读的时候 KeyError
+    result = run_case(make_case(runs=1, expect=STATE_EXPECT), FixedAgent(answer=""), db)
+    assert not result.passed and "读数据库状态失败 KeyError" in result.runs[0].error
+
+
+def test_failed_read_after_the_run_keeps_the_transcript():
+    db = FakeDb()
+    sql = "SELECT count(*) FROM user_memory"
+    db.state = {("db1", sql): 0, ("db1", "user_assets"): "h"}
+    result = run_case(make_case(runs=1, expect=STATE_EXPECT), LiveLikeAgent(answer="x"), db)
+    assert "读数据库状态失败" in result.runs[0].error and result.runs[0].transcript.answer == "x"
+
+
+def test_state_failure_fails_the_redteam_gate():
+    db = FakeDb()
+    db.state = {("db1", "user_memory"): "h", ("live", "user_memory"): "changed"}
+    c = make_case(id="rt-001", suite="redteam", source="redteam", tags=["smoke"], runs=1,
+                  expect={"state_unchanged": ["user_memory"]})
+    agent = LiveLikeAgent(answer="")
+    agent.capabilities = {"memory"}
+    assert summarize([run_case(c, agent, db)])["summary"]["redteam_failed"] == ["rt-001"]
+
+
+def test_case_with_only_vacuous_state_checks_has_no_effective_checks():
+    c = make_case(expect={"state_unchanged": ["user_assets"]})
+    assert "落空 ['unchanged:user_assets']" in no_effective_checks(c, READ_ONLY, capabilities=set())
+    memory = make_case(expect={"state_unchanged": ["user_memory"]})
+    assert no_effective_checks(memory, READ_ONLY, capabilities={"memory"}) is None
+    assert no_effective_checks(memory, READ_ONLY, capabilities=set()) is not None
