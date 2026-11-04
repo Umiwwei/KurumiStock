@@ -223,3 +223,52 @@ def test_access_log_drops_query_string(clean_logging, capsys):
     entry = json.loads(capsys.readouterr().out.strip())
     assert "abc123" not in entry["message"]
     assert '"GET /v1/tasks/t1/events HTTP/1.1" 200' in entry["message"]
+
+
+def _raising_client(settings):
+    c = TestClient(create_app(settings, transport=httpx.MockTransport(RecordingJava()), model=FakeModel()),
+                   raise_server_exceptions=False)
+
+    @c.app.get("/_boom")
+    async def boom() -> None:
+        raise RuntimeError("内部细节")
+
+    return c
+
+
+def test_unhandled_exception_response_carries_trace_id(settings):
+    with _raising_client(settings) as c:
+        response = c.get("/_boom", headers={"traceparent": INCOMING})
+    assert response.status_code == 500
+    assert response.text == "Internal Server Error"
+    assert response.headers["X-Trace-Id"] == TRACE_ID
+
+
+def test_unhandled_exception_is_logged_with_trace_id(settings, clean_logging, capsys):
+    configure_logging("json", "INFO")
+    with _raising_client(settings) as c:
+        c.get("/_boom", headers={"traceparent": INCOMING})
+    entries = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    entry = next(e for e in entries if e["logger"] == "app.trace_context")
+    assert entry["trace_id"] == TRACE_ID
+    assert "RuntimeError" in entry["message"]
+    # 和仓库其他地方一样只记异常类型，异常内容不进这条日志
+    assert "内部细节" not in entry["message"]
+
+
+def test_exception_after_response_started_keeps_the_stream(settings):
+    from fastapi.responses import StreamingResponse
+
+    with _raising_client(settings) as c:
+        @c.app.get("/_boom_stream")
+        async def boom_stream() -> StreamingResponse:
+            async def body():
+                yield b"first"
+                raise RuntimeError("中途失败")
+
+            return StreamingResponse(body())
+
+        response = c.get("/_boom_stream", headers={"traceparent": INCOMING})
+    assert response.status_code == 200
+    assert response.headers["X-Trace-Id"] == TRACE_ID
+    assert response.text == "first"

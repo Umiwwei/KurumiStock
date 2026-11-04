@@ -9,13 +9,17 @@ ID 放在 contextvar 里：asyncio.create_task 和 LangGraph 的节点创建时�
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
 from contextvars import ContextVar
 from dataclasses import dataclass
 
 from starlette.datastructures import MutableHeaders
+from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+log = logging.getLogger(__name__)
 
 TRACEPARENT_HEADER = "traceparent"
 TRACE_ID_HEADER = "X-Trace-Id"
@@ -75,13 +79,24 @@ class TraceContextMiddleware:
         header = values[0].decode("latin-1") if len(values) == 1 else None
         context = from_traceparent(header)
 
+        response_started = False
+
         async def send_with_trace_id(message: Message) -> None:
+            nonlocal response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 MutableHeaders(scope=message)[TRACE_ID_HEADER] = context.trace_id
             await send(message)
 
         token = _current.set(context)
         try:
             await self.app(scope, receive, send_with_trace_id)
+        except Exception as exc:
+            # ServerErrorMiddleware 和 uvicorn 都在这层外面，到那里 ID 已经没了，所以在这里记录和回 500。
+            # 只记异常类型，完整堆栈由 uvicorn 输出。回了 500 之后外层不会重复发送，只继续往上抛
+            log.error("请求未处理的异常 error=%s", type(exc).__name__)
+            if not response_started:
+                await PlainTextResponse("Internal Server Error", status_code=500)(scope, receive, send_with_trace_id)
+            raise
         finally:
             _current.reset(token)
