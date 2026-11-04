@@ -142,7 +142,8 @@ services:
     environment:
       <<: [*rag-env, *backend-client-env]
       JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
-      LOG_FORMAT: json
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       RAG_ENABLED: "true"
       RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
       # 长期记忆（P3）。用户确认过说明才会记；改成 false 就不抽取、不注入，已有记忆保留
