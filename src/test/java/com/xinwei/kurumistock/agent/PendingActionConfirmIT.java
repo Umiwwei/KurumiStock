@@ -349,6 +349,17 @@ class PendingActionConfirmIT extends IntegrationTest {
     }
 
     @Test
+    void expiredErrorDoesNotDependOnTheSweeper() throws Exception {
+        UUID id = market("buy", "1");
+        String hash = hash(id);
+        jdbc.update("UPDATE agent_pending_action SET expires_at = clock_timestamp() - interval '1 second' WHERE id = ?", id);
+        sweeper.expireOverdue();
+        assertThat(record(id).getStatus()).isEqualTo("expired");
+        confirm(aliceToken, id, hash).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("pending_action_expired"));
+        reject(aliceToken, id).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("pending_action_expired"));
+    }
+
+    @Test
     void wrongHashFailsAndLeavesRecordPending() throws Exception {
         UUID id = market("buy", "1");
         confirm(aliceToken, id, "0".repeat(64)).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("args_hash_mismatch"));

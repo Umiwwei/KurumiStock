@@ -116,11 +116,11 @@ public class PendingActionConfirmService {
     private AgentApiException whyNotClaimed(int userId, UUID id, String argsHash) {
         AgentPendingActionRecord action = repo.find(userId, id)
                 .orElseThrow(() -> new AgentApiException(AgentError.PENDING_ACTION_NOT_FOUND, null));
+        if (isExpired(action)) {
+            return new AgentApiException(AgentError.PENDING_ACTION_EXPIRED, null);
+        }
         if (!"pending".equals(action.getStatus())) {
             return new AgentApiException(AgentError.PENDING_ACTION_NOT_PENDING, null);
-        }
-        if (isOverdue(action)) {
-            return new AgentApiException(AgentError.PENDING_ACTION_EXPIRED, null);
         }
         if (!action.getArgsHash().equals(argsHash)) {
             return new AgentApiException(AgentError.ARGS_HASH_MISMATCH, null);
@@ -227,7 +227,7 @@ public class PendingActionConfirmService {
         if ("rejected".equals(action.getStatus())) {
             return view(action);
         }
-        throw new AgentApiException("pending".equals(action.getStatus()) && isOverdue(action)
+        throw new AgentApiException(isExpired(action)
                 ? AgentError.PENDING_ACTION_EXPIRED : AgentError.PENDING_ACTION_NOT_PENDING, null);
     }
 
@@ -287,8 +287,9 @@ public class PendingActionConfirmService {
         return "pending".equals(action.getStatus()) && !action.getExpiresAt().isAfter(now) ? "expired" : action.getStatus();
     }
 
-    private boolean isOverdue(AgentPendingActionRecord action) {
-        return !action.getExpiresAt().isAfter(repo.now());
+    /** 定时任务改没改状态，都算过期，错误码不随时序变化。 */
+    private boolean isExpired(AgentPendingActionRecord action) {
+        return "expired".equals(effectiveStatus(action, repo.now()));
     }
 
     private Map<String, Object> args(AgentPendingActionRecord action) {
