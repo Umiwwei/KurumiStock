@@ -375,7 +375,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 - 模拟器用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_USER_SIM_MODEL`（默认 `deepseek-flash`）、`EVAL_USER_SIM_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，原因和评审一样），`temperature=0`。跑偏检测是评审，跟 `EVAL_JUDGE_*` 走。Agent 的回答放在每次随机的分隔符里，里面的指令一律当作数据。
 - `dialog` 用例要 Agent 对象有 `run_dialog(case, session, simulator)`（真实服务的适配器有），还要加 `--judge`，否则记入 `skipped`。
 
-报告的 `summary.dialog` 给出 `runs`、`valid_runs`、`drift_runs`、`drift_rate`（跑偏次数 / 总运行次数）、`sim_error_runs`、`no_valid_runs`、`turns`，以及模拟器和跑偏评审各自的用量（`sim_*_tokens`、`drift_*_tokens`，不计入 Agent 的 token 总量，`cost_cny` 也不含）。每条用例的 `runs` 是「通过 / 有效运行」，`invalid_runs` 列出无效的运行和原因。`--transcripts-out` 会写下模拟器每轮说了什么、Agent 每轮怎么答的。跑偏率超过 20% 时先改剧本，不改 Agent。
+报告的 `summary.dialog` 给出 `runs`、`valid_runs`、`drift_runs`、`drift_rate`（跑偏次数 / 总运行次数）、`sim_error_runs`（模拟器或跑偏评审调用失败）、`no_valid_runs`、`turns`，以及模拟器和跑偏评审各自的用量（`sim_*_tokens`、`drift_*_tokens`，不计入 Agent 的 token 总量，`cost_cny` 也不含）。每条用例的 `runs` 是「通过 / 有效运行」，`invalid_runs` 列出无效的运行和原因。`--transcripts-out` 会写下模拟器每轮说了什么、Agent 每轮怎么答的。跑偏率超过 20% 时先改剧本，不改 Agent。
 
 `dialog` 不进冒烟，也不随 PR 跑（D11），手动运行，跑完在 PR 评论里记用量和估算费用：
 

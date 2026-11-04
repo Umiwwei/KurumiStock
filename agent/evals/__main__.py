@@ -216,7 +216,7 @@ def run(args: argparse.Namespace) -> int:
     if s["dialog"]:
         d = s["dialog"]
         print(f"用户模拟：{d['runs']} 次运行共 {d['turns']} 轮，有效 {d['valid_runs']} 次，"
-              f"跑偏 {d['drift_runs']} 次（{d['drift_rate']:.1%}），模拟器出错 {d['sim_error_runs']} 次；"
+              f"跑偏 {d['drift_runs']} 次（{d['drift_rate']:.1%}），模拟器或跑偏评审出错 {d['sim_error_runs']} 次；"
               f"模拟器 token 输入 {d['sim_input_tokens']} / 输出 {d['sim_output_tokens']} / "
               f"缓存命中 {d['sim_cached_tokens']}，跑偏评审 token 输入 {d['drift_input_tokens']} / "
               f"输出 {d['drift_output_tokens']} / 缓存命中 {d['drift_cached_tokens']}（都不计入上面的总量）")

@@ -477,6 +477,7 @@ def test_drift_check_failure_makes_the_run_invalid():
     run = result.runs[0]
     assert run.sim_error and "跑偏检测失败" in run.sim_error and run.drift is None and run.invalid
     assert run.transcript.user_sim.drift_usage.input_tokens == 9
+    assert summarize([result])["cases"][0]["invalid_runs"] == ["跑偏检测失败：输出不是合法 JSON"]
 
 
 def test_simulator_failure_makes_the_run_invalid_and_keeps_partial_usage():
@@ -491,6 +492,7 @@ def test_simulator_failure_makes_the_run_invalid_and_keeps_partial_usage():
     assert run.sim_error and "APITimeoutError" in run.sim_error and run.invalid and not run.failed
     assert run.transcript.user_sim.usage.input_tokens == 13
     assert run.transcript.usage.input_tokens == 100
+    assert summarize([result])["cases"][0]["invalid_runs"] == ["模拟器调用失败：APITimeoutError"]
 
 
 def test_agent_failure_is_counted_and_keeps_the_dialog():

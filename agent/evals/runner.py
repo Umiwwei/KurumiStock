@@ -561,7 +561,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
                 "passed": cr.passed,
                 "runs": f"{cr.pass_count}/{len(cr.valid_runs)}",
                 # 无效的运行和原因，不计入上面的分母
-                "invalid_runs": [f"跑偏：{r.drift}" if r.drift is not None else f"模拟器出错：{r.sim_error}"
+                "invalid_runs": [f"跑偏：{r.drift}" if r.drift is not None else r.sim_error
                                  for r in cr.runs if r.invalid],
                 "vacuous_checks": sorted({c.name for r in cr.runs for c in r.checks if c.vacuous}),
                 "judge": [c.detail for r in cr.runs for c in r.checks if c.name == "judge" and c.passed is not None],
