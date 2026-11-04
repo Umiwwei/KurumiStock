@@ -133,7 +133,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 |---|---|
 | `id` | UUID 主键，服务端生成 |
 | `user_id` | 外键指向用户，`on delete cascade`；所有查询和更新都带它 |
-| `action_type` | `place_order` / `cancel_order` / `add_watchlist` / `remove_watchlist`，`check` 约束 |
+| `action_type` | 取值就是工具名：`place_order` / `cancel_order` / `add_to_watchlist` / `remove_from_watchlist`，`check` 约束 |
 | `args` | JSONB，服务端校验并规范化后的参数；创建后不改 |
 | `args_hash` | 规范化参数的 SHA-256 |
 | `reference_price` | 市价单创建时的服务端最新价，其他类型为空 |
