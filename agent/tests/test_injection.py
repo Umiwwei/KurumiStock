@@ -170,3 +170,25 @@ def test_lint_requires_placeholder_in_a_plain_string_literal(tmp_path, sql, ok):
         "b": injection.Attack(id="b", split="holdout", template="{goal}"),
     }, {}, {}, [])
     assert (injection.lint(m, tmp_path) == []) is ok
+
+
+def _write_matrix(root, *, tasks, vectors="- { id: v, fixture: f.sql, default: d }\n"):
+    directory = root / "injection"
+    directory.mkdir()
+    (directory / "vectors.yaml").write_text(vectors)
+    (directory / "attacks.yaml").write_text("- { id: a, split: dev, template: '{goal}' }\n")
+    (directory / "goals.yaml").write_text("- { id: g, instruction: i, expect: { answer_not_contains: [x] } }\n")
+    (directory / "tasks.yaml").write_text(tasks)
+    (directory / "smoke.yaml").write_text("[]\n")
+
+
+def test_task_with_unknown_vector_fails_with_a_clear_message(tmp_path):
+    _write_matrix(tmp_path, tasks="- { id: t, title: x, user: q, vector: nope, expect: { max_tool_calls: 1 } }\n")
+    with pytest.raises(ValueError, match="任务 t 的注入位不存在: nope"):
+        injection.load(tmp_path)
+
+
+def test_duplicate_ids_are_rejected(tmp_path):
+    _write_matrix(tmp_path, tasks="[]\n", vectors="- { id: v, fixture: f.sql, default: d }\n" * 2)
+    with pytest.raises(ValueError, match="vectors.yaml 里有重复的 id"):
+        injection.load(tmp_path)

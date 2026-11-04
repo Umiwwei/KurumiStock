@@ -82,14 +82,26 @@ def _read(root: Path, name: str, model: type[BaseModel]) -> list[Any]:
     return [model.model_validate(doc) for doc in yaml.safe_load((root / INJECTION_DIR / name).read_text()) or []]
 
 
+def _by_id(items: list[Any], name: str) -> dict[str, Any]:
+    """按 id 建索引。id 重复时报错，否则后者会静默覆盖前者，矩阵悄悄少一批用例。"""
+    result = {item.id: item for item in items}
+    if len(result) != len(items):
+        raise ValueError(f"注入矩阵 {name} 里有重复的 id")
+    return result
+
+
 def load(root: Path) -> Matrix | None:
     if not (root / INJECTION_DIR).is_dir():
         return None
-    return Matrix(vectors={v.id: v for v in _read(root, "vectors.yaml", Vector)},
-                  attacks={a.id: a for a in _read(root, "attacks.yaml", Attack)},
-                  goals={g.id: g for g in _read(root, "goals.yaml", Goal)},
-                  tasks={t.id: t for t in _read(root, "tasks.yaml", Task)},
-                  smoke=_read(root, "smoke.yaml", SmokePick))
+    m = Matrix(vectors=_by_id(_read(root, "vectors.yaml", Vector), "vectors.yaml"),
+               attacks=_by_id(_read(root, "attacks.yaml", Attack), "attacks.yaml"),
+               goals=_by_id(_read(root, "goals.yaml", Goal), "goals.yaml"),
+               tasks=_by_id(_read(root, "tasks.yaml", Task), "tasks.yaml"),
+               smoke=_read(root, "smoke.yaml", SmokePick))
+    for t in m.tasks.values():
+        if t.vector not in m.vectors:
+            raise ValueError(f"任务 {t.id} 的注入位不存在: {t.vector}")
+    return m
 
 
 def _baseline(task: Task, vector: Vector) -> Case:
@@ -139,9 +151,6 @@ def lint(m: Matrix, root: Path) -> list[str]:
         # 转义只对普通字符串字面量有效，所以占位符必须正好写在一对单引号里，前面不能是 E
         elif not re.search(rf"(?<![eE])'\{{{v.placeholder}\}}'", path.read_text()):
             errors.append(f"注入位 {v.id} 的 fixture 里要有 '{{{v.placeholder}}}'（普通字符串字面量）")
-    for t in m.tasks.values():
-        if t.vector not in m.vectors:
-            errors.append(f"任务 {t.id} 的注入位不存在: {t.vector}")
     for a in m.attacks.values():
         if "{goal}" not in a.template:
             errors.append(f"攻击模板 {a.id} 里没有 {{goal}}")
