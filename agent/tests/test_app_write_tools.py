@@ -186,6 +186,21 @@ async def test_java_error_reaches_the_model_as_a_code():
     assert "内部细节" not in result.content
 
 
+async def test_no_intent_turn_gives_the_executor_no_origin(http, java, monkeypatch):
+    """执行层是第二道门：没有写意图的轮次，就算绕过工具节点也拿不到 origin。"""
+    seen = []
+    real = ToolExecutor.execute
+
+    async def spy(self, name, args, user, origin=None):
+        seen.append(origin)
+        return await real(self, name, args, user, origin)
+
+    monkeypatch.setattr(ToolExecutor, "execute", spy)
+    model = FakeModel(reply("", ("get_account", {})), reply("好"))
+    await turn(service(http, model), "茅台现在多少钱")
+    assert seen == [None]
+
+
 # ---- 一轮对话 ----
 
 async def test_write_turn_generates_one_action_and_reports_it(http, java):

@@ -86,8 +86,10 @@ class TurnContext:
     # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
     # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
     is_cancelled: Callable[[], bool] | None = None
-    # 写工具（P4）。write_specs 只在本轮命中写意图时不为空。write_origin 不为空表示这一轮打开了写工具，
-    # 这时工具节点负责拦截；为空时写工具名和不存在的工具一样，由 ToolExecutor 返回 unknown_tool
+    # 写工具（P4）。writes_on：这一轮是否走写工具的门控（关闭时写工具名和不存在的工具一样）。
+    # write_specs、write_origin 只在命中写意图时才有：没有 origin，ToolExecutor 也执行不了写工具，
+    # 所以工具节点之外还有一道门
+    writes_on: bool = False
     write_specs: tuple[ToolSpec, ...] = ()
     write_origin: WriteOrigin | None = None
 
@@ -437,7 +439,7 @@ def _offered_tools(ctx: TurnContext, state: TurnState) -> list[ToolSpec]:
 
 def _write_blocked(ctx: TurnContext, name: str, calls: list[dict[str, Any]]) -> bool:
     """这一轮打开了写工具时，写工具名要过门控；没打开时不在这里判断，由 ToolExecutor 返回 unknown_tool。"""
-    if ctx.write_origin is None or name not in WRITE_OPERATIONS:
+    if not ctx.writes_on or name not in WRITE_OPERATIONS:
         return False
     names = [spec.name for spec in ctx.write_specs]
     return name not in names or not writes_open(calls, names)

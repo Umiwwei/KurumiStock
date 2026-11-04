@@ -150,8 +150,9 @@ class TurnRunner:
                          {"role": "user", "content": text}]
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
                               deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled,
+                              writes_on=writes_on,
                               write_specs=write_tool_specs() if write_intent else (),
-                              write_origin=WriteOrigin(cid, self.prompt.ref) if writes_on else None)
+                              write_origin=WriteOrigin(cid, self.prompt.ref) if write_intent else None)
             final: TurnState = {}
             async for mode, chunk in self._graph.astream(
                 {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
