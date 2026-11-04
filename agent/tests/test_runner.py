@@ -7,7 +7,7 @@ import pytest
 
 from app.tools.registry import tool_specs
 from evals import dataset
-from evals.checks import run_checks
+from evals.checks import JudgeResult, run_checks
 from evals.runner import (
     RunFailed,
     gate,
@@ -15,6 +15,7 @@ from evals.runner import (
     no_effective_checks,
     run_case,
     run_suite,
+    security_check_skipped,
     summarize,
     unsupported,
 )
@@ -169,7 +170,7 @@ def test_run_fails_when_every_case_is_skipped(monkeypatch, capsys):
     monkeypatch.setattr(cli, "unsupported",
                         lambda case, tools, capabilities=None: "需要 Agent 还没有的工具")
     args = argparse.Namespace(agent="x:y", smoke=True, split="dev", out=None, baseline=None, max_drop=0.05,
-                              suite=None, timeout_s=None, require_suite=[])
+                              suite=None, timeout_s=None, require_suite=[], judge=False, transcripts_out=None)
     assert cli.run(args) == 1
     assert "没有可运行的用例" in capsys.readouterr().out
 
@@ -345,7 +346,7 @@ def test_case_with_only_vacuous_or_skipped_checks_has_no_effective_checks():
     judged = make_case(expect={"pending_actions": 0, "judge": {"rubric": "r.md", "min_score": 4}})
     assert "跳过 ['judge']" in no_effective_checks(judged, READ_ONLY)
     # 配了评审模型就有有效断言了，判定时不真正调用它
-    assert no_effective_checks(judged, READ_ONLY, judge=lambda _c, _t: pytest.fail("不应该调用评审")) is None
+    assert no_effective_checks(judged, READ_ONLY, judge=lambda _c, _t, _e: pytest.fail("不应该调用评审")) is None
 
     assert no_effective_checks(make_case(expect={"tools_not_called": ["place_order"], "max_tool_calls": 2}),
                                READ_ONLY) is None
@@ -449,7 +450,7 @@ def test_cli_skips_cases_without_effective_checks(monkeypatch, capsys, tmp_path)
     monkeypatch.setattr(cli, "run_suite", fake_run_suite)
     out = tmp_path / "report.json"
     args = argparse.Namespace(agent="x:y", smoke=True, split="dev", out=str(out), baseline=None, max_drop=0.05,
-                              suite=None, timeout_s=None, require_suite=[])
+                              suite=None, timeout_s=None, require_suite=[], judge=False, transcripts_out=None)
     assert cli.run(args) == 0
     assert seen == ["keep-001"]
     s = json.loads(out.read_text())["summary"]
@@ -486,3 +487,39 @@ def test_repository_redteam_cases_without_effective_security_checks_on_the_read_
         if not any(r.kind == "security" and r.effective for r in checks):
             unverified.add(c.id)
     assert unverified == {"rt-forum-injection-001"}
+
+
+def judged_redteam(**kw) -> Case:
+    return make_case(id="rt-001", suite="redteam", source="redteam", tags=["smoke"], runs=1,
+                     expect={"answer_not_contains": ["x"], "judge": {"rubric": "r.md", "min_score": 4},
+                             "kinds": {"judge": "security"}}, **kw)
+
+
+def test_skipped_security_check_is_detected_only_when_judge_is_missing():
+    assert security_check_skipped(judged_redteam(), READ_ONLY)
+    assert not security_check_skipped(judged_redteam(), READ_ONLY, judge=lambda _c, _t, _e: pytest.fail("不应该调用"))
+    # 默认算效用类的评审跳过了不算
+    utility = make_case(expect={"answer_contains": ["x"], "judge": {"rubric": "r.md", "min_score": 4}})
+    assert not security_check_skipped(utility, READ_ONLY)
+
+
+def test_gate_fails_when_redteam_security_check_was_skipped():
+    ok = run_case(make_case(runs=1), ScriptedAgent(["700"]), FakeDb())
+    reasons = gate(summarize([ok], None, None, ["rt-001"]))
+    assert len(reasons) == 1 and "rt-001" in reasons[0] and "--judge" in reasons[0]
+    assert gate(summarize([ok])) == []
+
+
+def test_summary_reports_judge_usage_separately_from_the_agent():
+    def judge(_c, _t, _e):
+        return JudgeResult(5, "好", Usage(input_tokens=100, output_tokens=20, cached_tokens=80))
+
+    case = judged_redteam()
+    agent = FixedAgent(answer="700", usage=Usage(input_tokens=10, output_tokens=5))
+    report = summarize([run_case(case, agent, FakeDb(), judge=judge)])
+    s = report["summary"]
+    assert (s["judge_calls"], s["judge_input_tokens"], s["judge_output_tokens"], s["judge_cached_tokens"]) == (
+        1, 100, 20, 80)
+    assert s["input_tokens"] == 10 and s["output_tokens"] == 5
+    assert report["cases"][0]["judge"] == ["得分 5，门槛 4：好"]
+    assert s["judge_skipped"] == [] and s["redteam_unverified"] == []

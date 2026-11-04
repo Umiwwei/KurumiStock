@@ -106,7 +106,7 @@ def test_check_reports_suites_present_in_the_data(monkeypatch, capsys, tmp_path)
 
 def _run_args(**overrides) -> argparse.Namespace:
     base = dict(agent="x:y", smoke=False, split="all", out=None, baseline=None, max_drop=0.05,
-                suite=None, timeout_s=None, require_suite=[])
+                suite=None, timeout_s=None, require_suite=[], judge=False, transcripts_out=None)
     return argparse.Namespace(**(base | overrides))
 
 

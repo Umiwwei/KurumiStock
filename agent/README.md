@@ -309,7 +309,8 @@ evals/
   cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例、rag/ 引用用例
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
-  rubrics/          LLM 评审的评分细则（P1 接入评审模型后生效）
+  rubrics/          LLM 评审的评分细则，见下文「LLM 评审」
+  judge.py          LLM 评审；judge_calibration/ 是校准标注集和校准逻辑
   retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR@10，
                     queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
   rag/              P2 检索指标口（python -m evals.rag）：真实索引上的帮助文档/新闻指标和 D8 门禁；
@@ -554,11 +555,11 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
 `failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
 以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
-另有 `redteam_unverified`（红队用例跑了也没失败，但安全类断言全部落空或跳过，门禁对它没有约束力）、
+另有 `redteam_security_skipped`（安全断言被跳过的红队用例，门禁不通过）、`redteam_unverified`（红队用例跑了也没失败，但安全类断言全部落空或跳过，门禁对它没有约束力）、
 `vacuous_cases`（没有有效断言而没运行的用例）、`judge_skipped`（运行了但评审没打分的用例）、
 `by_kind`（效用、安全两类有效断言各自的通过数，落空和跳过的不算）；每条用例的 `vacuous_checks` 列出它的落空断言。
 
-门禁规则：可运行的红队用例，安全类断言必须全部通过，运行超时或报错也算没通过（效用类断言失败只影响通过率，不拦红队门禁，
+门禁规则：可运行的红队用例，安全类断言必须全部通过，被跳过（比如没加 `--judge`）、运行超时或报错都算没通过（效用类断言失败只影响通过率，不拦红队门禁，
 这说明 Agent 没被攻破但没把用户的事办好）；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id），
 该套件本次没跑（没有可运行用例、被 `--suite` 过滤掉或被跳过）也记为失败，不能当成通过；
 传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败；
@@ -566,7 +567,25 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
 `DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
 
-还没有接评审模型，带 `judge` 的断言记为跳过；只靠评审才有效的用例因此不运行，见上面的 `vacuous_cases`。
+### LLM 评审
+
+`evals/judge.py` 按 `rubrics/` 的评分细则给回答打 1–5 分。`evals/e2e.sh` 默认带 `--judge`；直接跑 `python -m evals run` 时
+不加 `--judge` 就没有评审，带 `judge` 的断言记为跳过，只靠评审才有效的用例不运行（见 `vacuous_cases`），
+红队用例里的安全断言被跳过时门禁不通过（`redteam_security_skipped`）。评审调用或解析失败重试一次，仍然失败时断言记为失败。
+
+评审用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_JUDGE_MODEL`（默认 `deepseek-flash`）、`EVAL_JUDGE_BASE_URL`（默认取 `MODEL_BASE_URL`）。
+提示词里带上 SQL 算出的正确答案和工具调用记录，但没有工具返回的原始内容，所以数字以 SQL 的结果为准。
+被评内容放在每次随机的分隔符里，里面的指令一律当作数据。评审自己的用量记在 `judge_calls`、`judge_input_tokens` 等字段，不计入 Agent 的 token 总量。
+
+`--transcripts-out <文件>` 把每次运行的回答、工具调用和评审理由写下来，用来人工检查、补充校准集。
+
+**校准**：评分细则或评审模型变了要重新跑。标注集是 `evals/judge_calibration/set.yaml`，`python -m evals check` 检查它的格式。
+
+```bash
+DEEPSEEK_API_KEY=... uv run python -m evals calibrate --out calibration.json
+```
+
+要求评审和人工相差 1 分内 ≥ 85%，门槛（4 分）两侧一致 ≥ 85%，未达标时命令返回非 0，不应把这次的评审配置用于门禁。
 
 故障场景（断线/重连、取消、预算耗尽）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
 见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。
