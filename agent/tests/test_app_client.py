@@ -111,3 +111,25 @@ async def test_error_body_that_is_not_an_object(client):
     with pytest.raises(KurumiApiError) as e:
         await client.call("get_account", args("get_account"), "t")
     assert (e.value.code, e.value.status) == (KurumiApiError.BAD_RESPONSE, 400)
+
+
+@respx.mock
+async def test_traceparent_is_forwarded_only_inside_a_request(client):
+    from app.trace_context import TraceContextMiddleware
+
+    route = respx.get(f"{BASE}/internal/agent/v1/stocks/600519/quote").respond(json=QUOTE)
+    # 不在请求里（MCP、定时入库）：不带 traceparent，由 Java 自己生成
+    await client.call("get_realtime_quote", args("get_realtime_quote", stockNumber="600519"), "user-jwt")
+    assert "traceparent" not in route.calls.last.request.headers
+
+    incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+    async def app(scope, receive, send):
+        await client.call("get_realtime_quote", args("get_realtime_quote", stockNumber="600519"), "user-jwt")
+
+    async def no_op(_message=None):
+        return None
+
+    await TraceContextMiddleware(app)({"type": "http", "headers": [(b"traceparent", incoming.encode())]}, no_op, no_op)
+    forwarded = route.calls.last.request.headers["traceparent"]
+    assert forwarded.split("-")[1] == "4bf92f3577b34da6a3ce929d0e0e4736"

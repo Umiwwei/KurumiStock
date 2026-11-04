@@ -232,7 +232,7 @@ def test_cors_allows_task_headers_but_not_arbitrary_ones(settings):
     allow_headers = create.headers.get("access-control-allow-headers", "")
     allowed = {h.strip().lower() for h in allow_headers.split(",") if h.strip()}
     assert allowed == {"accept", "accept-language", "content-language", "content-type",
-                       "authorization", "idempotency-key", "last-event-id"}
+                       "authorization", "idempotency-key", "last-event-id", "traceparent"}
     assert other.status_code == 400
 
 

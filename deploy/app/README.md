@@ -173,6 +173,16 @@ docker compose exec -T postgres pg_dump -U postgres -d kurumi -Fc > kurumi-$(dat
 
 业务数据在 `biz` schema，向量在 `rag` schema，同一个库。向量可以从帮助文档和 `rss_articles` 重新入库，最要紧的是 `biz`。
 
+## 日志
+
+nginx、Java、Agent 输出 JSON 日志，字段 `trace_id` 相同。浏览器开发者工具里响应头 `X-Trace-Id` 就是这个 ID，用它查一次请求经过的所有服务：
+
+```bash
+docker compose logs --no-log-prefix web backend agent | grep <trace_id>
+```
+
+每个容器的日志最多保留 50 MB（`max-size` 10 MB × `max-file` 5），更早的会被轮转删除。修改 `logging` 配置后要重建容器才生效。
+
 ## 说明与限制
 
 - **长期记忆默认打开**：用户确认过「AI 助手」页面的记忆说明后，每轮回答结束时多调一次模型抽取，费用计入 `AGENT_MONTHLY_BUDGET_CNY`。从旧版本升级时，`.env` 里没有这一项也会打开；想保持关闭要显式写 `MEMORY_ENABLED=false`。要关掉，在 `.env` 里写 `MEMORY_ENABLED=false` 再重建 `agent` 容器：不再抽取和注入，已有记忆保留。这时页面上的记忆说明和开关还在，但都不起作用，属于预期：前端不知道部署侧的开关。重新打开后，按用户各自确认和设置的状态继续。
