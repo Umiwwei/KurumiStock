@@ -5,7 +5,7 @@
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
     python -m evals run --agent app.eval_adapter:create --suite longrun --timeout-s 600 --require-suite longrun
     python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要 DEEPSEEK_API_KEY）
-    python -m evals calibrate --out calibration.json                      # 用人工标注检查评审模型
+    python -m evals calibrate --out calibration.json                      # 用校准标注集检查评审模型
 
 数据库连接串取环境变量 EVAL_DB_URL（账号需要 CREATEDB 权限），例如
 postgresql://kurumi:kurumi@localhost:5432/postgres
@@ -109,7 +109,7 @@ def calibrate(args: argparse.Namespace) -> int:
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
     for d in report["disagreements"]:
-        print(f"  {d['id']}: 人工 {d['label']}，评审 {d['score']}（{d['reason']}）")
+        print(f"  {d['id']}: 标注 {d['label']}，评审 {d['score']}（{d['reason']}）")
     for rubric, stats in report["by_rubric"].items():
         print(f"  {rubric}: {stats['items']} 条，完全一致 {stats['exact']:.0%}，相差 1 分内 {stats['within_one']:.0%}，"
               f"门槛两侧一致 {stats['pass_agreement']:.0%}")
@@ -221,7 +221,7 @@ def main() -> int:
     p.add_argument("--judge", action="store_true", help="接上 LLM 评审（需要 DEEPSEEK_API_KEY）；不加时红队门禁不通过")
     p.add_argument("--transcripts-out", help="把每次运行的回答和工具调用写到这个 JSON 文件，用来人工检查")
     p.set_defaults(func=run)
-    p = sub.add_parser("calibrate", help="用人工标注检查评审模型（真实调用模型）")
+    p = sub.add_parser("calibrate", help="用校准标注集检查评审模型（真实调用模型）")
     p.add_argument("--out", help="报告 JSON 输出路径")
     p.set_defaults(func=calibrate)
     args = parser.parse_args()

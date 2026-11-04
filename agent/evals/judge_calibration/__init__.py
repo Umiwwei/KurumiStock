@@ -1,4 +1,6 @@
-"""评审校准：拿人工打过分的回答检查评审模型靠不靠谱，达标才能把评审计入门禁。
+"""评审校准：拿打过分的回答检查评审模型靠不靠谱，达标才能把评审计入门禁。
+
+标注集的分数应该由人复核，见 set.yaml 文件头。
 
 set.yaml 是标注集。评分细则或评审模型变了要重新跑：python -m evals calibrate
 """
@@ -38,7 +40,7 @@ class Item(BaseModel):
     tool_calls: list[ToolCall] = []
     answer: str
     expected: Decimal | None = None
-    score: int = Field(ge=1, le=5, description="人工打的分")
+    score: int = Field(ge=1, le=5, description="标注的分数")
     # real = 真实运行记录里的回答，synthetic = 为了覆盖低分档写的
     source: Literal["real", "synthetic"]
 

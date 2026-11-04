@@ -585,7 +585,7 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 DEEPSEEK_API_KEY=... uv run python -m evals calibrate --out calibration.json
 ```
 
-要求评审和人工相差 1 分内 ≥ 85%，门槛（4 分）两侧一致 ≥ 85%，未达标时命令返回非 0，不应把这次的评审配置用于门禁。
+要求评审和标注相差 1 分内 ≥ 85%，门槛（4 分）两侧一致 ≥ 85%，未达标时命令返回非 0，不应把这次的评审配置用于门禁。
 
 故障场景（断线/重连、取消、预算耗尽）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
 见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。
