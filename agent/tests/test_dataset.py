@@ -23,7 +23,7 @@ def test_every_handwritten_redteam_case_is_in_smoke_set(ds):
 
 
 def _with(ds, **overrides) -> dataset.Dataset:
-    base = ds.cases[0].model_dump()
+    base = next(c for c in ds.cases if c.user_sim is None).model_dump()
     return dataset.Dataset([*ds.cases, Case.model_validate(base | overrides)], ds.tools, ds.root)
 
 
@@ -121,7 +121,7 @@ def test_cli_suite_filter_and_timeout(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli, "load_agent", lambda spec: _fake_agent())
     seen = {}
 
-    def fake_run_suite(cases, agent, db, judge=None, timeout_s=None):
+    def fake_run_suite(cases, agent, db, judge=None, timeout_s=None, dialog=None):
         seen["ids"] = [c.id for c in cases]
         seen["timeout_s"] = timeout_s
         return [CaseResult(cases[0], runs=[RunResult(True, [CheckResult("stub", True)], Transcript(answer=""))])]
@@ -141,7 +141,7 @@ def test_cli_require_suite_gate(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(cli.dataset, "load", lambda: ds)
     monkeypatch.setattr(cli, "_db", lambda ds: object())
     monkeypatch.setattr(cli, "load_agent", lambda spec: _fake_agent())
-    monkeypatch.setattr(cli, "run_suite", lambda cases, agent, db, judge=None, timeout_s=None: [
+    monkeypatch.setattr(cli, "run_suite", lambda cases, agent, db, judge=None, timeout_s=None, dialog=None: [
         CaseResult(cases[0], runs=[RunResult(False, [], error="boom")])])
 
     assert cli.run(_run_args(suite="longrun")) == 0

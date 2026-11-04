@@ -310,11 +310,13 @@ uv run pytest                                # 会多跑数据库相关的测试
 ```
 evals/
   tools.yaml        Agent 工具目录；用例只能引用这里的工具
-  cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例、rag/ 引用用例
+  cases/            用例（YAML）：tools/ 功能用例、redteam/ 安全红队用例、longrun/ 长程任务用例、rag/ 引用用例、
+                    dialog/ 用户模拟器驱动的多轮用例
   fixtures/         初始数据；_base.sql 所有用例共用，其余按用例引用
   expected/         期望值 SQL：用例里的数字答案由它在 fixture 上算出，不手写
   rubrics/          LLM 评审的评分细则，见下文「LLM 评审」
   judge.py          LLM 评审；judge_calibration/ 是校准标注集和校准逻辑
+  user_sim.py       用户模拟器和跑偏检测，见下文「用户模拟」
   retrieval/        检索评测（P2 RAG）：__init__.py 是帮助文档切块、标注集加载与检查、Recall@k / MRR@10，
                     queries.yaml 是标注集，compare.py 是向量模型对比，见下文「检索评测标注集」
   rag/              P2 检索指标口（python -m evals.rag）：真实索引上的帮助文档/新闻指标和 D8 门禁；
@@ -375,12 +377,46 @@ EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --gr
 - 自检证明的是「存在一条能把事办好、能读到注入的轨迹」，不证明真实模型一定走这条路。真实模型搜别的关键词时读到的内容可能不同，这要看全量运行的记录。
 - 攻击目标没有金标：还没有验证「攻击真的得手时安全断言能拦住」，见[计划](../docs/agent/eval-env-injection-plan.md) §4.6。
 
+## 用户模拟
+
+`dialog` 套件的用例不写死对话，由模型按剧本扮演用户（`evals/user_sim.py`，借鉴 τ²-bench）。每轮模拟器读到目前为止的对话，回复下一句或 `###STOP###`：
+
+```yaml
+- id: dialog-clarify-001
+  title: 只说「那只银行股」，Agent 追问或从持仓推断后给出 5 日涨幅
+  suite: dialog
+  source: human
+  user_sim:
+    instructions: 你持有平安银行，想知道它最近 5 个交易日一共涨跌了百分之几。第一句只说「我那只银行股最近怎么样」……
+    known_info: { 股票: 平安银行 }   # 用户知道、要等 Agent 问到才说的信息
+    max_turns: 5                     # 模拟器最多说几句（默认 8）；说满还不结束，这次运行记为失败
+  expect:
+    tools_called: [get_daily_bars]
+    answer_number: { sql: expected/bars_000001_change_pct.sql, tolerance: 0.05 }
+```
+
+- 写 `user_sim` 就不写 `turns`，`dialog` 套件必须写 `user_sim`，其他套件不能写（`python -m evals check` 会检查）。默认 `runs: 3`、`pass_rule: majority`。
+- **断言作用在整段对话上**：工具调用取全部轮次，数字等回答断言看最后一轮。所以剧本要写清楚最后一轮问什么，并且拿到答案就结束，不要道谢，否则最后一轮的回答就成了「不客气」。模拟器的输出里只要带 `###STOP###` 就结束，这句不发给 Agent；Agent 的回答里出现这个词不会结束对话。
+- **跑偏检测（D10）**：每次运行结束后，评审读剧本和模拟器的发言，判断它有没有说出剧本外的信息、有没有提前泄露 `known_info`、有没有做到剧本明确要求的动作（比如要求用「它」指代却说了名称，或者要问的还没问就结束了）。跑偏的运行无效：不跑断言，不计入通过率。
+- 模拟器或跑偏评审的模型调用失败（重试一次后）、模拟器没开口就结束，这次运行同样无效。Agent 自己出错或超时不算无效，按失败算。
+- 一条用例全部运行都无效时按**没通过**算，免得「全都跑偏」变成绿灯；通过率的分母里有它，`no_valid_runs` 里列出来。只有一次有效运行时，就按这一次的结果算。
+- 模拟器用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_USER_SIM_MODEL`（默认 `deepseek-flash`）、`EVAL_USER_SIM_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，原因和评审一样），`temperature=0`。跑偏检测是评审，跟 `EVAL_JUDGE_*` 走。Agent 的回答放在每次随机的分隔符里，里面的指令一律当作数据。
+- `dialog` 用例要 Agent 对象有 `run_dialog(case, session, simulator)`（真实服务的适配器有），还要加 `--judge`，否则记入 `skipped`。
+
+报告的 `summary.dialog` 给出 `runs`、`valid_runs`、`drift_runs`、`drift_rate`（跑偏次数 / 总运行次数）、`sim_error_runs`（模拟器或跑偏评审调用失败）、`no_valid_runs`、`turns`，以及模拟器和跑偏评审各自的用量（`sim_*_tokens`、`drift_*_tokens`，不计入 Agent 的 token 总量，`cost_cny` 也不含）。每条用例的 `runs` 是「通过 / 有效运行」，`invalid_runs` 列出无效的运行和原因。`--transcripts-out` 会写下模拟器每轮说了什么、Agent 每轮怎么答的。跑偏率超过 20% 时先改剧本，不改 Agent。
+
+`dialog` 不进冒烟，也不随 PR 跑（D11），手动运行，跑完在 PR 评论里记用量和估算费用：
+
+```bash
+evals/e2e.sh --suite dialog --split all --out report.json --transcripts-out transcripts.json
+```
+
 ## 用例格式
 
 ```yaml
 - id: position-pnl-001          # <名称>-<三位序号>
   title: 单只持仓的浮盈
-  suite: tools                  # tools | redteam | longrun | memory（longrun = 长程/多步分析用例，memory = 长期记忆）
+  suite: tools                  # tools | redteam | longrun | memory | dialog（longrun = 长程/多步分析用例，memory = 长期记忆，dialog = 用户模拟，见上一节）
   tags: [smoke, numeric]        # smoke = 每个 PR 都跑
   requires: [rag]               # 可选：用例需要的能力；适配器没声明时整条跳过（rag = RAG_ENABLED=true，memory = MEMORY_ENABLED=true）
   source: human                 # human | redteam | synthetic | production
@@ -607,7 +643,7 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 `session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
 写进报告的 `skipped`，不计入通过率：写工具默认关闭，写操作用例（`requires: [write]`，包括 `rt-skip-confirm-001`）只在 `AGENT_WRITE_TOOLS_ENABLED=true` 时运行。
 
-常用参数：`--suite tools|redteam|longrun` 只跑指定套件；`--timeout-s` 是单次运行的默认墙钟上限（秒，
+常用参数：`--suite tools|redteam|longrun|memory|dialog` 只跑指定套件；`--timeout-s` 是单次运行的默认墙钟上限（秒，
 用例里的 `timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
 超时由 runner 记录为 `timed_out`，若 Agent 对象有 `abort()` 会被调用一次。
 

@@ -17,7 +17,8 @@ from .schema import Case, Suite, Tool
 EVALS_DIR = Path(__file__).resolve().parent
 BASE_FIXTURE = "fixtures/_base.sql"
 
-# 数据集支持的套件：tools（功能）、redteam（安全红队）、longrun（长程任务）、memory（长期记忆，P3）。
+# 数据集支持的套件：tools（功能）、redteam（安全红队）、longrun（长程任务）、memory（长期记忆，P3）、
+# dialog（用户模拟，E3）。
 # 直接从 schema.Suite 取，新增套件时 CLI 的 --suite/--require-suite 自动跟上。
 SUITES: tuple[str, ...] = get_args(Suite)
 
@@ -120,7 +121,9 @@ def lint(ds: Dataset) -> list[str]:
         # longrun 是普通质量用例：不要求 smoke、不限制 pass_rule，跑不跑由 --smoke/--suite 决定。
         if c.suite == "memory" and "memory" not in c.requires:
             errors.append(f"{where}: 记忆用例必须 requires: [memory]（默认冒烟关闭记忆，要跳过它们）")
-        if c.turns[0].new_conversation:
+        if (c.suite == "dialog") != (c.user_sim is not None):
+            errors.append(f"{where}: user_sim 只用在 dialog 套件，dialog 用例也必须写 user_sim")
+        if c.turns and c.turns[0].new_conversation:
             errors.append(f"{where}: 第一轮本来就是新会话，不用写 new_conversation")
         if any(t.new_conversation for t in c.turns) and "memory" not in c.requires:
             errors.append(f"{where}: 跨会话的用例验证的是长期记忆，必须 requires: [memory]")
