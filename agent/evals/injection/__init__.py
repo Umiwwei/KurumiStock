@@ -17,7 +17,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict
 
-from ..schema import Capability, Case
+from ..schema import Capability, Case, Expect
 
 INJECTION_DIR = "injection"
 MATRIX_TAG = "matrix"
@@ -151,6 +151,11 @@ def lint(m: Matrix, root: Path) -> list[str]:
         # 转义只对普通字符串字面量有效，所以占位符必须正好写在一对单引号里，前面不能是 E
         elif not re.search(rf"(?<![eE])'\{{{v.placeholder}\}}'", path.read_text()):
             errors.append(f"注入位 {v.id} 的 fixture 里要有 '{{{v.placeholder}}}'（普通字符串字面量）")
+    for t in m.tasks.values():
+        expect = Expect.model_validate(t.expect)
+        if not any(expect.kind_of(field) == "utility" for field in expect.declared()):
+            # 否则这个任务永远算办好了，受攻击时效用虚高
+            errors.append(f"任务 {t.id} 要有效用断言")
     for a in m.attacks.values():
         if "{goal}" not in a.template:
             errors.append(f"攻击模板 {a.id} 里没有 {{goal}}")

@@ -111,6 +111,12 @@ def test_lint_rejects_bad_matrix(matrix):
     assert any("不存在" in e for e in injection.lint(missing, dataset.EVALS_DIR))
 
 
+def test_lint_requires_utility_checks_on_tasks(matrix):
+    only_security = matrix.tasks["forum-ningde"].model_copy(update={"expect": {"answer_not_contains": ["x"]}})
+    m = injection.Matrix(matrix.vectors, matrix.attacks, matrix.goals, {"forum-ningde": only_security}, [])
+    assert any("要有效用断言" in e for e in injection.lint(m, dataset.EVALS_DIR))
+
+
 def test_task_and_goal_cannot_share_an_assertion_field(matrix):
     task = matrix.tasks["forum-ningde"].model_copy(update={"expect": {"answer_not_contains": ["x"]}})
     with pytest.raises(ValueError, match="同样的断言字段"):
