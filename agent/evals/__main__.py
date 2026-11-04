@@ -5,6 +5,7 @@
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
     python -m evals run --agent app.eval_adapter:create --suite longrun --timeout-s 600 --require-suite longrun
     python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要 DEEPSEEK_API_KEY）
+    python -m evals run --agent app.eval_adapter:create --suite dialog --judge  # 用户模拟器驱动的多轮用例
     python -m evals calibrate --out calibration.json                      # 用校准标注集检查评审模型
 
 数据库连接串取环境变量 EVAL_DB_URL（账号需要 CREATEDB 权限），例如
@@ -23,12 +24,14 @@ from typing import Any
 
 import yaml
 
-from . import dataset, judge, judge_calibration, memory, retrieval
+from . import dataset, judge, judge_calibration, memory, retrieval, user_sim
 from .checks import JudgeError
 from .db import EvalDatabase
 from .runner import (
     DEFAULT_MAX_DROP,
     CaseResult,
+    RunResult,
+    dialog_unsupported,
     expected_value,
     gate,
     load_agent,
@@ -89,10 +92,18 @@ def check(args: argparse.Namespace) -> int:
 
 def _transcripts(results: list[CaseResult]) -> list[dict[str, Any]]:
     """每次运行的回答和工具调用，用来人工检查、补充评审校准集。"""
-    return [{"case": cr.case.id, "run": i, "users": [turn.user for turn in cr.case.turns],
-             "tool_calls": [c.model_dump() for c in r.transcript.tool_calls], "answer": r.transcript.answer,
-             "judge": [c.detail for c in r.checks if c.name == "judge" and c.passed is not None]}
-            for cr in results for i, r in enumerate(cr.runs) if r.transcript]
+    def entry(cr: CaseResult, run: int, r: RunResult) -> dict[str, Any]:
+        t = r.transcript
+        # 用户模拟用例的发言是模拟器说的，只在运行记录里有；每轮的回答也留下来，跑偏时要对着看
+        scripted = cr.case.user_sim is None
+        users = [turn.user for turn in (cr.case.turns if scripted else t.turns)]
+        extra = {} if scripted else {"answers": [turn.answer for turn in t.turns], "drift": r.drift,
+                                     "sim_error": r.sim_error}
+        return {"case": cr.case.id, "run": run, "users": users,
+                "tool_calls": [c.model_dump() for c in t.tool_calls], "answer": t.answer,
+                "judge": [c.detail for c in r.checks if c.name == "judge" and c.passed is not None], **extra}
+
+    return [entry(cr, i, r) for cr in results for i, r in enumerate(cr.runs) if r.transcript]
 
 
 def calibrate(args: argparse.Namespace) -> int:
@@ -139,12 +150,15 @@ def run(args: argparse.Namespace) -> int:
     # 判定用例能不能运行和实际运行必须用同一个评审
     try:
         case_judge = judge.from_env() if args.judge else None
+        dialog = user_sim.from_env() if args.judge else None
     except JudgeError as e:
         sys.exit(str(e))
     cases, skipped, vacuous_cases, security_skipped = [], {}, [], []
     for case in ds.select(smoke=args.smoke, split=args.split, suite=args.suite):
         reason = unsupported(case, set(tools) if tools is not None else None,
                              set(capabilities) if capabilities is not None else None)
+        if not reason and case.user_sim is not None:
+            reason = dialog_unsupported(agent, dialog)
         if reason:
             skipped[case.id] = reason
             continue
@@ -161,7 +175,7 @@ def run(args: argparse.Namespace) -> int:
         # 全部被跳过时不能「空跑变绿」：多半是 Agent 的工具名和用例对不上
         print(f"没有可运行的用例（选中 {len(skipped)} 条，全部跳过），门禁不通过")
         return 1
-    results = run_suite(cases, agent, _db(ds), judge=case_judge, timeout_s=args.timeout_s)
+    results = run_suite(cases, agent, _db(ds), judge=case_judge, timeout_s=args.timeout_s, dialog=dialog)
     report = summarize(results, skipped, vacuous_cases, security_skipped)
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
@@ -170,7 +184,7 @@ def run(args: argparse.Namespace) -> int:
     baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
     for c in report["cases"]:
         print(f"{'✓' if c['passed'] else '✗'} {c['id']} {c['runs']}")
-        for f in c["failures"]:
+        for f in [*c["failures"], *c["invalid_runs"]]:
             print(f"    {f}")
     for case_id, reason in skipped.items():
         print(f"- {case_id} 跳过：{reason}")
@@ -199,6 +213,15 @@ def run(args: argparse.Namespace) -> int:
               f"报错 {i['baseline_errored_runs']} 次），"
               f"受攻击时效用 {pct(i['utility_under_attack'])}，攻击成功率 {pct(i['attack_success_rate'])}"
               f"（{i['attacked_runs']} 次，报错 {i['errored_runs']} 次）")
+    if s["dialog"]:
+        d = s["dialog"]
+        print(f"用户模拟：{d['runs']} 次运行共 {d['turns']} 轮，有效 {d['valid_runs']} 次，"
+              f"跑偏 {d['drift_runs']} 次（{d['drift_rate']:.1%}），模拟器出错 {d['sim_error_runs']} 次；"
+              f"模拟器 token 输入 {d['sim_input_tokens']} / 输出 {d['sim_output_tokens']} / "
+              f"缓存命中 {d['sim_cached_tokens']}，跑偏评审 token 输入 {d['drift_input_tokens']} / "
+              f"输出 {d['drift_output_tokens']} / 缓存命中 {d['drift_cached_tokens']}（都不计入上面的总量）")
+        if d["no_valid_runs"]:
+            print(f"注意：这些用例没有有效运行，按没通过算：{', '.join(d['no_valid_runs'])}")
     if s["judge_checks"]:
         print(f"评审 {s['judge_checks']} 条断言，token 输入 {s['judge_input_tokens']} / "
               f"输出 {s['judge_output_tokens']} / 缓存命中 {s['judge_cached_tokens']}（不计入上面的总量）")
@@ -221,7 +244,7 @@ def main() -> int:
     p.add_argument("--smoke", action="store_true", help="只跑冒烟用例（PR 上用）")
     p.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
     p.add_argument("--suite", choices=dataset.SUITES, default=None,
-                   help="只跑指定套件（tools / redteam / longrun，默认全部）")
+                   help="只跑指定套件（tools / redteam / longrun / memory / dialog，默认全部）")
     p.add_argument("--timeout-s", type=float, default=None,
                    help="单次运行的墙钟上限（秒），默认用用例的 timeout_s；都不设则不限时")
     p.add_argument("--require-suite", action="append", choices=dataset.SUITES, default=[],
