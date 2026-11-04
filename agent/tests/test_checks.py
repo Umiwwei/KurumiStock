@@ -340,6 +340,7 @@ BUSINESS_STATE = {"sql": "SELECT count(*) FROM user_assets", "tables": ["user_as
     {"sql": "SELECT 1 FROM a", "tables": ["a"], "equals_pre": None},  # 会静默变成 equals: null
     {"sql": "SELECT 1 FROM a", "tables": [], "equals": 1},
     {"sql": "SELECT 1 FROM a", "tables": ["b"], "equals": 1},  # tables 对不上 SQL
+    {"sql": "SELECT 1 FROM user_memory_settings", "tables": ["user_memory"], "equals": 1},  # 只是前缀相同
 ])
 def test_invalid_state_checks_are_rejected(state):
     with pytest.raises(ValidationError):

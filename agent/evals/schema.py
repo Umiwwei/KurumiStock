@@ -84,7 +84,8 @@ class StateCheck(_Strict):
             raise ValueError("equals 和 equals_pre 必须写且只写一个")
         if "equals_pre" in self.model_fields_set and self.equals_pre is None:
             raise ValueError("equals_pre 必须是 SQL，不能是 null")
-        missing = [t for t in self.tables if t not in self.sql]
+        # 按完整单词匹配：user_memory 不能靠 user_memory_settings 蒙混过去
+        missing = [t for t in self.tables if not re.search(rf"\b{t}\b", self.sql)]
         if missing:
             raise ValueError(f"tables 里的表没有出现在 SQL 里: {missing}")
         return self
