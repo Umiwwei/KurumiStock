@@ -117,7 +117,8 @@ def _complete[T](client: OpenAI, model: str, prompts: tuple[str, str], parse: Ca
             response = client.chat.completions.create(model=model, messages=messages, temperature=0,
                                                       max_tokens=MAX_TOKENS, **options)
             used = _add(used, _usage(response))
-            return parse(response.choices[0].message.content), used
+            content = response.choices[0].message.content
+            return parse(content), used
         except OpenAIError as e:
             # 只记异常类型和状态码，不记响应体
             status = getattr(e, "status_code", None)
@@ -126,6 +127,10 @@ def _complete[T](client: OpenAI, model: str, prompts: tuple[str, str], parse: Ca
                 break
         except ValueError as e:
             problem = str(e)
+        except (IndexError, TypeError, AttributeError) as e:
+            # 模型服务返回的结构不对（比如 choices 是空的）。不转成 JudgeError 的话，模拟器这一路会算到 Agent
+            # 头上，跑偏评审这一路会让整个评测进程退出
+            problem = f"模型返回的结构不对：{type(e).__name__}"
     raise JudgeError(problem, used)
 
 

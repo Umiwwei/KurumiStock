@@ -230,6 +230,22 @@ def test_simulator_retries_only_transient_errors_and_hides_the_body(status, atte
     assert str(status) in str(caught.value) and "secret-in-body" not in str(caught.value)
 
 
+@pytest.mark.parametrize("choices", [[], None])
+def test_malformed_model_response_is_a_model_failure(choices):
+    def malformed():
+        return httpx.Response(200, json={"id": "x", "object": "chat.completion", "created": 0, "model": "m",
+                                         "choices": choices})
+
+    client, requests = llm_client(malformed(), malformed())
+    with pytest.raises(JudgeError, match="结构不对"):
+        LLMSimulator(client, "m")(SPEC, [])
+    assert len(requests) == 2
+
+    client, _ = llm_client(malformed(), malformed())
+    with pytest.raises(JudgeError, match="结构不对"):
+        DriftChecker(client, "m")(SPEC, [TurnRecord(user="u")])
+
+
 @pytest.mark.parametrize("content", ["", None, "不是 JSON", "[1]", '{"reason": "x"}', '{"drifted": "true"}',
                                      '{"drifted": 1}'])
 def test_parse_drift_rejects_invalid_output(content):
