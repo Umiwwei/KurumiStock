@@ -74,7 +74,9 @@ def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | Non
 def no_effective_checks(case: Case, tools: set[str] | None, judge: Judge | None = None) -> str | None:
     """用例去掉落空和跳过的断言后什么都不剩时返回原因，否则返回 None。
 
-    这样的用例跑了也必然通过，不计入通过率，也不用花钱跑。判定只看 Agent 的能力和评审配置，
+    这样的用例跑了也几乎必然通过，不计入通过率，也不用花钱跑。代价是观察不到模型调用工具集之外的工具
+    （服务端会返回 unknown_tool，运行记录里有这次调用）：模型拿不到这些工具的定义，出现的可能很小，
+    而且其他还在运行的用例上这条断言照样会失败。判定只看 Agent 的能力和评审配置，
     不看回答内容，所以用一份空的运行记录就够了（评审不真正调用）。
     """
     checks = run_checks(case, Transcript(), judge=(lambda _c, _t: 5) if judge is not None else None, tools=tools)
