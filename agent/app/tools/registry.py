@@ -40,10 +40,9 @@ def _clean(schema: Any) -> Any:
     if isinstance(schema, dict):
         options = schema.get("anyOf")
         non_null = [o for o in options or [] if o != {"type": "null"}]
-        # 金额（Decimal）pydantic 导出成「数字或字符串」，给模型只留数字
-        numbers = [o for o in non_null if o.get("type") == "number"]
-        if numbers:
-            non_null = numbers
+        # 金额（Decimal）pydantic 导出成「数字或字符串」，给模型只留数字。别的联合类型不动
+        if {o.get("type") for o in non_null} == {"number", "string"} and len(non_null) == 2:
+            non_null = [o for o in non_null if o.get("type") == "number"]
         if options and len(non_null) == 1:
             rest = {k: v for k, v in schema.items() if k != "anyOf"}
             schema = {**non_null[0], **rest}
