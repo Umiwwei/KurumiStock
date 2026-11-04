@@ -141,7 +141,7 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
 `{"code": "budget_daily_exhausted" | "budget_monthly_exhausted"}`（一轮中途用尽时是 SSE `error` 事件），和模型故障的 `agent_unavailable` 区分开。
-管理员可以用 `GET /v1/budget` 查看本月、今日的花费和限额。估算值每周和 Langfuse 成本报表核对一次。
+管理员可以用 `GET /v1/budget` 查看本月、今日的花费和限额。估算值每周和供应商账单核对一次（[ADR 0020](../docs/adr/0020-remove-langfuse-use-opentelemetry.md)）。
 429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
 给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
 

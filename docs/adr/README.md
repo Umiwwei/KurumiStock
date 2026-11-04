@@ -23,5 +23,6 @@
 | [0017](0017-mcp-readonly-adapter.md) | MCP 只读适配器：独立进程、工具与内部只读接口双向一一对应、JWT + 服务令牌鉴权、OAuth 后置（OAuth 与 scope 按 p2-rag-plan §2 后置，另开 ADR） | 已接受 |
 | [0018](0018-frontend-own-ui-layer.md) | 前端去掉 Metronic，Element Plus 加一层自建组件，页面按功能扁平组织 | 提议中 |
 | [0019](0019-long-term-memory-storage-and-boundaries.md) | 长期记忆存在 Java 侧，由代码控制写入，模型没有写记忆的工具 | 已接受 |
+| [0020](0020-remove-langfuse-use-opentelemetry.md) | 去掉 Langfuse，追踪、指标和日志统一走 OpenTelemetry | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
