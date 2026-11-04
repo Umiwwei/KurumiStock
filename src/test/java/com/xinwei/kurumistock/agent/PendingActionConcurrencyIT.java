@@ -39,8 +39,8 @@ class PendingActionConcurrencyIT extends IntegrationTest {
     void concurrentCreationsCannotExceedTheCapOrReuseAKey() throws Exception {
         int user = data.newUser().getUserId();
         try {
-            jdbc.update("INSERT INTO stock_info (stock_number, stock_name, exchange_place) VALUES (?, '并发', 'SSE')", STOCK);
-            jdbc.update("INSERT INTO latest_quote (symbol, ts, seq, price, size, source) VALUES (?, now(), 1, 10, 1, 'test')", STOCK);
+            data.stockInfo(STOCK, "并发", "SSE");
+            data.quote(STOCK, "10");
             data.asset(user, "10000.00");
             PlaceOrderRequest request = new PlaceOrderRequest(STOCK, "buy", BigDecimal.ONE, null);
 
