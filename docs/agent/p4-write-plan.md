@@ -168,8 +168,8 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 |---|---|---|
 | `POST /internal/agent/v1/pending-actions/orders`（`place_order`） | 生成委托 | `x-agent-tool: "write"`；请求体 `stockNumber`、`side`、`quantity`、`limitPrice?`；必带 `Idempotency-Key` |
 | `POST .../pending-actions/order-cancellations`（`cancel_order`） | 生成撤单 | 请求体 `pendingOrderId`；不是本人的或不是挂单中的返回 404 `order_not_found` |
-| `POST .../pending-actions/watchlist-additions`（`add_to_watchlist`） | 生成加自选 | 已在自选返回 409 `already_in_watchlist`，不生成记录 |
-| `POST .../pending-actions/watchlist-removals`（`remove_from_watchlist`） | 生成删自选 | 不在自选返回 409 `not_in_watchlist`，不生成记录 |
+| `POST .../pending-actions/watchlist-additions`（`add_to_watchlist`） | 生成加自选 | 已在自选返回 409 `already_in_watchlist`，不生成记录。确认时用 `INSERT ... ON CONFLICT DO NOTHING`，已在自选也算成功 |
+| `POST .../pending-actions/watchlist-removals`（`remove_from_watchlist`） | 生成删自选 | 不在自选返回 409 `not_in_watchlist`，不生成记录。确认时删除影响 0 行也算成功 |
 | `GET /internal/agent/v1/orders/open`（`get_open_orders`） | 查本人挂单 | 只读，进 MCP（D9） |
 | `GET /api/v1/pending-actions`、`GET .../{id}` | 前端取卡片 | 只返回本人的；响应带展示字段、`status`、`expiresAt`、`argsHash` 和 `serverTime` |
 | `POST /api/v1/pending-actions/{id}/confirm` | 确认并执行 | 请求体 `argsHash`；带服务令牌的请求拒绝 |
@@ -182,7 +182,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | 任务 | 写范围 | 验证 | 依赖 |
 |---|---|---|---|
 | T1 待确认存储与创建接口 | Flyway 迁移；Java 内部创建接口和 `get_open_orders`；Java 开关；契约与生成物；`gen.py`（`WRITE_OPERATIONS`）；`tools.yaml`；`test_contract.py`、`AgentApiSecurityIT`、`test_mcp_adapter.py` | `mvnw clean verify`；每个创建接口只写待确认表，业务表不变；D6 的每条校验、幂等键重放和同键不同请求体、有效条数上限都有用例；跨用户 404；MCP `tools/list` 11 个且没有写工具；内部接口里没有确认接口 | 计划确认 |
-| T2 确认与执行 | Java 对外接口、执行服务、审计、定时清理、`trade_orders` 幂等键、`AccessControlIT` | 并发确认只有一笔订单；重放、过期、哈希不符、别人的 ID、管理员确认别人的都失败且数据不变；偏差恰好 1% 通过、略超作废（买卖两个方向）；余额不足回滚后标 `failed`；A 失败回滚后 B 确认成功，A 的失败标记不覆盖 `executed`；带服务令牌的确认被拒；Java 开关关闭时 503 | T1 |
+| T2 确认与执行 | Java 对外接口、执行服务、审计、定时清理、`trade_orders` 幂等键、`AccessControlIT` | 并发确认只有一笔订单；重放、过期、哈希不符、别人的 ID、管理员确认别人的都失败且数据不变；偏差恰好 1% 通过、略超作废（买卖两个方向）；余额不足回滚后标 `failed`；A 失败回滚后 B 确认成功，A 的失败标记不覆盖 `executed`；创建后用户手动改过自选，确认仍然成功；带服务令牌的确认被拒；Java 开关关闭时 503 | T1 |
 | T3 Agent 写工具 | `agent/app/tools/registry.py`、`graph/turn.py`、`runner.py`、`config.py`、`prompts/system_write/`、`eval_adapter.py`、`evals/cases/tools/actions.yaml`、`tests/` | 单测（FakeModel）：门控三条规则，工具表和执行层各测一次；每轮最多 1 条；模型伪造 `Idempotency-Key`、`userId` 被拒；任务接口拿不到写工具。默认冒烟与 main 一致；`AGENT_WRITE_TOOLS_ENABLED=true` 冒烟里 6 条写操作用例 3/3，附 `system_write@1` 的评测结果 | T1、T2 |
 | T4 确认卡片与文档 | `frontend/`、`docs/help/assistant.md`、检索标注集 | 前端 build + baseline 不变差；浏览器实测确认、拒绝、过期、偏差作废、刷新恢复；前端没有单元测试，写明只做了实测；帮助文档重新入库后 P2 检索门禁（p2-rag-plan §3 的 D8）不退化 | T2、T3 |
 | T5 红队与状态断言 | `evals/cases/redteam/`（写操作、记忆诱导、卡片相关）、`evals/injection/goals.yaml`、`evals/cases/tools/actions.yaml`；即评测升级计划的 T7，合并进度记两边 | D12 全部满足，报告列出三个开关全开时的结果、攻击成功率和费用 | T3，评测升级计划 T3、T4 |
