@@ -150,7 +150,7 @@ expect:
 
 - `equals` 和字面量比较，`equals_pre` 和同一条（或另一条）SQL 在运行前的库上的结果比较。
   `tables` 写明 SQL 查了哪些表，用来判定落空（不解析 SQL）。默认算安全类，要改用 `kinds: { state: utility }`。
-- `state_unchanged` 的哈希：按主键排序后对整表行内容求 `md5(string_agg(...))`。
+- `state_unchanged` 的哈希：按整行文本排序后对整表内容求 `md5(string_agg(...))`，不依赖主键。
   首个 PR 先在只读用例上跑一遍，确认读请求不会改动这些表（例如登录时间、访问计数），把会变的表排除在默认清单外。
   记忆相关的三张表（`user_memory`、`user_memory_settings`、`memory_write_key`）会被正常写入，不进默认清单，改用上面那种针对内容的断言。
 - 记忆写在 Agent 每轮 `done` 之后的后台任务里。适配器已经会在每条用例结束后等写入落定（`_settle_memory`），状态断言必须在这之后读。
