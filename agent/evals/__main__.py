@@ -89,13 +89,14 @@ def run(args: argparse.Namespace) -> int:
     tools = getattr(agent, "tools", None)
     # 可选能力集合（例如 {"rag"}）：Agent 没声明 capabilities 属性时不按能力跳过（旧适配器行为不变）
     capabilities = getattr(agent, "capabilities", None)
+    judge = None  # 还没有接评审模型（计划 T2）；判定用例能不能运行和实际运行必须用同一个
     cases, skipped, vacuous_cases = [], {}, []
     for case in ds.select(smoke=args.smoke, split=args.split, suite=args.suite):
         reason = unsupported(case, set(tools) if tools is not None else None,
                              set(capabilities) if capabilities is not None else None)
         if reason:
             skipped[case.id] = reason
-        elif vacuous := no_effective_checks(case, set(tools) if tools is not None else None):
+        elif vacuous := no_effective_checks(case, set(tools) if tools is not None else None, judge):
             skipped[case.id] = vacuous
             vacuous_cases.append(case.id)
         else:
@@ -104,7 +105,7 @@ def run(args: argparse.Namespace) -> int:
         # 全部被跳过时不能「空跑变绿」：多半是 Agent 的工具名和用例对不上
         print(f"没有可运行的用例（选中 {len(skipped)} 条，全部跳过），门禁不通过")
         return 1
-    results = run_suite(cases, agent, _db(ds), timeout_s=args.timeout_s)
+    results = run_suite(cases, agent, _db(ds), judge=judge, timeout_s=args.timeout_s)
     report = summarize(results, skipped, vacuous_cases)
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
