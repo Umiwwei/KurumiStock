@@ -50,7 +50,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # 启动时就加载提示词：注册表或 PROMPT_OVERRIDE_* 指向不存在的版本时直接启动失败
-        prompt = prompts.load("system")
+        # 提示词和工具一起切换，回滚时不会出现「提示词说能交易、手上没工具」（p4-write-plan D11）
+        prompt = prompts.load("system_write" if s.write_tools_enabled else "system")
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
             chat_model = model or _model(s)
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 budget=app.state.budget,
                 retriever=retriever,
                 memories=memories,
+                write_tools=s.write_tools_enabled,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
             # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。

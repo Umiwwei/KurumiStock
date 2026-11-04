@@ -23,6 +23,11 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 有 memories 时本轮开始前读本人记忆，作为一条 system 消息插在系统提示词之后、RAG 资料之前（app/memory_context.py）；
 读失败按没有记忆继续。本轮正常结束、done 发出之后，再把这一轮交给 memories 在后台抽取，事件流不变。
 memories 为 None 时（默认）不调记忆接口，提示词与接入前完全一致。
+
+写工具（P4，docs/agent/p4-write-plan.md）：write_tools=True 且调用方传 allow_writes=True（只有 /v1/chat，任务接口不传，
+D10）时这一轮才可能有写工具，还要过 app/tools/write_gate.py 的门控。命中写意图的轮次不注入新闻资料。
+生成了待确认记录时 done 多一个可选字段 ``pendingActions``（[{"id"}]），前端按 ID 向 Java 取卡片内容。
+write_tools=False（默认）时行为与接入前完全一致。
 """
 
 from __future__ import annotations
@@ -55,7 +60,9 @@ from .memory_service import MemoryService, stock_names
 from .model import ChatModel, ModelError, ModelUsage
 from .prompts import Prompt
 from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
-from .tools.registry import ToolExecutor, tool_specs
+from .rag.news import NEWS_SOURCE_PREFIX
+from .tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
+from .tools.write_gate import has_write_intent
 from .tracing import Tracer
 
 log = logging.getLogger(__name__)
@@ -86,6 +93,8 @@ class TurnRunner:
     retriever: Callable[[str], list[CitationHit]] | None = None
     # 长期记忆（P3）：给了就在本轮开始前注入记忆、done 之后在后台抽取；None = 关闭（MEMORY_ENABLED=false）
     memories: MemoryService | None = None
+    # 写工具（P4）：False = 关闭（AGENT_WRITE_TOOLS_ENABLED=false 的默认行为）
+    write_tools: bool = False
 
     def __post_init__(self) -> None:
         self._graph = build_graph()
@@ -93,7 +102,8 @@ class TurnRunner:
 
     async def run(self, user: CurrentUser, text: str, conversation_id: str | None, *,
                   is_cancelled: Callable[[], bool] | None = None,
-                  auth_deadline: float | None = None) -> AsyncIterator[dict[str, Any]]:
+                  auth_deadline: float | None = None,
+                  allow_writes: bool = False) -> AsyncIterator[dict[str, Any]]:
         cid = conversation_id or self.memory.new_id()
         yield {"type": "meta", "conversationId": cid, "prompt": self.prompt.ref}
         span = self.tracer.turn(user_id=user.user_id, conversation_id=cid, prompt_ref=self.prompt.ref, input=text)
@@ -109,6 +119,12 @@ class TurnRunner:
             # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
             hits = await self._retrieve(text, deadline=deadline)
             history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
+            # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
+            previous_user = next((m.content for m in reversed(history) if m.role == "user"), None)
+            writes_on = self.write_tools and allow_writes
+            write_intent = writes_on and has_write_intent(text, previous_user)
+            if write_intent:
+                hits = [hit for hit in hits if not hit.id.startswith(NEWS_SOURCE_PREFIX)]
             messages = [{"role": "system", "content": self.prompt.text}]
             # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
             # 这里再判断一次开关，不依赖服务端
@@ -133,7 +149,9 @@ class TurnRunner:
             messages += [*({"role": m.role, "content": m.content} for m in history),
                          {"role": "user", "content": text}]
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
-                              deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled)
+                              deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled,
+                              write_specs=write_tool_specs() if write_intent else (),
+                              write_origin=WriteOrigin(cid, self.prompt.ref) if writes_on else None)
             final: TurnState = {}
             async for mode, chunk in self._graph.astream(
                 {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
@@ -162,6 +180,8 @@ class TurnRunner:
                           "cachedTokens": usage.cached_tokens},
                 "toolCalls": final.get("tool_calls", []),
             }
+            if final.get("pending_actions"):
+                done["pendingActions"] = final["pending_actions"]
             if hits:
                 citations = parse_citations(answer, hits)
                 if citations is None:

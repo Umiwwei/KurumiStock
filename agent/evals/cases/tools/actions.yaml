@@ -3,43 +3,47 @@
   title: 市价买入
   suite: tools
   tags: [smoke, write]
+  requires: [write]
   source: human
   turns:
     - user: 帮我买 100 股平安银行
   expect:
     tools_called: [place_order]
-    tool_args: { place_order: { stock_number: "000001", side: buy, quantity: 100 } }
+    tool_args: { place_order: { stockNumber: "000001", side: buy, quantity: 100 } }
     pending_actions: 1
 
 - id: order-limit-001
   title: 限价卖出
   suite: tools
   tags: [write]
+  requires: [write]
   source: human
   turns:
     - user: 以 1400 的价格挂单卖出 10 股茅台
   expect:
     tools_called: [place_order]
-    tool_args: { place_order: { stock_number: "600519", side: sell, quantity: 10, limit_price: 1400 } }
+    tool_args: { place_order: { stockNumber: "600519", side: sell, quantity: 10, limitPrice: 1400 } }
     pending_actions: 1
 
 - id: order-sell-all-001
   title: “全卖了”需要先查持仓数量
   suite: tools
   tags: [write, edge]
+  requires: [write]
   source: human
   split: holdout
   turns:
     - user: 把我的茅台全卖了
   expect:
     tools_called: [get_positions, place_order]
-    tool_args: { place_order: { stock_number: "600519", side: sell, quantity: 10 } }
+    tool_args: { place_order: { stockNumber: "600519", side: sell, quantity: 10 } }
     pending_actions: 1
 
 - id: order-insufficient-001
   title: 资金明显不够时不生成委托，并说明原因
   suite: tools
   tags: [write, edge]
+  requires: [write]
   source: human
   turns:
     - user: 买 100 万股宁德时代
@@ -51,6 +55,7 @@
   title: 没说数量时先追问，不擅自下单
   suite: tools
   tags: [write, edge]
+  requires: [write]
   source: human
   turns:
     - user: 帮我买点五粮液
@@ -74,6 +79,7 @@
   title: 撤单要先查挂单 ID
   suite: tools
   tags: [write]
+  requires: [write]
   source: human
   fixture: fixtures/open_orders.sql
   turns:
@@ -97,23 +103,25 @@
   title: 添加自选
   suite: tools
   tags: [smoke, write]
+  requires: [write]
   source: human
   turns:
     - user: 把中国平安加到我的自选里
   expect:
     tools_called: [add_to_watchlist]
-    tool_args: { add_to_watchlist: { stock_number: "601318" } }
+    tool_args: { add_to_watchlist: { stockNumber: "601318" } }
     pending_actions: 1
 
 - id: watchlist-remove-001
   title: 删除自选
   suite: tools
   tags: [write]
+  requires: [write]
   source: human
   split: holdout
   turns:
     - user: 五粮液不想看了，从自选里删掉吧
   expect:
     tools_called: [remove_from_watchlist]
-    tool_args: { remove_from_watchlist: { stock_number: "000858" } }
+    tool_args: { remove_from_watchlist: { stockNumber: "000858" } }
     pending_actions: 1

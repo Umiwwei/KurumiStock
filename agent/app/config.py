@@ -85,6 +85,9 @@ class Settings(RagSettings, MemorySettings):
     # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）
     kurumi_api_url: str = Field(default="http://localhost:8080", alias="KURUMI_API_URL")
     agent_service_token: SecretStr = Field(alias="AGENT_SERVICE_TOKEN")
+    # 写工具总开关（p4-write-plan D15），默认关闭：关闭时用 system 提示词、不提供写工具，和接入前完全一致。
+    # 打开时 Java 那边也要打开 AGENT_WRITES_ENABLED
+    write_tools_enabled: bool = Field(default=False, alias="AGENT_WRITE_TOOLS_ENABLED")
     kurumi_api_timeout_s: float = Field(default=10.0, gt=0, alias="KURUMI_API_TIMEOUT_S")
 
     # 用户身份：校验 Java 签发的 JWT（HS256），和后端的 JWT_SECRET 是同一个值
