@@ -28,7 +28,7 @@
 
 2. **OTel 单栈，应用只对接 Collector**：
    - Java 用 `spring-boot-starter-opentelemetry`，Agent 用 OTel SDK。Trace 和指标通过 OTLP 推送给 Collector。
-   - 日志输出到 stdout，格式是带 `trace_id` 的 JSON，再由 Collector 读取。
+   - 日志输出到 stdout，格式是带 `trace_id` 的 JSON，再由 Collector 的 filelog receiver 读取 Docker 容器日志（挂载 `/var/lib/docker/containers`）。compose 要配日志轮转，receiver 要能跟随轮转后的文件。
    - 脱敏分两层：应用在发出前就剔除不能外发的内容（第 5 条），这是主防线；Collector 只做兜底删除（`authorization`、`token`、`password`、URL 查询参数等），不能替代应用侧的剔除。
    - 导出只放在 Collector，换后端不用改应用。
    - 不对外开放 `/metrics` 和 Actuator。`nginx.conf` 会把 `/backend/` 和 `/agent/` 下的路径基本都转发出去，确实需要时必须用内网独立端口。
