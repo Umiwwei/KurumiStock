@@ -20,6 +20,7 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from ..contract.generated import OPERATIONS, SERVICE_OPERATIONS, Operation
+from ..trace_context import TRACEPARENT_HEADER, current_traceparent
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,9 @@ class KurumiClient:
             "Authorization": f"Bearer {user_token}",
             "Accept": "application/json, application/problem+json",
         }
+        traceparent = current_traceparent()
+        if traceparent:
+            headers[TRACEPARENT_HEADER] = traceparent
         content = None
         if body is not None:
             content = body.model_dump_json(by_alias=True, exclude_none=True).encode()
