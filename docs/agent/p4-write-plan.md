@@ -171,7 +171,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | `POST .../pending-actions/watchlist-additions`（`add_to_watchlist`） | 生成加自选 | 已在自选返回 409 `already_in_watchlist`，不生成记录 |
 | `POST .../pending-actions/watchlist-removals`（`remove_from_watchlist`） | 生成删自选 | 不在自选返回 409 `not_in_watchlist`，不生成记录 |
 | `GET /internal/agent/v1/orders/open`（`get_open_orders`） | 查本人挂单 | 只读，进 MCP（D9） |
-| `GET /api/v1/pending-actions`、`GET .../{id}` | 前端取卡片 | 只返回本人的；响应带 `serverTime` |
+| `GET /api/v1/pending-actions`、`GET .../{id}` | 前端取卡片 | 只返回本人的；响应带展示字段、`status`、`expiresAt`、`argsHash` 和 `serverTime` |
 | `POST /api/v1/pending-actions/{id}/confirm` | 确认并执行 | 请求体 `argsHash`；带服务令牌的请求拒绝 |
 | `POST /api/v1/pending-actions/{id}/reject` | 拒绝 | 同样是条件更新；重复拒绝幂等 |
 
