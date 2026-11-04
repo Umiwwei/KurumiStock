@@ -406,3 +406,9 @@ def test_failed_state_check_is_real_even_without_a_write_path():
     r = run_checks(c, Transcript(), tools=READ_TOOLS, capabilities=set(),
                    state=StateObservation(tables={"user_assets": ("h1", "h2")}))[0]
     assert r.passed is False and not r.vacuous and r.effective
+
+
+def test_state_values_do_not_treat_booleans_as_numbers():
+    c = case(state=[{"sql": "SELECT count(*) > 0 FROM user_memory", "tables": ["user_memory"], "equals": 1}])
+    assert run_checks(c, Transcript(), state=StateObservation(queries=((True, 1),)))[0].passed is False
+    assert run_checks(c, Transcript(), state=StateObservation(queries=((True, True),)))[0].passed is True

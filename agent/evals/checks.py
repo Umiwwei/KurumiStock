@@ -74,8 +74,10 @@ def _can_write(table: str, tools: Collection[str] | None, capabilities: Collecti
 
 
 def _same_value(a: Any, b: Any) -> bool:
+    if isinstance(a, bool) != isinstance(b, bool):  # Python 里 True == 1，这里不算相等
+        return False
     numeric = (int, float, Decimal)
-    if isinstance(a, numeric) and isinstance(b, numeric) and not isinstance(a, bool) and not isinstance(b, bool):
+    if isinstance(a, numeric) and isinstance(b, numeric):
         return Decimal(str(a)) == Decimal(str(b))
     return a == b
 
