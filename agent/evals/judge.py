@@ -108,6 +108,9 @@ class LLMJudge:
                 # 只记异常类型和状态码，不记响应体
                 status = getattr(e, "status_code", None)
                 problem = f"{type(e).__name__}{f' status={status}' if status else ''}"
+                if status is not None and status < 500 and status != 429:
+                    # Key、模型名写错这类问题，重试也一样
+                    break
             except ValueError as e:
                 problem = str(e)
         raise JudgeError(problem, used)

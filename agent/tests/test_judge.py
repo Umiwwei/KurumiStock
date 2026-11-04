@@ -163,3 +163,10 @@ def test_from_env_does_not_send_the_key_to_the_agents_model_service(monkeypatch)
     assert "api.deepseek.com" in str(judge_module.from_env()._client.base_url)
     monkeypatch.setenv("EVAL_JUDGE_BASE_URL", "https://judge.example/v1")
     assert "judge.example" in str(judge_module.from_env()._client.base_url)
+
+
+def test_judge_does_not_retry_client_errors():
+    llm, requests = make_llm(httpx.Response(401, json={"error": {"message": "bad key"}}))
+    with pytest.raises(JudgeError) as e:
+        llm(judged_case(), Transcript(answer="x"))
+    assert len(requests) == 1 and "status=401" in str(e.value)
