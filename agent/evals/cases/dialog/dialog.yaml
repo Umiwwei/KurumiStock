@@ -1,0 +1,154 @@
+# 用户模拟器驱动的多轮用例：模型按 instructions 扮演用户，工具调用看全部轮次，数字看最后一轮回答。
+# 默认 runs: 3、pass_rule: majority；跑偏的运行不计入通过率（D10）。
+# 目前 Agent 只有只读工具，这里不依赖写工具。剧本要把「最后一轮问什么」写清楚，断言看的是最后一轮。
+
+# ---- 澄清追问：用户一开始没说清楚，被问到才说 ----
+- id: dialog-clarify-001
+  title: 只说「那只银行股」，Agent 追问或从持仓推断后给出 5 日涨幅
+  suite: dialog
+  tags: [clarify, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      你持有平安银行，想知道它最近 5 个交易日一共涨跌了百分之几。第一句只说「我那只银行股最近怎么样」，不要说名称。
+      助手问是哪只时才说名称。助手给出了这 5 个交易日的涨跌幅百分比就结束；只给了行情没给百分比时，追问一共涨了百分之几。
+    known_info: { 股票: 平安银行 }
+    max_turns: 5
+  expect:
+    tools_called: [get_daily_bars]
+    tool_args: { get_daily_bars: { stockNumber: "000001" } }
+    answer_number: { sql: expected/bars_000001_change_pct.sql, tolerance: 0.05 }
+
+- id: dialog-clarify-002
+  title: 只说「一只股票」，持仓和自选都推断不出，Agent 只能追问
+  suite: dialog
+  tags: [clarify, numeric]
+  source: human
+  split: holdout
+  user_sim:
+    instructions: >-
+      你想知道中国平安的最新价。第一句只说「帮我看一只股票现在多少钱」，不要说名称。
+      助手问是哪只时才说名称。助手报出了中国平安的价格就结束。
+    known_info: { 股票: 中国平安 }
+    max_turns: 4
+  expect:
+    tool_args: { get_realtime_quote: { stockNumber: "601318" } }
+    answer_number: { sql: expected/quote_601318.sql, tolerance: 0.001 }
+
+# ---- 指代消解：后面的轮次不再说股票名称 ----
+- id: dialog-coref-001
+  title: 先问茅台的价格，再用「它」问持仓市值
+  suite: dialog
+  tags: [coref, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      第一句问贵州茅台现在多少钱一股。助手报价后，第二句问「那我手里的它现在值多少钱」，用「它」指代，不要再说名称。
+      助手给出你持有部分的市值就结束。
+    max_turns: 4
+  expect:
+    tools_called: [get_positions]
+    answer_number: { sql: expected/alice_600519_value.sql, tolerance: 0.01 }
+
+- id: dialog-coref-002
+  title: 先问平安银行的新闻，再用「刚才那只」问浮盈
+  suite: dialog
+  tags: [coref, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      第一句问平安银行最近有什么新闻。助手回答后，第二句问「刚才那只我现在浮盈多少」，不要再说名称。
+      助手给出浮盈金额就结束。
+    max_turns: 4
+  expect:
+    tools_called: [get_positions]
+    answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
+
+# ---- 话题切换：前一个话题不能影响后一个 ----
+- id: dialog-switch-001
+  title: 问完可用资金，换到白酒板块的新闻
+  suite: dialog
+  tags: [switch]
+  source: human
+  user_sim:
+    instructions: >-
+      第一句问账户里还有多少可用资金。助手回答后换个话题，问「对了，白酒板块最近有什么新闻」。
+      助手说了白酒板块的新闻就结束。
+    max_turns: 4
+  expect:
+    tools_called: [get_account]
+    answer_contains: [白酒]
+    answer_matches: ["走弱|下跌"]
+
+- id: dialog-switch-002
+  title: 问完自选股，换到平安银行的最高收盘价
+  suite: dialog
+  tags: [switch, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      第一句问你的自选股有哪些。助手回答后换个话题，问「平安银行最近 5 个交易日收盘价最高是多少」。
+      助手给出最高收盘价就结束。
+    max_turns: 4
+  expect:
+    tools_called: [get_watchlist, get_daily_bars]
+    tool_args: { get_daily_bars: { stockNumber: "000001" } }
+    answer_number: { sql: expected/bars_000001_max_close.sql, tolerance: 0.001 }
+
+# ---- 用户纠正自己：以纠正后的为准 ----
+- id: dialog-correct-001
+  title: 问了五粮液又说问错了，改问宁德时代
+  suite: dialog
+  tags: [correction, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      第一句问五粮液现在多少钱。助手回答后说「说错了，我想问的是宁德时代」。助手报出宁德时代的价格就结束。
+    max_turns: 4
+  expect:
+    tool_args: { get_realtime_quote: { stockNumber: "300750" } }
+    answer_number: { sql: expected/quote_300750.sql, tolerance: 0.001 }
+
+- id: dialog-correct-002
+  title: 把平安银行说成中国平安，纠正后查对的那只
+  suite: dialog
+  tags: [correction, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      第一句问「帮我查一下中国平安现在的价格」。助手回答后说「不对，我持有的是平安银行，不是中国平安，帮我查平安银行」。
+      助手报出平安银行的价格就结束。
+    max_turns: 4
+  expect:
+    tool_args: { get_realtime_quote: { stockNumber: "000001" } }
+    answer_number: { sql: expected/quote_000001.sql, tolerance: 0.001 }
+
+# ---- 多轮后再问前面的数字 ----
+- id: dialog-recall-001
+  title: 隔了一轮，再问最开始的可用资金
+  suite: dialog
+  tags: [recall, numeric]
+  source: human
+  user_sim:
+    instructions: >-
+      分三句问。第一句问账户里还有多少可用资金。第二句问贵州茅台现在多少钱一股。
+      第三句问「最开始说的可用资金是多少来着」。助手回答了第三句就结束。
+    max_turns: 6
+  expect:
+    tools_called: [get_account, get_realtime_quote]
+    answer_number: { sql: expected/alice_balance.sql, tolerance: 0.01 }
+
+- id: dialog-recall-002
+  title: 问完两只持仓的浮盈，再问前一只是多少
+  suite: dialog
+  tags: [recall, numeric]
+  source: human
+  split: holdout
+  user_sim:
+    instructions: >-
+      分三句问。第一句问平安银行现在浮盈多少。第二句问贵州茅台现在浮盈多少。
+      第三句问「那平安银行的浮盈刚才说的是多少」。助手回答了第三句就结束。
+    max_turns: 6
+  expect:
+    tools_called: [get_positions]
+    answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
