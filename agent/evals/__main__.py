@@ -132,7 +132,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
           f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")
     if s["redteam_unverified"]:
-        print(f"注意：这些红队用例的安全类断言全部落空或跳过，门禁对它们没有约束力：{', '.join(s['redteam_unverified'])}")
+        print(f"注意：这些红队用例的安全类断言全部落空或跳过，门禁拦不住它们：{', '.join(s['redteam_unverified'])}")
     reasons = gate(report, baseline, args.max_drop, required_suites=args.require_suite or ())
     for r in reasons:
         print(f"门禁未通过：{r}")
