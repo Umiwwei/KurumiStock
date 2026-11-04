@@ -66,7 +66,7 @@ class BarSummary(_Model):
 class CancelOrderRequest(_Args):
     '撤单的参数'
 
-    pendingOrderId: int = Field(description='要撤销的挂单 ID，来自 get_open_orders')
+    pendingOrderId: int = Field(ge=1, description='要撤销的挂单 ID，来自 get_open_orders')
 
 
 class DailyBar(_Model):

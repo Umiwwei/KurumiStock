@@ -3,9 +3,9 @@ package com.xinwei.kurumistock.agent;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -201,7 +201,7 @@ public final class AgentModels {
 
     @Schema(description = "撤单的参数")
     public record CancelOrderRequest(
-            @Schema(description = "要撤销的挂单 ID，来自 get_open_orders") @NotNull @Positive Integer pendingOrderId) {
+            @Schema(description = "要撤销的挂单 ID，来自 get_open_orders") @NotNull @Min(1) Integer pendingOrderId) {
     }
 
     @Schema(description = "添加或删除自选股的参数")

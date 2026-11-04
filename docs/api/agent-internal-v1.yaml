@@ -1008,7 +1008,7 @@ components:
           type: integer
           format: int32
           description: 要撤销的挂单 ID，来自 get_open_orders
-          exclusiveMinimum: 0
+          minimum: 1
       required:
       - pendingOrderId
     DailyBar:
