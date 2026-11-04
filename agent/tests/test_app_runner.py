@@ -152,7 +152,7 @@ async def test_chat_service_turn_delegates_to_turn_runner(http, monkeypatch):
     service.tracer = tracer
     calls = []
 
-    async def fake_run(self, user, text, conversation_id, *, is_cancelled=None):
+    async def fake_run(self, user, text, conversation_id, *, is_cancelled=None, allow_writes=False):
         calls.append((self, user, text, conversation_id, is_cancelled))
         yield {"type": "meta", "conversationId": "f" * 32, "prompt": "system@7"}
 

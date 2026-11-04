@@ -10,6 +10,8 @@
 # 长期记忆打开的冒烟（P3）：MEMORY_ENABLED=true evals/e2e.sh --smoke --require-suite memory --out report.json，
 # Agent 服务和评测适配器读同一个环境变量，适配器据此声明 memory 能力
 # 参数原样传给 python -m evals run，并接上 LLM 评审（--judge，红队门禁要求它）。
+# 写工具打开的冒烟（P4）：AGENT_WRITE_TOOLS_ENABLED=true evals/e2e.sh --smoke --out report.json
+# 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,6 +30,8 @@ export EVAL_LIVE_DB=${EVAL_LIVE_DB:-kurumi_eval_live_$KURUMI_PORT}
 # 两个服务共用的随机密钥，只在这次运行里有效
 export JWT_SECRET=${JWT_SECRET:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
+# 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时 Java 的写操作开关也要打开，否则创建接口都是 503
+export AGENT_WRITES_ENABLED=${AGENT_WRITES_ENABLED:-${AGENT_WRITE_TOOLS_ENABLED:-false}}
 
 pids=()
 cleanup() {

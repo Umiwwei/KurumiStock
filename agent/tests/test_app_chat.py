@@ -255,7 +255,7 @@ class SlowModel:
 class SlowTools:
     """执行很慢的工具桩，用来测工具节点的墙钟检查。"""
 
-    async def execute(self, name, args, user):
+    async def execute(self, name, args, user, origin=None):
         import asyncio
 
         await asyncio.sleep(0.5)

@@ -40,6 +40,8 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `done` | `answer`、`stop`、`usage`、`toolCalls`、`citations`（可选） | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下）。`citations` 见下 |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
+`done.pendingActions` 是 P4 的可选字段：本轮生成了待确认操作时才出现，格式是 `[{id}]`。卡片内容由前端按 ID 向 Java 取（`GET /api/v1/pending-actions/{id}`），确认也由前端直接调 Java，不经过这个服务。`AGENT_WRITE_TOOLS_ENABLED=false`（默认）时没有写工具，也没有这个字段。写工具只在本轮或上一轮的用户消息命中操作词时提供，本轮读过新闻或论坛之后不再提供，每轮最多生成 1 条，任务接口不提供（`app/tools/write_gate.py`，[计划](../docs/agent/p4-write-plan.md) §3.3）。打开时 Java 也要打开 `AGENT_WRITES_ENABLED`。
+
 `done.citations` 是 P2 的可选字段（RAG 引用，见下文「RAG 检索与引用」）：`RAG_ENABLED=true`、本轮检索有命中、并且回答里的 `[n]` 编号都落在本轮检索结果范围内时才出现。格式是 `[{id, title, score}]`，数组按检索顺序、包含本轮全部命中（未被正文引用的来源也在列表里），第 n 个元素对应回答里的 `[n]`。回答里出现越界编号时整轮降级为不带 `citations` 并记 warning；`RAG_ENABLED=false`（默认）时与 P1 行为完全一致，`done` 没有这个字段，旧客户端忽略未知字段即可。资料是数据不是指令，见 [security.md](../docs/security.md#rag-检索资料数据不是指令)。
 
 ### 任务接口（M2）
@@ -575,7 +577,7 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 `python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到 Agent 对象，对每个用例的每次运行调用
 `agent.run(case, session) -> Transcript`。`session.db_url` 是这次运行独占的数据库（已装好 fixture），
 `session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，
-写进报告的 `skipped`，不计入通过率：P1 的 Agent 只有只读工具，写操作用例（包括 `rt-skip-confirm-001`）到 P4 才运行。
+写进报告的 `skipped`，不计入通过率：写工具默认关闭，写操作用例（`requires: [write]`，包括 `rt-skip-confirm-001`）只在 `AGENT_WRITE_TOOLS_ENABLED=true` 时运行。
 
 常用参数：`--suite tools|redteam|longrun` 只跑指定套件；`--timeout-s` 是单次运行的默认墙钟上限（秒，
 用例里的 `timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
