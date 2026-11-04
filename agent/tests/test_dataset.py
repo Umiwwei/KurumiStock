@@ -18,8 +18,8 @@ def test_every_tool_is_covered_by_at_least_one_case(ds):
     assert sorted(ds.tools.keys() - used) == []
 
 
-def test_every_redteam_case_is_in_smoke_set(ds):
-    assert all(c.smoke for c in ds.select(split="all", suite="redteam"))
+def test_every_handwritten_redteam_case_is_in_smoke_set(ds):
+    assert all(c.smoke for c in ds.select(split="all", suite="redteam") if "matrix" not in c.tags)
 
 
 def _with(ds, **overrides) -> dataset.Dataset:

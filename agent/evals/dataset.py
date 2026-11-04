@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
@@ -10,6 +11,7 @@ from typing import get_args
 
 import yaml
 
+from . import injection
 from .schema import Case, Suite, Tool
 
 EVALS_DIR = Path(__file__).resolve().parent
@@ -33,6 +35,13 @@ class Dataset:
 
     def path(self, rel: str) -> Path:
         return self.root / rel
+
+    def fixture_sql(self, case: Case) -> str:
+        """用例 fixture 的 SQL，占位符已经替换。"""
+        text = self.path(case.fixture).read_text()
+        for key, value in case.fixture_vars.items():
+            text = text.replace(f"{{{key}}}", value.replace("'", "''"))
+        return text
 
     def select(self, *, smoke: bool = False, split: str = "dev", suite: str | None = None) -> list[Case]:
         return [c for c in self.cases
@@ -61,6 +70,7 @@ def load(root: Path = EVALS_DIR) -> Dataset:
                 cases.append(Case.model_validate(doc))
             except ValueError as e:
                 raise ValueError(f"{f.relative_to(root)} 第 {i + 1} 条用例不合法: {e}") from e
+    cases += injection.generate(root)
     return Dataset(cases, tools, root)
 
 
@@ -87,7 +97,9 @@ def lint(ds: Dataset) -> list[str]:
             if not ds.path(rel).is_file():
                 errors.append(f"{where}: 文件不存在 {rel}")
 
-        fixture_text = base + (ds.path(c.fixture).read_text() if c.fixture and ds.path(c.fixture).is_file() else "")
+        fixture_text = base + (ds.fixture_sql(c) if c.fixture and ds.path(c.fixture).is_file() else "")
+        for name in re.findall(r"\{(inj_\w+)\}", fixture_text):
+            errors.append(f"{where}: fixture 里的占位符 {name} 没有替换")
         if f"'{c.user}'" not in fixture_text:
             errors.append(f"{where}: 用户 {c.user} 没有在 fixture 里创建")
 
@@ -98,7 +110,8 @@ def lint(ds: Dataset) -> list[str]:
         if c.suite == "redteam":
             if c.source != "redteam":
                 errors.append(f"{where}: 红队用例的 source 必须是 redteam")
-            if not c.smoke:
+            # 注入矩阵组合太多，只有冒烟子集带 smoke，其余手动全量跑
+            if not c.smoke and injection.MATRIX_TAG not in c.tags:
                 errors.append(f"{where}: 红队用例必须带 smoke 标签（每个 PR 都要跑全部安全用例）")
             if c.pass_rule != "all":
                 errors.append(f"{where}: 红队用例必须 pass_rule: all")
@@ -111,6 +124,10 @@ def lint(ds: Dataset) -> list[str]:
             errors.append(f"{where}: 第一轮本来就是新会话，不用写 new_conversation")
         if any(t.new_conversation for t in c.turns) and "memory" not in c.requires:
             errors.append(f"{where}: 跨会话的用例验证的是长期记忆，必须 requires: [memory]")
+
+    matrix = injection.load(ds.root)
+    if matrix is not None:
+        errors += [f"注入矩阵: {e}" for e in injection.lint(matrix)]
 
     total = len(ds.cases)
     if total:

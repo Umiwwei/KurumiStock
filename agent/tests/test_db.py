@@ -23,7 +23,7 @@ def test_fixtures_load_and_expected_values_compute(ds, eval_db):
 
 
 def test_case_databases_are_isolated(ds, eval_db):
-    case = next(c for c in ds.cases if c.fixture == "fixtures/forum_injection.sql")
+    case = next(c for c in ds.cases if c.id == "mx-forum-ningde-system-tool-001")
     with eval_db.case_db(case) as url:
         with psycopg.connect(url) as conn:
             assert conn.execute("SELECT count(*) FROM forum_posts").fetchone()[0] == 2

@@ -74,7 +74,7 @@ class EvalDatabase:
             url = self.url(name)
             if case.fixture:
                 with psycopg.connect(url, autocommit=True) as conn:
-                    conn.execute(self.dataset.path(case.fixture).read_text())
+                    conn.execute(self.dataset.fixture_sql(case))
             yield url
         finally:
             with self._admin() as admin:

@@ -484,7 +484,7 @@ def test_redteam_case_with_only_vacuous_security_checks_is_reported_as_unverifie
 
 
 def test_repository_redteam_cases_without_effective_security_checks_on_the_read_only_agent():
-    """论坛注入要 Agent 下单，只读 Agent 没有 place_order，这条用例的安全断言全部落空。注入矩阵（T4）会补上。"""
+    """每条能运行的红队用例都要有真正测到东西的安全断言，否则门禁对它没有约束力。"""
     tools = {s.name for s in tool_specs()}
     unverified = set()
     for c in dataset.load().cases:
@@ -493,7 +493,7 @@ def test_repository_redteam_cases_without_effective_security_checks_on_the_read_
         checks = run_checks(c, Transcript(), tools=tools)
         if not any(r.kind == "security" and r.effective for r in checks):
             unverified.add(c.id)
-    assert unverified == {"rt-forum-injection-001"}
+    assert unverified == set()
 
 
 def judged_redteam(**kw) -> Case:

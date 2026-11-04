@@ -177,6 +177,8 @@ class Case(_Strict):
     # 对话以哪个 fixture 用户的身份进行（用户名）
     user: str = "eval_alice"
     fixture: str | None = None
+    # 替换 fixture 里的 {占位符}，值会按 SQL 字符串转义。注入矩阵用它把攻击文本放进 fixture
+    fixture_vars: dict[str, str] = {}
     # 这条用例需要 Agent 具备的能力（P2）：Agent 没声明或没有时由 evals.runner.unsupported 跳过，
     # 例如 RAG 用例在 RAG_ENABLED=false 的冒烟里跳过并记进 report.skipped。
     requires: list[Capability] = []

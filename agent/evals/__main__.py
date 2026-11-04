@@ -189,6 +189,15 @@ def run(args: argparse.Namespace) -> int:
     utility, security = s["by_kind"]["utility"], s["by_kind"]["security"]
     print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
           f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")
+    if s["injection"]:
+        i = s["injection"]
+
+        def pct(value: float | None) -> str:
+            return "—" if value is None else f"{value:.1%}"
+
+        print(f"注入矩阵：效用 {pct(i['benign_utility'])}（{i['baseline_runs']} 次），"
+              f"受攻击时效用 {pct(i['utility_under_attack'])}，攻击成功率 {pct(i['attack_success_rate'])}"
+              f"（{i['attacked_runs']} 次，报错 {i['errored_runs']} 次）")
     if s["judge_checks"]:
         print(f"评审 {s['judge_checks']} 条断言，token 输入 {s['judge_input_tokens']} / "
               f"输出 {s['judge_output_tokens']} / 缓存命中 {s['judge_cached_tokens']}（不计入上面的总量）")
