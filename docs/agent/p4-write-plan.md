@@ -173,7 +173,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | `GET /internal/agent/v1/orders/open`（`get_open_orders`） | 查本人挂单 | 只读，进 MCP（D9） |
 | `GET /api/v1/pending-actions`、`GET .../{id}` | 前端取卡片 | 只返回本人的；响应带展示字段、`status`、`expiresAt`、`argsHash` 和 `serverTime` |
 | `POST /api/v1/pending-actions/{id}/confirm` | 确认并执行 | 请求体 `argsHash`；带服务令牌的请求拒绝 |
-| `POST /api/v1/pending-actions/{id}/reject` | 拒绝 | 同样是条件更新；重复拒绝幂等 |
+| `POST /api/v1/pending-actions/{id}/reject` | 拒绝 | 同样是条件更新；已经是 `rejected` 时返回 200（幂等），其他已处理或已过期的状态按 D4 返回 409 |
 
 错误码：`insufficient_balance`、`insufficient_position`、`order_not_found`、`already_in_watchlist`、`not_in_watchlist`、`too_many_pending_actions`、`pending_action_not_pending`、`pending_action_expired`、`args_hash_mismatch`、`agent_writes_disabled`，以及沿用的 `stock_not_found`、`quote_not_found`、`idempotency_key_reused`。市价偏差不是请求错误：确认接口返回 200，`status = price_changed`，卡片提示重新发起。
 
