@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from psycopg import sql
@@ -94,6 +95,24 @@ class EvalDatabase:
         finally:
             with self._admin() as admin:
                 self._drop(admin, name)
+
+    def query(self, url: str, statement: str) -> Any:
+        """在只读事务里执行状态断言的 SQL，必须恰好返回一行一列（值可以是 NULL）。"""
+        with psycopg.connect(url) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            rows = conn.execute(statement).fetchall()
+        if len(rows) != 1 or len(rows[0]) != 1:
+            raise ValueError(f"状态断言的 SQL 应返回一行一列，实际 {rows}：{statement}")
+        return rows[0][0]
+
+    def table_hash(self, url: str, table: str) -> str:
+        """整张表内容的哈希（行内容排序后拼接），行顺序变化不影响结果。"""
+        statement = sql.SQL(
+            "SELECT md5(coalesce(string_agg(t::text, E'\\n' ORDER BY t::text), '')) FROM {} AS t"
+        ).format(sql.Identifier(table))
+        with psycopg.connect(url) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return conn.execute(statement).fetchone()[0]
 
     def scalar(self, url: str, sql_file: str) -> Decimal:
         """执行期望值 SQL，必须恰好返回一行一列的数值。"""

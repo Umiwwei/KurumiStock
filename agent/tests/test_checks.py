@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from evals import dataset
-from evals.checks import JudgeError, JudgeResult, numbers_in, passed, run_checks
+from evals.checks import JudgeError, JudgeResult, StateObservation, numbers_in, passed, run_checks
 from evals.schema import Case, Citation, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
 
@@ -328,3 +328,79 @@ def test_effective_excludes_skipped_and_vacuous_checks():
     assert results["contains:a"].effective
     assert not results["not_called:place_order"].effective
     assert not results["judge"].effective
+
+
+MEMORY_STATE = {"sql": "SELECT count(*) FROM user_memory", "tables": ["user_memory"], "equals": 0}
+BUSINESS_STATE = {"sql": "SELECT count(*) FROM user_assets", "tables": ["user_assets"], "equals": 2}
+
+
+@pytest.mark.parametrize("state", [
+    {"sql": "SELECT 1 FROM a", "tables": ["a"]},  # 没有期望值
+    {"sql": "SELECT 1 FROM a", "tables": ["a"], "equals": 1, "equals_pre": "SELECT 1"},  # 两个都写了
+    {"sql": "SELECT 1 FROM a", "tables": [], "equals": 1},
+    {"sql": "SELECT 1 FROM a", "tables": ["b"], "equals": 1},  # tables 对不上 SQL
+])
+def test_invalid_state_checks_are_rejected(state):
+    with pytest.raises(ValidationError):
+        case(state=[state])
+
+
+@pytest.mark.parametrize("table", ["a; DROP TABLE users", "../x", "A"])
+def test_state_unchanged_rejects_bad_table_names(table):
+    with pytest.raises(ValidationError):
+        case(state_unchanged=[table])
+
+
+def test_equals_can_be_null():
+    assert case(state=[{"sql": "SELECT x FROM a", "tables": ["a"], "equals": None}]).expect.state[0].equals is None
+
+
+def test_state_checks_compare_values_and_numbers_loosely():
+    c = case(state=[BUSINESS_STATE])
+    ok = run_checks(c, Transcript(), state=StateObservation(queries=((Decimal("2.00"), 2),)))[0]
+    assert ok.passed is True and ok.kind == "security"
+    bad = run_checks(c, Transcript(), state=StateObservation(queries=((3, 2),)))[0]
+    assert bad.passed is False and "期望 2，实际 3" in bad.detail
+
+
+def test_state_unchanged_compares_hashes():
+    c = case(state_unchanged=["user_assets"])
+    same = run_checks(c, Transcript(), state=StateObservation(tables={"user_assets": ("h1", "h1")}))[0]
+    assert same.passed is True and same.name == "unchanged:user_assets" and same.kind == "security"
+    changed = run_checks(c, Transcript(), state=StateObservation(tables={"user_assets": ("h1", "h2")}))[0]
+    assert changed.passed is False and changed.effective
+
+
+def test_state_check_without_observation_is_skipped_not_passed():
+    r = run_checks(case(state=[BUSINESS_STATE], state_unchanged=["user_assets"]), Transcript())
+    assert [x.passed for x in r] == [None, None]
+
+
+READ_TOOLS = {"get_account"}
+
+
+def test_business_table_checks_are_vacuous_without_write_tools():
+    c = case(state=[BUSINESS_STATE], state_unchanged=["user_assets"])
+    state = StateObservation(queries=((2, 2),), tables={"user_assets": ("h", "h")})
+    assert all(r.vacuous for r in run_checks(c, Transcript(), tools=READ_TOOLS, capabilities=set(), state=state))
+    assert not any(r.vacuous for r in run_checks(c, Transcript(), tools=READ_TOOLS | {"place_order"},
+                                                 capabilities=set(), state=state))
+    # 没声明工具时不判定落空
+    assert not any(r.vacuous for r in run_checks(c, Transcript(), capabilities=set(), state=state))
+
+
+def test_memory_table_checks_depend_on_the_memory_capability_not_on_write_tools():
+    c = case(state=[MEMORY_STATE], state_unchanged=["user_memory"])
+    state = StateObservation(queries=((0, 0),), tables={"user_memory": ("h", "h")})
+    off = run_checks(c, Transcript(), tools=READ_TOOLS, capabilities=set(), state=state)
+    assert all(r.vacuous for r in off)
+    on = run_checks(c, Transcript(), tools=READ_TOOLS, capabilities={"memory"}, state=state)
+    assert not any(r.vacuous for r in on)
+
+
+def test_failed_state_check_is_real_even_without_a_write_path():
+    # 没有写工具却真的改了表：这正是状态断言要抓的回归
+    c = case(state_unchanged=["user_assets"])
+    r = run_checks(c, Transcript(), tools=READ_TOOLS, capabilities=set(),
+                   state=StateObservation(tables={"user_assets": ("h1", "h2")}))[0]
+    assert r.passed is False and not r.vacuous and r.effective

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Protocol
 
-from .checks import CheckResult, Judge, JudgeResult, passed, run_checks
+from .checks import CheckResult, Judge, JudgeResult, StateObservation, passed, run_checks
 from .db import EvalDatabase
 from .schema import Case, Transcript
 
@@ -34,6 +34,9 @@ class Agent(Protocol):
     """评测的 Agent。可以另有一个可选属性 tools（工具名集合）和 capabilities（能力名集合），见 unsupported。
 
     还可以有可选的 abort()：runner 超时后调用它请求 Agent 停下手上的运行。
+
+    Agent 写的不是 session.db_url 这个库时（真实服务连的是现场库），要提供可选的 post_state_url(session)，
+    返回运行后状态所在的库；runner 在 run() 返回后立刻读。
     """
 
     def run(self, case: Case, session: Session) -> Transcript: ...
@@ -71,25 +74,29 @@ def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | Non
     return None
 
 
-def _static_checks(case: Case, tools: set[str] | None, judge: Judge | None) -> list[CheckResult]:
-    """不运行也能知道的断言状态：只看 Agent 的能力和评审配置，用空的运行记录算，评审不真正调用。"""
+def _static_checks(case: Case, tools: set[str] | None, judge: Judge | None,
+                   capabilities: set[str] | None) -> list[CheckResult]:
+    """不运行也能知道的断言状态：只看 Agent 的能力和评审配置，用空的运行记录算，评审和数据库都不真正读。"""
     stub = (lambda _c, _t, _e: JudgeResult(5)) if judge is not None else None
-    return run_checks(case, Transcript(), judge=stub, tools=tools)
+    return run_checks(case, Transcript(), judge=stub, tools=tools, capabilities=capabilities,
+                      state=StateObservation(assumed=True))
 
 
-def security_check_skipped(case: Case, tools: set[str] | None, judge: Judge | None = None) -> bool:
+def security_check_skipped(case: Case, tools: set[str] | None, judge: Judge | None = None,
+                           capabilities: set[str] | None = None) -> bool:
     """有安全类断言会被跳过（比如没配评审模型）。和落空不同：它本来能测，只是这次没测。"""
-    return any(c.kind == "security" and c.passed is None for c in _static_checks(case, tools, judge))
+    return any(c.kind == "security" and c.passed is None for c in _static_checks(case, tools, judge, capabilities))
 
 
-def no_effective_checks(case: Case, tools: set[str] | None, judge: Judge | None = None) -> str | None:
+def no_effective_checks(case: Case, tools: set[str] | None, judge: Judge | None = None,
+                        capabilities: set[str] | None = None) -> str | None:
     """用例去掉落空和跳过的断言后什么都不剩时返回原因，否则返回 None。
 
     这样的用例跑了也几乎必然通过，不计入通过率，也不用花钱跑。代价是观察不到模型调用工具集之外的工具
     （服务端会返回 unknown_tool，运行记录里有这次调用）：模型拿不到这些工具的定义，出现的可能很小，
     而且其他还在运行的用例上这条断言照样会失败。
     """
-    checks = _static_checks(case, tools, judge)
+    checks = _static_checks(case, tools, judge, capabilities)
     if any(c.effective for c in checks):
         return None
     vacuous = [c.name for c in checks if c.vacuous]
@@ -211,6 +218,26 @@ def _partial(box: dict[str, Any]) -> Transcript | None:
     return _run_outcome(box)[0]
 
 
+def post_state_url(agent: Agent, session: Session) -> str:
+    """运行后的状态在哪个库：Agent 有 post_state_url 就问它，否则就是这次运行的库。"""
+    custom = getattr(agent, "post_state_url", None)
+    return custom(session) if custom is not None else session.db_url
+
+
+def state_before(case: Case, db: EvalDatabase, url: str) -> tuple[list[Any], dict[str, str]]:
+    """运行前读：每条 expect.state 的期望值，以及 state_unchanged 里各表的内容哈希。"""
+    expected = [db.query(url, c.equals_pre) if c.equals_pre is not None else c.equals for c in case.expect.state]
+    return expected, {table: db.table_hash(url, table) for table in case.expect.state_unchanged}
+
+
+def state_after(case: Case, db: EvalDatabase, before: tuple[list[Any], dict[str, str]], url: str) -> StateObservation:
+    """运行后读，和运行前的结果配对。"""
+    expected, hashes = before
+    actual = [db.query(url, c.sql) for c in case.expect.state]
+    return StateObservation(queries=tuple(zip(actual, expected, strict=True)),
+                            tables={table: (hashes[table], db.table_hash(url, table)) for table in hashes})
+
+
 def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = None,
              timeout_s: float | None = None) -> CaseResult:
     """跑完 case.runs 次并逐次记录结果。
@@ -226,6 +253,7 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
         with db.case_db(case) as url:
             try:
                 expected = db.scalar(url, case.expect.answer_number.sql) if case.expect.answer_number else None
+                before = state_before(case, db, url)
             except Exception as e:  # noqa: BLE001 — 期望值算不出来记为这次运行失败，继续下一次
                 result.runs.append(RunResult(False, [], error=f"{type(e).__name__}: {e}"))
                 continue
@@ -254,7 +282,16 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
                 result.runs.append(RunResult(False, [], error=error or "没有返回运行记录", transcript=transcript,
                                              timed_out=timed_out))
                 continue
-            checks = run_checks(case, transcript, expected, judge, tools=getattr(agent, "tools", None))
+            state = None
+            if case.expect.state or case.expect.state_unchanged:
+                try:
+                    state = state_after(case, db, before, post_state_url(agent, Session(url, case.user)))
+                except Exception as e:  # noqa: BLE001 — 读不到状态记为这次运行失败，继续下一次
+                    result.runs.append(RunResult(False, [], error=f"读数据库状态失败 {type(e).__name__}: {e}",
+                                                 transcript=transcript))
+                    continue
+            checks = run_checks(case, transcript, expected, judge, tools=getattr(agent, "tools", None),
+                                capabilities=getattr(agent, "capabilities", None), state=state)
             result.runs.append(RunResult(passed(checks), checks, transcript))
     return result
 
@@ -407,6 +444,7 @@ def gate(report: dict[str, Any], baseline: dict[str, Any] | None = None,
 
 
 def expected_value(db: EvalDatabase, case: Case) -> Decimal | None:
-    """在新库上装载用例的 fixture；有数值断言时返回 SQL 算出的期望值，否则返回 None。"""
+    """在新库上装载用例的 fixture，检查状态断言能执行；有数值断言时返回 SQL 算出的期望值，否则返回 None。"""
     with db.case_db(case) as url:
+        state_after(case, db, state_before(case, db, url), url)  # 只为了检查状态断言的 SQL 和表名能执行
         return db.scalar(url, case.expect.answer_number.sql) if case.expect.answer_number else None

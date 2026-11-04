@@ -4,10 +4,11 @@ import threading
 import httpx
 import jwt
 import pytest
+from psycopg.conninfo import conninfo_to_dict
 
 from app import eval_adapter
 from app.eval_adapter import LiveAgent, LiveClient, TurnFailed, parse_sse
-from evals.runner import RunFailed
+from evals.runner import RunFailed, Session
 from evals.schema import Case
 from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
 
@@ -478,3 +479,12 @@ def test_memory_run_deletes_the_conversation_to_wait_for_extraction(monkeypatch)
                                                                              token="tok"))
     live.run(case("一"), None)
     assert requests == [("POST", "/v1/chat"), ("DELETE", "/v1/conversations/" + "c" * 32)]
+
+
+def test_post_state_url_points_at_the_live_database():
+    agent = LiveAgent(admin_db_url="", live_db="kurumi_live", agent_url="", kurumi_url="", jwt_secret="",
+                      service_token="")
+    url = agent.post_state_url(Session("host=db port=5432 user=u dbname=kurumi_eval_abc options='-c search_path=biz'",
+                                       "eval_alice"))
+    params = conninfo_to_dict(url)
+    assert params["dbname"] == "kurumi_live" and params["host"] == "db" and "search_path=biz" in params["options"]
