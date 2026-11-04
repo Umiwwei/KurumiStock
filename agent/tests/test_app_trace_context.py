@@ -214,3 +214,12 @@ def test_logging_is_configured_only_on_real_startup(settings, monkeypatch):
     assert calls == []
     create_app()
     assert calls == [("json", "INFO")]
+
+def test_access_log_drops_query_string(clean_logging, capsys):
+    configure_logging("json", "INFO")
+    # 参数顺序和 uvicorn 的 access_logger.info 一致
+    logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET",
+                                             "/v1/tasks/t1/events?after=3&secret=abc123", "1.1", 200)
+    entry = json.loads(capsys.readouterr().out.strip())
+    assert "abc123" not in entry["message"]
+    assert '"GET /v1/tasks/t1/events HTTP/1.1" 200' in entry["message"]

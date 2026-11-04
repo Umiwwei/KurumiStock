@@ -28,6 +28,16 @@ class _TraceIdFilter(logging.Filter):
         return True
 
 
+class _StripQueryString(logging.Filter):
+    """uvicorn 的访问日志带查询串，这里只留路径；参数顺序见 uvicorn 的 access_logger.info。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            record.args = (args[0], args[1], args[2].split("?", 1)[0], args[3], args[4])
+        return True
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         entry = {
@@ -63,3 +73,5 @@ def configure_logging(log_format: LogFormat = "text", level: LogLevel = "INFO") 
         logger.handlers.clear()
         logger.propagate = True
         logger.setLevel(logging.INFO)
+    # 不直接关掉访问日志：它是普通请求在 Agent 这边唯一的一行，关了就查不到一个 ID 经过了 Agent
+    logging.getLogger("uvicorn.access").filters[:] = [_StripQueryString()]
