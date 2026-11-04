@@ -1,10 +1,12 @@
 import json
+import threading
 
 import httpx
 import jwt
 import pytest
 
-from app.eval_adapter import LiveAgent, TurnFailed, parse_sse
+from app import eval_adapter
+from app.eval_adapter import LiveAgent, LiveClient, TurnFailed, parse_sse
 from evals.runner import RunFailed
 from evals.schema import Case
 from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
@@ -207,6 +209,141 @@ def test_abort_without_running_is_noop_and_idempotent():
     live.abort()
     live.abort()
     assert live._aborted is True and live._client is None
+
+
+class HoldingStream(httpx.SyncByteStream):
+    """先给一段响应，然后卡住，直到测试放行（模拟阻塞在 recv 上的读取）。"""
+
+    def __init__(self, started, release):
+        self.started, self.release = started, release
+
+    def __iter__(self):
+        yield sse(("meta", {"conversationId": "c", "prompt": "p"})).encode()
+        self.started.set()
+        assert self.release.wait(5)
+
+
+def running_live_agent(handler):
+    """一个 LiveAgent，后台线程正在用它的客户端对话；返回 (agent, client, thread, 线程里抛出的异常)。"""
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = LiveClient(http=http, agent_url="http://agent", token="tok")
+    live = agent()
+    live._client, live._live_client = http, client
+    errors = []
+
+    def reader():
+        with client:
+            try:
+                client.converse(case("问"))
+            except TurnFailed as e:
+                errors.append(e)
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    return live, client, thread, errors
+
+
+def test_abort_during_read_shuts_down_stream_and_leaves_close_to_reader(monkeypatch):
+    started, release = threading.Event(), threading.Event()
+    shutdowns = []
+    monkeypatch.setattr(eval_adapter, "_abort_stream", shutdowns.append)
+    live, client, thread, errors = running_live_agent(
+        lambda request: httpx.Response(200, stream=HoldingStream(started, release)))
+    assert started.wait(5)
+    live.abort()
+    assert len(shutdowns) == 1
+    assert not client.http.is_closed, "读取还在进行时不能关连接：macOS 上 close 会吞掉 shutdown 的唤醒"
+    release.set()
+    thread.join(5)
+    assert not thread.is_alive() and errors
+    assert client.http.is_closed
+
+
+def test_abort_before_response_headers_stops_reader_when_they_arrive():
+    entered, release = threading.Event(), threading.Event()
+
+    def handler(request):
+        entered.set()
+        assert release.wait(5)
+        return httpx.Response(200, text=sse(done("不应该读到")))
+
+    live, client, thread, errors = running_live_agent(handler)
+    assert entered.wait(5)
+    live.abort()
+    assert not client.http.is_closed
+    release.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert errors and errors[0].transcript.answer == ""
+    assert errors[0].transcript.failure.stage == "stream"
+    assert client.http.is_closed
+
+
+def test_abort_when_idle_closes_client():
+    http = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200)))
+    live = agent()
+    live._client, live._live_client = http, LiveClient(http=http, agent_url="http://agent", token="tok")
+    live.abort()
+    assert http.is_closed
+
+
+def test_abort_between_turns_does_not_send_next_turn_and_keeps_partial_result():
+    requests = []
+    client = None
+
+    class AbortAfterBody(httpx.SyncByteStream):
+        def __iter__(self):
+            yield sse(("meta", {"conversationId": "c", "prompt": "p"}), done("第一轮")).encode()
+            client.abort()  # 这一轮刚读完，下一轮不能再发
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(200, stream=AbortAfterBody())
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = LiveClient(http=http, agent_url="http://agent", token="tok")
+        with pytest.raises(TurnFailed) as e:
+            client.converse(case("一", "二"))
+    assert len(requests) == 1
+    assert e.value.transcript.turns[0].answer == "第一轮"
+
+
+def test_abort_during_delete_leaves_close_to_caller():
+    entered, release = threading.Event(), threading.Event()
+
+    def handler(request):
+        entered.set()
+        assert release.wait(5)
+        return httpx.Response(204)
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    client = LiveClient(http=http, agent_url="http://agent", token="tok", conversation_id="c")
+    live = agent()
+    live._client, live._live_client = http, client
+    statuses = []
+    thread = threading.Thread(target=lambda: statuses.append(client.delete_conversation()), daemon=True)
+    thread.start()
+    assert entered.wait(5)
+    live.abort()
+    assert not http.is_closed
+    release.set()
+    thread.join(5)
+    assert statuses == [204]
+    http.close()
+
+
+def test_settle_memory_skips_delete_after_abort():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(204)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = LiveClient(http=http, agent_url="http://agent", token="tok", conversation_id="c")
+        client.abort()
+        LiveAgent._settle_memory(client)
+    assert requests == []
 
 
 @pytest.mark.parametrize("response", [

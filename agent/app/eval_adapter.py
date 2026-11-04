@@ -13,8 +13,9 @@
 连接，返回带 ClientDisconnected 的「部分 Transcript」（evals/faults.py 的故障场景用这个）。HTTP 非 200、
 SSE error、没有终态事件时抛 TurnFailed，异常上带着失败前的部分结果（继承自 evals.runner.RunFailed）。
 
-runner（`--timeout-s`）超时后会从另一个线程调用 `LiveAgent.abort()`：它关闭当前活跃的 httpx.Client，
-让阻塞的流式读取尽快以 TurnFailed 结束，避免旧线程继续在下一个用例的库上发请求。
+runner（`--timeout-s`）超时后会从另一个线程调用 `LiveAgent.abort()`：请求进行中时 shutdown 底层 socket，
+让阻塞的流式读取尽快以 TurnFailed 结束，连接由读线程自己关闭；没有请求时直接关闭 httpx.Client。
+避免旧线程继续在下一个用例的库上发请求。
 
 Java 要用 SPRING_FLYWAY_ENABLED=false 启动（现场库的表由评测框架建好，没有 Flyway 的历史表），
 完整的启动步骤见 agent/evals/e2e.sh。
@@ -232,6 +233,8 @@ class LiveClient:
     conversation_id: str | None = None
     # 正在读的响应；abort() 用它对底层 socket 做 shutdown，让阻塞的读取立刻返回
     _active_response: httpx.Response | None = field(default=None, init=False, repr=False, compare=False)
+    # 请求已经发出、还没读完（响应头可能还没到，这时 _active_response 还是 None）
+    _requesting: bool = field(default=False, init=False, repr=False, compare=False)
     _aborted: bool = field(default=False, init=False, repr=False, compare=False)
 
     def __enter__(self) -> LiveClient:
@@ -240,16 +243,18 @@ class LiveClient:
     def __exit__(self, *_exc: object) -> None:
         self.http.close()
 
-    def abort(self) -> None:
-        """中断正在进行的流式读取。可以重复调用；没有在读取时什么也不做。
+    def abort(self) -> bool:
+        """中断正在进行的流式读取。可以重复调用；没有在读取时什么也不做。返回是否有请求正在进行。
 
         runner 超时后会从另一个线程调用（经 LiveAgent.abort）。只 shutdown 底层 socket、不直接 close
-        响应：读线程会收到传输中断（TurnFailed），随后自己正常关闭响应。
+        响应：读线程会收到传输中断（TurnFailed），随后自己正常关闭响应。响应头还没到时没有 socket 可以
+        shutdown，读线程拿到响应后会自己检查 _aborted；响应头一直不到就只能等读超时（timeout_s）。
         """
         self._aborted = True
         response = self._active_response
         if response is not None:
             _abort_stream(response)
+        return self._requesting
 
     def converse(self, case: Case, *, conversation_id: str | None = None,
                  stop_after_events: int | None = None) -> Transcript:
@@ -310,11 +315,17 @@ class LiveClient:
             received_response = False
             aborted = False
             body = {"message": user, **({"conversationId": cid} if cid else {})}
+            # 先标记、再检查 _aborted；abort() 的顺序相反。这样两边至少有一边能看到对方
+            self._requesting = True
             try:
+                if self._aborted:
+                    raise RuntimeError("连接已被中止")  # 走下面的 except，带上前几轮的部分结果
                 with self.http.stream("POST", f"{self.agent_url}/v1/chat", json=body,
                                       headers={"Authorization": f"Bearer {self.token}"}) as response:
                     self._active_response = response
                     received_response = True
+                    if self._aborted:
+                        raise RuntimeError("连接已被中止")
                     if response.status_code != 200:
                         # 不记录响应体，只保留状态码和错误码
                         code = _error_code(response)
@@ -365,6 +376,7 @@ class LiveClient:
                                                     failure=failure)) from e
             finally:
                 self._active_response = None
+                self._requesting = False
 
             if aborted:
                 # 客户端主动关闭：算一次成功读取的部分结果，不抛异常，由调用方决定怎么断言
@@ -415,8 +427,12 @@ class LiveClient:
         cid = conversation_id or self.conversation_id
         if cid is None:
             raise ValueError("还没有会话 id，无法删除")
-        response = self.http.delete(f"{self.agent_url}/v1/conversations/{cid}",
-                                    headers={"Authorization": f"Bearer {self.token}"})
+        self._requesting = True
+        try:
+            response = self.http.delete(f"{self.agent_url}/v1/conversations/{cid}",
+                                        headers={"Authorization": f"Bearer {self.token}"})
+        finally:
+            self._requesting = False
         return response.status_code
 
 
@@ -434,7 +450,7 @@ class LiveAgent:
     # 可选能力：RAG_ENABLED=true 时才声明 "rag"、MEMORY_ENABLED=true 时才声明 "memory"，
     # 否则需要它们的用例（Case.requires）跳过并记进 report.skipped
     capabilities: set[str] = field(default_factory=set)
-    # 当前活跃的连接/客户端：runner 超时后在另一个线程调用 abort() 时关掉它。不参与打印和相等比较
+    # 当前活跃的连接/客户端：runner 超时后在另一个线程调用 abort() 时中断它。不参与打印和相等比较
     _client: httpx.Client | None = field(default=None, init=False, repr=False, compare=False)
     _live_client: LiveClient | None = field(default=None, init=False, repr=False, compare=False)
     _aborted: bool = field(default=False, init=False, repr=False, compare=False)
@@ -452,30 +468,32 @@ class LiveAgent:
     def _settle_memory(client: LiveClient) -> None:
         """长期记忆在每轮 done 之后后台抽取、写入。下一条用例会换掉现场库，所以先用 DELETE 会话等这个用户
         还没做完的抽取（Agent 侧有上限），免得这一条的写入落进下一条用例的库里。"""
-        if client.conversation_id is None or client.http.is_closed:
+        if client.conversation_id is None or client.http.is_closed or client._aborted:
             return
         try:
             client.delete_conversation()
-        except httpx.HTTPError:
+        except (httpx.HTTPError, RuntimeError):  # RuntimeError：刚好被 abort() 关掉了连接
             pass
 
     def abort(self) -> None:
         """中止正在进行的运行：线程安全地关闭当前活跃连接，可重复调用，没有运行时不做事。
 
-        runner 超时后会从主线程调用。先中断正在读的响应流（对底层 socket shutdown，阻塞的 recv 会立刻
-        返回），再关闭连接；运行线程随即以带部分记录的 TurnFailed 结束，不至于继续在下一个用例的库上
-        发请求。可重复调用，没有运行时什么也不做；abort 之后可以再 open()/run()。
+        runner 超时后会从主线程调用。请求进行中时只中断响应流（对底层 socket shutdown，阻塞的 recv 会
+        立刻返回），运行线程随即以带部分记录的 TurnFailed 结束，不至于继续在下一个用例的库上发请求，连接由
+        它退出时关闭。这时不能紧接着 close：macOS 上 close 会吞掉 shutdown 的唤醒，recv 要一直等到读超时。
+        没有请求时直接关闭连接。可重复调用，没有运行时什么也不做；abort 之后可以再 open()/run()。
         """
         with self._lock:
             self._aborted = True
             client, self._client = self._client, None
             live, self._live_client = self._live_client, None
+        requesting = False
         if live is not None:
             try:
-                live.abort()
+                requesting = live.abort()
             except Exception:  # noqa: BLE001
                 pass
-        if client is not None:
+        if client is not None and not requesting:
             try:
                 client.close()
             except Exception:  # noqa: BLE001 — 关闭失败不影响调用方；运行线程自己的超时兜底
