@@ -1368,7 +1368,7 @@ components:
       properties:
         actionType:
           type: string
-          description: 操作类型，取值就是工具名
+          description: 操作类型，取值就是工具名：place_order、cancel_order、add_to_watchlist 或 remove_from_watchlist
         expiresAt:
           type: string
           format: date-time
@@ -1378,7 +1378,8 @@ components:
           description: 待确认记录 ID
         status:
           type: string
-          description: pending 表示等待用户确认
+          description: 当前状态。新生成的是 pending（等待用户确认）；同一个幂等键重放时可能已经是 executed、rejected、expired、price_changed
+            或 failed
     PlaceOrderRequest:
       type: object
       description: 买卖委托的参数

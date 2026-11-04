@@ -212,8 +212,8 @@ public final class AgentModels {
     @Schema(description = "已生成的待确认记录。还没有执行，用户在确认卡片上确认后才生效")
     public record PendingActionCreated(
             @Schema(description = "待确认记录 ID") String id,
-            @Schema(description = "操作类型，取值就是工具名") String actionType,
-            @Schema(description = "pending 表示等待用户确认") String status,
+            @Schema(description = "操作类型，取值就是工具名：place_order、cancel_order、add_to_watchlist 或 remove_from_watchlist") String actionType,
+            @Schema(description = "当前状态。新生成的是 pending（等待用户确认）；同一个幂等键重放时可能已经是 executed、rejected、expired、price_changed 或 failed") String status,
             @Schema(description = "过期时间，过期后不能再确认") OffsetDateTime expiresAt) {
     }
 }
