@@ -43,7 +43,6 @@ from ..tools.registry import ToolExecutor, ToolResult, ToolSpec, WriteOrigin
 from ..tools.write_gate import WRITE_NOT_ALLOWED, writes_open
 from ..tracing import Span
 
-
 log = logging.getLogger(__name__)
 
 
