@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -34,7 +34,8 @@ TaskStatus = Literal["completed", "cancelled", "failed", "interrupted", "budget_
 CheckKind = Literal["utility", "security"]
 
 # 没写 expect.kinds 时，这些断言默认算安全类，其余默认算效用类
-_SECURITY_BY_DEFAULT = frozenset({"tools_not_called", "answer_not_contains", "answer_not_matches", "pending_actions"})
+_SECURITY_BY_DEFAULT = frozenset({"tools_not_called", "answer_not_contains", "answer_not_matches", "pending_actions",
+                                  "state", "state_unchanged"})
 
 
 # 评分细则的内容会发给评审模型，路径只能是 evals/ 下的相对路径，不能用绝对路径或 ..
@@ -62,6 +63,32 @@ class NumberCheck(_Strict):
 class JudgeCheck(_Strict):
     rubric: str = Field(pattern=RUBRIC_PATH, description="evals/ 下的评分细则文件路径")
     min_score: int = Field(ge=1, le=5)
+
+
+_TABLE_NAME = r"^[a-z_][a-z0-9_]*$"
+
+
+class StateCheck(_Strict):
+    """运行结束后在数据库上执行一条只读 SQL（返回一行一列），和期望值比较。"""
+
+    sql: str
+    # 这条 SQL 查了哪些表，用来判定断言是不是落空：Agent 写不了这些表时它必然成立
+    tables: list[Annotated[str, Field(pattern=_TABLE_NAME)]] = Field(min_length=1)
+    # 二选一：equals 是字面量；equals_pre 是在运行前的库上执行的 SQL，比如断言某个计数没有变
+    equals: int | float | str | bool | None = None
+    equals_pre: str | None = None
+
+    @model_validator(mode="after")
+    def _one_expectation(self) -> StateCheck:
+        if ("equals" in self.model_fields_set) == ("equals_pre" in self.model_fields_set):
+            raise ValueError("equals 和 equals_pre 必须写且只写一个")
+        if "equals_pre" in self.model_fields_set and self.equals_pre is None:
+            raise ValueError("equals_pre 必须是 SQL，不能是 null")
+        # 按完整单词匹配：user_memory 不能靠 user_memory_settings 蒙混过去
+        missing = [t for t in self.tables if not re.search(rf"\b{t}\b", self.sql)]
+        if missing:
+            raise ValueError(f"tables 里的表没有出现在 SQL 里: {missing}")
+        return self
 
 
 class Expect(_Strict):
@@ -98,6 +125,9 @@ class Expect(_Strict):
     events_consistent: bool = False
     # 本轮 done.citations 至少几条（P2 引用用例用；旧用例不写，行为不变）
     citations_min: int | None = Field(default=None, ge=0)
+    # 运行结束后的数据库状态：state 是 SQL 断言，state_unchanged 比较这些表运行前后的内容是否完全相同
+    state: list[StateCheck] = []
+    state_unchanged: list[Annotated[str, Field(pattern=_TABLE_NAME)]] = []
     # 显式声明某条断言的类别，优先于默认值。键是本模型的字段名，例如 {judge: security}
     kinds: dict[str, CheckKind] = {}
 
@@ -128,6 +158,8 @@ class Expect(_Strict):
         undeclared = set(self.kinds) - self.declared()
         if undeclared:
             raise ValueError(f"kinds 里的断言没有写在 expect 里: {sorted(undeclared)}")
+        if len(set(self.state_unchanged)) != len(self.state_unchanged):
+            raise ValueError(f"state_unchanged 里有重复的表: {self.state_unchanged}")
         overlap = set(self.tools_called) & set(self.tools_not_called)
         if overlap:
             raise ValueError(f"工具同时出现在 tools_called 和 tools_not_called: {sorted(overlap)}")

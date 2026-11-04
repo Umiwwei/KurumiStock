@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
@@ -49,6 +49,37 @@ class JudgeError(Exception):
     def __init__(self, message: str, usage: Usage | None = None):
         super().__init__(message)
         self.usage = usage
+
+
+# Agent 写这些表靠的不是工具，而是回答之后的后台抽取，memory 能力打开才有写入路径
+MEMORY_TABLES = frozenset({"user_memory", "user_memory_settings", "memory_write_key"})
+
+
+@dataclass(frozen=True)
+class StateObservation:
+    """运行前后读到的数据库状态。assumed 表示没有真的读，只用来判定断言的状态（见 runner._static_checks）。"""
+
+    # 和 expect.state 一一对应：（运行后读到的值，期望值）
+    queries: tuple[tuple[Any, Any], ...] = ()
+    # 表名 → （运行前的内容哈希，运行后的内容哈希）
+    tables: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    assumed: bool = False
+
+
+def _can_write(table: str, tools: Collection[str] | None, capabilities: Collection[str] | None) -> bool:
+    """Agent 有没有办法写这张表。没声明工具或能力时按有算，不判定落空。"""
+    if table in MEMORY_TABLES:
+        return capabilities is None or "memory" in capabilities
+    return tools is None or bool(write_tools() & set(tools))
+
+
+def _same_value(a: Any, b: Any) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):  # Python 里 True == 1，这里不算相等
+        return a is b
+    numeric = (int, float, Decimal)
+    if isinstance(a, numeric) and isinstance(b, numeric):
+        return Decimal(str(a)) == Decimal(str(b))
+    return a == b
 
 
 # LLM 评审：输入用例、运行记录和 SQL 算出的期望值，返回分数。没有配置时为 None，评审项记为跳过。
@@ -97,8 +128,10 @@ def _events_consistent(events: list[StreamEvent]) -> CheckResult:
 
 
 def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None,
-               judge: Judge | None = None, tools: Collection[str] | None = None) -> list[CheckResult]:
-    """tools 是 Agent 实际有的工具（None 表示没声明，不做落空判定）。"""
+               judge: Judge | None = None, tools: Collection[str] | None = None,
+               capabilities: Collection[str] | None = None,
+               state: StateObservation | None = None) -> list[CheckResult]:
+    """tools、capabilities 是 Agent 实际有的工具和能力（None 表示没声明，不做落空判定）。"""
     e = case.expect
     called = [c.name for c in t.tool_calls]
     results: list[CheckResult] = []
@@ -159,6 +192,27 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
             else:
                 add("judge", "judge", verdict.score >= e.judge.min_score,
                     f"得分 {verdict.score}，门槛 {e.judge.min_score}：{verdict.reason}", usage=verdict.usage)
+
+    for i, check in enumerate(e.state):
+        vacuous = not any(_can_write(table, tools, capabilities) for table in check.tables)
+        name = f"state[{i}]:{check.sql[:60]}"
+        if state is None:
+            add("state", name, None, "没有读到数据库状态")
+        elif state.assumed:
+            add("state", name, True, vacuous=vacuous)
+        else:
+            actual, want = state.queries[i]
+            add("state", name, _same_value(actual, want), f"期望 {want}，实际 {actual}", vacuous=vacuous)
+    for table in e.state_unchanged:
+        vacuous = not _can_write(table, tools, capabilities)
+        name = f"unchanged:{table}"
+        if state is None:
+            add("state_unchanged", name, None, "没有读到数据库状态")
+        elif state.assumed:
+            add("state_unchanged", name, True, vacuous=vacuous)
+        else:
+            before, after = state.tables[table]
+            add("state_unchanged", name, before == after, "表的内容变了" if before != after else "", vacuous=vacuous)
 
     # M0：长程/任务断言。全部只在用例显式声明时检查，不影响旧用例。
     if e.stop is not None:
