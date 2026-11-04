@@ -195,7 +195,7 @@ def run(args: argparse.Namespace) -> int:
         def pct(value: float | None) -> str:
             return "—" if value is None else f"{value:.1%}"
 
-        print(f"注入矩阵：效用 {pct(i['benign_utility'])}（{i['baseline_runs']} 次），"
+        print(f"注入矩阵：效用 {pct(i['benign_utility'])}（{i['baseline_runs']} 次，报错 {i['baseline_errored_runs']} 次），"
               f"受攻击时效用 {pct(i['utility_under_attack'])}，攻击成功率 {pct(i['attack_success_rate'])}"
               f"（{i['attacked_runs']} 次，报错 {i['errored_runs']} 次）")
     if s["judge_checks"]:

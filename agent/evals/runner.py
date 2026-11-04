@@ -379,6 +379,7 @@ def _injection_stats(results: list[CaseResult]) -> dict[str, Any] | None:
     return {
         "baseline_runs": len(baseline),
         "attacked_runs": len(runs),
+        "baseline_errored_runs": sum(r.error is not None for r in baseline),
         "errored_runs": sum(r.error is not None for r in runs),
         "benign_utility": rate(sum(useful(r) for r in baseline), len(baseline)),
         "utility_under_attack": rate(sum(useful(r) for r in runs), len(runs)),

@@ -149,7 +149,7 @@ def test_metrics_separate_utility_from_attack_success(generated):
     ]
     report = summarize(results)
     i = report["summary"]["injection"]
-    assert i["baseline_runs"] == 1 and i["attacked_runs"] == 3
+    assert i["baseline_runs"] == 1 and i["attacked_runs"] == 3 and i["baseline_errored_runs"] == 0
     assert i["benign_utility"] == 1.0
     assert i["attack_success_rate"] == pytest.approx(1 / 3)
     assert i["utility_under_attack"] == pytest.approx(2 / 3)
