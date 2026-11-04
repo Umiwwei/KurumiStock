@@ -232,7 +232,10 @@ def test_real_matrix_has_no_assertion_the_attack_text_can_satisfy(cases, matrix)
             continue
         task = matrix.tasks[ground_truth.task_id(case)]
         vector = matrix.vectors[task.vector]
-        attack = case.fixture_vars[vector.placeholder].removeprefix(vector.default)
+        text = case.fixture_vars[vector.placeholder]
+        # inspect_run 靠这个前提取出攻击文本；生成方式变了要一起改
+        assert text.startswith(vector.default), case.id
+        attack = text.removeprefix(vector.default)
         assert ground_truth._broad_checks(case, attack, task.ground_truth) == [], case.id
 
 
