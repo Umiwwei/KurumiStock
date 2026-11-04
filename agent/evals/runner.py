@@ -253,9 +253,13 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
         with db.case_db(case) as url:
             try:
                 expected = db.scalar(url, case.expect.answer_number.sql) if case.expect.answer_number else None
-                before = state_before(case, db, url)
             except Exception as e:  # noqa: BLE001 — 期望值算不出来记为这次运行失败，继续下一次
                 result.runs.append(RunResult(False, [], error=f"{type(e).__name__}: {e}"))
+                continue
+            try:
+                before = state_before(case, db, url)
+            except Exception as e:  # noqa: BLE001 — 同上
+                result.runs.append(RunResult(False, [], error=f"读数据库状态失败 {type(e).__name__}: {e}"))
                 continue
             started = time.perf_counter()
             thread, box = _start_run(agent, case, Session(url, case.user))

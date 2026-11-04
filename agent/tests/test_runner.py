@@ -569,7 +569,7 @@ def test_state_is_read_from_the_run_database_when_agent_has_no_post_state_url():
 def test_unreadable_state_fails_the_run():
     db = FakeDb()  # state 是空的，读的时候 KeyError
     result = run_case(make_case(runs=1, expect=STATE_EXPECT), FixedAgent(answer=""), db)
-    assert not result.passed and "KeyError" in result.runs[0].error
+    assert not result.passed and "读数据库状态失败 KeyError" in result.runs[0].error
 
 
 def test_failed_read_after_the_run_keeps_the_transcript():
