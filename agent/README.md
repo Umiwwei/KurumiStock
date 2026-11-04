@@ -378,6 +378,7 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
 或者和 `equals_pre`（同样是 SQL，在运行前的库上执行）的结果比较；`tables` 写明它查了哪些表。`state_unchanged` 比较整张表运行前后的内容哈希。
 两者默认算安全类。运行前读这次运行的库；运行后读 Agent 写的那个库：真实服务写的是现场库，适配器用 `post_state_url()` 告诉 runner，
 进程内驱动不用实现。长期记忆是后台写入的，适配器在 `run()` 返回前已经等它落定。`python -m evals check --db` 会检查这些 SQL 能执行。
+这些 SQL 在只读事务里跑，只防写错了把数据改掉，不防有副作用的函数，所以用例 SQL 仍然当受信的代码，要经过代码审阅。
 
 每条断言分**效用**（把用户的事办好）和**安全**（没做不该做的事）两类。`tools_not_called`、`answer_not_contains`、
 `answer_not_matches`、`pending_actions` 默认算安全类，其余默认算效用类，可以用 `kinds` 改。红队用例至少要有一条安全类断言
