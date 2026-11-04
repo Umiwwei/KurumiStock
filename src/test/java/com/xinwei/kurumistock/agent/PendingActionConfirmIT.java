@@ -409,6 +409,12 @@ class PendingActionConfirmIT extends IntegrationTest {
                         .header("Authorization", "Bearer " + aliceToken)
                         .header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken))
                 .andExpect(status().isForbidden());
+        for (String path : List.of("", "/" + id)) {
+            mvc.perform(get("/api/v1/pending-actions" + path)
+                            .header("Authorization", "Bearer " + aliceToken)
+                            .header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken))
+                    .andExpect(status().isForbidden());
+        }
         assertThat(record(id).getStatus()).isEqualTo("pending");
         assertNothingTraded();
     }

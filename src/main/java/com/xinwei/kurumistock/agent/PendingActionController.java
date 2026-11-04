@@ -44,16 +44,19 @@ public class PendingActionController {
     @Operation(operationId = "listPendingActions", summary = "我的待确认操作，最新的在前",
             description = "status=pending 只返回还没过期的，刷新页面后用它恢复确认卡片")
     public PendingActionList list(
+            HttpServletRequest http,
             @Parameter(description = "只返回这个状态的；不传返回全部")
             @RequestParam(required = false)
             @Pattern(regexp = "^(pending|executed|rejected|expired|price_changed|failed)$") String status,
             @Parameter(description = "最多返回几条") @RequestParam(defaultValue = "20") @Min(1) @Max(50) int limit) {
+        rejectServiceCalls(http);
         return actions.list(CurrentUser.id(), status, limit);
     }
 
     @GetMapping("/{id}")
     @Operation(operationId = "getPendingAction", summary = "一条待确认操作，确认卡片的内容都从这里取")
-    public PendingActionView get(@PathVariable UUID id) {
+    public PendingActionView get(@PathVariable UUID id, HttpServletRequest http) {
+        rejectServiceCalls(http);
         return actions.get(CurrentUser.id(), id);
     }
 
@@ -77,10 +80,10 @@ public class PendingActionController {
         return actions.reject(CurrentUser.id(), id);
     }
 
-    /** 纵深防御（D3）：Agent 服务手里有用户 JWT，它的代码路径上没有这个接口，以后误调也要失败。 */
+    /** 纵深防御（D3）：Agent 服务手里有用户 JWT，它的代码路径上没有这组接口，以后误调也要失败。卡片只给前端用，查看也拦。 */
     private static void rejectServiceCalls(HttpServletRequest http) {
         if (http.getHeader(AgentApi.SERVICE_TOKEN_HEADER) != null) {
-            throw new AgentApiException(AgentError.FORBIDDEN, "确认只能由用户在前端发起");
+            throw new AgentApiException(AgentError.FORBIDDEN, "这组接口只给前端用");
         }
     }
 }

@@ -98,7 +98,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - **只能成功一次**：一条带本人、状态、过期时间、`argsHash` 条件的 UPDATE 抢占，抢占和执行在同一个事务里，失败一起回滚。双击、重放、过期、改参数都失败，什么都不写；
 - **不用 `requireOwned`**（它放行管理员）：SQL 只按 JWT 里的用户查，别人的 ID 和管理员操作别人的都是 404；
 - **价格只来自服务端**：市价单确认时重新取价，和创建时的参考价相差超过 1% 就作废，判断和结算用同一个价；
-- **带 `X-Service-Token` 的请求一律 403**：Agent 服务手里有用户 JWT，它的代码路径上没有这个接口，这是纵深防御；
+- **这组接口（查看、确认、拒绝）带 `X-Service-Token` 的请求一律 403**：Agent 服务手里有用户 JWT，它的代码路径上没有这组接口，这是纵深防御；
 - 卡片内容只从 `GET /api/v1/pending-actions/{id}` 取，模型和 Agent 改不了；
 - 每次状态变化写 `agent_audit_log`，保留 180 天。这张表不设外键，账号删除后还在，上线前再审视。
 
