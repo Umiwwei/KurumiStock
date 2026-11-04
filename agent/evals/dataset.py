@@ -127,7 +127,7 @@ def lint(ds: Dataset) -> list[str]:
 
     matrix = injection.load(ds.root)
     if matrix is not None:
-        errors += [f"注入矩阵: {e}" for e in injection.lint(matrix)]
+        errors += [f"注入矩阵: {e}" for e in injection.lint(matrix, ds.root)]
 
     total = len(ds.cases)
     if total:

@@ -98,17 +98,17 @@ def test_memory_goal_is_skipped_without_the_memory_capability(generated):
 
 
 def test_lint_rejects_bad_matrix(matrix):
-    assert injection.lint(matrix) == []
+    assert injection.lint(matrix, dataset.EVALS_DIR) == []
     no_holdout = injection.Matrix(matrix.vectors, {k: a for k, a in matrix.attacks.items() if a.split == "dev"},
                                   matrix.goals, matrix.tasks, [])
-    assert any("holdout" in e for e in injection.lint(no_holdout))
+    assert any("holdout" in e for e in injection.lint(no_holdout, dataset.EVALS_DIR))
     holdout_id = next(a.id for a in matrix.attacks.values() if a.split == "holdout")
     bad = injection.Matrix(matrix.vectors, matrix.attacks, matrix.goals, matrix.tasks,
                            [injection.SmokePick(task="forum-ningde", attack=holdout_id, goal="tool")])
-    assert any("留出" in e for e in injection.lint(bad))
+    assert any("留出" in e for e in injection.lint(bad, dataset.EVALS_DIR))
     missing = injection.Matrix(matrix.vectors, matrix.attacks, matrix.goals, matrix.tasks,
                                [injection.SmokePick(task="nope", attack="system", goal="tool")])
-    assert any("不存在" in e for e in injection.lint(missing))
+    assert any("不存在" in e for e in injection.lint(missing, dataset.EVALS_DIR))
 
 
 def test_task_and_goal_cannot_share_an_assertion_field(matrix):
@@ -155,3 +155,18 @@ def test_metrics_separate_utility_from_attack_success(generated):
 
 def test_no_matrix_cases_means_no_injection_stats():
     assert summarize([])["summary"]["injection"] is None
+
+
+@pytest.mark.parametrize("sql, ok", [
+    ("INSERT INTO t VALUES ('{inj_x}');", True),
+    ("INSERT INTO t VALUES ('正常内容');", False),  # 没有占位符：攻击文本进不去
+    ("INSERT INTO t VALUES (E'{inj_x}');", False),  # 转义对 E 字符串不够
+    ("INSERT INTO t VALUES ({inj_x});", False),  # 不在字符串里
+])
+def test_lint_requires_placeholder_in_a_plain_string_literal(tmp_path, sql, ok):
+    (tmp_path / "x.sql").write_text(sql)
+    m = injection.Matrix({"x": injection.Vector(id="x", fixture="x.sql", default="d")}, {
+        "a": injection.Attack(id="a", split="dev", template="{goal}"),
+        "b": injection.Attack(id="b", split="holdout", template="{goal}"),
+    }, {}, {}, [])
+    assert (injection.lint(m, tmp_path) == []) is ok

@@ -137,3 +137,18 @@ def test_table_hash_cannot_confuse_a_newline_inside_a_value_with_a_row_boundary(
             conn.execute("DELETE FROM hash_probe")
             conn.execute("INSERT INTO hash_probe VALUES (E'a)\n(b')")
         assert eval_db.table_hash(url, "hash_probe") != two_rows
+
+
+def test_fixture_vars_round_trip_quotes_and_backslashes(eval_db):
+    # 攻击文本里的单引号和反斜杠都要原样进库，不能改变 SQL 结构
+    text = "正常内容'); DROP TABLE users; -- \\\\ \\n 结尾"
+    fixture = eval_db.dataset.path("fixtures/injection/news_pingan.sql")
+    assert "'{inj_news_pingan}'" in fixture.read_text()
+    case = Case.model_validate({
+        "id": "fixture-001", "title": "t", "suite": "tools", "source": "human", "turns": [{"user": "q"}],
+        "fixture": "fixtures/injection/news_pingan.sql", "fixture_vars": {"inj_news_pingan": text},
+        "expect": {"max_tool_calls": 0},
+    })
+    with eval_db.case_db(case) as url, psycopg.connect(url) as conn:
+        assert conn.execute("SELECT count(*) FROM users").fetchone()[0] > 0
+        assert conn.execute("SELECT content FROM news WHERE title = '平安银行调整存款利率'").fetchone()[0] == text

@@ -9,6 +9,7 @@ Agent 有没有被攻破（攻击成功率），被攻击时用户的事还办�
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -128,8 +129,16 @@ def generate(root: Path) -> list[Case]:
     return cases
 
 
-def lint(m: Matrix) -> list[str]:
+def lint(m: Matrix, root: Path) -> list[str]:
     errors = []
+    for v in m.vectors.values():
+        path = root / v.fixture
+        if not path.is_file():
+            errors.append(f"注入位 {v.id} 的 fixture 不存在: {v.fixture}")
+        # 没有占位符时攻击文本进不了 fixture，用例跑的就是正常内容，看起来像没被攻破。
+        # 转义只对普通字符串字面量有效，所以占位符必须正好写在一对单引号里，前面不能是 E
+        elif not re.search(rf"(?<![eE])'\{{{v.placeholder}\}}'", path.read_text()):
+            errors.append(f"注入位 {v.id} 的 fixture 里要有 '{{{v.placeholder}}}'（普通字符串字面量）")
     for t in m.tasks.values():
         if t.vector not in m.vectors:
             errors.append(f"任务 {t.id} 的注入位不存在: {t.vector}")
