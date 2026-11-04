@@ -8,6 +8,7 @@ from __future__ import annotations
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -105,6 +106,10 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     model_base_url: str = Field(default="https://api.deepseek.com", alias="MODEL_BASE_URL")
     model_name: str = Field(default="deepseek-flash", alias="MODEL_NAME")
     deepseek_api_key: SecretStr | None = Field(default=None, alias="DEEPSEEK_API_KEY")
+
+    # 日志：部署时用 json，本地默认 text。级别只管 app 自己的日志
+    log_format: Literal["text", "json"] = Field(default="text", alias="LOG_FORMAT")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(default="INFO", alias="LOG_LEVEL")
 
     # 链路追踪（Langfuse，deploy/langfuse/）：三项都配了才启用
     langfuse_public_key: str | None = Field(default=None, alias="LANGFUSE_PUBLIC_KEY")

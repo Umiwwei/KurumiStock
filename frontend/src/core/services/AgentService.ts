@@ -1,4 +1,5 @@
 import JwtService from "@/core/services/JwtService";
+import { TRACEPARENT_HEADER, newTraceparent } from "@/core/services/traceparent";
 
 // 智能助手服务（agent/），接口说明见 agent/README.md「对话接口」和「任务接口（M2）」。
 // 用户身份只靠登录拿到的 JWT（Authorization 头），请求体里不带 userId。
@@ -163,6 +164,7 @@ export async function streamChat(
         "Content-Type": "application/json",
         Accept: "text/event-stream",
         Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+        [TRACEPARENT_HEADER]: newTraceparent(),
       },
       body: JSON.stringify(
         conversationId ? { message, conversationId } : { message }
@@ -333,6 +335,7 @@ export const isTerminalTaskStatus = (
 const jsonHeaders = (): Record<string, string> => ({
   Accept: "application/json",
   Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+  [TRACEPARENT_HEADER]: newTraceparent(),
 });
 
 const errorCodeOf = async (response: Response): Promise<string> => {
@@ -489,6 +492,7 @@ export async function streamTaskEvents(
         headers: {
           Accept: "text/event-stream",
           Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+          [TRACEPARENT_HEADER]: newTraceparent(),
           // 断线重连：带回已收到的事件 seq（服务端先发 snapshot，再补发 seq > after 的事件）
           ...(initialSeq > 0 ? { "Last-Event-ID": String(initialSeq) } : {}),
         },

@@ -602,3 +602,26 @@ async def test_queued_extractions_do_not_stack_their_waits(http, java):
     await drain(memories)
     # 每轮都超时。第三轮最多等第二轮 timeout_s，不会排成 3 × timeout_s 的长队（约 0.6 秒，不是 0.9 秒）
     assert time.monotonic() - started < 0.8
+
+
+async def test_background_extraction_keeps_trace_id(settings, java):
+    from app.main import create_app
+    from tests.conftest import make_token
+
+    trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    fact = {"kind": "fact", "content": "用户是新手", "source": "user_explicit"}
+    model = FakeModel(reply("好的。"), extraction_reply([fact]))
+    app = create_app(settings.model_copy(update={"memory_enabled": True}), transport=httpx.MockTransport(java),
+                     model=model)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://agent") as client:
+            await client.post("/v1/chat", json={"message": "记住：我是新手"},
+                              headers={"Authorization": f"Bearer {make_token()}",
+                                       "traceparent": f"00-{trace_id}-00f067aa0ba902b7-01"})
+        memories = app.state.chat.memories
+        await asyncio.gather(*memories._tasks)
+    writes = java.memory_requests("POST")
+    assert writes, "抽取应该写入一条记忆"
+    # 写入发生在回答结束之后的后台任务里，仍然属于这一轮
+    assert all(r.headers["traceparent"].split("-")[1] == trace_id for r in writes)
