@@ -76,6 +76,7 @@ def drive(spec: UserSim, simulator: Simulator, send: Callable[[str], Transcript]
     """
     done = Transcript()
     used = Usage()
+    spoken = 0  # 自己数，不看 done.turns：send 返回的记录里没有分轮时，后者不会增长，循环就停不下来
 
     def record(*, stopped: bool = False) -> Transcript:
         return done.model_copy(update={"user_sim": UserSimRecord(stopped=stopped, usage=used)})
@@ -88,11 +89,12 @@ def drive(spec: UserSim, simulator: Simulator, send: Callable[[str], Transcript]
             raise SimulatorFailed(f"模拟器调用失败：{e}", record()) from e
         used = _add(used, reply.usage)
         if STOP in reply.text:
-            if not done.turns:
+            if not spoken:
                 raise SimulatorFailed("模拟器一句话没说就结束了对话", record())
             return record(stopped=True)
-        if len(done.turns) >= spec.max_turns:
+        if spoken >= spec.max_turns:
             return record()  # 已经说满了还想说，run_checks 记为失败
+        spoken += 1
         try:
             turn = send(reply.text)
         except RunFailed as e:

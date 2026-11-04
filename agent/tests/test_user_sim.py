@@ -96,6 +96,12 @@ def test_drive_allows_exactly_max_turns_and_fails_beyond_them():
     assert results["max_turns"].passed is False and "3" in results["max_turns"].detail
 
 
+def test_max_turns_holds_even_if_the_agent_returns_no_turn_records():
+    sent = []
+    t = drive(SPEC, lambda spec, turns: SimReply("再问一句"), lambda m: (sent.append(m), Transcript(answer="好"))[1])
+    assert len(sent) == 3 and t.user_sim.stopped is False
+
+
 def test_stopped_dialog_and_static_stub_have_no_max_turns_check():
     case = make_case(expect={"max_tool_calls": 9})
     stopped = drive(SPEC, Scripted("1", STOP), lambda m: answer(m))
