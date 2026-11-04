@@ -47,7 +47,7 @@
    | 模型 TTFT | 发出模型请求到首个 chunk（`gen_ai.client.inference.time_to_first_chunk`，工具调用参数也算 chunk） |
    | 整轮 TTFT | 本轮开始（检索之前）到首次发出 `delta`，这是 Agent 的主要 SLO 指标 |
    | 用户 TTFT | 前端发出请求到处理首个 `delta`，由前端上报。上报走已有服务的同源鉴权接口，只收白名单字段并限流，不把 Collector 暴露到公网 |
-   | TPOT | 单次模型调用：`(末 chunk − 首 chunk) / (输出 token − 1)`。标准里只有服务端 TPOT，这是自定义指标；纯工具调用要打标，拿不到 `usage` 时不记录 |
+   | TPOT | 单次模型调用：`(末 chunk − 首 chunk) / (输出 token − 1)`。标准里只有服务端 TPOT，这是自定义指标；纯工具调用要打标；拿不到 `usage` 或输出 token 不超过 1 时不记录 |
    | 用量和费用 | 输入、输出、缓存命中 token，以及按供应商计算的费用 |
    | 对话轮次 | 每轮的 span 带 `conversation.id` 和 `turn_index`，单独计数，不从 10 轮的记忆窗口推算；指标只记 `turn_index` 的分布，不带会话标签 |
    | Agent 循环 | 每轮的模型调用数、工具调用数、续写次数 |
