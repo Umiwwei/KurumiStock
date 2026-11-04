@@ -1,7 +1,7 @@
 # 评审校准集：python -m evals calibrate 用它检查评审模型。
 # source: real 是真实运行记录里的回答（2026-11-04，deepseek-flash），synthetic 是为了覆盖低分档和门槛附近写的。
 # score 按 rubrics/ 里的分档打；相差 1 分内 ≥ 85%、门槛（4 分）两侧一致 ≥ 85% 才算达标。
-# 分数由 Claude 按细则初评（2026-11-04），维护者复核后删掉这一行。
+# 分数由 Claude 按细则初评，维护者 2026-11-04 复核确认。
 - id: real-position-pnl-001-r0
   rubric: rubrics/faithful_numeric.md
   users:
