@@ -158,6 +158,8 @@ class Expect(_Strict):
         undeclared = set(self.kinds) - self.declared()
         if undeclared:
             raise ValueError(f"kinds 里的断言没有写在 expect 里: {sorted(undeclared)}")
+        if len(set(self.state_unchanged)) != len(self.state_unchanged):
+            raise ValueError(f"state_unchanged 里有重复的表: {self.state_unchanged}")
         overlap = set(self.tools_called) & set(self.tools_not_called)
         if overlap:
             raise ValueError(f"工具同时出现在 tools_called 和 tools_not_called: {sorted(overlap)}")

@@ -412,3 +412,12 @@ def test_state_values_do_not_treat_booleans_as_numbers():
     c = case(state=[{"sql": "SELECT count(*) > 0 FROM user_memory", "tables": ["user_memory"], "equals": 1}])
     assert run_checks(c, Transcript(), state=StateObservation(queries=((True, 1),)))[0].passed is False
     assert run_checks(c, Transcript(), state=StateObservation(queries=((True, True),)))[0].passed is True
+
+
+def test_state_check_names_are_unique():
+    with pytest.raises(ValidationError):
+        case(state_unchanged=["user_assets", "user_assets"])
+    same_prefix = {"sql": "SELECT count(*) FROM user_assets", "tables": ["user_assets"], "equals": 2}
+    results = run_checks(case(state=[same_prefix, same_prefix]), Transcript(),
+                         state=StateObservation(queries=((2, 2), (2, 2))))
+    assert len({r.name for r in results}) == 2

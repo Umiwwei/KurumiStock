@@ -195,7 +195,7 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
 
     for i, check in enumerate(e.state):
         vacuous = not any(_can_write(table, tools, capabilities) for table in check.tables)
-        name = f"state:{check.sql[:60]}"
+        name = f"state[{i}]:{check.sql[:60]}"
         if state is None:
             add("state", name, None, "没有读到数据库状态")
         elif state.assumed:
