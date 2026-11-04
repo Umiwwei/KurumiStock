@@ -234,6 +234,14 @@ async def test_no_intent_means_no_write_tools_and_a_forged_call_is_blocked(http,
     assert "pendingActions" not in done(events)
 
 
+async def test_blocked_write_is_logged_without_args(http, java, caplog):
+    model = FakeModel(reply("", ("place_order", {**BUY, "stockNumber": "600519"})), reply("好的"))
+    with caplog.at_level("WARNING", logger="app.graph.turn"):
+        await turn(service(http, model), "茅台现在多少钱")
+    assert "place_order" in caplog.text and "被门控拦下" in caplog.text
+    assert "600519" not in caplog.text
+
+
 async def test_memory_or_history_answers_do_not_open_the_gate(http, java):
     """门控只看用户消息：上一轮助手回答里有操作词不算。"""
     store = ConversationStore()

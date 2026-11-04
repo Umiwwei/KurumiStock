@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -41,6 +42,9 @@ from ..tools.compact import compact_tool_result
 from ..tools.registry import ToolExecutor, ToolResult, ToolSpec, WriteOrigin
 from ..tools.write_gate import WRITE_NOT_ALLOWED, writes_open
 from ..tracing import Span
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -399,7 +403,10 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                                  ensure_ascii=False)
             ok, error = False, "invalid_arguments"
         elif _write_blocked(ctx, name, calls):
-            # 这一轮不该生成：工具表里没提供，或者一次响应里有多个调用、前面的已经关上了这道门
+            # 这一轮不该生成：工具表里没提供，或者一次响应里有多个调用、前面的已经关上了这道门。
+            # 模型在越界，线上要看得到。只记工具名，不记参数
+            log.warning("写工具 %s 被门控拦下", name)
+            ctx.span.child(name, "tool", input=None).end(level="WARNING", status_message=WRITE_NOT_ALLOWED)
             write({"type": "tool_call", "name": name, "args": args})
             content, ok, error = json.dumps({"error": WRITE_NOT_ALLOWED}), False, WRITE_NOT_ALLOWED
             write({"type": "tool_result", "name": name, "ok": False, "error": error})
