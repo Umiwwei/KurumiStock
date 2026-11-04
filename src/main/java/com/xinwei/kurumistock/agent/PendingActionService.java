@@ -142,10 +142,10 @@ public class PendingActionService {
             return created(existing.get());
         }
 
-        BigDecimal referencePrice = validate.get();
         if (repo.countActive(userId) >= MAX_ACTIVE) {
             throw new AgentApiException(AgentError.TOO_MANY_PENDING_ACTIONS, null);
         }
+        BigDecimal referencePrice = validate.get();
         AgentPendingActionRecord action = repo.insert(userId, actionType, canonical, argsHash, referencePrice,
                 origin.idempotencyKey(), origin.conversationId(), origin.promptRef(), ttl);
         repo.audit(action, "created");
