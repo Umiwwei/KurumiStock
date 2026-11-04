@@ -4,3 +4,4 @@
 # - 紧急回滚：设环境变量 PROMPT_OVERRIDE_<名称大写>=<版本>，例如 PROMPT_OVERRIDE_SYSTEM=1，不用发版。
 system: 1
 memory_extract: 1
+system_write: 1

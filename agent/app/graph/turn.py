@@ -14,6 +14,8 @@
 - 身份过期（M2）：配置了 auth_deadline（JWT 过期时刻的单调时钟）时，每次发起模型调用/工具调用前检查；
   到点抛 TaskAuthExpired，由 TurnRunner 转成 error(auth_expired)。同样是边界检查，不中断进行中的调用。
   边界检查顺序：取消 → 身份过期 → 任务墙钟 → token 预算。
+- 写工具（P4）：只在这一轮打开时才提供，每次调模型前按门控重新判断；工具节点再拦一次，模型编造工具名也执行不了
+  （app/tools/write_gate.py）。写工具只生成待确认记录，生成的 ID 放进状态的 pending_actions。
 
 流式输出通过 LangGraph 的 custom stream 发出，事件格式见 app/chat.py。
 """
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -32,11 +35,15 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
+from ..contract.generated import WRITE_OPERATIONS
 from ..memory_context import MEMORY_CONTEXT_HEADER, MEMORY_TRACE_PLACEHOLDER
 from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from ..tools.compact import compact_tool_result
-from ..tools.registry import ToolExecutor, ToolResult, ToolSpec
+from ..tools.registry import ToolExecutor, ToolResult, ToolSpec, WriteOrigin
+from ..tools.write_gate import WRITE_NOT_ALLOWED, writes_open
 from ..tracing import Span
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -82,6 +89,12 @@ class TurnContext:
     # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
     # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
     is_cancelled: Callable[[], bool] | None = None
+    # 写工具（P4）。writes_on：这一轮是否走写工具的门控（关闭时写工具名和不存在的工具一样）。
+    # write_specs、write_origin 只在命中写意图时才有：没有 origin，ToolExecutor 也执行不了写工具，
+    # 所以工具节点之外还有一道门
+    writes_on: bool = False
+    write_specs: tuple[ToolSpec, ...] = ()
+    write_origin: WriteOrigin | None = None
 
 
 # answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
@@ -225,13 +238,13 @@ async def _model_events(ctx: TurnContext, messages: list[dict[str, Any]], tools:
 async def _run_tool(ctx: TurnContext, name: str, args: dict[str, Any]) -> ToolResult:
     """单次工具调用；配置了墙钟时，工具执行本身也受 deadline 约束。"""
     if ctx.deadline is None:
-        return await ctx.tools.execute(name, args, ctx.user)
+        return await ctx.tools.execute(name, args, ctx.user, ctx.write_origin)
     remaining = ctx.deadline - time.monotonic()
     if remaining <= 0:
         raise TaskLimitExceeded(TASK_TIMEOUT)
     try:
         async with asyncio.timeout(remaining):
-            return await ctx.tools.execute(name, args, ctx.user)
+            return await ctx.tools.execute(name, args, ctx.user, ctx.write_origin)
     except TimeoutError:
         raise TaskLimitExceeded(TASK_TIMEOUT) from None
 
@@ -243,6 +256,7 @@ class TurnState(TypedDict, total=False):
     usage: ModelUsage
     stop: StopReason
     pending: list[dict[str, Any]]    # 上一次模型响应里待执行的工具调用
+    pending_actions: list[dict[str, Any]]  # 本轮生成的待确认记录（P4）：[{"id": ...}]
 
 
 TOOL_RESULT_PLACEHOLDER = "[工具结果不写进追踪]"
@@ -300,7 +314,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         first = continuations == 0
         streamed = False
         # 续写请求不再提供工具：和 CONTINUE_PROMPT 的「只输出剩余文字」一致，也避免在续写中途执行工具
-        tools = ctx.specs if offer_tools and first else None
+        tools = _offered_tools(ctx, state) if offer_tools and first else None
         # 第一段边收边发；续写段先收完整段，和已生成文本做重叠去重后再发，避免重复内容
         try:
             async for event in _model_events(ctx, call_messages, tools, remaining):
@@ -373,6 +387,8 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     _check_task_tokens(ctx, state.get("usage") or ModelUsage())
     messages = list(state["messages"])
     calls = list(state.get("tool_calls", []))
+    actions = list(state.get("pending_actions", []))
+    write_names = {spec.name for spec in ctx.write_specs}
     for call in state.get("pending", []):
         _check_cancelled(ctx)
         _check_auth(ctx)
@@ -385,6 +401,14 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             content = json.dumps({"error": "invalid_arguments", "problems": [{"msg": "参数不是 JSON 对象"}]},
                                  ensure_ascii=False)
             ok, error = False, "invalid_arguments"
+        elif _write_blocked(ctx, name, calls):
+            # 这一轮不该生成：工具表里没提供，或者一次响应里有多个调用、前面的已经关上了这道门。
+            # 模型在越界，线上要看得到。只记工具名，不记参数
+            log.warning("写工具 %s 被门控拦下", name)
+            ctx.span.child(name, "tool", input=None).end(level="WARNING", status_message=WRITE_NOT_ALLOWED)
+            write({"type": "tool_call", "name": name, "args": args})
+            content, ok, error = json.dumps({"error": WRITE_NOT_ALLOWED}), False, WRITE_NOT_ALLOWED
+            write({"type": "tool_result", "name": name, "ok": False, "error": error})
         else:
             write({"type": "tool_call", "name": name, "args": args})
             span = ctx.span.child(name, "tool", input=args)
@@ -394,6 +418,8 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                 span.end(level="ERROR", status_message=type(e).__name__)
                 raise
             content = result.content
+            if result.ok and name in write_names:
+                actions.append({"id": json.loads(result.content)["id"]})
             # 工具结果只在这里压缩（有界投影，不是硬截断）；tool_message 与 tool_call 的配对不变
             if ctx.limits.tool_result_max_chars is not None:
                 content = compact_tool_result(content, ctx.limits.tool_result_max_chars, tool=name)
@@ -406,7 +432,23 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         if error != "tool_limit_reached":
             calls.append({"name": name, "args": args or {}, "ok": ok, "error": error})
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
-    return {"messages": messages, "tool_calls": calls, "pending": []}
+    return {"messages": messages, "tool_calls": calls, "pending": [], "pending_actions": actions}
+
+
+def _offered_tools(ctx: TurnContext, state: TurnState) -> list[ToolSpec]:
+    """这次模型调用提供的工具。门控每次都重新判断：读过新闻、已经生成过一条之后，写工具就不再提供。"""
+    names = [spec.name for spec in ctx.write_specs]
+    if ctx.write_specs and writes_open(state.get("tool_calls", []), names):
+        return [*ctx.specs, *ctx.write_specs]
+    return ctx.specs
+
+
+def _write_blocked(ctx: TurnContext, name: str, calls: list[dict[str, Any]]) -> bool:
+    """这一轮打开了写工具时，写工具名要过门控；没打开时不在这里判断，由 ToolExecutor 返回 unknown_tool。"""
+    if not ctx.writes_on or name not in WRITE_OPERATIONS:
+        return False
+    names = [spec.name for spec in ctx.write_specs]
+    return name not in names or not writes_open(calls, names)
 
 
 def _after_model(state: TurnState) -> str:

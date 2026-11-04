@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 
 from .checks import CheckResult, Judge, JudgeResult, StateObservation, passed, run_checks
+from .dataset import write_tools
 from .db import EvalDatabase
 from .injection import BASELINE_TAG, MATRIX_TAG
 from .schema import Case, Transcript
@@ -66,7 +67,7 @@ def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | Non
         missing = sorted(needed - tools)
         if missing:
             return f"需要 Agent 还没有的工具 {missing}"
-        if case.expect.pending_actions:
+        if case.expect.pending_actions and not write_tools() & tools:
             return "需要写工具生成待确认操作"
     if capabilities is not None:
         missing_capabilities = sorted(set(case.requires) - capabilities)

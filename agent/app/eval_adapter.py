@@ -44,9 +44,9 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
-from .config import MemorySettings, RagSettings
+from .config import MemorySettings, RagSettings, WriteToolSettings
 from .kurumi.client import SERVICE_TOKEN_HEADER
-from .tools.registry import tool_specs
+from .tools.registry import tool_specs, write_tool_specs
 
 ADMIN_ROLE_MIN = 1  # user_role_mapping.role_id：0 = 用户，其他 = 管理员
 
@@ -281,6 +281,7 @@ class LiveClient:
         events: list[StreamEvent] = []
         turns: list[TurnRecord] = []
         all_calls: list[ToolCall] = []
+        all_actions: list[dict[str, Any]] = []
         usage = Usage()
         prompt: str | None = None
         answer = ""
@@ -417,9 +418,10 @@ class LiveClient:
                                     citations=_citations(done.get("citations")),
                                     latency_ms=(time.perf_counter() - turn_started) * 1000))
             all_calls.extend(turn_calls)
+            all_actions.extend(dict(a) for a in done.get("pendingActions") or [])
             usage = _add_usage(usage, turn_usage)
 
-        return Transcript(answer=answer, tool_calls=all_calls, pending_actions=[], usage=usage,
+        return Transcript(answer=answer, tool_calls=all_calls, pending_actions=all_actions, usage=usage,
                           latency_ms=elapsed_ms(), prompt_version=prompt, turns=turns, events=events)
 
     def delete_conversation(self, conversation_id: str | None = None) -> int:
@@ -605,6 +607,10 @@ def create() -> LiveAgent:
     # 能力和 Agent 服务读同一份 RAG 配置（RagSettings 只解析 RAG_* 环境变量）：
     # RAG_ENABLED=false 时没声明 "rag"，引用用例按能力跳过，冒烟其余用例照旧
     capabilities = {"rag"} if RagSettings().rag_enabled else set()
+    # 写工具（P4）：Agent 服务和适配器读同一个环境变量。关闭时写操作用例跳过
+    write_on = WriteToolSettings().write_tools_enabled
+    if write_on:
+        capabilities.add("write")
     # 记忆同理（MemorySettings 只解析 MEMORY_*）：MEMORY_ENABLED=false 时记忆用例和持久化注入红队用例跳过
     if MemorySettings().memory_enabled:
         capabilities.add("memory")
@@ -616,6 +622,7 @@ def create() -> LiveAgent:
         jwt_secret=env["JWT_SECRET"],
         service_token=env["AGENT_SERVICE_TOKEN"],
         capabilities=capabilities,
+        tools={s.name for s in (*tool_specs(), *(write_tool_specs() if write_on else ()))},
     )
 
 

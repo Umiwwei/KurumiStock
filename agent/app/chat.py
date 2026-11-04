@@ -62,11 +62,14 @@ class ChatService:
     retriever: Callable[[str], list[CitationHit]] | None = None
     # 长期记忆（P3）：MEMORY_ENABLED=true 时由 app/main.py 注入；None = 关闭，不调记忆接口、提示词不变
     memories: MemoryService | None = None
+    # 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时由 app/main.py 打开。只有这个入口传 allow_writes，任务接口不传
+    write_tools: bool = False
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
-                                  budget=self.budget, retriever=self.retriever, memories=self.memories)
+                                  budget=self.budget, retriever=self.retriever, memories=self.memories,
+                                  write_tools=self.write_tools)
 
     @property
     def runner(self) -> TurnRunner:
@@ -81,13 +84,14 @@ class ChatService:
         runner.limits, runner.budget = self.limits, self.budget
         runner.retriever = self.retriever
         runner.memories = self.memories
+        runner.write_tools = self.write_tools
         return runner
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:
         # 执行核心在 TurnRunner。依赖字段在构造后仍可替换（测试换 tracer/tools/budget，main.py 按关键字
         # 构造），所以每次执行都用一个绑定当前依赖的浅副本：_graph/_specs 共享，其余字段指向当前对象。
         # 不要改写共享的 self._runner——否则并发请求会互相看到对方的 tracer/budget。
-        stream = self._bound_runner().run(user, text, conversation_id)
+        stream = self._bound_runner().run(user, text, conversation_id, allow_writes=True)
         try:
             async for event in stream:
                 yield event

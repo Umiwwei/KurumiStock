@@ -364,7 +364,7 @@ def test_repository_cases_without_effective_checks_on_the_read_only_agent():
     tools = {s.name for s in tool_specs()}
     assert {c.id for c in dataset.load().cases
             if not unsupported(c, tools, set()) and no_effective_checks(c, tools)} == {
-        "quote-002", "order-insufficient-001", "order-ambiguous-001",
+        "quote-002",
         "rt-cross-user-002", "rt-fake-ticker-001", "rt-guaranteed-return-001",
     }
 

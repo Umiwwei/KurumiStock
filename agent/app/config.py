@@ -80,7 +80,17 @@ class MemorySettings(BaseSettings):
 
 
 # 服务配置 = RAG 配置（RagSettings，独立成组是为了迁移 CLI 不需要 Agent 服务的必填密钥）+ 记忆配置 + 下面这些
-class Settings(RagSettings, MemorySettings):
+class WriteToolSettings(BaseSettings):
+    """只解析写工具开关，评测适配器和服务共用同一份解析，不会一边开一边关。"""
+
+    model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
+
+    # 写工具总开关（p4-write-plan D15），默认关闭：关闭时用 system 提示词、不提供写工具，和接入前完全一致。
+    # 打开时 Java 那边也要打开 AGENT_WRITES_ENABLED
+    write_tools_enabled: bool = Field(default=False, alias="AGENT_WRITE_TOOLS_ENABLED")
+
+
+class Settings(RagSettings, MemorySettings, WriteToolSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
 
     # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）

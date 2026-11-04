@@ -19,7 +19,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from ..contract.generated import OPERATIONS, SERVICE_OPERATIONS, Operation
+from ..contract.generated import OPERATIONS, SERVICE_OPERATIONS, WRITE_OPERATIONS, Operation
 from ..trace_context import TRACEPARENT_HEADER, current_traceparent
 
 log = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ class KurumiClient:
         self._service_token = service_token
 
     async def call(self, name: str, args: BaseModel, user_token: str, body: BaseModel | None = None) -> ApiResult:
-        op = OPERATIONS.get(name) or SERVICE_OPERATIONS[name]
+        op = OPERATIONS.get(name) or WRITE_OPERATIONS.get(name) or SERVICE_OPERATIONS[name]
         if not isinstance(args, op.args):
             raise TypeError(f"{name} 的参数应为 {op.args.__name__}")
         if op.body is None and body is not None:
