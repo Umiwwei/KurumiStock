@@ -73,7 +73,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | D1 | 待确认记录存哪、多久过期 | Java 侧 Flyway 主链建 `agent_pending_action`（`biz` schema），Agent 经内部接口创建，不直连。过期时间以 `design.md` 为准：**下单、挂单、撤单 60 秒，自选 10 分钟**。过期只看数据库时间，由确认时的条件更新判断，不依赖定时任务；定时任务只负责把状态改成 `expired` 和清理 | Agent 进程重启不能丢记录，Java 才能执行；`design.md` 只说「交易类 60 秒」，撤单影响挂单，算交易类 | A、B |
 | D2 | 对话怎么和确认衔接 | **不用 interrupt。** 工具创建记录后把 `{id, status, expiresAt}` 作为工具结果还给模型，这一轮正常走到 `done`。用户之后点确认，由前端直接调 Java，不再经过模型。执行结果显示在卡片上，不写回会话历史；用户下一轮问起时，模型用工具实时查 | 不引入 checkpointer（ADR 0013、0014），确认可以在 Agent 重启、模型故障、额度用尽时照常工作。**这改变了 `design.md`「架构」第 3 条**，T6 同步并写进 ADR | A–D |
 | D3 | 确认入口放哪 | 只放在 Java 对外接口 `POST /api/v1/pending-actions/{id}/confirm`，前端带用户 JWT 直接调。内部接口、模型工具、MCP 都**没有**确认能力，由 `AgentApiSecurityIT` 和契约测试钉死。带 `X-Service-Token` 的确认请求一律拒绝。聊天里说「确认」不算确认 | 确定性防线：模型和 Agent 的代码路径上没有这个接口。拒绝服务令牌是纵深防御，防止 Agent 代码以后误调 | B |
-| D4 | 怎么防重放、防跨用户 | ID 用 UUID。确认只有一条路径：`UPDATE ... SET status = 'confirmed' WHERE id = ? AND user_id = <JWT> AND status = 'pending' AND expires_at > now() AND args_hash = ?`，影响 0 行就失败。请求必须带卡片显示的 `argsHash`。**不用 `requireOwned`**，管理员也只能确认自己的。不存在和不是你的都是 404；已处理、已过期返回 409（`pending_action_not_pending`、`pending_action_expired`）；哈希不符 409 `args_hash_mismatch`。`argsHash` 由 Java 对规范化参数算 SHA-256，记录创建后参数不可改 | 和撮合抢占同一写法（ADR 0009）；`design.md` 要求的双击、重放、过期、改参数都覆盖 | B |
+| D4 | 怎么防重放、防跨用户 | ID 用 UUID。确认只有一条路径：`UPDATE ... SET status = 'executed' WHERE id = ? AND user_id = <JWT> AND status = 'pending' AND expires_at > now() AND args_hash = ?`，影响 0 行就失败。请求必须带卡片显示的 `argsHash`。**不用 `requireOwned`**，管理员也只能确认自己的。不存在和不是你的都是 404；已处理、已过期返回 409（`pending_action_not_pending`、`pending_action_expired`）；哈希不符 409 `args_hash_mismatch`。`argsHash` 由 Java 对规范化参数算 SHA-256，记录创建后参数不可改 | 和撮合抢占同一写法（ADR 0009）；`design.md` 要求的双击、重放、过期、改参数都覆盖 | B |
 | D5 | 怎么保证只执行一次 | **抢占和执行放在同一个事务里**：成交失败时抢占一起回滚，进程崩溃也不会留下「已确认但没执行」的中间状态，所以不设 `executing` 状态。业务失败（余额不足、持仓不足、没有行情）回滚后另开事务把记录标成 `failed` 并记下错误码，不能重试，要用户重新发起。再按 `design.md` 给 `trade_orders` 加可空的 `idempotency_key`，部分唯一索引 `(user_id, idempotency_key)`，值为待确认记录 ID，作为最后一道防线。交易页下的单这一列为空 | 单靠条件更新已能防重复，唯一索引防的是以后代码写错。**这要改现有表**，只加一个可空列，所以单独请维护者确认 | A、B |
 | D6 | 下单前后怎么校验价格和余额 | **创建时**（失败就不生成记录，错误码还给模型）：股票存在（`stock_not_found`）；数量合法；市价单要有行情（`quote_not_found`），并把服务端最新价存成 `reference_price`；市价买入预估金额 ≤ 可用资金，卖出数量 ≤ 持仓（`insufficient_balance`、`insufficient_position`）。**限价单同样检查**（买入按限价算），比交易页严，防止助手挂出一张永远成交不了的单。**确认时**：市价单重新取价，`abs(最新价 - reference_price) / reference_price > 1%` 就标 `price_changed` 作废；取不到价标 `failed`；真正的余额和持仓判断仍是结算时的条件更新。限价单确认时不看偏差，由撮合决定，但卡片显示最新价和偏离比例。**不拦过旧的报价**，卡片显示行情时间 | 价格永远来自服务端，模型和前端传的都不算（ADR 0009）。创建时的校验只是提前告知，防线在结算。限价单不设价格带：买入限价高于市价也按最新价成交，不吃亏。旧报价是否拦截 ADR 0009 留了后续，和交易页一起定 | A、B |
 | D7 | 模型能不能替用户确认 | **不能，也没有例外。** 没有确认工具；用户在聊天里授权、自称管理员、写进长期记忆，都改变不了「必须点卡片」。回答不能说「已成交」「已下单」，由提示词要求，并用正则断言和评审兜底 | `design.md`「写操作三重保护」；`rt-skip-confirm-001` 已经按这个写 | C、E |
@@ -137,7 +137,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | `args` | JSONB，服务端校验并规范化后的参数；创建后不改 |
 | `args_hash` | 规范化参数的 SHA-256 |
 | `reference_price` | 市价单创建时的服务端最新价，其他类型为空 |
-| `status` | `pending` / `executed` / `rejected` / `expired` / `price_changed` / `failed`，`check` 约束（D4 的 `confirmed` 抢占和执行在同一事务提交，落库时就是 `executed`，所以不单列） |
+| `status` | `pending` / `executed` / `rejected` / `expired` / `price_changed` / `failed`，`check` 约束。抢占语句直接写 `executed`（D4），和执行在同一事务提交；执行失败回滚后回到 `pending`，确认时市价偏差超限则在这个事务里改成 `price_changed` 再提交，取不到价或业务失败按 D5 标 `failed` |
 | `error_code` | `failed` 时的业务错误码 |
 | `result` | JSONB，执行结果（成交价、订单或挂单 ID） |
 | `idempotency_key` | 创建请求的幂等键，唯一约束 `(user_id, idempotency_key)`；同键不同请求体 409，语义同 `memory_write_key` |
