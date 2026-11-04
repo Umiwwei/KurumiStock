@@ -15,6 +15,7 @@ import java.util.UUID;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -71,6 +72,12 @@ class SecurityIT extends IntegrationTest {
         mvc.perform(post("/register").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"another\",\"email\":\"%s\",\"password\":\"long-enough\"}".formatted(account.email())))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void browserCanReadTraceIdAcrossOrigins() throws Exception {
+        mvc.perform(get("/api/feedback/user/1").header("Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Expose-Headers", "X-Trace-Id"));
     }
 
     @Test
