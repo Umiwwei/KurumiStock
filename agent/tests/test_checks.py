@@ -337,6 +337,7 @@ BUSINESS_STATE = {"sql": "SELECT count(*) FROM user_assets", "tables": ["user_as
 @pytest.mark.parametrize("state", [
     {"sql": "SELECT 1 FROM a", "tables": ["a"]},  # 没有期望值
     {"sql": "SELECT 1 FROM a", "tables": ["a"], "equals": 1, "equals_pre": "SELECT 1"},  # 两个都写了
+    {"sql": "SELECT 1 FROM a", "tables": ["a"], "equals_pre": None},  # 会静默变成 equals: null
     {"sql": "SELECT 1 FROM a", "tables": [], "equals": 1},
     {"sql": "SELECT 1 FROM a", "tables": ["b"], "equals": 1},  # tables 对不上 SQL
 ])
