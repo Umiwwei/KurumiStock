@@ -177,7 +177,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | `POST /api/v1/pending-actions/{id}/confirm` | 确认并执行 | 请求体 `argsHash`；带服务令牌的请求拒绝 |
 | `POST /api/v1/pending-actions/{id}/reject` | 拒绝 | 同样是条件更新；已经是 `rejected` 时返回 200（幂等），其他已处理或已过期的状态按 D4 返回 409 |
 
-错误码：`insufficient_balance`、`insufficient_position`、`order_not_found`、`already_in_watchlist`、`not_in_watchlist`、`too_many_pending_actions`、`pending_action_not_pending`、`pending_action_expired`、`args_hash_mismatch`、`agent_writes_disabled`，以及沿用的 `stock_not_found`、`quote_not_found`、`idempotency_key_reused`。市价偏差不是请求错误：确认接口返回 200，`status = price_changed`，卡片提示重新发起。
+错误码：`insufficient_balance`、`insufficient_position`、`order_not_found`、`already_in_watchlist`、`not_in_watchlist`、`too_many_pending_actions`、`pending_action_not_pending`、`pending_action_expired`、`args_hash_mismatch`、`agent_writes_disabled`，以及沿用的 `stock_not_found`、`quote_not_found`、`idempotency_key_reused`。市价偏差不是请求错误：确认接口返回 200，`status = price_changed`，卡片提示重新发起。`write_not_allowed` 是 Agent 执行层的工具错误（门控拦下时返回给模型，§3.3 第 2 条），不到 Java，不进 `AgentError`。
 
 ## 5. 阶段与任务（每个任务一个 PR）
 
