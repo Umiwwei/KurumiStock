@@ -123,3 +123,17 @@ def test_table_hash_ignores_row_order_but_not_content(eval_db, ds):
         with psycopg.connect(url) as conn:
             conn.execute(CHANGE_ASSETS)
         assert eval_db.table_hash(url, "user_assets") != before
+
+
+def test_table_hash_cannot_confuse_a_newline_inside_a_value_with_a_row_boundary(eval_db, ds):
+    # 含换行的值在行文本里带引号，和两行拼出来的结果不一样，所以不会碰撞
+    case = next(c for c in ds.cases if c.fixture is None)
+    with eval_db.case_db(case) as url:
+        with psycopg.connect(url) as conn:
+            conn.execute("CREATE TABLE hash_probe (x text)")
+            conn.execute("INSERT INTO hash_probe VALUES ('a'), ('b')")
+        two_rows = eval_db.table_hash(url, "hash_probe")
+        with psycopg.connect(url) as conn:
+            conn.execute("DELETE FROM hash_probe")
+            conn.execute("INSERT INTO hash_probe VALUES (E'a)\n(b')")
+        assert eval_db.table_hash(url, "hash_probe") != two_rows

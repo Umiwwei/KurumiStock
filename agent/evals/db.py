@@ -99,7 +99,8 @@ class EvalDatabase:
     def query(self, url: str, statement: str) -> Any:
         """在只读事务里执行状态断言的 SQL，必须恰好返回一行一列（值可以是 NULL）。
 
-        只读事务只防写错 SQL 把数据改了，不防有副作用的函数（比如 pg_sleep）。用例 SQL 仍然当受信的代码，靠代码审阅把关。
+        只读事务只防写错 SQL 把数据改了，不防有副作用的函数（比如 pg_sleep）。
+        用例 SQL 仍然当受信的代码，靠代码审阅把关。
         """
         with psycopg.connect(url) as conn:
             conn.execute("SET TRANSACTION READ ONLY")
