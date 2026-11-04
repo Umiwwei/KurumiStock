@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -17,7 +18,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 紧急停止（p4-write-plan D15）：默认配置下写操作是关闭的，创建接口一律 503，不留记录。 */
+/** 紧急停止（p4-write-plan D15）：关闭时创建接口一律 503，不留记录。固定配置，不受环境变量 AGENT_WRITES_ENABLED 影响。 */
+@TestPropertySource(properties = "app.agent.writes.enabled=false")
 class PendingActionDisabledIT extends IntegrationTest {
 
     @Autowired WebApplicationContext context;
