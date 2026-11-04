@@ -40,7 +40,7 @@ CREATE TABLE agent_audit_log (
     id                BIGINT       GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id           INT          NOT NULL,
     pending_action_id UUID         NOT NULL,
-    action_type       VARCHAR(32)  NOT NULL,
+    action_type       VARCHAR(32)  NOT NULL CHECK (action_type IN ('place_order', 'cancel_order', 'add_to_watchlist', 'remove_from_watchlist')),
     event             VARCHAR(16)  NOT NULL
                       CHECK (event IN ('created', 'executed', 'rejected', 'expired', 'price_changed', 'failed')),
     -- 只存结构化字段，没有自由文本
