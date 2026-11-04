@@ -8,6 +8,8 @@ servers:
 security:
 - bearerAuth: []
 tags:
+- description: 助手生成的操作，用户确认后才执行
+  name: 待确认操作
 - description: 助手记住的当前用户的偏好和事实
   name: 记忆
 paths:
@@ -849,6 +851,108 @@ paths:
       summary: 删除我的一条记忆（硬删除）；不存在或不是自己的返回 404
       tags:
       - 记忆
+  /api/v1/pending-actions:
+    get:
+      description: status=pending 只返回还没过期的，刷新页面后用它恢复确认卡片
+      operationId: listPendingActions
+      parameters:
+      - description: 只返回这个状态的；不传返回全部
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          pattern: ^(pending|executed|rejected|expired|price_changed|failed)$
+      - description: 最多返回几条
+        in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+          maximum: 50
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionList"
+          description: OK
+      summary: 我的待确认操作，最新的在前
+      tags:
+      - 待确认操作
+  /api/v1/pending-actions/{id}:
+    get:
+      operationId: getPendingAction
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionView"
+          description: OK
+      summary: 一条待确认操作，确认卡片的内容都从这里取
+      tags:
+      - 待确认操作
+  /api/v1/pending-actions/{id}/confirm:
+    post:
+      description: 只能成功一次。执行结果看响应的 status：executed 已执行；price_changed 市价偏差超过 1% 已作废；failed
+        执行不了，原因在 errorCode。这三种都返回 200，都要用户重新发起才能再试。已处理 409 pending_action_not_pending；已过期
+        409 pending_action_expired；argsHash 不符 409 args_hash_mismatch；写操作关闭时 503 agent_writes_disabled。
+      operationId: confirmPendingAction
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPendingActionRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionView"
+          description: OK
+      summary: 确认并执行
+      tags:
+      - 待确认操作
+  /api/v1/pending-actions/{id}/reject:
+    post:
+      description: 重复拒绝返回 200；已经执行、作废或过期的返回 409。写操作关闭时也能拒绝。
+      operationId: rejectPendingAction
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionView"
+          description: OK
+      summary: 拒绝
+      tags:
+      - 待确认操作
   /api/v1/user-management:
     get:
       operationId: getAllUsers_1
@@ -5099,6 +5203,16 @@ components:
         windowId:
           type: integer
           format: int32
+    ConfirmPendingActionRequest:
+      type: object
+      description: 确认时带上卡片里的 argsHash，内容对不上就不执行
+      properties:
+        argsHash:
+          type: string
+          description: GET 接口返回的 argsHash
+          pattern: "^[0-9a-f]{64}$"
+      required:
+      - argsHash
     Feedback:
       type: object
       properties:
@@ -5588,6 +5702,120 @@ components:
         total:
           type: integer
           format: int64
+    PendingActionList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingActionView"
+        serverTime:
+          type: string
+          format: date-time
+          description: 数据库的当前时间
+    PendingActionView:
+      type: object
+      description: 一条待确认操作，确认卡片的全部内容。参数是创建时校验过的，价格和名称来自服务端，模型改不了
+      properties:
+        actionType:
+          type: string
+          description: place_order、cancel_order、add_to_watchlist 或 remove_from_watchlist
+        argsHash:
+          type: string
+          description: 确认时要带上
+        createdAt:
+          type: string
+          format: date-time
+        createdOrderId:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: 限价单生成的挂单 ID
+        errorCode:
+          type:
+          - string
+          - "null"
+          description: status 是 failed 时的原因
+        estimatedAmount:
+          type:
+          - number
+          - "null"
+          description: 预估金额（元）：限价单按限价，市价单按最新价。只有下单有，实际以成交为准
+        executedAmount:
+          type:
+          - number
+          - "null"
+          description: 市价单的成交金额（元）
+        executedPrice:
+          type:
+          - number
+          - "null"
+          description: 市价单的成交价（元/股）
+        expiresAt:
+          type: string
+          format: date-time
+          description: 过期时间，倒计时要和 serverTime 比，不要用浏览器时钟
+        id:
+          type: string
+        latestPrice:
+          type:
+          - number
+          - "null"
+          description: 当前最新价（元/股）；没有行情时为空
+        latestPriceTime:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: 最新价的时间（北京时间）
+        limitPrice:
+          type:
+          - number
+          - "null"
+          description: 限价（元/股）；市价单和自选操作为空
+        orderType:
+          type:
+          - string
+          - "null"
+          description: market 或 limit；只有下单有
+        quantity:
+          type:
+          - number
+          - "null"
+          description: 数量（股）；自选操作为空
+        referencePrice:
+          type:
+          - number
+          - "null"
+          description: 市价单创建时的最新价（元/股），确认时偏差超过 1% 就作废
+        serverTime:
+          type: string
+          format: date-time
+          description: 数据库的当前时间
+        side:
+          type:
+          - string
+          - "null"
+          description: buy 或 sell；自选操作为空
+        status:
+          type: string
+          description: pending、executed、rejected、expired、price_changed 或 failed
+        stockName:
+          type:
+          - string
+          - "null"
+        stockNumber:
+          type:
+          - string
+          - "null"
+          description: 股票代码；撤单时要撤的挂单已不存在才为空
+        targetOrderId:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: 撤单时要撤的挂单 ID
     PendingOrder:
       type: object
       properties:

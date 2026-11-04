@@ -209,6 +209,42 @@ public final class AgentModels {
             @Schema(description = "6 位股票代码") @NotNull @Pattern(regexp = AgentApi.STOCK_NUMBER) String stockNumber) {
     }
 
+    @Schema(description = "确认时带上卡片里的 argsHash，内容对不上就不执行")
+    public record ConfirmPendingActionRequest(
+            @Schema(description = "GET 接口返回的 argsHash") @NotNull @Pattern(regexp = "^[0-9a-f]{64}$") String argsHash) {
+    }
+
+    @Schema(description = "一条待确认操作，确认卡片的全部内容。参数是创建时校验过的，价格和名称来自服务端，模型改不了")
+    public record PendingActionView(
+            String id,
+            @Schema(description = "place_order、cancel_order、add_to_watchlist 或 remove_from_watchlist") String actionType,
+            @Schema(description = "pending、executed、rejected、expired、price_changed 或 failed") String status,
+            @Schema(description = "股票代码；撤单时要撤的挂单已不存在才为空", nullable = true) String stockNumber,
+            @Schema(nullable = true) String stockName,
+            @Schema(description = "buy 或 sell；自选操作为空", nullable = true) String side,
+            @Schema(description = "market 或 limit；只有下单有", nullable = true) String orderType,
+            @Schema(description = "数量（股）；自选操作为空", nullable = true) BigDecimal quantity,
+            @Schema(description = "限价（元/股）；市价单和自选操作为空", nullable = true) BigDecimal limitPrice,
+            @Schema(description = "市价单创建时的最新价（元/股），确认时偏差超过 1% 就作废", nullable = true) BigDecimal referencePrice,
+            @Schema(description = "当前最新价（元/股）；没有行情时为空", nullable = true) BigDecimal latestPrice,
+            @Schema(description = "最新价的时间（北京时间）", nullable = true) LocalDateTime latestPriceTime,
+            @Schema(description = "预估金额（元）：限价单按限价，市价单按最新价。只有下单有，实际以成交为准", nullable = true) BigDecimal estimatedAmount,
+            @Schema(description = "撤单时要撤的挂单 ID", nullable = true) Integer targetOrderId,
+            @Schema(description = "确认时要带上") String argsHash,
+            @Schema(description = "status 是 failed 时的原因", nullable = true) String errorCode,
+            @Schema(description = "市价单的成交价（元/股）", nullable = true) BigDecimal executedPrice,
+            @Schema(description = "市价单的成交金额（元）", nullable = true) BigDecimal executedAmount,
+            @Schema(description = "限价单生成的挂单 ID", nullable = true) Integer createdOrderId,
+            @Schema(description = "过期时间，倒计时要和 serverTime 比，不要用浏览器时钟") OffsetDateTime expiresAt,
+            OffsetDateTime createdAt,
+            @Schema(description = "数据库的当前时间") OffsetDateTime serverTime) {
+    }
+
+    public record PendingActionList(
+            List<PendingActionView> items,
+            @Schema(description = "数据库的当前时间") OffsetDateTime serverTime) {
+    }
+
     @Schema(description = "已生成的待确认记录。还没有执行，用户在确认卡片上确认后才生效")
     public record PendingActionCreated(
             @Schema(description = "待确认记录 ID") String id,

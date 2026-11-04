@@ -38,6 +38,25 @@ public class TradeOrderService {
     @Autowired
     private SettlementService settlementService;
 
+    /** 结算被拒绝。对交易页还是 422 加原因；待确认操作按 {@link #result()} 记错误码。 */
+    public static class OrderRejectedException extends ResponseStatusException {
+        private final SettlementService.Result result;
+
+        public OrderRejectedException(SettlementService.Result result) {
+            super(HttpStatus.UNPROCESSABLE_CONTENT, switch (result) {
+                case NO_ACCOUNT -> "没有资产账户";
+                case INSUFFICIENT_BALANCE -> "余额不足";
+                case INSUFFICIENT_POSITION -> "持仓不足";
+                case OK -> throw new IllegalArgumentException();
+            });
+            this.result = result;
+        }
+
+        public SettlementService.Result result() {
+            return result;
+        }
+    }
+
     /**
      * 市价单：按服务端取到的最新价立即成交（{@link QuoteService}），不接受客户端传来的价格。
      * 没有行情时 409；余额、持仓不足或没有资产账户时 422，此时不写入任何数据。
@@ -49,19 +68,29 @@ public class TradeOrderService {
         SettlementService.requireValidOrder(symbol, quantity);
         QuoteService.Quote quote = quoteService.latest(symbol)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "暂无 " + symbol + " 的行情，不能按市价成交"));
+        return fillMarketOrder(userId, symbol, quantity, side, quote, null);
+    }
+
+    /**
+     * 按给定的价格立即成交。助手的待确认操作用它：判断市价偏差和结算要用同一个价格，所以由调用方取价
+     * （docs/agent/p4-write-plan.md D6）。
+     *
+     * @param idempotencyKey 写进 trade_orders，同一个用户同一个键只能有一笔（D5）；交易页下的单为空
+     * @throws OrderRejectedException 余额、持仓不足或没有资产账户，此时不写入任何数据
+     */
+    @Transactional
+    public TradeRecord fillMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side,
+                                       QuoteService.Quote quote, String idempotencyKey) {
+        SettlementService.requireValidOrder(symbol, quantity);
         BigDecimal price = quote.price();
 
         SettlementService.Result result = settlementService.settle(userId, symbol, side, quantity, price);
         if (result != SettlementService.Result.OK) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, switch (result) {
-                case NO_ACCOUNT -> "没有资产账户";
-                case INSUFFICIENT_BALANCE -> "余额不足";
-                case INSUFFICIENT_POSITION -> "持仓不足";
-                case OK -> throw new IllegalStateException();
-            });
+            throw new OrderRejectedException(result);
         }
 
         TradeOrder order = createMarketOrder(userId, symbol, quantity, side, price);
+        order.setIdempotencyKey(idempotencyKey);
         // insert 返回的是影响行数，订单 ID 由 useGeneratedKeys 回填到 order 上
         tradeOrderMapper.insert(order);
         executeMarketOrder(order.getOrderId());
@@ -94,6 +123,16 @@ public class TradeOrderService {
      */
     @Transactional
     public void handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal limitPrice) {
+        handleLimitOrder(userId, symbol, quantity, side, limitPrice, null);
+    }
+
+    /**
+     * @param idempotencyKey 写进 trade_orders，同一个用户同一个键只能有一笔（D5）；交易页下的单为空
+     * @return 挂单 ID
+     */
+    @Transactional
+    public int handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal limitPrice,
+                                String idempotencyKey) {
         // 创建挂单记录（含参数校验），写入 pending_orders 表
         PendingOrder pendingOrder = new PendingOrder();
         pendingOrder.setUserId(userId);
@@ -104,6 +143,7 @@ public class TradeOrderService {
         pendingOrderService.createPendingOrder(pendingOrder);
 
         TradeOrder order = createLimitOrder(userId, symbol, quantity, side, limitPrice);
+        order.setIdempotencyKey(idempotencyKey);
         tradeOrderMapper.insert(order);
 
         // 创建交易记录
@@ -134,6 +174,7 @@ public class TradeOrderService {
             throw new IllegalStateException("限价单关联挂单失败：订单 " + order.getOrderId()
                     + "、成交记录 " + tradeRecord.getTradeId() + "、挂单 " + pendingOrder.getPendingOrderId());
         }
+        return pendingOrder.getPendingOrderId();
     }
 
     private TradeOrder createMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal price) {

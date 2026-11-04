@@ -15,8 +15,18 @@ public class TradeOrder {
     private OrderStatus status;
     private LocalDateTime createTime;
     private BigDecimal limitPrice;
+    /** 助手的待确认记录 ID（V9）；交易页下的单为空。 */
+    private String idempotencyKey;
 
     // Getters and Setters
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+    }
 
     public Integer getOrderId() {
         return orderId;

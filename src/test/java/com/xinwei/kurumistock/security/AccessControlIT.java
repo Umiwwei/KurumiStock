@@ -402,6 +402,22 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
+    void pendingActionsOfOthersCannotBeReadOrRejected() throws Exception {
+        // 确认和并发的越权用例在 PendingActionConfirmIT：确认要自己提交事务，这里的写开关也是关闭的
+        var id = jdbc.queryForObject("INSERT INTO agent_pending_action (user_id, action_type, args, args_hash, idempotency_key, expires_at) "
+                + "VALUES (?, 'add_to_watchlist', '{\"stockNumber\":\"000001\"}', ?, 'k', clock_timestamp() + interval '1 minute') "
+                + "RETURNING id", java.util.UUID.class, bob, "a".repeat(64));
+
+        mvc.perform(as(aliceToken, get("/api/v1/pending-actions"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+        for (String token : java.util.List.of(aliceToken, adminToken)) {
+            mvc.perform(as(token, get("/api/v1/pending-actions/" + id))).andExpect(status().isNotFound());
+            mvc.perform(as(token, post("/api/v1/pending-actions/" + id + "/reject"))).andExpect(status().isNotFound());
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_pending_action WHERE id = ?", String.class, id)).isEqualTo("pending");
+    }
+
+    @Test
     void memoriesOfOthersCannotBeReadOrDeleted() throws Exception {
         long memory = jdbc.queryForObject("INSERT INTO user_memory (user_id, kind, content, source, content_hash) "
                 + "VALUES (?, 'fact', 'bob 的事实', 'inferred', 'h') RETURNING memory_id", Long.class, bob);

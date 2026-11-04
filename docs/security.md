@@ -92,7 +92,17 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - 只按 JWT 识别用户。别人的挂单 ID 和不存在一样，返回 404 `order_not_found`，管理员也一样；
 - 必须带 `Idempotency-Key`，同键同参数返回同一条，同键不同参数 409；
 - 每人有效的最多 5 条，创建事务按用户加 advisory lock，并发创建绕不过去；
-- `app.agent.writes.enabled` 默认关闭，关闭时返回 503 `agent_writes_disabled`。
+- `app.agent.writes.enabled` 默认关闭，关闭时创建和确认都返回 503 `agent_writes_disabled`，拒绝仍然可用。
+
+**确认只有一个入口**：`POST /api/v1/pending-actions/{id}/confirm`，前端带用户 JWT 直接调，不经过 Agent：
+- **只能成功一次**：一条带本人、状态、过期时间、`argsHash` 条件的 UPDATE 抢占，抢占和执行在同一个事务里，失败一起回滚。双击、重放、过期、改参数都失败，什么都不写；
+- **不用 `requireOwned`**（它放行管理员）：SQL 只按 JWT 里的用户查，别人的 ID 和管理员操作别人的都是 404；
+- **价格只来自服务端**：市价单确认时重新取价，和创建时的参考价相差超过 1% 就作废，判断和结算用同一个价；
+- **这组接口（查看、确认、拒绝）带 `X-Service-Token` 的请求一律 403**：Agent 服务手里有用户 JWT，它的代码路径上没有这组接口，这是纵深防御；
+- 卡片内容只从 `GET /api/v1/pending-actions/{id}` 取，模型和 Agent 改不了；
+- 每次状态变化写 `agent_audit_log`，保留 180 天。这张表不设外键，账号删除后还在，上线前再审视。
+
+确认防的是模型和内容，**不防持有用户 JWT 的程序**：它们本来就能直接调 `/api/orders/market`（p4-write-plan §3.3 第 7 条）。
 
 ## MCP 只读适配器
 

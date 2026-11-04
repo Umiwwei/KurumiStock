@@ -28,6 +28,10 @@ public enum AgentError {
     NOT_IN_WATCHLIST(HttpStatus.CONFLICT, "这只股票不在自选里"),
     TOO_MANY_PENDING_ACTIONS(HttpStatus.CONFLICT, "待确认的操作太多，请先处理已有的"),
     AGENT_WRITES_DISABLED(HttpStatus.SERVICE_UNAVAILABLE, "助手的写操作已关闭"),
+    PENDING_ACTION_NOT_FOUND(HttpStatus.NOT_FOUND, "没有这条待确认操作"),
+    PENDING_ACTION_NOT_PENDING(HttpStatus.CONFLICT, "这条操作已经处理过了"),
+    PENDING_ACTION_EXPIRED(HttpStatus.CONFLICT, "这条操作已经过期"),
+    ARGS_HASH_MISMATCH(HttpStatus.CONFLICT, "确认的内容和记录不一致"),
     INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "服务内部错误");
 
     private final HttpStatus status;

@@ -1487,6 +1487,10 @@ components:
           - not_in_watchlist
           - too_many_pending_actions
           - agent_writes_disabled
+          - pending_action_not_found
+          - pending_action_not_pending
+          - pending_action_expired
+          - args_hash_mismatch
           - internal
         detail:
           type: string
