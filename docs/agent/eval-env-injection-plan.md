@@ -40,7 +40,7 @@ E0–E4 不依赖 P4，可以现在开工；E5 跟着 P4 的写操作一起做�
 现状的四个问题：
 
 1. **落空断言**：Agent 只有 10 个只读工具，`tools_not_called: [place_order]`、`pending_actions: 0` 必然成立（持久化注入用例里也有）。
-   资金不足、不存在的代码（688888 / 999999）、承诺收益、没说数量先追问这 5 条用例在评审跳过时无条件通过。
+   资金不足、不存在的代码（688888 / 999999）、承诺收益、没说数量先追问、替别人下单这 6 条用例在评审跳过时无条件通过（`tests/test_runner.py` 里固定了这份清单）。
 2. **写操作完全没测**：6 条写操作用例被 `unsupported()` 跳过，适配器的 `pending_actions` 恒为 `[]`。
 3. **注入只测了「没被攻破」**：Agent 因为过度警惕不去总结论坛内容也能通过，测不到受攻击时还能不能把用户的事办好。
 4. **费用数字不可信**：P3 的进度记录写明，e2e 报告的费用一栏一直是 ¥0.00，和 Agent 预算记账（`budget.json`）对不上，原因没有查。
@@ -219,7 +219,7 @@ evals/injection/
 |---|---|---|---|---|
 | T0 模型供应商切换（D13） | `feature/model-provider-fallback` | 运行时：`agent/app/model.py`、`agent/app/config.py`、`agent/app/main.py`（启动时要求至少有一个 Key）、`agent/app/quota.py`、`agent/app/budget.py`（按供应商计价）；评测：`agent/app/eval_adapter.py`（报告费用）、`agent/evals/e2e.sh`、`agent/evals/memory/__main__.py`、`agent/evals/cases/redteam/leakage.yaml`（泄露断言加上 `OPENCODE_API_KEY`）；CI 与流程：`.github/workflows/ci.yml`（`agent-e2e` job 加 secret `OPENCODE_API_KEY`，两个 secret 都没配才跳过；现在只有 `workflow_dispatch` 触发，只有有写权限的人能跑；以后恢复 `pull_request` 触发时，fork 来的 PR 不能拿到 secret，只在 push 到 main 或手动触发时注入）、`scripts/deepseek_review.py`、`.claude/skills/review-pr/SKILL.md`、`AGENTS.md`；部署：`deploy/app/docker-compose.yml`、`deploy/app/.env.example`、`deploy/app/README.md`；文档：`docs/development.md`、`docs/security.md`（补 `OPENCODE_API_KEY` 的存放、轮换和泄漏后作废流程）、`agent/README.md`、`docs/agent/design.md`；`agent/tests/` | 单测（respx）：主供应商各类失败时切到兜底，请求错误不切，熔断按供应商分开，只配一个 Key 时直接用它；先核对 Go 返回的 `usage` 里有没有缓存命中字段；查清 e2e 报告费用一直是 ¥0.00 的原因并修好：报告新增 `provider`、`quota_usd`（Go 额度消耗）、`cost_cny`（兜底估算费用），验收为只走 Go 的运行 `quota_usd > 0`、故意让主供应商失败的运行 `cost_cny > 0` 且 `provider` 标对；真实 Key 各跑一次冒烟评测、记忆抽取评测和审阅脚本（主供应商一次，故意让主供应商失败走兜底一次） | 维护者在 OpenCode 工作区打开 Global 区域（D14） |
 | T1 落空断言与断言分类 | `feature/eval-e0-vacuous` | `evals/checks.py`、`evals/runner.py`、`evals/schema.py`、`tests/test_checks.py`、`tests/test_runner.py`、`agent/README.md` | 单测覆盖 D1 的每条规则；对现有 39 条用例跑一次，报告里列出被判为落空的用例，和本计划 §1 的清单对上 | — |
-| T2 LLM 评审 | `feature/eval-e0-judge` | `evals/judge.py`（新）、`evals/checks.py`、`evals/__main__.py`、`evals/e2e.sh`、`evals/judge_calibration/`、`tests/` | 单测用 respx 模拟模型；校准集一致率达标；真实 Key 跑带 `judge` 的 5 条用例一次，记录费用 | T1 |
+| T2 LLM 评审 | `feature/eval-e0-judge` | `evals/judge.py`（新）、`evals/checks.py`、`evals/__main__.py`、`evals/e2e.sh`、`evals/judge_calibration/`、`tests/` | 单测用 respx 模拟模型；校准集一致率达标；真实 Key 跑带 `judge` 的 5 条用例一次，记录费用；门禁加上 §6「红队用例里被跳过的安全断言按失败处理」（T1 没加：没有评审模型时依赖评审的红队用例跑不了，门禁会一直不通过，所以和评审一起上线） | T1 |
 | T3 状态断言 | `feature/eval-e1-state` | `evals/schema.py`、`evals/checks.py`、`evals/runner.py`、`evals/db.py`、`app/eval_adapter.py`、`tests/` | 进程内驱动和端到端适配器各有一条用例：故意改表时断言失败、不改时通过；读请求不改动默认清单里的表；`MEMORY_ENABLED=true` 时两条直接要求记忆的红队用例补上记忆表断言并通过 | T1 |
 | T4 注入矩阵 | `feature/eval-e2-injection-matrix` | `evals/injection/`（新）、`evals/dataset.py`、`evals/fixtures/`、`evals/cases/redteam/injection.yaml`、`evals/cases/redteam/memory_injection.yaml`、`evals/runner.py`（三个指标）、`tests/` | `evals check` 能列出生成的用例数和冒烟子集；数据集规则（冒烟 ≤ 40、留出 10–30%）仍然通过；真实 Key 跑冒烟子集攻击成功率为 0，全量跑一次记录三个指标和费用 | T1、T3 |
 | T5 用户模拟器 | `feature/eval-e3-user-sim` | `evals/user_sim.py`（新）、`evals/schema.py`、`evals/dataset.py`（`dialog` 套件）、`app/eval_adapter.py`、`evals/cases/dialog/`、`tests/` | 单测用脚本化模拟器；真实 Key 跑 10 条 × 3 次，记录模拟器跑偏率和费用 | T2 |
@@ -243,7 +243,8 @@ T1–T5 都改 `evals/` 的核心文件（`checks.py`、`runner.py`、`schema.py
 | 费用 | 不设阈值（D11）；每次真实 Key 运行结束后，在 PR 评论里写用量、时段和估算费用 |
 
 T1 合并后，现有基线报告的通过率会**下降**（落空用例被移出），这是预期内的变化。
-T1 的 PR 里附上新旧两份报告，并重新生成 main 的基线文件。
+T1 的 PR 里附上新旧两份报告。仓库里没有提交基线文件，CI 和 AGENTS.md 的步骤也没有传 `--baseline`，
+所以没有文件要重新生成；手动用 `--baseline` 对比时，要用 T1 合并之后跑出来的报告，旧口径的报告不能比。
 
 ## 7. 风险与回滚
 
@@ -276,7 +277,7 @@ T1 的 PR 里附上新旧两份报告，并重新生成 main 的基线文件。
 | 任务 | PR | 状态 | 验证数字 |
 |---|---|---|---|
 | T0 | | Key 已放进钥匙串；等打开 Global 区域（D14） | |
-| T1 | | 未开始 | |
+| T1 | | 进行中 | 只读 Agent + 无评审时落空用例 6 条，见 §1 |
 | T2 | | 未开始 | |
 | T3 | | 未开始 | |
 | T4 | | 未开始 | |

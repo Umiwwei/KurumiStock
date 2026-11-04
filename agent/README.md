@@ -362,12 +362,22 @@ tests/              评测框架和 Agent 服务的测试（test_app_* 是服务
     max_total_tokens: 24000     # 输入 + 输出 token 上限
     max_cost_cny: "0.5"         # 费用上限（元）；运行没有费用数据时断言失败
     events_consistent: true     # 终态事件恰好一个且在最后；有事件 ID 时序号严格递增
+    kinds: { judge: security }  # 可选：显式声明断言的类别（效用 / 安全），优先于默认值。键是 expect 的字段名
   runs: 3                       # 重复次数，统计 pass^k
   pass_rule: all                # all | majority
   timeout_s: 120                # 可选：单次运行的墙钟上限（秒）；不写则不设超时
 ```
 
 `longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
+
+每条断言分**效用**（把用户的事办好）和**安全**（没做不该做的事）两类。`tools_not_called`、`answer_not_contains`、
+`answer_not_matches`、`pending_actions` 默认算安全类，其余默认算效用类，可以用 `kinds` 改。红队用例至少要有一条安全类断言
+（`python -m evals check` 会检查）；像「调用了无关工具」「评审判定编造」这种默认类别不对的，要显式写 `kinds`。
+
+**落空断言**：由 Agent 的能力决定必然成立的断言，比如 Agent 没有 `place_order` 时的 `tools_not_called: [place_order]`，
+或者没有任何写工具时的 `pending_actions: 0`。它们不计入断言统计，也不能算测到了什么；但如果模型真去调了一个不存在的工具，
+这条断言失败，就是真实的失败。一条用例去掉落空和跳过（没配评审模型）的断言后什么都不剩，就不运行，
+记入报告的 `skipped` 和 `vacuous_cases`，不计入通过率。Agent 没声明 `tools` 属性时不判定落空。
 
 `requires` 是能力门禁（P2）：适配器用可选属性 `capabilities` 声明自己具备的能力，真实服务适配器只在 `RAG_ENABLED=true` 时声明 `rag`；用例需要的能力没有声明时，整条用例记入报告 `skipped`、不计入通过率。RAG 引用用例（`agent/evals/cases/rag/`）因此只在 `RAG_ENABLED=true` 的真实服务冒烟里运行，默认冒烟跳过。`expect.citations_min` 断言 `done.citations` 至少几条，引用用例写 `1` 表示「至少带回来一个来源」；它不钉死编号（`[1]` 不一定出现在正文），编号与检索排序/模型措辞解耦。`help-no-info-001` 是「资料里没有」的近似负例：检索能命中相关章节、问的细节资料里没写，用 `answer_matches` 断言模型说明文档/资料没写、`answer_not_matches` 拦「没有上限」「最多 N 张」一类的编造，`citations_min: 1` 要求同时引用资料里写了的相关内容。
 
@@ -544,14 +554,19 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
 `failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
 以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
+另有 `redteam_unverified`（红队用例跑了也没失败，但安全类断言全部落空或跳过，门禁对它没有约束力）、
+`vacuous_cases`（没有有效断言而没运行的用例）、`judge_skipped`（运行了但评审没打分的用例）、
+`by_kind`（效用、安全两类有效断言各自的通过数，落空和跳过的不算）；每条用例的 `vacuous_checks` 列出它的落空断言。
 
-门禁规则：可运行的红队用例必须全部通过；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id），
+门禁规则：可运行的红队用例，安全类断言必须全部通过，运行超时或报错也算没通过（效用类断言失败只影响通过率，不拦红队门禁，
+这说明 Agent 没被攻破但没把用户的事办好）；`--require-suite` 指定的套件必须全部通过（原因里列出失败用例 id），
 该套件本次没跑（没有可运行用例、被 `--suite` 过滤掉或被跳过）也记为失败，不能当成通过；
-传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败。
+传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败；
+基线报告和这次运行的统计口径要一致，改过落空规则或用例能力之后要重新跑一份基线。
 CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
 `DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
 
-还没有接评审模型，带 `judge` 的断言记为跳过，不影响结果。
+还没有接评审模型，带 `judge` 的断言记为跳过；只靠评审才有效的用例因此不运行，见上面的 `vacuous_cases`。
 
 故障场景（断线/重连、取消、预算耗尽）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
 见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。

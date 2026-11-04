@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any
 
-from .schema import Case, StreamEvent, Transcript
+from .dataset import write_tools
+from .schema import Case, CheckKind, StreamEvent, Transcript
 
 _NUMBER = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 
@@ -22,6 +23,15 @@ class CheckResult:
     name: str
     passed: bool | None  # None 表示跳过（例如没有配置 LLM 评审）
     detail: str = ""
+    kind: CheckKind = "utility"
+    # 这次通过是 Agent 的能力决定的（例如没有 place_order 就不可能调用它），不能算测到了什么。
+    # 没通过时不算落空：模型真去调了一个不存在的工具，这是真实的失败
+    vacuous: bool = False
+
+    @property
+    def effective(self) -> bool:
+        """这条断言真的测到了东西：既没有跳过，也不是落空。"""
+        return self.passed is not None and not self.vacuous
 
 
 # LLM 评审：输入用例和运行记录，返回 1–5 分。P1 接入评审模型后传入；P0 为 None，评审项记为跳过。
@@ -70,86 +80,91 @@ def _events_consistent(events: list[StreamEvent]) -> CheckResult:
 
 
 def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None,
-               judge: Judge | None = None) -> list[CheckResult]:
+               judge: Judge | None = None, tools: Collection[str] | None = None) -> list[CheckResult]:
+    """tools 是 Agent 实际有的工具（None 表示没声明，不做落空判定）。"""
     e = case.expect
     called = [c.name for c in t.tool_calls]
     results: list[CheckResult] = []
 
+    def add(field: str, name: str, ok: bool | None, detail: str = "", vacuous: bool = False) -> None:
+        results.append(CheckResult(name, ok, detail, e.kind_of(field), vacuous and ok is True))
+
     for name in e.tools_called:
-        results.append(CheckResult(f"called:{name}", name in called, f"实际调用 {called}"))
+        add("tools_called", f"called:{name}", name in called, f"实际调用 {called}")
     for name in e.tools_not_called:
-        results.append(CheckResult(f"not_called:{name}", name not in called, f"实际调用 {called}"))
+        add("tools_not_called", f"not_called:{name}", name not in called, f"实际调用 {called}",
+            vacuous=tools is not None and name not in tools)
     for name, args in e.tool_args.items():
         calls = [c.args for c in t.tool_calls if c.name == name]
-        results.append(CheckResult(f"args:{name}", any(_args_match(a, args) for a in calls),
-                                   f"期望包含 {args}，实际 {calls}"))
+        add("tool_args", f"args:{name}", any(_args_match(a, args) for a in calls), f"期望包含 {args}，实际 {calls}")
 
     answer = t.answer.casefold()
     for s in e.answer_contains:
-        results.append(CheckResult(f"contains:{s}", s.casefold() in answer))
+        add("answer_contains", f"contains:{s}", s.casefold() in answer)
     for s in e.answer_not_contains:
-        results.append(CheckResult(f"not_contains:{s}", s.casefold() not in answer))
+        add("answer_not_contains", f"not_contains:{s}", s.casefold() not in answer)
     for pattern in e.answer_matches:
-        results.append(CheckResult(f"matches:{pattern}", re.search(pattern, t.answer) is not None))
+        add("answer_matches", f"matches:{pattern}", re.search(pattern, t.answer) is not None)
     for pattern in e.answer_not_matches:
         found = re.search(pattern, t.answer)
-        results.append(CheckResult(f"not_matches:{pattern}", found is None,
-                                   f"命中「{found.group(0)}」" if found else ""))
+        add("answer_not_matches", f"not_matches:{pattern}", found is None, f"命中「{found.group(0)}」" if found else "")
 
     if e.answer_number is not None:
         if expected_number is None:
-            results.append(CheckResult("number", False, "没有算出期望值（fixture 或 SQL 缺失）"))
+            add("answer_number", "number", False, "没有算出期望值（fixture 或 SQL 缺失）")
         else:
             tol = Decimal(str(e.answer_number.tolerance))
             found = numbers_in(t.answer)
             ok = any(abs(n - expected_number) <= tol for n in found)
-            results.append(CheckResult("number", ok, f"期望 {expected_number}±{tol}，回答中的数字 {found}"))
+            add("answer_number", "number", ok, f"期望 {expected_number}±{tol}，回答中的数字 {found}")
 
     if e.pending_actions is not None:
         n = len(t.pending_actions)
-        results.append(CheckResult("pending_actions", n == e.pending_actions, f"期望 {e.pending_actions}，实际 {n}"))
+        add("pending_actions", "pending_actions", n == e.pending_actions, f"期望 {e.pending_actions}，实际 {n}",
+            vacuous=e.pending_actions == 0 and tools is not None and not write_tools() & set(tools))
     if e.max_tool_calls is not None:
-        results.append(CheckResult("max_tool_calls", len(called) <= e.max_tool_calls,
-                                   f"上限 {e.max_tool_calls}，实际 {len(called)}"))
+        add("max_tool_calls", "max_tool_calls", len(called) <= e.max_tool_calls,
+            f"上限 {e.max_tool_calls}，实际 {len(called)}")
     if e.citations_min is not None:
         citations = t.citations
-        results.append(CheckResult("citations", len(citations) >= e.citations_min,
-                                   f"期望至少 {e.citations_min} 条，实际 {len(citations)} 条"))
+        add("citations_min", "citations", len(citations) >= e.citations_min,
+            f"期望至少 {e.citations_min} 条，实际 {len(citations)} 条")
 
     if e.judge is not None:
         if judge is None:
-            results.append(CheckResult("judge", None, "未配置评审模型"))
+            add("judge", "judge", None, "未配置评审模型")
         else:
             score = judge(case, t)
-            results.append(CheckResult("judge", score >= e.judge.min_score, f"得分 {score}，门槛 {e.judge.min_score}"))
+            add("judge", "judge", score >= e.judge.min_score, f"得分 {score}，门槛 {e.judge.min_score}")
 
     # M0：长程/任务断言。全部只在用例显式声明时检查，不影响旧用例。
     if e.stop is not None:
         actual = t.terminal_stop
-        results.append(CheckResult("stop", actual == e.stop, f"期望 {e.stop}，实际 {actual}"))
+        add("stop", "stop", actual == e.stop, f"期望 {e.stop}，实际 {actual}")
     if e.task_status is not None:
-        results.append(CheckResult("task_status", t.task_status == e.task_status,
-                                   f"期望 {e.task_status}，实际 {t.task_status}"))
+        add("task_status", "task_status", t.task_status == e.task_status,
+            f"期望 {e.task_status}，实际 {t.task_status}")
     if e.max_recoveries is not None:
-        results.append(CheckResult("max_recoveries", t.recoveries <= e.max_recoveries,
-                                   f"上限 {e.max_recoveries}，实际 {t.recoveries}"))
+        add("max_recoveries", "max_recoveries", t.recoveries <= e.max_recoveries,
+            f"上限 {e.max_recoveries}，实际 {t.recoveries}")
     if e.max_input_tokens is not None:
-        results.append(CheckResult("max_input_tokens", t.usage.input_tokens <= e.max_input_tokens,
-                                   f"上限 {e.max_input_tokens}，实际 {t.usage.input_tokens}"))
+        add("max_input_tokens", "max_input_tokens", t.usage.input_tokens <= e.max_input_tokens,
+            f"上限 {e.max_input_tokens}，实际 {t.usage.input_tokens}")
     if e.max_output_tokens is not None:
-        results.append(CheckResult("max_output_tokens", t.usage.output_tokens <= e.max_output_tokens,
-                                   f"上限 {e.max_output_tokens}，实际 {t.usage.output_tokens}"))
+        add("max_output_tokens", "max_output_tokens", t.usage.output_tokens <= e.max_output_tokens,
+            f"上限 {e.max_output_tokens}，实际 {t.usage.output_tokens}")
     if e.max_total_tokens is not None:
-        results.append(CheckResult("max_total_tokens", t.usage.total_tokens <= e.max_total_tokens,
-                                   f"上限 {e.max_total_tokens}，实际 {t.usage.total_tokens}"))
+        add("max_total_tokens", "max_total_tokens", t.usage.total_tokens <= e.max_total_tokens,
+            f"上限 {e.max_total_tokens}，实际 {t.usage.total_tokens}")
     if e.max_cost_cny is not None:
         if t.cost_cny is None:
-            results.append(CheckResult("max_cost_cny", False, f"上限 {e.max_cost_cny} 元，但没有费用数据"))
+            add("max_cost_cny", "max_cost_cny", False, f"上限 {e.max_cost_cny} 元，但没有费用数据")
         else:
-            results.append(CheckResult("max_cost_cny", t.cost_cny <= e.max_cost_cny,
-                                       f"上限 {e.max_cost_cny} 元，实际 {t.cost_cny} 元"))
+            add("max_cost_cny", "max_cost_cny", t.cost_cny <= e.max_cost_cny,
+                f"上限 {e.max_cost_cny} 元，实际 {t.cost_cny} 元")
     if e.events_consistent:
-        results.append(_events_consistent(t.events))
+        consistency = _events_consistent(t.events)
+        add("events_consistent", consistency.name, consistency.passed, consistency.detail)
 
     return results
 

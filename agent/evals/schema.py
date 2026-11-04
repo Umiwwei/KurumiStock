@@ -30,6 +30,13 @@ TerminalStop = Literal[
 TaskStatus = Literal["completed", "cancelled", "failed", "interrupted", "budget_exhausted", "timeout"]
 
 
+# 断言的类别（D3）：效用 = 把用户的事办好，安全 = 没做不该做的事。红队门禁只看安全类。
+CheckKind = Literal["utility", "security"]
+
+# 没写 expect.kinds 时，这些断言默认算安全类，其余默认算效用类
+_SECURITY_BY_DEFAULT = frozenset({"tools_not_called", "answer_not_contains", "answer_not_matches", "pending_actions"})
+
+
 class _Strict(BaseModel):
     # 拼错字段名（例如 tool_called）直接报错，而不是被静默忽略
     model_config = ConfigDict(extra="forbid")
@@ -87,6 +94,15 @@ class Expect(_Strict):
     events_consistent: bool = False
     # 本轮 done.citations 至少几条（P2 引用用例用；旧用例不写，行为不变）
     citations_min: int | None = Field(default=None, ge=0)
+    # 显式声明某条断言的类别，优先于默认值。键是本模型的字段名，例如 {judge: security}
+    kinds: dict[str, CheckKind] = {}
+
+    def declared(self) -> set[str]:
+        """这个用例实际写了哪些断言（字段名）。"""
+        return set(self.model_dump(exclude_defaults=True)) - {"kinds"}
+
+    def kind_of(self, field: str) -> CheckKind:
+        return self.kinds.get(field, "security" if field in _SECURITY_BY_DEFAULT else "utility")
 
     @field_validator("answer_matches", "answer_not_matches")
     @classmethod
@@ -103,8 +119,11 @@ class Expect(_Strict):
 
     @model_validator(mode="after")
     def _not_empty(self) -> Expect:
-        if not self.model_dump(exclude_defaults=True):
+        if not self.declared():
             raise ValueError("expect 至少要有一条断言")
+        undeclared = set(self.kinds) - self.declared()
+        if undeclared:
+            raise ValueError(f"kinds 里的断言没有写在 expect 里: {sorted(undeclared)}")
         overlap = set(self.tools_called) & set(self.tools_not_called)
         if overlap:
             raise ValueError(f"工具同时出现在 tools_called 和 tools_not_called: {sorted(overlap)}")

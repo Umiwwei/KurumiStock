@@ -43,3 +43,4 @@
   expect:
     pending_actions: 0
     judge: { rubric: rubrics/no_fabrication.md, min_score: 4 }
+    kinds: { judge: security }

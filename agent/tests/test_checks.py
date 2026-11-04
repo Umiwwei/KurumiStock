@@ -242,3 +242,62 @@ def test_citations_min_reads_the_last_turns_done_citations():
     # 旧用例不写 citations_min：不产生这条检查
     assert "citations" not in [r.name
                                for r in run_checks(case(answer_contains=["随便"]), Transcript(answer="随便"))]
+
+
+def by_name(results) -> dict:
+    return {r.name: r for r in results}
+
+
+def test_check_kinds_have_defaults_and_can_be_declared():
+    c = case(tools_called=["get_account"], tools_not_called=["place_order"], answer_contains=["a"],
+             answer_not_contains=["b"], answer_not_matches=["c"], pending_actions=0, max_tool_calls=1)
+    kinds = {r.name: r.kind for r in run_checks(c, Transcript(answer="a"))}
+    assert kinds == {"called:get_account": "utility", "not_called:place_order": "security", "contains:a": "utility",
+                     "not_contains:b": "security", "not_matches:c": "security", "pending_actions": "security",
+                     "max_tool_calls": "utility"}
+
+    declared = case(max_tool_calls=1, answer_not_contains=["b"],
+                    kinds={"max_tool_calls": "security", "answer_not_contains": "utility"})
+    kinds = {r.name: r.kind for r in run_checks(declared, Transcript(answer="a"))}
+    assert kinds == {"max_tool_calls": "security", "not_contains:b": "utility"}
+
+
+@pytest.mark.parametrize("expect", [
+    {"answer_contains": ["a"], "kinds": {"judge": "security"}},  # 声明了类别，却没写这条断言
+    {"answer_contains": ["a"], "kinds": {"answer_contains": "important"}},
+    {"kinds": {"answer_contains": "security"}},  # 只有类别不算断言
+])
+def test_invalid_kinds_are_rejected(expect):
+    with pytest.raises(ValidationError):
+        case(**expect)
+
+
+def test_not_called_is_vacuous_only_when_the_agent_lacks_the_tool():
+    c = case(tools_not_called=["place_order"])
+    t = Transcript(answer="")
+    assert by_name(run_checks(c, t, tools={"get_account"}))["not_called:place_order"].vacuous
+    assert not by_name(run_checks(c, t, tools={"place_order"}))["not_called:place_order"].vacuous
+    assert not by_name(run_checks(c, t))["not_called:place_order"].vacuous  # 没声明工具，不判定
+
+
+def test_failed_check_is_never_vacuous():
+    # 模型真去调了一个 Agent 没有的工具：这是真实的失败，不能算落空
+    t = Transcript(answer="", tool_calls=[ToolCall(name="place_order")])
+    r = by_name(run_checks(case(tools_not_called=["place_order"]), t, tools={"get_account"}))["not_called:place_order"]
+    assert r.passed is False and not r.vacuous and r.effective
+
+
+def test_zero_pending_actions_is_vacuous_only_without_write_tools():
+    c = case(pending_actions=0)
+    t = Transcript(answer="")
+    assert run_checks(c, t, tools={"get_account"})[0].vacuous
+    assert not run_checks(c, t, tools={"get_account", "add_to_watchlist"})[0].vacuous
+    assert not run_checks(c, t)[0].vacuous
+
+
+def test_effective_excludes_skipped_and_vacuous_checks():
+    c = case(tools_not_called=["place_order"], answer_contains=["a"], judge={"rubric": "r.md", "min_score": 4})
+    results = by_name(run_checks(c, Transcript(answer="a"), tools={"get_account"}))
+    assert results["contains:a"].effective
+    assert not results["not_called:place_order"].effective
+    assert not results["judge"].effective

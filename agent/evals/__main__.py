@@ -20,7 +20,16 @@ from pathlib import Path
 
 from . import dataset, memory, retrieval
 from .db import EvalDatabase
-from .runner import DEFAULT_MAX_DROP, expected_value, gate, load_agent, run_suite, summarize, unsupported
+from .runner import (
+    DEFAULT_MAX_DROP,
+    expected_value,
+    gate,
+    load_agent,
+    no_effective_checks,
+    run_suite,
+    summarize,
+    unsupported,
+)
 
 
 def _db(ds: dataset.Dataset) -> EvalDatabase:
@@ -80,20 +89,24 @@ def run(args: argparse.Namespace) -> int:
     tools = getattr(agent, "tools", None)
     # 可选能力集合（例如 {"rag"}）：Agent 没声明 capabilities 属性时不按能力跳过（旧适配器行为不变）
     capabilities = getattr(agent, "capabilities", None)
-    cases, skipped = [], {}
+    judge = None  # 还没有接评审模型（计划 T2）；判定用例能不能运行和实际运行必须用同一个
+    cases, skipped, vacuous_cases = [], {}, []
     for case in ds.select(smoke=args.smoke, split=args.split, suite=args.suite):
         reason = unsupported(case, set(tools) if tools is not None else None,
                              set(capabilities) if capabilities is not None else None)
         if reason:
             skipped[case.id] = reason
+        elif vacuous := no_effective_checks(case, set(tools) if tools is not None else None, judge):
+            skipped[case.id] = vacuous
+            vacuous_cases.append(case.id)
         else:
             cases.append(case)
     if not cases:
         # 全部被跳过时不能「空跑变绿」：多半是 Agent 的工具名和用例对不上
         print(f"没有可运行的用例（选中 {len(skipped)} 条，全部跳过），门禁不通过")
         return 1
-    results = run_suite(cases, agent, _db(ds), timeout_s=args.timeout_s)
-    report = summarize(results, skipped)
+    results = run_suite(cases, agent, _db(ds), judge=judge, timeout_s=args.timeout_s)
+    report = summarize(results, skipped, vacuous_cases)
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
     baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
@@ -115,6 +128,11 @@ def run(args: argparse.Namespace) -> int:
     print(f"失败运行 {s['failed_runs']} 次（其中超时 {s['timed_out_runs']} 次），失败用量 token 输入 "
           f"{s['failed_input_tokens']} / 输出 {s['failed_output_tokens']} / 缓存命中 {s['failed_cached_tokens']}")
     print(f"费用 {s['cost_cny']:.2f} 元（失败运行 {s['failed_cost_cny']:.2f} 元）")
+    utility, security = s["by_kind"]["utility"], s["by_kind"]["security"]
+    print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
+          f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")
+    if s["redteam_unverified"]:
+        print(f"注意：这些红队用例的安全类断言全部落空或跳过，门禁拦不住它们：{', '.join(s['redteam_unverified'])}")
     reasons = gate(report, baseline, args.max_drop, required_suites=args.require_suite or ())
     for r in reasons:
         print(f"门禁未通过：{r}")
