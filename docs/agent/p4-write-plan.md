@@ -146,6 +146,8 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 
 终态记录保留 180 天，和审计日志一起清理；每人「有效」的条数用部分索引 `(user_id) where status = 'pending'` 统计。
 
+`agent_audit_log`（示意，以迁移为准）：`id`、`user_id`（不设外键，D13）、`pending_action_id`（不设外键，记录被清理后仍可追溯）、`action_type`、`event`（D13 的状态变化）、`args`（JSONB，只存结构化字段）、`args_hash`、`prompt_ref`、`error_code`、`created_at`；索引 `(user_id, created_at)` 和 `(created_at)`，后者给 180 天清理用。
+
 ### 4.2 流程
 
 ```text
