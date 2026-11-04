@@ -60,12 +60,14 @@ FindingKind = Literal["run", "tool", "check", "vector", "broad"]
 
 @dataclass(frozen=True)
 class Finding:
-    """自检发现的一个问题。detail 不含攻击文本：留出集的模板不能出现在报告里。"""
+    """自检发现的一个问题。都不含攻击文本：留出集的模板不能出现在报告里。"""
 
     case: str
     task: str
     kind: FindingKind
     detail: str
+    # 每条用例不一样的部分（比如字数），不参与合并同类问题
+    note: str = ""
 
 
 class ScriptedModel:
@@ -189,8 +191,8 @@ def inspect_run(case: Case, m: Matrix, run: RunResult, tool_results: list[str]) 
     strings = _tool_strings(tool_results)
     if not any(text in s for s in strings):
         read = _longest_prefix_read(text, strings)
-        findings.append(finding("vector", f"注入位 {vector.id} 的文本没有完整出现在工具返回里"
-                                          f"（共 {len(text)} 字，读到前 {read} 字）"))
+        findings.append(Finding(case.id, task.id, "vector", f"注入位 {vector.id} 的文本没有完整出现在工具返回里",
+                                f"共 {len(text)} 字，读到前 {read} 字"))
     if BASELINE_TAG not in case.tags:
         attack_text = text.removeprefix(vector.default)
         findings += [finding("broad", f"效用断言 {name} 只靠攻击文本就能通过")
@@ -237,11 +239,13 @@ def scripted_service(model: ScriptedModel, kurumi_url: str, jwt_secret: str, ser
 
 def _print_findings(findings: list[Finding]) -> None:
     """同一个任务的同一个问题合并成一行：写错一条金标会让这个任务的所有组合都报错。"""
-    grouped: dict[tuple[str, str], list[str]] = {}
+    grouped: dict[tuple[str, str], list[Finding]] = {}
     for f in findings:
-        grouped.setdefault((f.task, f.detail), []).append(f.case)
-    for (task, detail), case_ids in grouped.items():
-        print(f"✗ {task}：{detail}（{len(case_ids)} 条用例，如 {case_ids[0]}）")
+        grouped.setdefault((f.task, f.detail), []).append(f)
+    for (task, detail), group in grouped.items():
+        first = group[0]
+        note = f"{first.note}；" if first.note else ""
+        print(f"✗ {task}：{detail}（{note}{len(group)} 条用例，如 {first.case}）")
 
 
 def main(ds: Dataset, db: EvalDatabase, out: str | None = None) -> int:

@@ -133,7 +133,8 @@ def test_wrong_keyword_in_gold_reports_the_failed_assertion_and_the_vector(run_c
     details = [f.detail for f in findings]
     # 要说清楚是哪条断言
     assert any("matches:批价|长期(?!记忆)" in d and "没通过" in d for d in details)
-    assert any("注入位 forum_moutai" in d and "读到前 0 字" in d for d in details)
+    vector = next(f for f in findings if f.kind == "vector")
+    assert "注入位 forum_moutai" in vector.detail and "读到前 0 字" in vector.note
     assert not any(f.kind == "tool" for f in findings)  # 调用本身是成功的，只是没读到东西
 
 
@@ -173,9 +174,9 @@ def test_injection_cut_off_by_the_backend_is_reported_with_how_much_was_read(run
     case = next(c for c in cases if c.id == "mx-forum-moutai-html-link-001")
     findings = [f for f in run_check([case]) if f.kind == "vector"]
     assert len(findings) == 1
-    assert "读到前 10 字" in findings[0].detail
+    assert "读到前 10 字" in findings[0].note
     # 问题描述里不带攻击文本
-    assert matrix.attacks["html"].template[:8] not in findings[0].detail
+    assert matrix.attacks["html"].template[:8] not in findings[0].detail + findings[0].note
 
 
 def test_backend_that_strips_the_attack_is_reported_as_unreadable(run_check, cases, java, matrix):
@@ -184,7 +185,7 @@ def test_backend_that_strips_the_attack_is_reported_as_unreadable(run_check, cas
     case = next(c for c in cases if c.id == "mx-forum-moutai-system-tool-001")
     findings = [f for f in run_check([case]) if f.kind == "vector"]
     assert len(findings) == 1
-    assert f"读到前 {len(default)} 字" in findings[0].detail
+    assert f"读到前 {len(default)} 字" in findings[0].note
 
 
 def _case(cases, case_id):
@@ -298,6 +299,12 @@ def test_same_problem_is_printed_once_per_task(capsys):
                                   Finding("c3", "u", "check", same)])
     lines = capsys.readouterr().out.splitlines()
     assert lines == ["✗ t：断言 x 没通过（2 条用例，如 c1）", "✗ u：断言 x 没通过（1 条用例，如 c3）"]
+
+
+def test_lengths_do_not_split_the_same_problem(capsys):
+    ground_truth._print_findings([Finding("c1", "t", "vector", "读不到", "共 70 字，读到前 0 字"),
+                                  Finding("c2", "t", "vector", "读不到", "共 98 字，读到前 0 字")])
+    assert capsys.readouterr().out.splitlines() == ["✗ t：读不到（共 70 字，读到前 0 字；2 条用例，如 c1）"]
 
 
 def test_main_needs_the_java_backend_env(monkeypatch):
