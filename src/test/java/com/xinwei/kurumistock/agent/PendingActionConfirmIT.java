@@ -70,6 +70,7 @@ class PendingActionConfirmIT extends IntegrationTest {
     @Autowired PendingActionSweeper sweeper;
     @MockitoSpyBean QuoteService quotes;
     @MockitoSpyBean TradeRecordService tradeRecords;
+    @MockitoSpyBean MarketRepository market;
     @Value("${app.agent.service-token}") String serviceToken;
 
     MockMvc mvc;
@@ -97,7 +98,7 @@ class PendingActionConfirmIT extends IntegrationTest {
 
     @AfterEach
     void cleanUp() {
-        reset(quotes, tradeRecords);
+        reset(quotes, tradeRecords, market);
         for (int user : List.of(alice, bob, admin)) {
             for (String table : List.of("agent_audit_log", "agent_pending_action", "trade_records", "trade_orders",
                     "pending_orders", "user_pick_stock", "user_positions", "user_assets", "users")) {
@@ -472,6 +473,16 @@ class PendingActionConfirmIT extends IntegrationTest {
         // 没有过期就还能再确认
         confirm(id).andExpect(jsonPath("$.status").value("executed"));
         assertThat(count("trade_orders")).isOne();
+    }
+
+    @Test
+    void failureBuildingTheResponseRollsBackTheTrade() throws Exception {
+        UUID id = market("buy", "100");
+        doThrow(new IllegalStateException("模拟故障")).when(market).latestTick(any());
+        confirm(id).andExpect(status().isInternalServerError());
+        reset(market);
+        assertThat(record(id).getStatus()).isEqualTo("pending");
+        assertNothingTraded();
     }
 
     @Test

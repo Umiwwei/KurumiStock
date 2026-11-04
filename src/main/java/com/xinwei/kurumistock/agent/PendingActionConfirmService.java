@@ -86,19 +86,20 @@ public class PendingActionConfirmService {
         if (!enabled) {
             throw new AgentApiException(AgentError.AGENT_WRITES_DISABLED, null);
         }
-        AgentPendingActionRecord done;
+        PendingActionView done;
         try {
+            // 响应也在事务里组装：查行情或名称出错就一起回滚，不会出现「已经成交但用户看到 500」
             done = tx.execute(status -> {
                 AgentPendingActionRecord claimed = repo.claim(userId, id, argsHash).orElse(null);
-                return claimed == null ? null : execute(claimed);
+                return claimed == null ? null : view(execute(claimed));
             });
         } catch (ExecutionFailed failed) {
-            done = markFailed(userId, id, failed.code);
+            return view(markFailed(userId, id, failed.code));
         }
         if (done == null) {
             throw whyNotClaimed(userId, id, argsHash);
         }
-        return view(done);
+        return done;
     }
 
     /** 只改仍是 pending 的记录；影响 0 行说明别的请求已经处理了，不覆盖，返回当前的结果。 */
