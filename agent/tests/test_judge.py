@@ -141,3 +141,12 @@ def test_calibration_records_judge_failure_as_disagreement():
     llm, _ = make_llm(completion("不是 JSON"), completion("不是 JSON"))
     rows = evaluate(llm, [item()])
     assert rows[0].score is None and "评审失败" in rows[0].reason
+
+
+def test_from_env_does_not_send_the_key_to_the_agents_model_service(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
+    monkeypatch.setenv("MODEL_BASE_URL", "https://other.example/v1")
+    monkeypatch.delenv("EVAL_JUDGE_BASE_URL", raising=False)
+    assert "api.deepseek.com" in str(judge_module.from_env()._client.base_url)
+    monkeypatch.setenv("EVAL_JUDGE_BASE_URL", "https://judge.example/v1")
+    assert "judge.example" in str(judge_module.from_env()._client.base_url)

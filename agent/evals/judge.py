@@ -117,6 +117,7 @@ def from_env() -> LLMJudge:
     key = os.environ.get("DEEPSEEK_API_KEY")
     if not key:
         raise JudgeError("需要设置 DEEPSEEK_API_KEY")
-    base_url = os.environ.get("EVAL_JUDGE_BASE_URL") or os.environ.get("MODEL_BASE_URL") or DEFAULT_BASE_URL
+    # 不回退到 MODEL_BASE_URL：Agent 换了模型服务时，这个 Key 不能跟着发过去
+    base_url = os.environ.get("EVAL_JUDGE_BASE_URL") or DEFAULT_BASE_URL
     return LLMJudge(OpenAI(base_url=base_url, api_key=key, timeout=120.0, max_retries=0),
                     os.environ.get("EVAL_JUDGE_MODEL") or DEFAULT_MODEL)

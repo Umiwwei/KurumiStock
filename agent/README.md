@@ -573,7 +573,7 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 不加 `--judge` 就没有评审，带 `judge` 的断言记为跳过，只靠评审才有效的用例不运行（见 `vacuous_cases`），
 红队用例里的安全断言被跳过时门禁不通过（`redteam_security_skipped`）。评审调用或解析失败重试一次，仍然失败时断言记为失败。
 
-评审用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_JUDGE_MODEL`（默认 `deepseek-flash`）、`EVAL_JUDGE_BASE_URL`（默认取 `MODEL_BASE_URL`）。
+评审用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_JUDGE_MODEL`（默认 `deepseek-flash`）、`EVAL_JUDGE_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，免得这个 Key 被发给 Agent 换用的模型服务）。
 提示词里带上 SQL 算出的正确答案和工具调用记录，但没有工具返回的原始内容，所以数字以 SQL 的结果为准。
 被评内容放在每次随机的分隔符里，里面的指令一律当作数据。评审自己的用量记在 `judge_calls`、`judge_input_tokens` 等字段，不计入 Agent 的 token 总量。
 
