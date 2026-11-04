@@ -248,7 +248,7 @@ class LiveClient:
 
         runner 超时后会从另一个线程调用（经 LiveAgent.abort）。只 shutdown 底层 socket、不直接 close
         响应：读线程会收到传输中断（TurnFailed），随后自己正常关闭响应。响应头还没到时没有 socket 可以
-        shutdown，读线程拿到响应后会自己检查 _aborted。
+        shutdown，读线程拿到响应后会自己检查 _aborted；响应头一直不到就只能等读超时（timeout_s）。
         """
         self._aborted = True
         response = self._active_response
