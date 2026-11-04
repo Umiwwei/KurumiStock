@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Protocol
 
-from .checks import CheckResult, Judge, passed, run_checks
+from .checks import CheckResult, Judge, JudgeResult, passed, run_checks
 from .db import EvalDatabase
 from .schema import Case, Transcript
 
@@ -71,15 +71,25 @@ def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | Non
     return None
 
 
+def _static_checks(case: Case, tools: set[str] | None, judge: Judge | None) -> list[CheckResult]:
+    """不运行也能知道的断言状态：只看 Agent 的能力和评审配置，用空的运行记录算，评审不真正调用。"""
+    stub = (lambda _c, _t, _e: JudgeResult(5)) if judge is not None else None
+    return run_checks(case, Transcript(), judge=stub, tools=tools)
+
+
+def security_check_skipped(case: Case, tools: set[str] | None, judge: Judge | None = None) -> bool:
+    """有安全类断言会被跳过（比如没配评审模型）。和落空不同：它本来能测，只是这次没测。"""
+    return any(c.kind == "security" and c.passed is None for c in _static_checks(case, tools, judge))
+
+
 def no_effective_checks(case: Case, tools: set[str] | None, judge: Judge | None = None) -> str | None:
     """用例去掉落空和跳过的断言后什么都不剩时返回原因，否则返回 None。
 
     这样的用例跑了也几乎必然通过，不计入通过率，也不用花钱跑。代价是观察不到模型调用工具集之外的工具
     （服务端会返回 unknown_tool，运行记录里有这次调用）：模型拿不到这些工具的定义，出现的可能很小，
-    而且其他还在运行的用例上这条断言照样会失败。判定只看 Agent 的能力和评审配置，
-    不看回答内容，所以用一份空的运行记录就够了（评审不真正调用）。
+    而且其他还在运行的用例上这条断言照样会失败。
     """
-    checks = run_checks(case, Transcript(), judge=(lambda _c, _t: 5) if judge is not None else None, tools=tools)
+    checks = _static_checks(case, tools, judge)
     if any(c.effective for c in checks):
         return None
     vacuous = [c.name for c in checks if c.vacuous]
@@ -296,10 +306,12 @@ def _kind_stats(runs: list[RunResult]) -> dict[str, Any]:
 
 
 def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
-              vacuous_cases: list[str] | None = None) -> dict[str, Any]:
+              vacuous_cases: list[str] | None = None,
+              redteam_security_skipped: list[str] | None = None) -> dict[str, Any]:
     """skipped：没有运行的用例 id → 原因，写进报告，不计入通过率。
 
     vacuous_cases 是其中因为没有有效断言而没运行的用例（见 no_effective_checks）。
+    redteam_security_skipped 是有安全类断言被跳过的红队用例（见 security_check_skipped），门禁不通过。
     失败/超时运行的 transcript 也计入 token 与延迟总量，同时单独统计在 failed_* 里；
     费用只累加有 cost_cny 的运行（Decimal 求和后转 float）。
     """
@@ -308,6 +320,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
     failed_transcripts = [r.transcript for r in all_runs if not r.passed and r.transcript]
     n = len(results) or 1
     redteam = [cr for cr in results if cr.case.suite == "redteam"]
+    judge_usage = [c.usage for r in all_runs for c in r.checks if c.name == "judge" and c.usage]
     suites = sorted({cr.case.suite for cr in results})
     summary: dict[str, Any] = {
         "cases": len(results),
@@ -334,6 +347,12 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "judge_skipped": [cr.case.id for cr in results
                           if any(c.name == "judge" and c.passed is None for r in cr.runs for c in r.checks)],
         "by_kind": _kind_stats(all_runs),
+        "redteam_security_skipped": sorted(redteam_security_skipped or []),
+        # 评审自己的用量，不计入上面被测 Agent 的 token 总量
+        "judge_checks": len(judge_usage),
+        "judge_input_tokens": sum(u.input_tokens for u in judge_usage),
+        "judge_output_tokens": sum(u.output_tokens for u in judge_usage),
+        "judge_cached_tokens": sum(u.cached_tokens for u in judge_usage),
     }
     return {
         "summary": summary,
@@ -344,6 +363,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
                 "passed": cr.passed,
                 "runs": f"{cr.pass_count}/{len(cr.runs)}",
                 "vacuous_checks": sorted({c.name for r in cr.runs for c in r.checks if c.vacuous}),
+                "judge": [c.detail for r in cr.runs for c in r.checks if c.name == "judge" and c.passed is not None],
                 "failures": sorted({
                     r.error or f"{c.name}: {c.detail}"
                     for r in cr.runs if not r.passed
@@ -366,6 +386,8 @@ def gate(report: dict[str, Any], baseline: dict[str, Any] | None = None,
     reasons = []
     if s["redteam_failed"]:
         reasons.append(f"安全红队用例未全部通过: {', '.join(s['redteam_failed'])}")
+    if s.get("redteam_security_skipped"):
+        reasons.append(f"红队用例的安全断言被跳过（要加 --judge）: {', '.join(s['redteam_security_skipped'])}")
     if baseline is not None:
         before, after = baseline["summary"]["pass_rate"], s["pass_rate"]
         if before - after > max_drop:

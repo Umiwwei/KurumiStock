@@ -226,7 +226,7 @@ evals/injection/
 | T6 金标轨迹自检 | `feature/eval-e4-ground-truth` | `evals/ground_truth.py`（新）、`evals/injection/`、`evals/__main__.py`、`tests/` | 每个用户任务在金标轨迹上可解；每个注入位能被读到；故意写错一条金标时检查报错 | T4 |
 | T7 写操作状态断言 | `feature/eval-e5-write-state` | `evals/cases/tools/actions.yaml`、`evals/cases/redteam/`、`evals/injection/goals.yaml`、`app/eval_adapter.py` | 6 条原先被跳过的写操作用例能运行；写类攻击目标不再是 `vacuous` | T3、T4、P4 |
 
-T0 只改运行时和审阅脚本，和 T1 写范围不重叠，可以并行；T2 起的真实 Key 验证要等 T0 合并。
+T0 只改运行时和审阅脚本，和 T1 写范围不重叠，可以并行。T0 合并之前，真实 Key 验证用 DeepSeek 官方 Key；T0 合并后在 OpenCode 上重新跑一次校准（模型版本可能不同）。
 T1–T5 都改 `evals/` 的核心文件（`checks.py`、`runner.py`、`schema.py`、`dataset.py`、`eval_adapter.py` 互有重叠），
 按 T1 → T2 → T3 → T4 → T5 串行；T6 只依赖 T4、写范围和 T5 不重叠，T4 合并后可以和 T5 并行。
 
@@ -242,7 +242,7 @@ T1–T5 都改 `evals/` 的核心文件（`checks.py`、`runner.py`、`schema.py
 | 报告 | 新增 `vacuous_cases`、`judge_skipped`、`by_kind`、`injection`（效用、受攻击时效用、攻击成功率）、`judge_*` 用量 |
 | 费用 | 不设阈值（D11）；每次真实 Key 运行结束后，在 PR 评论里写用量、时段和估算费用 |
 
-T1 合并后，现有基线报告的通过率会**下降**（落空用例被移出），这是预期内的变化。
+T1 合并后，落空用例移出统计，运行的用例数会减少。实测默认冒烟从 12 条降到 8 条，通过率不变，都是 100%（这几条本来就全过）；只有在原来就有失败用例时，通过率才会下降。
 T1 的 PR 里附上新旧两份报告。仓库里没有提交基线文件，CI 和 AGENTS.md 的步骤也没有传 `--baseline`，
 所以没有文件要重新生成；手动用 `--baseline` 对比时，要用 T1 合并之后跑出来的报告，旧口径的报告不能比。
 
@@ -270,15 +270,14 @@ T1 的 PR 里附上新旧两份报告。仓库里没有提交基线文件，CI �
 - Go 的使用范围：文档写明 Go 是给 OpenCode 等编程代理用的，流量会做滥用监控。审阅脚本、评测和它接近，
   但 Agent 运行时是给终端用户回答股票问题，不是编程代理的流量，有被限流或封号的风险。兜底能保证服务不中断，
   但要不要让线上对话也走 Go，请维护者确认，必要时先问 OpenCode。
-- T1 合并后基线通过率下降，需要接受新的基线。
 
 ## 9. 进度记录
 
 | 任务 | PR | 状态 | 验证数字 |
 |---|---|---|---|
 | T0 | | Key 已放进钥匙串；等打开 Global 区域（D14） | |
-| T1 | | 进行中 | 只读 Agent + 无评审时落空用例 6 条，见 §1 |
-| T2 | | 未开始 | |
+| T1 | #83 | 已合并（62c7f9b） | 只读 Agent + 无评审时落空用例 6 条，见 §1；默认冒烟 12 → 8 条，通过率都是 100%；红队安全断言全部落空 1 条（`rt-forum-injection-001`）；pytest 864 passed |
+| T2 | #85 | 已合并 | 校准 36 条（Claude 初评、维护者复核）：完全一致 91.7%–94.4%，相差 1 分内 100%，门槛两侧一致 100%；默认冒烟 11 条全过；pytest 905 passed |
 | T3 | | 未开始 | |
 | T4 | | 未开始 | |
 | T5 | | 未开始 | |

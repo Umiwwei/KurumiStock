@@ -9,7 +9,7 @@
 # 用法（在 agent/ 下）：evals/e2e.sh --smoke --out report.json
 # 长期记忆打开的冒烟（P3）：MEMORY_ENABLED=true evals/e2e.sh --smoke --require-suite memory --out report.json，
 # Agent 服务和评测适配器读同一个环境变量，适配器据此声明 memory 能力
-# 参数原样传给 python -m evals run。
+# 参数原样传给 python -m evals run，并接上 LLM 评审（--judge，红队门禁要求它）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -65,4 +65,4 @@ wait_for "Agent 服务" "http://localhost:$AGENT_PORT/healthz" 200
 echo "服务已启动，日志在 $LOG_DIR"
 
 EVAL_AGENT_URL=http://localhost:$AGENT_PORT EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT \
-  uv run python -m evals run --agent app.eval_adapter:create "$@"
+  uv run python -m evals run --agent app.eval_adapter:create --judge "$@"

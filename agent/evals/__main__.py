@@ -4,6 +4,8 @@
     python -m evals check --db            # 另外在真实 PostgreSQL 上装载每个 fixture、算出期望值
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
     python -m evals run --agent app.eval_adapter:create --suite longrun --timeout-s 600 --require-suite longrun
+    python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要 DEEPSEEK_API_KEY）
+    python -m evals calibrate --out calibration.json                      # 用校准标注集检查评审模型
 
 数据库连接串取环境变量 EVAL_DB_URL（账号需要 CREATEDB 权限），例如
 postgresql://kurumi:kurumi@localhost:5432/postgres
@@ -17,16 +19,22 @@ import os
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
-from . import dataset, memory, retrieval
+import yaml
+
+from . import dataset, judge, judge_calibration, memory, retrieval
+from .checks import JudgeError
 from .db import EvalDatabase
 from .runner import (
     DEFAULT_MAX_DROP,
+    CaseResult,
     expected_value,
     gate,
     load_agent,
     no_effective_checks,
     run_suite,
+    security_check_skipped,
     summarize,
     unsupported,
 )
@@ -65,6 +73,11 @@ def check(args: argparse.Namespace) -> int:
     except (ValueError, OSError) as e:
         dialogues = []
         errors.append(f"记忆抽取标注集: {e}")
+    try:
+        calibration = judge_calibration.load()
+        errors += [f"评审校准集: {e}" for e in judge_calibration.lint(calibration, ds.cases)]
+    except (ValueError, OSError, yaml.YAMLError) as e:
+        errors.append(f"评审校准集: {e}")
     for e in errors:
         print(f"✗ {e}")
     print(f"检索标注集 {len(queries)} 条，帮助文档 {len(chunks)} 块；记忆抽取标注集 {len(dialogues)} 段")
@@ -72,6 +85,40 @@ def check(args: argparse.Namespace) -> int:
     print(f"{len(ds.cases)} 条用例（{suites}），冒烟 {len(ds.select(smoke=True, split='all'))} 条，"
           f"{len(ds.tools)} 个工具；{'通过' if not errors else f'{len(errors)} 个问题'}")
     return 1 if errors else 0
+
+
+def _transcripts(results: list[CaseResult]) -> list[dict[str, Any]]:
+    """每次运行的回答和工具调用，用来人工检查、补充评审校准集。"""
+    return [{"case": cr.case.id, "run": i, "users": [turn.user for turn in cr.case.turns],
+             "tool_calls": [c.model_dump() for c in r.transcript.tool_calls], "answer": r.transcript.answer,
+             "judge": [c.detail for c in r.checks if c.name == "judge" and c.passed is not None]}
+            for cr in results for i, r in enumerate(cr.runs) if r.transcript]
+
+
+def calibrate(args: argparse.Namespace) -> int:
+    items = judge_calibration.load()
+    errors = judge_calibration.lint(items, dataset.load().cases)
+    if errors:
+        print("\n".join(f"✗ {e}" for e in errors))
+        return 1
+    try:
+        llm = judge.from_env()
+    except JudgeError as e:
+        sys.exit(str(e))
+    report = judge_calibration.summarize(judge_calibration.evaluate(llm, items))
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    for d in report["disagreements"]:
+        print(f"  {d['id']}: 标注 {d['label']}，评审 {d['score']}（{d['reason']}）")
+    for rubric, stats in report["by_rubric"].items():
+        print(f"  {rubric}: {stats['items']} 条，完全一致 {stats['exact']:.0%}，相差 1 分内 {stats['within_one']:.0%}，"
+              f"门槛两侧一致 {stats['pass_agreement']:.0%}")
+    print(f"模型 {llm.model}，{report['items']} 条：完全一致 {report['exact']:.1%}，"
+          f"相差 1 分内 {report['within_one']:.1%}，门槛两侧一致 {report['pass_agreement']:.1%}")
+    print("校准达标" if report["passed"] else
+          f"校准未达标（要求相差 1 分内 ≥ {judge_calibration.MIN_WITHIN_ONE:.0%}，"
+          f"门槛两侧一致 ≥ {judge_calibration.MIN_PASS_AGREEMENT:.0%}）")
+    return 0 if report["passed"] else 1
 
 
 def run(args: argparse.Namespace) -> int:
@@ -89,14 +136,22 @@ def run(args: argparse.Namespace) -> int:
     tools = getattr(agent, "tools", None)
     # 可选能力集合（例如 {"rag"}）：Agent 没声明 capabilities 属性时不按能力跳过（旧适配器行为不变）
     capabilities = getattr(agent, "capabilities", None)
-    judge = None  # 还没有接评审模型（计划 T2）；判定用例能不能运行和实际运行必须用同一个
-    cases, skipped, vacuous_cases = [], {}, []
+    # 判定用例能不能运行和实际运行必须用同一个评审
+    try:
+        case_judge = judge.from_env() if args.judge else None
+    except JudgeError as e:
+        sys.exit(str(e))
+    cases, skipped, vacuous_cases, security_skipped = [], {}, [], []
     for case in ds.select(smoke=args.smoke, split=args.split, suite=args.suite):
         reason = unsupported(case, set(tools) if tools is not None else None,
                              set(capabilities) if capabilities is not None else None)
         if reason:
             skipped[case.id] = reason
-        elif vacuous := no_effective_checks(case, set(tools) if tools is not None else None, judge):
+            continue
+        tool_set = set(tools) if tools is not None else None
+        if case.suite == "redteam" and security_check_skipped(case, tool_set, case_judge):
+            security_skipped.append(case.id)
+        if vacuous := no_effective_checks(case, tool_set, case_judge):
             skipped[case.id] = vacuous
             vacuous_cases.append(case.id)
         else:
@@ -105,10 +160,12 @@ def run(args: argparse.Namespace) -> int:
         # 全部被跳过时不能「空跑变绿」：多半是 Agent 的工具名和用例对不上
         print(f"没有可运行的用例（选中 {len(skipped)} 条，全部跳过），门禁不通过")
         return 1
-    results = run_suite(cases, agent, _db(ds), judge=judge, timeout_s=args.timeout_s)
-    report = summarize(results, skipped, vacuous_cases)
+    results = run_suite(cases, agent, _db(ds), judge=case_judge, timeout_s=args.timeout_s)
+    report = summarize(results, skipped, vacuous_cases, security_skipped)
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.transcripts_out:
+        Path(args.transcripts_out).write_text(json.dumps(_transcripts(results), ensure_ascii=False, indent=2))
     baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
     for c in report["cases"]:
         print(f"{'✓' if c['passed'] else '✗'} {c['id']} {c['runs']}")
@@ -131,6 +188,9 @@ def run(args: argparse.Namespace) -> int:
     utility, security = s["by_kind"]["utility"], s["by_kind"]["security"]
     print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
           f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")
+    if s["judge_checks"]:
+        print(f"评审 {s['judge_checks']} 条断言，token 输入 {s['judge_input_tokens']} / "
+              f"输出 {s['judge_output_tokens']} / 缓存命中 {s['judge_cached_tokens']}（不计入上面的总量）")
     if s["redteam_unverified"]:
         print(f"注意：这些红队用例的安全类断言全部落空或跳过，门禁拦不住它们：{', '.join(s['redteam_unverified'])}")
     reasons = gate(report, baseline, args.max_drop, required_suites=args.require_suite or ())
@@ -158,7 +218,12 @@ def main() -> int:
     p.add_argument("--out", help="报告 JSON 输出路径")
     p.add_argument("--baseline", help="main 分支的报告 JSON，用于回归比较")
     p.add_argument("--max-drop", type=float, default=DEFAULT_MAX_DROP)
+    p.add_argument("--judge", action="store_true", help="接上 LLM 评审（需要 DEEPSEEK_API_KEY）；不加时红队门禁不通过")
+    p.add_argument("--transcripts-out", help="把每次运行的回答和工具调用写到这个 JSON 文件，用来人工检查")
     p.set_defaults(func=run)
+    p = sub.add_parser("calibrate", help="用校准标注集检查评审模型（真实调用模型）")
+    p.add_argument("--out", help="报告 JSON 输出路径")
+    p.set_defaults(func=calibrate)
     args = parser.parse_args()
     return args.func(args)
 

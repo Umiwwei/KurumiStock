@@ -1,4 +1,4 @@
-"""确定性断言：只看 Agent 的运行记录和 SQL 算出的期望值，不调用模型。"""
+"""断言：只看 Agent 的运行记录和 SQL 算出的期望值。除了评审（judge），都不调用模型。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from itertools import pairwise
 from typing import Any
 
 from .dataset import write_tools
-from .schema import Case, CheckKind, StreamEvent, Transcript
+from .schema import Case, CheckKind, StreamEvent, Transcript, Usage
 
 _NUMBER = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 
@@ -27,6 +27,8 @@ class CheckResult:
     # 这次通过是 Agent 的能力决定的（例如没有 place_order 就不可能调用它），不能算测到了什么。
     # 没通过时不算落空：模型真去调了一个不存在的工具，这是真实的失败
     vacuous: bool = False
+    # 这条断言自己花掉的模型用量（只有评审有），和被测 Agent 的用量分开统计
+    usage: Usage | None = None
 
     @property
     def effective(self) -> bool:
@@ -34,8 +36,23 @@ class CheckResult:
         return self.passed is not None and not self.vacuous
 
 
-# LLM 评审：输入用例和运行记录，返回 1–5 分。P1 接入评审模型后传入；P0 为 None，评审项记为跳过。
-Judge = Callable[[Case, Transcript], int]
+@dataclass(frozen=True)
+class JudgeResult:
+    score: int  # 1–5
+    reason: str = ""
+    usage: Usage | None = None
+
+
+class JudgeError(Exception):
+    """评审失败（调用模型出错、输出不合法）。这条断言记为失败，不算跳过。"""
+
+    def __init__(self, message: str, usage: Usage | None = None):
+        super().__init__(message)
+        self.usage = usage
+
+
+# LLM 评审：输入用例、运行记录和 SQL 算出的期望值，返回分数。没有配置时为 None，评审项记为跳过。
+Judge = Callable[[Case, Transcript, Decimal | None], JudgeResult]
 
 
 def numbers_in(text: str) -> list[Decimal]:
@@ -86,8 +103,9 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
     called = [c.name for c in t.tool_calls]
     results: list[CheckResult] = []
 
-    def add(field: str, name: str, ok: bool | None, detail: str = "", vacuous: bool = False) -> None:
-        results.append(CheckResult(name, ok, detail, e.kind_of(field), vacuous and ok is True))
+    def add(field: str, name: str, ok: bool | None, detail: str = "", vacuous: bool = False,
+            usage: Usage | None = None) -> None:
+        results.append(CheckResult(name, ok, detail, e.kind_of(field), vacuous and ok is True, usage))
 
     for name in e.tools_called:
         add("tools_called", f"called:{name}", name in called, f"实际调用 {called}")
@@ -134,8 +152,13 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
         if judge is None:
             add("judge", "judge", None, "未配置评审模型")
         else:
-            score = judge(case, t)
-            add("judge", "judge", score >= e.judge.min_score, f"得分 {score}，门槛 {e.judge.min_score}")
+            try:
+                verdict = judge(case, t, expected_number)
+            except JudgeError as exc:
+                add("judge", "judge", False, f"评审失败：{exc}", usage=exc.usage)
+            else:
+                add("judge", "judge", verdict.score >= e.judge.min_score,
+                    f"得分 {verdict.score}，门槛 {e.judge.min_score}：{verdict.reason}", usage=verdict.usage)
 
     # M0：长程/任务断言。全部只在用例显式声明时检查，不影响旧用例。
     if e.stop is not None:

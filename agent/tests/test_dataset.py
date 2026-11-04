@@ -106,7 +106,7 @@ def test_check_reports_suites_present_in_the_data(monkeypatch, capsys, tmp_path)
 
 def _run_args(**overrides) -> argparse.Namespace:
     base = dict(agent="x:y", smoke=False, split="all", out=None, baseline=None, max_drop=0.05,
-                suite=None, timeout_s=None, require_suite=[])
+                suite=None, timeout_s=None, require_suite=[], judge=False, transcripts_out=None)
     return argparse.Namespace(**(base | overrides))
 
 
@@ -173,3 +173,12 @@ def test_memory_cases_are_skipped_without_the_capability(ds):
     assert {c.suite for c in memory_cases} == {"memory", "redteam"}
     assert all(unsupported(c, None, set()) for c in memory_cases)
     assert not any(unsupported(c, None, {"memory"}) for c in memory_cases)
+
+
+def test_check_reports_broken_calibration_set_instead_of_crashing(monkeypatch, capsys):
+    def broken():
+        raise yaml.YAMLError("写坏了")
+
+    monkeypatch.setattr(cli.judge_calibration, "load", broken)
+    assert cli.check(argparse.Namespace(db=False)) == 1
+    assert "评审校准集: 写坏了" in capsys.readouterr().out

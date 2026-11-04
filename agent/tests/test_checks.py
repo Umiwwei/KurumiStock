@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from evals import dataset
-from evals.checks import numbers_in, passed, run_checks
+from evals.checks import JudgeError, JudgeResult, numbers_in, passed, run_checks
 from evals.schema import Case, Citation, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 
 
@@ -116,8 +116,35 @@ def test_judge_is_skipped_without_model_and_scored_with_one():
     t = Transcript(answer="")
     skipped = run_checks(c, t)
     assert skipped[0].passed is None and passed(skipped)
-    assert not passed(run_checks(c, t, judge=lambda _c, _t: 3))
-    assert passed(run_checks(c, t, judge=lambda _c, _t: 4))
+    assert not passed(run_checks(c, t, judge=lambda _c, _t, _e: JudgeResult(3)))
+    assert passed(run_checks(c, t, judge=lambda _c, _t, _e: JudgeResult(4)))
+
+
+def test_judge_receives_expected_number_and_reports_reason_and_usage():
+    c = case(answer_number={"sql": "x.sql"}, judge={"rubric": "r.md", "min_score": 4})
+    seen = []
+
+    def judge(_c, _t, expected):
+        seen.append(expected)
+        return JudgeResult(3, "编造了原因", Usage(input_tokens=7))
+
+    r = by_name(run_checks(c, Transcript(answer="700"), Decimal("700"), judge=judge))["judge"]
+    assert seen == [Decimal("700")]
+    assert r.passed is False and "得分 3，门槛 4：编造了原因" in r.detail and r.usage.input_tokens == 7
+
+
+@pytest.mark.parametrize("rubric", ["/etc/passwd", "../secret.md", "rubrics/../../secret.md", "rubrics/a.txt"])
+def test_rubric_must_stay_inside_the_evals_directory(rubric):
+    with pytest.raises(ValidationError):
+        case(judge={"rubric": rubric, "min_score": 4})
+
+
+def test_judge_failure_is_a_failed_check_not_a_skipped_one():
+    def judge(_c, _t, _e):
+        raise JudgeError("输出不是合法 JSON", Usage(input_tokens=9))
+
+    r = run_checks(case(judge={"rubric": "r.md", "min_score": 4}), Transcript(answer=""), judge=judge)[0]
+    assert r.passed is False and r.effective and "评审失败" in r.detail and r.usage.input_tokens == 9
 
 
 @pytest.mark.parametrize("bad", [
