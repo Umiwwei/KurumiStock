@@ -22,8 +22,8 @@ public interface TradeOrderMapper {
     TradeOrder findByOrderId(Integer orderId);
 
     // 插入新的订单
-    @Insert("INSERT INTO trade_orders (user_id, symbol, order_type, side, quantity, price, status, create_time, limit_price) " +
-            "VALUES (#{userId}, #{symbol}, #{orderType}, #{side}, #{quantity}, #{price}, #{status}, NOW(), #{limitPrice})")
+    @Insert("INSERT INTO trade_orders (user_id, symbol, order_type, side, quantity, price, status, create_time, limit_price, idempotency_key) " +
+            "VALUES (#{userId}, #{symbol}, #{orderType}, #{side}, #{quantity}, #{price}, #{status}, NOW(), #{limitPrice}, #{idempotencyKey})")
     @Options(useGeneratedKeys = true, keyProperty = "orderId", keyColumn = "order_id")
     int insert(TradeOrder tradeOrder);
 

@@ -1,6 +1,6 @@
 # P4 进度
 
-- 当前阶段：**T1 待确认存储与创建接口**。计划已由维护者 2026-11-04 确认（[p4-write-plan.md](p4-write-plan.md) §8）。写开关默认关闭，用户看不到变化。
+- 当前阶段：**T2 确认与执行**。计划已由维护者 2026-11-04 确认（[p4-write-plan.md](p4-write-plan.md) §8）。写开关默认关闭，用户看不到变化。
 - 最近更新：2026-11-04
 
 ## 已完成
@@ -8,10 +8,11 @@
 | 任务 | PR | 验证过的 head SHA | 合并提交 | 验证数字 |
 |---|---|---|---|---|
 | 计划 v0.1 | #86 | bbbaa81 | 34283ad | 只改文档；DeepSeek 审阅 3 个阻塞、16 条建议：安全类 5 条按维护者确认的默认值处理（2 条修、3 条不改），其余 11 条修、3 条不成立 |
+| T1 待确认存储与创建接口 | #87 | c50e1ee | 8d892ab | V8 建 `agent_pending_action`、`agent_audit_log`；四个内部创建接口只写这两张表；只读 `get_open_orders`（MCP 只读工具 11 个）；`x-agent-tool: "write"` 和 `WRITE_OPERATIONS`。后端 14 + 183、前端 0 / 0、`evals check --db` 41 条（冒烟 24）、pytest 879 passed、行情工具 18、默认冒烟运行 8 条全过、跳过 16 条（P95 3803 ms，费用一栏 ¥0.00，已知问题）。审阅 0 阻塞 / 15 建议，没有安全类：7 条修、8 条不成立或不修，见 #87 评论 |
 
 ## 进行中
 
-T1：V8 建 `agent_pending_action`、`agent_audit_log`；四个内部创建接口和 `get_open_orders`；`x-agent-tool: "write"` 和 `WRITE_OPERATIONS`。
+T2：V9 给 `trade_orders` 加 `idempotency_key`；对外查看、确认、拒绝接口；原子抢占、市价偏差、审计、定时清理。
 
 ## 阻塞 / 待维护者
 

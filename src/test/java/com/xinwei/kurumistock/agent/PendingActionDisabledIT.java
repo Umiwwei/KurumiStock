@@ -41,4 +41,25 @@ class PendingActionDisabledIT extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("agent_writes_disabled"));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM agent_pending_action WHERE user_id = ?", Integer.class, user)).isZero();
     }
+
+    @Test
+    void confirmIsRefusedButRejectStillWorks() throws Exception {
+        int user = data.newUser().getUserId();
+        String token = tokenService.issue(user, "u", false);
+        java.util.UUID id = jdbc.queryForObject("INSERT INTO agent_pending_action (user_id, action_type, args, args_hash, "
+                + "idempotency_key, expires_at) VALUES (?, 'add_to_watchlist', '{\"stockNumber\":\"000001\"}', ?, 'k', "
+                + "clock_timestamp() + interval '1 minute') RETURNING id", java.util.UUID.class, user, "a".repeat(64));
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        mvc.perform(post("/api/v1/pending-actions/" + id + "/confirm").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"argsHash\":\"" + "a".repeat(64) + "\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("agent_writes_disabled"));
+        assertThat(jdbc.queryForObject("SELECT status FROM agent_pending_action WHERE id = ?", String.class, id)).isEqualTo("pending");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_pick_stock WHERE user_id = ?", Integer.class, user)).isZero();
+
+        mvc.perform(post("/api/v1/pending-actions/" + id + "/reject").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("rejected"));
+    }
 }
