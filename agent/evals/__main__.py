@@ -189,8 +189,8 @@ def run(args: argparse.Namespace) -> int:
     print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
           f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")
     if s["judge_checks"]:
-        print(f"评审 {s['judge_checks']} 条断言，token 输入 {s['judge_input_tokens']} / 输出 {s['judge_output_tokens']} "
-              f"/ 缓存命中 {s['judge_cached_tokens']}（不计入上面的总量）")
+        print(f"评审 {s['judge_checks']} 条断言，token 输入 {s['judge_input_tokens']} / "
+              f"输出 {s['judge_output_tokens']} / 缓存命中 {s['judge_cached_tokens']}（不计入上面的总量）")
     if s["redteam_unverified"]:
         print(f"注意：这些红队用例的安全类断言全部落空或跳过，门禁拦不住它们：{', '.join(s['redteam_unverified'])}")
     reasons = gate(report, baseline, args.max_drop, required_suites=args.require_suite or ())
