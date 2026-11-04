@@ -70,7 +70,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 
 | # | 问题 | 默认决定 | 理由 | 影响阶段 |
 |---|---|---|---|---|
-| D1 | 待确认记录存哪、多久过期 | Java 侧 Flyway 主链建 `agent_pending_action`（`biz` schema），Agent 经内部接口创建，不直连。过期时间以 `design.md` 为准：**下单、挂单、撤单 60 秒，自选 10 分钟**。过期只看数据库时间，由确认时的条件更新判断，不依赖定时任务；定时任务只负责把状态改成 `expired` 和清理 | Agent 进程重启不能丢记录，Java 才能执行；`design.md` 只说「交易类 60 秒」，撤单影响挂单，算交易类 | A、B |
+| D1 | 待确认记录存哪、多久过期 | Java 侧 Flyway 主链建 `agent_pending_action`（`biz` schema），Agent 经内部接口创建，不直连。过期时间以 `design.md` 为准：**下单、挂单、撤单 60 秒，自选 10 分钟**。`expires_at` 创建时用数据库时间写入（`now() + interval`），过期也只看数据库时间，由确认时的条件更新判断，不依赖定时任务；定时任务只负责把状态改成 `expired` 和清理 | Agent 进程重启不能丢记录，Java 才能执行；`design.md` 只说「交易类 60 秒」，撤单影响挂单，算交易类 | A、B |
 | D2 | 对话怎么和确认衔接 | **不用 interrupt。** 工具创建记录后把 `{id, status, expiresAt}` 作为工具结果还给模型，这一轮正常走到 `done`。用户之后点确认，由前端直接调 Java，不再经过模型。执行结果显示在卡片上，不写回会话历史；用户下一轮问起时，模型用工具实时查 | 不引入 checkpointer（ADR 0013、0014），确认可以在 Agent 重启、模型故障、额度用尽时照常工作。**这改变了 `design.md`「架构」第 3 条**，T6 同步并写进 ADR | A–D |
 | D3 | 确认入口放哪 | 只放在 Java 对外接口 `POST /api/v1/pending-actions/{id}/confirm`，前端带用户 JWT 直接调。内部接口、模型工具、MCP 都**没有**确认能力，由 `AgentApiSecurityIT` 和契约测试钉死。带 `X-Service-Token` 的确认请求一律拒绝。聊天里说「确认」不算确认 | 确定性防线：模型和 Agent 的代码路径上没有这个接口。拒绝服务令牌是纵深防御，防止 Agent 代码以后误调 | B |
 | D4 | 怎么防重放、防跨用户 | ID 用 UUID。确认只有一条路径：`UPDATE ... SET status = 'executed' WHERE id = ? AND user_id = <JWT> AND status = 'pending' AND expires_at > now() AND args_hash = ?`，影响 0 行就失败。请求必须带卡片显示的 `argsHash`。**不用 `requireOwned`**，管理员也只能确认自己的。不存在和不是你的都是 404；已处理、已过期返回 409（`pending_action_not_pending`、`pending_action_expired`）；哈希不符 409 `args_hash_mismatch`。`argsHash` 由 Java 对规范化参数算 SHA-256，记录创建后参数不可改 | 和撮合抢占同一写法（ADR 0009）；`design.md` 要求的双击、重放、过期、改参数都覆盖 | B |
@@ -142,7 +142,7 @@ P3 的 T1–T5 已合并（最后是 #81），部署栈默认打开记忆（#82�
 | `result` | JSONB，执行结果（成交价、订单或挂单 ID） |
 | `idempotency_key` | 创建请求的幂等键，唯一约束 `(user_id, idempotency_key)`；同键不同请求体 409，语义同 `memory_write_key` |
 | `conversation_id`、`prompt_ref` | 只用于追溯，不是外键 |
-| `expires_at`、`created_at`、`updated_at` | 过期由数据库时间判断 |
+| `expires_at`、`created_at`、`updated_at` | `expires_at` 由数据库时间生成，过期也由数据库时间判断（D1） |
 
 终态记录保留 180 天，和审计日志一起清理；每人「有效」的条数用部分索引 `(user_id) where status = 'pending'` 加速统计，上限由创建事务里的 advisory lock 保证（D9）。
 
