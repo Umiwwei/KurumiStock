@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from typing import Any
 
@@ -80,6 +80,8 @@ class WriteOrigin:
 
     conversation_id: str | None
     prompt_ref: str
+    # 这一轮的 ID，用来算幂等键
+    turn_id: uuid.UUID = field(default_factory=uuid.uuid4)
 
 
 def _error(code: str, **extra: Any) -> ToolResult:
@@ -123,8 +125,10 @@ class ToolExecutor:
         except ValidationError as e:
             problems = [{"param": ".".join(str(p) for p in err["loc"]), "msg": err["msg"]} for err in e.errors()]
             return _error("invalid_arguments", problems=problems)
-        # 每次执行一个新键；客户端重试时沿用同一个请求，所以传输错误不会生成两条
-        headers = op.args.model_validate({"Idempotency-Key": uuid.uuid4().hex,
+        # 同一轮、同一个工具、同样的参数用同一个键：响应丢失后模型重试，Java 返回已有的记录，不会多出一张卡片。
+        # 不用模型给的工具调用 ID，那是模型能控制的。下一轮算新的操作（用户又说了一次）
+        key = uuid.uuid5(origin.turn_id, f"{name}:{body.model_dump_json()}").hex
+        headers = op.args.model_validate({"Idempotency-Key": key,
                                           "X-Agent-Conversation-Id": origin.conversation_id,
                                           "X-Agent-Prompt-Ref": origin.prompt_ref})
         try:

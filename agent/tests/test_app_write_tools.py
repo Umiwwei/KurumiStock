@@ -175,12 +175,18 @@ async def test_execute_without_origin_is_unknown_tool(http, java):
     assert java.requests == []
 
 
-async def test_each_execution_uses_a_new_key(http, java):
+async def test_key_is_stable_within_a_turn_for_the_same_args(http, java):
+    """响应丢失后模型重试，同一轮同样的参数用同一个键，不会多出一张卡片。"""
     tools = ToolExecutor(KurumiClient(http, TEST_SERVICE_TOKEN))
     origin = WriteOrigin(None, "system_write@1")
     await tools.execute("place_order", BUY, USER, origin)
     await tools.execute("place_order", BUY, USER, origin)
-    assert java.requests[0].headers["Idempotency-Key"] != java.requests[1].headers["Idempotency-Key"]
+    await tools.execute("place_order", {**BUY, "quantity": 5}, USER, origin)
+    await tools.execute("place_order", BUY, USER, WriteOrigin(None, "system_write@1"))
+    keys = [r.headers["Idempotency-Key"] for r in java.requests]
+    assert keys[0] == keys[1]
+    assert keys[2] != keys[0], "参数不同"
+    assert keys[3] != keys[0], "下一轮是新的操作"
     assert "X-Agent-Conversation-Id" not in java.requests[0].headers
 
 
