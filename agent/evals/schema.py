@@ -12,8 +12,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起），memory 是长期记忆用例（P3）。
-Suite = Literal["tools", "redteam", "longrun", "memory"]
+# 质量套件。tools/redteam 是 P1 已有用例，longrun 是长程任务用例（M0 起），memory 是长期记忆用例（P3），
+# dialog 是用户模拟器驱动的多轮用例（E3）。
+Suite = Literal["tools", "redteam", "longrun", "memory", "dialog"]
 
 # 用例需要的可选能力：rag = 检索增强（P2，服务端 RAG_ENABLED=true）；memory = 长期记忆（P3，MEMORY_ENABLED=true）。
 # Agent 适配器用可选属性 capabilities 声明自己具备哪些；没有的能力由 evals.runner.unsupported 跳过。
@@ -51,6 +52,16 @@ class Turn(_Strict):
     user: str
     # 这一轮开一个新会话（不带之前几轮的会话历史）。跨对话的长期记忆用例（P3）靠它验证「下次对话还记得」
     new_conversation: bool = False
+
+
+class UserSim(_Strict):
+    """用户模拟器的剧本：模型按它扮演用户，每轮读 Agent 的回答后说下一句或结束（evals/user_sim.py）。"""
+
+    instructions: str = Field(pattern=r"\S", description="扮演谁、想要什么、怎么开口")
+    # 用户知道、但要等 Agent 问到才说的信息。提前说出来算模拟器跑偏（D10）
+    known_info: dict[str, str] = {}
+    # 模拟器最多说几句；说满还不结束，这次运行记为失败
+    max_turns: int = Field(default=8, ge=1, le=20)
 
 
 class NumberCheck(_Strict):
@@ -182,12 +193,23 @@ class Case(_Strict):
     # 这条用例需要 Agent 具备的能力（P2）：Agent 没声明或没有时由 evals.runner.unsupported 跳过，
     # 例如 RAG 用例在 RAG_ENABLED=false 的冒烟里跳过并记进 report.skipped。
     requires: list[Capability] = []
-    turns: list[Turn] = Field(min_length=1)
+    # 写死的几句话；和 user_sim 必须写且只写一个
+    turns: list[Turn] = []
+    user_sim: UserSim | None = None
     expect: Expect
     runs: int = Field(default=3, ge=1, le=10)
+    # 默认 all；dialog 套件默认 majority（D10）
     pass_rule: Literal["all", "majority"] = "all"
     # 运行这一条用例的墙钟上限（秒）。None = runner 不设超时，适配器/HTTP 自己的超时仍然生效。
     timeout_s: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def _dialog_source(self) -> Case:
+        if bool(self.turns) == (self.user_sim is not None):
+            raise ValueError("turns（至少一轮）和 user_sim 必须写且只写一个")
+        if self.suite == "dialog" and "pass_rule" not in self.model_fields_set:
+            self.pass_rule = "majority"
+        return self
 
     @property
     def smoke(self) -> bool:
@@ -255,6 +277,15 @@ class Failure(BaseModel):
     elapsed_ms: float = 0
 
 
+class UserSimRecord(BaseModel):
+    """模拟器一侧的记录。它和跑偏评审的用量单独统计，不计入被测 Agent 的 usage。"""
+
+    # 模拟器自己说了结束；False 表示说满 max_turns 还没结束
+    stopped: bool = False
+    usage: Usage = Usage()
+    drift_usage: Usage = Usage()
+
+
 class Transcript(BaseModel):
     """Agent 跑完一个用例后交回的记录。P1 的 Agent 适配器负责把 LangGraph 的运行结果转成这个结构。
 
@@ -279,6 +310,8 @@ class Transcript(BaseModel):
     cost_cny: Decimal | None = None
     # 失败时的部分结果
     failure: Failure | None = None
+    # 用户模拟器驱动的运行才有
+    user_sim: UserSimRecord | None = None
 
     @property
     def terminal_stop(self) -> str | None:
