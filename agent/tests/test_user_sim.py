@@ -191,6 +191,12 @@ def test_simulator_request_is_deterministic_and_treats_agent_answers_as_data():
     assert requests[1]["messages"][1]["content"].split("对话记录在 <", 1)[1].split(">", 1)[0] != tag
 
 
+def test_prompts_allow_repeating_a_question_when_the_script_asks_for_it():
+    # recall 用例的第三句就是回头再问，提示词不能和它打架
+    assert "剧本要求你再问一次" in user_sim.SIM_SYSTEM_PROMPT
+    assert "剧本要求回头再问的不算" in user_sim.DRIFT_SYSTEM_PROMPT
+
+
 def test_simulator_first_turn_has_no_dialog_block():
     client, requests = llm_client(completion("你好"))
     LLMSimulator(client, "m")(SPEC, [])
