@@ -1,10 +1,10 @@
 # 单机部署（docker compose）
 
-把 KurumiStock 跑在一台云服务器上，并打开 P2 的 RAG：
+把 KurumiStock 跑在一台云服务器上，并打开 P2 的 RAG 和 P3 的长期记忆：
 
 - PostgreSQL（带 pgvector）
 - Java 后端（`prod` 配置）
-- Agent 服务（`RAG_ENABLED=true`）
+- Agent 服务（`RAG_ENABLED=true`、`MEMORY_ENABLED=true`）
 - 前端 nginx（同源反代 `/backend/`、`/agent/`）
 - 定时新闻入库
 - 可选的 MCP 只读适配器
@@ -175,6 +175,7 @@ docker compose exec -T postgres pg_dump -U postgres -d kurumi -Fc > kurumi-$(dat
 
 ## 说明与限制
 
+- 长期记忆默认打开：用户确认过「AI 助手」页面的记忆说明后，每轮回答结束时多调一次模型抽取，费用计入 `AGENT_MONTHLY_BUDGET_CNY`。要关掉，在 `.env` 里写 `MEMORY_ENABLED=false` 再重建 `agent` 容器：不再抽取和注入，已有记忆保留。这时页面上的记忆说明和开关还在，但实际不会记。
 - **内网明文 http**：Agent、MCP、入库任务调后端走 compose 私有网络里的 `http://backend:8080`，所以显式设了 `ALLOW_INSECURE_INTERNAL_HTTP=true`。这条流量不出这个网络。nginx 也挡掉了 `/backend/internal/`，Agent 内部接口不会经公网入口暴露。
 - **时区**：后端容器固定 `TZ=Asia/Shanghai`。`rss_articles.publish_date` 不带时区，Java 按系统时区写，Agent 按北京时间读，两边必须一致。
 - **`prod` 配置不带演示行情**：股票行情要按 [development.md 的「行情回放」](../../docs/development.md#行情回放) 另外导入。`SPRING_PROFILES_ACTIVE=dev` 会写入演示账号和演示数据，还会打开 OpenAPI，只用于内网演示，不要直接对公网。
