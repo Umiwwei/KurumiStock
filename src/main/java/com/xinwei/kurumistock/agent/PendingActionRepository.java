@@ -108,12 +108,12 @@ public class PendingActionRepository {
 
     public AgentPendingActionRecord saveResult(int userId, UUID id, String result) {
         var a = AGENT_PENDING_ACTION;
-        return dsl.update(a).set(a.RESULT, JSONB.jsonb(result)).where(mine(userId, id)).returning().fetchOne();
+        return dsl.update(a).set(a.RESULT, JSONB.jsonb(result)).set(a.UPDATED_AT, CLOCK).where(mine(userId, id)).returning().fetchOne();
     }
 
     public AgentPendingActionRecord markPriceChanged(int userId, UUID id) {
         var a = AGENT_PENDING_ACTION;
-        return dsl.update(a).set(a.STATUS, "price_changed").where(mine(userId, id)).returning().fetchOne();
+        return dsl.update(a).set(a.STATUS, "price_changed").set(a.UPDATED_AT, CLOCK).where(mine(userId, id)).returning().fetchOne();
     }
 
     /** 只改仍是 pending 的：不覆盖别的请求已经成交的结果。 */
