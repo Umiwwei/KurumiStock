@@ -51,7 +51,7 @@ public class AgentPendingActionController {
             @Parameter(description = AgentApi.IDEMPOTENCY_KEY_DESCRIPTION)
             @RequestHeader(AgentApi.IDEMPOTENCY_KEY_HEADER) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String idempotencyKey,
             @Parameter(description = AgentApi.CONVERSATION_HEADER_DESCRIPTION)
-            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String conversationId,
+            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.CONVERSATION_ID) String conversationId,
             @Parameter(description = AgentApi.PROMPT_HEADER_DESCRIPTION)
             @RequestHeader(value = AgentApi.PROMPT_HEADER, required = false) @Pattern(regexp = AgentApi.PROMPT_REF) String promptRef,
             @Valid @RequestBody PlaceOrderRequest request) {
@@ -66,7 +66,7 @@ public class AgentPendingActionController {
             @Parameter(description = AgentApi.IDEMPOTENCY_KEY_DESCRIPTION)
             @RequestHeader(AgentApi.IDEMPOTENCY_KEY_HEADER) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String idempotencyKey,
             @Parameter(description = AgentApi.CONVERSATION_HEADER_DESCRIPTION)
-            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String conversationId,
+            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.CONVERSATION_ID) String conversationId,
             @Parameter(description = AgentApi.PROMPT_HEADER_DESCRIPTION)
             @RequestHeader(value = AgentApi.PROMPT_HEADER, required = false) @Pattern(regexp = AgentApi.PROMPT_REF) String promptRef,
             @Valid @RequestBody CancelOrderRequest request) {
@@ -81,7 +81,7 @@ public class AgentPendingActionController {
             @Parameter(description = AgentApi.IDEMPOTENCY_KEY_DESCRIPTION)
             @RequestHeader(AgentApi.IDEMPOTENCY_KEY_HEADER) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String idempotencyKey,
             @Parameter(description = AgentApi.CONVERSATION_HEADER_DESCRIPTION)
-            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String conversationId,
+            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.CONVERSATION_ID) String conversationId,
             @Parameter(description = AgentApi.PROMPT_HEADER_DESCRIPTION)
             @RequestHeader(value = AgentApi.PROMPT_HEADER, required = false) @Pattern(regexp = AgentApi.PROMPT_REF) String promptRef,
             @Valid @RequestBody WatchlistActionRequest request) {
@@ -96,7 +96,7 @@ public class AgentPendingActionController {
             @Parameter(description = AgentApi.IDEMPOTENCY_KEY_DESCRIPTION)
             @RequestHeader(AgentApi.IDEMPOTENCY_KEY_HEADER) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String idempotencyKey,
             @Parameter(description = AgentApi.CONVERSATION_HEADER_DESCRIPTION)
-            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.IDEMPOTENCY_KEY) String conversationId,
+            @RequestHeader(value = AgentApi.CONVERSATION_HEADER, required = false) @Pattern(regexp = AgentApi.CONVERSATION_ID) String conversationId,
             @Parameter(description = AgentApi.PROMPT_HEADER_DESCRIPTION)
             @RequestHeader(value = AgentApi.PROMPT_HEADER, required = false) @Pattern(regexp = AgentApi.PROMPT_REF) String promptRef,
             @Valid @RequestBody WatchlistActionRequest request) {

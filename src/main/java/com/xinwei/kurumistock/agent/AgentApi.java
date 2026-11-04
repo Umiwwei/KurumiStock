@@ -26,6 +26,7 @@ public final class AgentApi {
     public static final String IDEMPOTENCY_KEY = "^[A-Za-z0-9_-]{1,64}$";
     public static final String IDEMPOTENCY_KEY_DESCRIPTION = "幂等键，1–64 位字母、数字、- 或 _。由 Agent 代码生成，不是模型的参数";
     public static final String CONVERSATION_HEADER = "X-Agent-Conversation-Id";
+    public static final String CONVERSATION_ID = "^[A-Za-z0-9_-]{1,64}$";
     public static final String CONVERSATION_HEADER_DESCRIPTION = "来自哪个会话，只用于追溯。由 Agent 代码填写，不是模型的参数";
     public static final String PROMPT_HEADER = "X-Agent-Prompt-Ref";
     public static final String PROMPT_REF = "^[A-Za-z0-9_.@-]{1,64}$";
