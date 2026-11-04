@@ -240,11 +240,16 @@ public class PendingActionConfirmService {
 
     public PendingActionList list(int userId, String status, int limit) {
         List<AgentPendingActionRecord> actions = repo.list(userId, status, Math.min(limit, MAX_LIST));
-        return new PendingActionList(actions.stream().map(this::view).toList(), repo.now());
+        OffsetDateTime now = repo.now();
+        return new PendingActionList(actions.stream().map(action -> view(action, now)).toList(), now);
     }
 
     /** 卡片的内容全部来自这里（D14）：参数是创建时校验过的，价格和名称是服务端当前的。 */
     private PendingActionView view(AgentPendingActionRecord action) {
+        return view(action, repo.now());
+    }
+
+    private PendingActionView view(AgentPendingActionRecord action, OffsetDateTime now) {
         Map<String, Object> args = args(action);
         String stock = (String) args.get("stockNumber");
         String side = (String) args.get("side");
@@ -271,7 +276,6 @@ public class PendingActionConfirmService {
         String executedPrice = (String) result.get("price");
         String executedAmount = (String) result.get("amount");
         Number createdOrder = (Number) result.get("pendingOrderId");
-        OffsetDateTime now = repo.now();
         return new PendingActionView(action.getId().toString(), action.getActionType(), effectiveStatus(action, now),
                 stock, stockName, side, orderType, quantity, limitPrice, action.getReferencePrice(),
                 tick != null ? tick.price() : null, tick != null ? tick.time() : null, estimate, targetOrderId,
