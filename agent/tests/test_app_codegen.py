@@ -5,7 +5,7 @@ import yaml
 from pydantic import ValidationError
 
 from app.contract import gen
-from app.contract.generated import OPERATIONS, SERVICE_OPERATIONS
+from app.contract.generated import OPERATIONS, SERVICE_OPERATIONS, WRITE_OPERATIONS
 
 
 def test_generated_code_is_up_to_date():
@@ -16,9 +16,9 @@ def test_generated_code_is_up_to_date():
 def test_every_operation_in_the_contract_is_generated():
     spec = yaml.safe_load(gen.CONTRACT.read_text(encoding="utf-8"))
     ops = {op["operationId"]: (m.upper(), p) for p, item in spec["paths"].items() for m, op in item.items()}
-    generated = {**OPERATIONS, **SERVICE_OPERATIONS}
+    generated = {**OPERATIONS, **SERVICE_OPERATIONS, **WRITE_OPERATIONS}
     assert {n: (o.method, o.path) for n, o in generated.items()} == ops
-    assert not OPERATIONS.keys() & SERVICE_OPERATIONS.keys()
+    assert len(generated) == len(OPERATIONS) + len(SERVICE_OPERATIONS) + len(WRITE_OPERATIONS)
 
 
 def test_service_operation_has_header_argument_and_json_body():
@@ -91,6 +91,21 @@ def test_generator_rejects_unsupported_contracts_with_a_readable_error(tmp_path)
     assert "SERVICE_OPERATIONS" in gen.generate(_contract(tmp_path, body))
     assert "alias='Idempotency-Key'" in gen.generate(_contract(tmp_path, header))
     bad_flag = _spec()
+    # 写工具（x-agent-tool: write）：必须有请求体和必填的幂等键，请求体模型拒绝多余字段，不进 OPERATIONS
+    write = _spec()
+    op = write["paths"]["/x"]["get"]
+    op["x-agent-tool"] = "write"
+    with pytest.raises(ValueError, match="写工具的参数放在请求体里"):
+        gen.generate(_contract(tmp_path, write))
+    op["requestBody"] = body["paths"]["/x"]["get"]["requestBody"]
+    with pytest.raises(ValueError, match="Idempotency-Key"):
+        gen.generate(_contract(tmp_path, write))
+    op["parameters"] = header["paths"]["/x"]["get"]["parameters"]
+    code = gen.generate(_contract(tmp_path, write))
+    assert "class X(_Args):" in code
+    tables = code.split("WRITE_OPERATIONS: dict[str, Operation] = {")
+    assert "'get_x'" not in tables[0] and "'get_x'" in tables[1].split("SERVICE_OPERATIONS")[0]
+
     bad_flag["paths"]["/x"]["get"]["x-agent-tool"] = "maybe"
     with pytest.raises(ValueError, match="x-agent-tool"):
         gen.generate(_contract(tmp_path, bad_flag))

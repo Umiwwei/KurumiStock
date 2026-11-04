@@ -1,11 +1,13 @@
 package com.xinwei.kurumistock.agent;
 
 import com.xinwei.kurumistock.agent.AgentModels.Account;
+import com.xinwei.kurumistock.agent.AgentModels.OpenOrder;
 import com.xinwei.kurumistock.agent.AgentModels.Position;
 import com.xinwei.kurumistock.agent.AgentModels.Trade;
 import com.xinwei.kurumistock.agent.AgentModels.WatchlistItem;
 import com.xinwei.kurumistock.agent.MarketRepository.Tick;
 import com.xinwei.kurumistock.agent.PortfolioRepository.Holding;
+import com.xinwei.kurumistock.jooq.tables.records.PendingOrdersRecord;
 import com.xinwei.kurumistock.jooq.tables.records.TradeRecordsRecord;
 import com.xinwei.kurumistock.jooq.tables.records.UserPickStockRecord;
 import org.springframework.stereotype.Service;
@@ -74,6 +76,14 @@ public class PortfolioService {
                 t.getTotalValue() != null ? t.getTotalValue() : multiply(t.getPrice(), t.getQuantity()),
                 t.getTradeTime(),
                 t.getStatus())).toList();
+    }
+
+    public List<OpenOrder> openOrders(int userId, int limit) {
+        List<PendingOrdersRecord> orders = portfolio.openOrders(userId, limit);
+        Map<String, String> names = market.stockNames(orders.stream().map(PendingOrdersRecord::getStockNumber).toList());
+        return orders.stream().map(o -> new OpenOrder(o.getPendingOrderId(), o.getStockNumber(),
+                names.get(o.getStockNumber()), lower(o.getSide()), o.getQuantity(), o.getLimitPrice(),
+                o.getCreateTime())).toList();
     }
 
     public List<WatchlistItem> watchlist(int userId) {

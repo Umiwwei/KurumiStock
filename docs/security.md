@@ -69,7 +69,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 ### 长期记忆接口（P3）
 
-记忆读写（`GET` / `POST /internal/agent/v1/memories`）是内部接口里**唯一的写接口**，`AgentApiSecurityIT` 会检查这一点。它们是**服务接口，不是模型工具**：
+记忆读写（`GET` / `POST /internal/agent/v1/memories`）是**服务接口，不是模型工具**。内部接口里的写接口只有记忆写入和下文「待确认操作接口」，`AgentApiSecurityIT` 会检查这一点。
 - 契约里标了 `x-agent-tool: "false"`，Agent 生成类型时放进 `SERVICE_OPERATIONS`，不进工具表；
 - 模型在对话里调不到它们，MCP 也不暴露（[p3-memory-plan.md](agent/p3-memory-plan.md) D2、§2）。
 
@@ -83,6 +83,16 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
   - 开关拒绝和参数错误发生在占用键之前，被拒绝的请求不会留下键。
 - **内容过滤在 Agent 侧**：指令、敏感信息、业务数据的过滤在调用写接口之前做（§3.3），Java 不重复做。错误详情只写字段名和规则，不回显请求体内容。
 - 用户删除时，三张表都会级联删除。
+
+### 待确认操作接口（P4）
+
+`POST /internal/agent/v1/pending-actions/*` 是写工具的后端，**只生成待确认记录，不碰任何业务表**。计划见 [p4-write-plan.md](agent/p4-write-plan.md)：
+- 契约里标 `x-agent-tool: "write"`，Agent 生成类型时放进单独的 `WRITE_OPERATIONS`，`OPERATIONS` 仍然只有只读接口，MCP 读不到；
+- 内部接口上**没有确认入口**，`AgentApiSecurityIT` 钉死了写接口清单；
+- 只按 JWT 识别用户。别人的挂单 ID 和不存在一样，返回 404 `order_not_found`，管理员也一样；
+- 必须带 `Idempotency-Key`，同键同参数返回同一条，同键不同参数 409；
+- 每人有效的最多 5 条，创建事务按用户加 advisory lock，并发创建绕不过去；
+- `app.agent.writes.enabled` 默认关闭，关闭时返回 503 `agent_writes_disabled`。
 
 ## MCP 只读适配器
 

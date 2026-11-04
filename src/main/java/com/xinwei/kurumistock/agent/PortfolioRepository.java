@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.agent;
 
+import com.xinwei.kurumistock.jooq.tables.records.PendingOrdersRecord;
 import com.xinwei.kurumistock.jooq.tables.records.TradeRecordsRecord;
 import com.xinwei.kurumistock.jooq.tables.records.UserAssetsRecord;
 import com.xinwei.kurumistock.jooq.tables.records.UserPickStockRecord;
@@ -10,6 +11,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
+import static com.xinwei.kurumistock.jooq.Tables.PENDING_ORDERS;
 import static com.xinwei.kurumistock.jooq.Tables.TRADE_RECORDS;
 import static com.xinwei.kurumistock.jooq.Tables.USER_ASSETS;
 import static com.xinwei.kurumistock.jooq.Tables.USER_PICK_STOCK;
@@ -57,6 +59,16 @@ public class PortfolioRepository {
         return dsl.selectFrom(TRADE_RECORDS)
                 .where(TRADE_RECORDS.USER_ID.eq(userId))
                 .orderBy(TRADE_RECORDS.TRADE_TIME.desc().nullsLast(), TRADE_RECORDS.TRADE_ID.desc())
+                .limit(limit)
+                .fetch();
+    }
+
+    /** 挂单中的限价单。状态只由 PendingOrderService 写入，一律是小写。 */
+    public List<PendingOrdersRecord> openOrders(int userId, int limit) {
+        var p = PENDING_ORDERS;
+        return dsl.selectFrom(p)
+                .where(p.USER_ID.eq(userId).and(p.STATUS.eq("pending")))
+                .orderBy(p.CREATE_TIME.desc().nullsLast(), p.PENDING_ORDER_ID.desc())
                 .limit(limit)
                 .fetch();
     }

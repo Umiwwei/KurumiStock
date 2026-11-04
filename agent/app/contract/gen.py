@@ -9,7 +9,10 @@
 - `OPERATIONS`：工具名 → 请求方法、路径、参数位置、响应模型、说明。这张表就是模型工具表（app/tools/registry.py）
   和 MCP 只读工具的来源；
 - `SERVICE_OPERATIONS`：契约里标了 `x-agent-tool: "false"` 的接口（例如记忆读写，P3），只给 Agent 服务自己调用，
-  **不是模型工具**，不进 `OPERATIONS`，MCP 也看不到。这类接口可以有请求头参数和 JSON 请求体。
+  **不是模型工具**，不进 `OPERATIONS`，MCP 也看不到。这类接口可以有请求头参数和 JSON 请求体；
+- `WRITE_OPERATIONS`：标了 `x-agent-tool: "write"` 的写工具（P4，只生成待确认记录）。**单独一张表**，`OPERATIONS`
+  因此仍然只有只读接口，MCP 不可能意外拿到写接口。请求体字段就是模型的参数（请求体模型 `extra="forbid"`），
+  请求头（必带 `Idempotency-Key`）由 Agent 代码填写，模型指定不了。
 
 只支持契约里实际用到的那部分 OpenAPI 3.1；遇到不认识的写法直接报错，而不是生成错的类型。
 """
@@ -111,11 +114,12 @@ def _param_name(name: str) -> tuple[str, list[str]]:
     return _check_name(name), []
 
 
-def _model(name: str, schema: dict[str, Any]) -> list[str]:
+def _model(name: str, schema: dict[str, Any], *, strict: bool = False) -> list[str]:
+    """strict：写工具的请求体，字段就是模型的参数，多传、拼错要报错（不能像响应模型那样忽略）。"""
     if schema.get("type") != "object":
         raise ValueError(f"{name} 不是 object")
     required = set(schema.get("required", []))
-    lines = [f"class {name}(_Model):"]
+    lines = [f"class {name}({'_Args' if strict else '_Model'}):"]
     if schema.get("description"):
         lines.append(f"    {schema['description']!r}")
         lines.append("")
@@ -140,14 +144,15 @@ def _resolve(node: dict[str, Any]) -> dict[str, Any]:
     return node
 
 
-def _args_model(op_id: str, op: dict[str, Any], *, tool: bool) -> tuple[list[str], dict[str, str]]:
+def _args_model(op_id: str, op: dict[str, Any], *, kind: str) -> tuple[list[str], dict[str, str]]:
     lines = [f"class {op_id}_args(_Args):"]
     where: dict[str, str] = {}
     params = [_resolve(p) for p in op.get("parameters", [])]
     if not params:
         lines.append("    pass")
-    # 模型工具的参数只能在路径和查询串里；请求头只给服务接口用（模型不该能指定请求头）
-    allowed = ("path", "query") if tool else ("path", "query", "header")
+    # 只读工具的参数都是模型填的，只能在路径和查询串里（模型不该能指定请求头）。
+    # 服务接口的参数都是代码填的；写工具模型只填请求体，这里的请求头也是代码填的
+    allowed = ("path", "query") if kind == "true" else ("path", "query", "header")
     for p in params:
         if p["in"] not in allowed:
             raise ValueError(f"{op_id}: 不支持 in={p['in']} 的参数")
@@ -204,34 +209,39 @@ def generate(contract: Path = CONTRACT) -> str:
         "    args: type[_Args]",
         "    params_in: dict[str, str]  # 参数原名 → path / query / header",
         "    response: type[_Model]",
-        "    body: type[_Model] | None = None  # JSON 请求体的模型；只有服务接口（SERVICE_OPERATIONS）会有",
+        "    body: type[BaseModel] | None = None  # JSON 请求体的模型；只有服务接口和写工具会有",
         "",
     ]
-    for name, schema in sorted(spec["components"]["schemas"].items()):
-        out += ["", *_model(name, schema), ""]
-
     ops = []
     for path, item in sorted(spec["paths"].items()):
         for key, op in sorted(item.items()):
             if key not in _METHODS:
                 raise ValueError(f"{path}: 不支持路径级别的 {key}，生成器只认识 {sorted(_METHODS)}")
             ops.append((op["operationId"], key.upper(), path, op))
+
+    strict_bodies = {_request_body(op["operationId"], op) for _, _, _, op in ops if _kind(op) == "write"}
+    for name, schema in sorted(spec["components"]["schemas"].items()):
+        out += ["", *_model(name, schema, strict=name in strict_bodies), ""]
+
     entries: list[str] = []
     service_entries: list[str] = []
+    write_entries: list[str] = []
     for op_id, method, path, op in sorted(ops):
-        flag = op.get("x-agent-tool", "true")
-        if str(flag).lower() not in ("true", "false"):
-            raise ValueError(f"{op_id}: x-agent-tool 只能是 true 或 false，收到 {flag!r}")
-        tool = str(flag).lower() == "true"
-        lines, where = _args_model(op_id, op, tool=tool)
+        kind = _kind(op)
+        lines, where = _args_model(op_id, op, kind=kind)
         out += ["", *lines, ""]
         ok = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
         if not ok or "$ref" not in ok:
             raise ValueError(f"{op_id}: 需要 200 响应，内容是 application/json 并 $ref 到 components.schemas")
         body = _request_body(op_id, op)
-        if body and tool:
-            raise ValueError(f"{op_id}: 模型工具不能有请求体（写操作走 P4 的待确认机制）")
-        (entries if tool else service_entries).append(
+        if body and kind == "true":
+            raise ValueError(f"{op_id}: 只读工具不能有请求体（写操作要标 x-agent-tool: write，走 P4 的待确认机制）")
+        if kind == "write" and not body:
+            raise ValueError(f"{op_id}: 写工具的参数放在请求体里")
+        if kind == "write" and not any(p["in"] == "header" and p["name"] == "Idempotency-Key" and p.get("required")
+                                       for p in op.get("parameters", [])):
+            raise ValueError(f"{op_id}: 写工具必须带必填的 Idempotency-Key（ADR 0003）")
+        {"true": entries, "false": service_entries, "write": write_entries}[kind].append(
             f"    {op_id!r}: Operation({op_id!r}, {method!r}, {path!r}, {op.get('summary', '')!r}, "
             f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}"
             f"{', ' + body if body else ''}),"
@@ -239,11 +249,21 @@ def generate(contract: Path = CONTRACT) -> str:
     # 模型按名字排序输出，前面的可能引用后面的（Watchlist → WatchlistItem）：显式重建，不依赖隐式重建
     names = sorted(spec["components"]["schemas"])
     out += ["", f"for _m in ({', '.join(names)},):", "    _m.model_rebuild()"]
-    out += ["", "# 模型工具：tools.yaml 的工具、MCP 只读工具都从这里来",
+    out += ["", "# 只读的模型工具：tools.yaml 的只读工具、MCP 工具都从这里来。这里不能出现写接口",
             "OPERATIONS: dict[str, Operation] = {", *entries, "}"]
+    out += ["", "# 写工具（x-agent-tool: write）：只生成待确认记录，模型只填请求体。MCP 不读这张表",
+            "WRITE_OPERATIONS: dict[str, Operation] = {", *write_entries, "}"]
     out += ["", "# 只给 Agent 服务自己调用的接口（x-agent-tool: false），不是模型工具",
             "SERVICE_OPERATIONS: dict[str, Operation] = {", *service_entries, "}", ""]
     return "\n".join(out)
+
+
+def _kind(op: dict[str, Any]) -> str:
+    """x-agent-tool 的取值：true（只读工具，默认）、false（服务接口）、write（写工具）。"""
+    flag = str(op.get("x-agent-tool", "true")).lower()
+    if flag not in ("true", "false", "write"):
+        raise ValueError(f"{op['operationId']}: x-agent-tool 只能是 true、false 或 write，收到 {flag!r}")
+    return flag
 
 
 def _request_body(op_id: str, op: dict[str, Any]) -> str | None:

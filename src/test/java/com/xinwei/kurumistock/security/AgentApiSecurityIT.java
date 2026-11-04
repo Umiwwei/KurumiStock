@@ -139,18 +139,23 @@ class AgentApiSecurityIT extends IntegrationTest {
     }
 
     /**
-     * 内部接口里唯一的写接口是记忆写入（P3，不是模型工具）。新增写接口要先过 AGENTS.md 的人工确认，
-     * 再改这里的清单；P4 的待确认写操作不会走这条路。
+     * 内部写接口只有记忆写入（P3）和生成待确认记录（P4）。新增写接口要先过 AGENTS.md 的人工确认，再改这里的清单。
+     * 这里**不能出现确认接口**：确认只能由用户在前端发起，Agent 服务调不到（p4-write-plan D3）。
      */
     @Test
-    void theOnlyInternalWriteEndpointIsMemoryWrite() {
+    void internalWriteEndpointsAreExactlyMemoryWriteAndPendingActionCreation() {
         Set<String> writes = new TreeSet<>();
         handlerMapping.getHandlerMethods().forEach((info, method) -> info.getPathPatternsCondition().getPatternValues()
                 .stream().filter(path -> path.startsWith("/internal/"))
                 .forEach(path -> info.getMethodsCondition().getMethods().stream()
                         .filter(m -> m != RequestMethod.GET)
                         .forEach(m -> writes.add(m + " " + path))));
-        assertThat(writes).containsExactly("POST " + AgentApi.PREFIX + "/memories");
+        assertThat(writes).containsExactlyInAnyOrder(
+                "POST " + AgentApi.PREFIX + "/memories",
+                "POST " + AgentApi.PREFIX + "/pending-actions/orders",
+                "POST " + AgentApi.PREFIX + "/pending-actions/order-cancellations",
+                "POST " + AgentApi.PREFIX + "/pending-actions/watchlist-additions",
+                "POST " + AgentApi.PREFIX + "/pending-actions/watchlist-removals");
     }
 
     @Test

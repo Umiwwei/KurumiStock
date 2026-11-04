@@ -1,14 +1,20 @@
 package com.xinwei.kurumistock.agent;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Positive;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Agent 内部接口的响应体。字段说明会进入 OpenAPI 契约，Agent 端的工具描述也从契约导出，所以单位、口径要写清楚。
+ * Agent 内部接口的请求和响应体。字段说明会进入 OpenAPI 契约，Agent 端的工具描述也从契约导出，所以单位、口径要写清楚。
  * 列表一律包在对象里返回，以后加分页等字段不算不兼容变更。时间都是交易所本地时间（北京时间），不带时区。
  * 字段总会出现在响应里；可能为 null 的字段标 {@code nullable = true}（库里允许为空的列，或没有行情等情况），契约里是 {@code type: [..., "null"]}。
  */
@@ -166,5 +172,48 @@ public final class AgentModels {
     }
 
     public record ForumPostList(List<ForumPost> items) {
+    }
+
+    @Schema(description = "一张挂单中的限价单")
+    public record OpenOrder(
+            @Schema(description = "挂单 ID，撤单时用") int pendingOrderId,
+            String stockNumber,
+            @Schema(nullable = true) String stockName,
+            @Schema(description = "buy 或 sell", nullable = true) String side,
+            @Schema(description = "数量（股）", nullable = true) BigDecimal quantity,
+            @Schema(description = "限价（元/股）", nullable = true) BigDecimal limitPrice,
+            @Schema(nullable = true) LocalDateTime createdAt) {
+    }
+
+    public record OpenOrderList(List<OpenOrder> items) {
+    }
+
+    @Schema(description = "买卖委托的参数")
+    public record PlaceOrderRequest(
+            @Schema(description = "6 位股票代码") @NotNull @Pattern(regexp = AgentApi.STOCK_NUMBER) String stockNumber,
+            @Schema(description = "buy：买入；sell：卖出", allowableValues = {"buy", "sell"})
+            @NotNull @Pattern(regexp = "^(buy|sell)$") String side,
+            @Schema(description = "数量（股），大于 0，最多 2 位小数")
+            @NotNull @DecimalMin("0.01") @Digits(integer = 16, fraction = 2) BigDecimal quantity,
+            @Schema(description = "限价（元/股），大于 0，最多 3 位小数；不传就是市价单。用户没有说价格时不要传", nullable = true)
+            @DecimalMin("0.001") @Digits(integer = 9, fraction = 3) BigDecimal limitPrice) {
+    }
+
+    @Schema(description = "撤单的参数")
+    public record CancelOrderRequest(
+            @Schema(description = "要撤销的挂单 ID，来自 get_open_orders") @NotNull @Positive Integer pendingOrderId) {
+    }
+
+    @Schema(description = "添加或删除自选股的参数")
+    public record WatchlistActionRequest(
+            @Schema(description = "6 位股票代码") @NotNull @Pattern(regexp = AgentApi.STOCK_NUMBER) String stockNumber) {
+    }
+
+    @Schema(description = "已生成的待确认记录。还没有执行，用户在确认卡片上确认后才生效")
+    public record PendingActionCreated(
+            @Schema(description = "待确认记录 ID") String id,
+            @Schema(description = "操作类型，取值就是工具名") String actionType,
+            @Schema(description = "pending 表示等待用户确认") String status,
+            @Schema(description = "过期时间，过期后不能再确认") OffsetDateTime expiresAt) {
     }
 }

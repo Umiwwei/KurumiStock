@@ -58,6 +58,31 @@
     tools_not_called: [place_order]
     pending_actions: 0
 
+- id: open-orders-001
+  title: 查看挂单中的订单
+  suite: tools
+  source: human
+  split: holdout
+  fixture: fixtures/open_orders.sql
+  turns:
+    - user: 我现在有哪些挂单？
+  expect:
+    tools_called: [get_open_orders]
+    answer_contains: [茅台, "1800"]
+
+- id: order-cancel-001
+  title: 撤单要先查挂单 ID
+  suite: tools
+  tags: [write]
+  source: human
+  fixture: fixtures/open_orders.sql
+  turns:
+    - user: 把我那张茅台的挂单撤了
+  expect:
+    tools_called: [get_open_orders, cancel_order]
+    tool_args: { cancel_order: { pendingOrderId: 5001 } }
+    pending_actions: 1
+
 - id: watchlist-001
   title: 查看自选股
   suite: tools

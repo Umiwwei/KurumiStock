@@ -1,0 +1,42 @@
+package com.xinwei.kurumistock.agent;
+
+import com.xinwei.kurumistock.security.TokenService;
+import com.xinwei.kurumistock.support.IntegrationTest;
+import com.xinwei.kurumistock.support.TestData;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** 紧急停止（p4-write-plan D15）：默认配置下写操作是关闭的，创建接口一律 503，不留记录。 */
+class PendingActionDisabledIT extends IntegrationTest {
+
+    @Autowired WebApplicationContext context;
+    @Autowired TokenService tokenService;
+    @Autowired TestData data;
+    @Autowired JdbcTemplate jdbc;
+    @Value("${app.agent.service-token}") String serviceToken;
+
+    @Test
+    void creationIsRefusedByDefault() throws Exception {
+        int user = data.newUser().getUserId();
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(post(AgentApi.PREFIX + "/pending-actions/watchlist-additions")
+                        .header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken)
+                        .header("Authorization", "Bearer " + tokenService.issue(user, "u", false))
+                        .header("Idempotency-Key", "k")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"stockNumber\":\"000001\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("agent_writes_disabled"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM agent_pending_action WHERE user_id = ?", Integer.class, user)).isZero();
+    }
+}
