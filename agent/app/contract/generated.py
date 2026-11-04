@@ -237,7 +237,7 @@ class PositionList(_Model):
 class Problem(_Model):
     'RFC 9457 Problem Details'
 
-    code: Literal['service_unauthorized', 'unauthenticated', 'forbidden', 'invalid_argument', 'account_not_found', 'stock_not_found', 'quote_not_found', 'not_found', 'memory_disabled', 'idempotency_key_reused', 'insufficient_balance', 'insufficient_position', 'order_not_found', 'already_in_watchlist', 'not_in_watchlist', 'too_many_pending_actions', 'agent_writes_disabled', 'internal'] = Field(description='机器可读的错误码')
+    code: Literal['service_unauthorized', 'unauthenticated', 'forbidden', 'invalid_argument', 'account_not_found', 'stock_not_found', 'quote_not_found', 'not_found', 'memory_disabled', 'idempotency_key_reused', 'insufficient_balance', 'insufficient_position', 'order_not_found', 'already_in_watchlist', 'not_in_watchlist', 'too_many_pending_actions', 'agent_writes_disabled', 'pending_action_not_found', 'pending_action_not_pending', 'pending_action_expired', 'args_hash_mismatch', 'internal'] = Field(description='机器可读的错误码')
     detail: str | None = Field(default=None, description='错误详情，只用于日志和调试，不直接展示给用户')
     instance: str | None = Field(default=None)
     status: int = Field()
