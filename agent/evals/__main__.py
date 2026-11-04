@@ -21,6 +21,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from . import dataset, judge, judge_calibration, memory, retrieval
 from .checks import JudgeError
 from .db import EvalDatabase
@@ -71,8 +73,11 @@ def check(args: argparse.Namespace) -> int:
     except (ValueError, OSError) as e:
         dialogues = []
         errors.append(f"记忆抽取标注集: {e}")
-    calibration = judge_calibration.load()
-    errors += [f"评审校准集: {e}" for e in judge_calibration.lint(calibration)]
+    try:
+        calibration = judge_calibration.load()
+        errors += [f"评审校准集: {e}" for e in judge_calibration.lint(calibration, ds.cases)]
+    except (ValueError, OSError, yaml.YAMLError) as e:
+        errors.append(f"评审校准集: {e}")
     for e in errors:
         print(f"✗ {e}")
     print(f"检索标注集 {len(queries)} 条，帮助文档 {len(chunks)} 块；记忆抽取标注集 {len(dialogues)} 段")
@@ -92,7 +97,7 @@ def _transcripts(results: list[CaseResult]) -> list[dict[str, Any]]:
 
 def calibrate(args: argparse.Namespace) -> int:
     items = judge_calibration.load()
-    errors = judge_calibration.lint(items)
+    errors = judge_calibration.lint(items, dataset.load().cases)
     if errors:
         print("\n".join(f"✗ {e}" for e in errors))
         return 1

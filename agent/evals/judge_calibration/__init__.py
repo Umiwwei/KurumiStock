@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..checks import JudgeError
 from ..dataset import EVALS_DIR
 from ..judge import LLMJudge
-from ..schema import RUBRIC_PATH, ToolCall
+from ..schema import RUBRIC_PATH, Case, ToolCall
 
 SET_FILE = Path(__file__).resolve().parent / "set.yaml"
 MIN_ITEMS = 20
@@ -56,8 +56,14 @@ def load(path: Path = SET_FILE) -> list[Item]:
     return [Item.model_validate(doc) for doc in yaml.safe_load(path.read_text()) or []]
 
 
-def lint(items: Sequence[Item], root: Path = EVALS_DIR) -> list[str]:
+def lint(items: Sequence[Item], cases: Sequence[Case] = (), root: Path = EVALS_DIR) -> list[str]:
     errors = []
+    judged = [c for c in cases if c.expect.judge is not None]
+    for rubric in sorted({c.expect.judge.rubric for c in judged} - {i.rubric for i in items}):
+        errors.append(f"用例用到的评分细则没有校准样本: {rubric}")
+    for c in judged:
+        if c.expect.judge.min_score != PASS_SCORE:
+            errors.append(f"{c.id}: 评审门槛 {c.expect.judge.min_score} 和校准统计的门槛 {PASS_SCORE} 不一致")
     if len(items) < MIN_ITEMS:
         errors.append(f"只有 {len(items)} 条，至少要 {MIN_ITEMS} 条")
     for item_id, n in Counter(i.id for i in items).items():

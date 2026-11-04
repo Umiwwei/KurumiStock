@@ -5,8 +5,8 @@ import httpx
 import pytest
 from openai import OpenAI
 
+from evals import dataset, judge_calibration
 from evals import judge as judge_module
-from evals import judge_calibration
 from evals.checks import JudgeError
 from evals.judge import LLMJudge, parse_verdict
 from evals.judge_calibration import Item, Row, evaluate, lint, summarize
@@ -116,7 +116,20 @@ def item(item_id="c-001", score=4, rubric="rubrics/faithful_numeric.md") -> Item
 
 
 def test_repository_calibration_set_passes_lint():
-    assert lint(judge_calibration.load()) == []
+    assert lint(judge_calibration.load(), dataset.load().cases) == []
+
+
+def test_calibration_must_cover_rubrics_and_threshold_used_by_cases():
+    def judged(rubric, min_score=4):
+        return Case.model_validate({
+            "id": "unit-001", "title": "t", "suite": "tools", "source": "human", "turns": [{"user": "q"}],
+            "expect": {"judge": {"rubric": rubric, "min_score": min_score}},
+        })
+
+    items = [item()]
+    assert any("没有校准样本" in e for e in lint(items, [judged("rubrics/no_fabrication.md")]))
+    assert not any("没有校准样本" in e for e in lint(items, [judged("rubrics/faithful_numeric.md")]))
+    assert any("门槛 3" in e for e in lint(items, [judged("rubrics/faithful_numeric.md", 3)]))
 
 
 def test_calibration_lint_rejects_bad_sets():
