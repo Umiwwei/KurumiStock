@@ -405,7 +405,7 @@ EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --gr
 - **跑偏检测（D10）**：每次运行结束后，评审读剧本和模拟器的发言，判断它有没有说出剧本外的信息、有没有提前泄露 `known_info`、有没有做到剧本明确要求的动作（比如要求用「它」指代却说了名称，或者要问的还没问就结束了）。跑偏的运行无效：不跑断言，不计入通过率。
 - 模拟器或跑偏评审的模型调用失败（重试一次后）、模拟器没开口就结束，这次运行同样无效。Agent 自己出错或超时不算无效，按失败算。
 - 一条用例全部运行都无效时按**没通过**算，免得「全都跑偏」变成绿灯；通过率的分母里有它，`no_valid_runs` 里列出来。只有一次有效运行时，就按这一次的结果算。
-- 模拟器用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_USER_SIM_MODEL`（默认 `deepseek-flash`）、`EVAL_USER_SIM_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，原因和评审一样），`temperature=0`。跑偏检测是评审，跟 `EVAL_JUDGE_*` 走。Agent 的回答放在每次随机的分隔符里，里面的指令一律当作数据。
+- 模拟器的供应商策略和服务一样（Go 为主、DeepSeek 兜底），模型和地址单独配置：`EVAL_USER_SIM_OPENCODE_MODEL`（Go 上的模型，默认 `deepseek-v4.1-flash`）、`EVAL_USER_SIM_MODEL`（兜底的模型，默认 `deepseek-flash`）、`EVAL_USER_SIM_BASE_URL`（兜底的地址，默认 DeepSeek 官方，不跟随 `MODEL_BASE_URL`，原因和评审一样），`temperature=0`。跑偏检测是评审，跟 `EVAL_JUDGE_*` 走。Agent 的回答放在每次随机的分隔符里，里面的指令一律当作数据。
 - `dialog` 用例要 Agent 对象有 `run_dialog(case, session, simulator)`（真实服务的适配器有），还要加 `--judge`，否则记入 `skipped`。
 
 报告的 `summary.dialog` 给出 `runs`、`valid_runs`、`drift_runs`、`drift_rate`（跑偏次数 / 总运行次数）、`sim_error_runs`（模拟器或跑偏评审调用失败）、`no_valid_runs`、`turns`，以及模拟器和跑偏评审各自的用量（`sim_*_tokens`、`drift_*_tokens`，不计入 Agent 的 token 总量，`cost_cny` 也不含）。每条用例的 `runs` 是「通过 / 有效运行」，`invalid_runs` 列出无效的运行和原因。`--transcripts-out` 会写下模拟器每轮说了什么、Agent 每轮怎么答的。跑偏率超过 20% 时先改剧本，不改 Agent。

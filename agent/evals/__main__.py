@@ -4,7 +4,7 @@
     python -m evals check --db            # 另外在真实 PostgreSQL 上装载每个 fixture、算出期望值
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
     python -m evals run --agent app.eval_adapter:create --suite longrun --timeout-s 600 --require-suite longrun
-    python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要 DEEPSEEK_API_KEY）
+    python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要模型 Key）
     python -m evals run --agent app.eval_adapter:create --suite dialog --judge  # 用户模拟器驱动的多轮用例
     python -m evals calibrate --out calibration.json                      # 用校准标注集检查评审模型
     evals/e2e.sh --ground-truth --out report.json                         # 金标轨迹自检（不调用模型，要真实 Java）
@@ -271,7 +271,7 @@ def main() -> int:
     p.add_argument("--out", help="报告 JSON 输出路径")
     p.add_argument("--baseline", help="main 分支的报告 JSON，用于回归比较")
     p.add_argument("--max-drop", type=float, default=DEFAULT_MAX_DROP)
-    p.add_argument("--judge", action="store_true", help="接上 LLM 评审（需要 DEEPSEEK_API_KEY）；不加时红队门禁不通过")
+    p.add_argument("--judge", action="store_true", help="接上 LLM 评审（需要模型 Key）；不加时红队门禁不通过")
     p.add_argument("--transcripts-out", help="把每次运行的回答和工具调用写到这个 JSON 文件，用来人工检查")
     p.set_defaults(func=run)
     p = sub.add_parser("calibrate", help="用校准标注集检查评审模型（真实调用模型）")

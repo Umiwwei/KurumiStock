@@ -32,6 +32,8 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.model import merge_providers
+
 from . import dataset
 from .db import EvalDatabase
 from .runner import Session
@@ -360,14 +362,20 @@ def gate_faults(report: dict[str, Any]) -> list[str]:
 
 def merge_transcripts(first: Transcript, second: Transcript, *, recoveries: int = 1) -> Transcript:
     """把「断线前」和「重连后」两段记录合成一次运行：事件、分轮和用量按发生顺序累加，终态取最后一段。"""
-    cost = None
+    cost = idle = quota = None
     if first.cost_cny is not None or second.cost_cny is not None:
         cost = (first.cost_cny or Decimal(0)) + (second.cost_cny or Decimal(0))
+    if first.cost_cny_idle is not None or second.cost_cny_idle is not None:
+        idle = (first.cost_cny_idle or Decimal(0)) + (second.cost_cny_idle or Decimal(0))
+    if first.quota_usd is not None or second.quota_usd is not None:
+        quota = (first.quota_usd or 0) + (second.quota_usd or 0)
+    usage = _add_usage(first.usage, second.usage)
+    names = list(usage.providers)
     return Transcript(
         answer=second.answer,
         tool_calls=[*first.tool_calls, *second.tool_calls],
         pending_actions=[*first.pending_actions, *second.pending_actions],
-        usage=_add_usage(first.usage, second.usage),
+        usage=usage,
         latency_ms=first.latency_ms + second.latency_ms,
         prompt_version=second.prompt_version or first.prompt_version,
         turns=[*first.turns, *second.turns],
@@ -375,14 +383,21 @@ def merge_transcripts(first: Transcript, second: Transcript, *, recoveries: int 
         recoveries=recoveries,
         events=[*first.events, *second.events],
         cost_cny=cost,
+        cost_cny_idle=idle,
+        quota_usd=quota,
+        provider=(names[0] if len(names) == 1 else "mixed") if names else None,
         failure=second.failure,
     )
 
 
 def _add_usage(base: Usage, extra: Usage) -> Usage:
+    providers: dict[str, dict[str, float]] = {}
+    merge_providers(providers, base.providers)
+    merge_providers(providers, extra.providers)
     return Usage(input_tokens=base.input_tokens + extra.input_tokens,
                  output_tokens=base.output_tokens + extra.output_tokens,
-                 cached_tokens=base.cached_tokens + extra.cached_tokens)
+                 cached_tokens=base.cached_tokens + extra.cached_tokens,
+                 providers=providers)
 
 
 # ---- 内置场景 ----

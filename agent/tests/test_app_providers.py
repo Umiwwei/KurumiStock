@@ -30,9 +30,11 @@ from app.providers import (
 )
 from app.quota import BreakerGroup, CircuitBreaker, ModelUnavailable
 from evals import judge as judge_module
+from evals import user_sim
 from evals.checks import JudgeError
+from evals.faults import merge_transcripts
 from evals.runner import _provider_summary
-from evals.schema import Transcript, Usage
+from evals.schema import Transcript, TurnRecord, Usage, UserSim
 from tests.conftest import FakeModel, make_token, reply
 
 GO = "http://go.test/v1/chat/completions"
@@ -84,6 +86,7 @@ def api(monkeypatch):
                         lambda **kw: real_async(http_client=httpx.AsyncClient(transport=transport), **kw))
     monkeypatch.setattr(judge_module, "OpenAI",
                         lambda **kw: real_sync(http_client=httpx.Client(transport=transport), **kw))
+    monkeypatch.setattr(user_sim, "OpenAI", judge_module.OpenAI)
     return router, router.post(GO), router.post(DS)
 
 
@@ -523,6 +526,7 @@ def judge_env(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-secret")
     monkeypatch.setenv("OPENCODE_BASE_URL", "http://go.test/v1")
     monkeypatch.setenv("EVAL_JUDGE_BASE_URL", "http://ds.test")
+    monkeypatch.setenv("EVAL_USER_SIM_BASE_URL", "http://ds.test")
     monkeypatch.setenv("MODEL_SESSION_ID", "eval-run")
 
 
@@ -578,6 +582,54 @@ def test_judge_keeps_usage_of_failed_fallback(api, judge_env, tmp_path):
     with pytest.raises(JudgeError) as e:
         _score(tmp_path)
     assert e.value.usage.providers[DEEPSEEK]["calls"] == 2
+
+
+# ---- 用户模拟器 ----
+
+
+def _sim_spec():
+    return UserSim(instructions="问价格", max_turns=3)
+
+
+def test_simulator_prefers_go_then_falls_back(api, judge_env):
+    _, go, ds = api
+    go.mock(return_value=httpx.Response(429, json={"error": {"message": "quota"}}))
+    ds.mock(return_value=_judge_response(content="价格多少", usage=DS_USAGE))
+    reply_ = user_sim.from_env().simulator(_sim_spec(), [])
+    assert reply_.text == "价格多少" and go.call_count == 2 and ds.call_count == 1
+    assert list(reply_.usage.providers) == [DEEPSEEK]
+    assert go.calls.last.request.headers["x-opencode-session"] == "eval-run"
+    assert "x-opencode-session" not in ds.calls.last.request.headers
+
+
+def test_drift_checker_uses_go_and_records_quota(api, judge_env):
+    _, go, ds = api
+    go.mock(return_value=_judge_response(content='{"drifted": false, "reason": "没跑偏"}'))
+    verdict = user_sim.from_env().check_drift(_sim_spec(), [TurnRecord(user="u")])
+    assert verdict.drifted is False and ds.call_count == 0
+    assert verdict.usage.providers[OPENCODE]["quotaUsd"] == 0.006
+
+
+def test_simulator_does_not_fall_back_on_request_error(api, judge_env):
+    _, go, ds = api
+    go.mock(return_value=httpx.Response(400, json={"error": {"type": "invalid", "message": "bad"}}))
+    with pytest.raises(JudgeError):
+        user_sim.from_env().simulator(_sim_spec(), [])
+    assert go.call_count == 1 and ds.call_count == 0
+
+
+def test_user_sim_needs_a_key(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    with pytest.raises(JudgeError, match="OPENCODE_API_KEY"):
+        user_sim.from_env()
+
+
+def test_merge_transcripts_keeps_provider_billing():
+    go, ds = _done_usage(OPENCODE, inputTokens=1, quotaUsd=0.5), _done_usage(DEEPSEEK, inputTokens=1_000_000)
+    merged = merge_transcripts(Transcript(usage=go, **_billing(go)), Transcript(usage=ds, **_billing(ds)))
+    assert merged.provider == "mixed" and merged.quota_usd == 0.5
+    assert merged.cost_cny == 2 and merged.cost_cny_idle == 1
+    assert set(merged.usage.providers) == {OPENCODE, DEEPSEEK}
 
 
 # ---- 审阅脚本 ----

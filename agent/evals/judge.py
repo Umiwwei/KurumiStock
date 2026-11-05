@@ -94,6 +94,13 @@ def _add(a: Usage, b: Usage) -> Usage:
                  cached_tokens=a.cached_tokens + b.cached_tokens, providers=providers)
 
 
+def provider_failure(e: OpenAIError) -> bool:
+    """值得换供应商吗。规则和服务一致（app/model.py）：网络、超时、401、403、429、5xx、上游不可用才换。"""
+    status = getattr(e, "status_code", None)
+    return (status is None or status in (401, 403, 429) or status >= 500
+            or getattr(e, "type", None) == "server_error")
+
+
 class LLMJudge:
     def __init__(self, client: OpenAI, model: str, *, provider: str | None = None,
                  extra_headers: dict[str, str] | None = None, fallback: LLMJudge | None = None):
@@ -129,9 +136,7 @@ class LLMJudge:
                 # 只记异常类型和状态码，不记响应体
                 status = getattr(e, "status_code", None)
                 problem = f"{type(e).__name__}{f' status={status}' if status else ''}"
-                # 规则和服务一致（app/model.py）：网络、超时、401、403、429、5xx、上游不可用才换供应商
-                switch = (status is None or status in (401, 403, 429) or status >= 500
-                          or getattr(e, "type", None) == "server_error")
+                switch = provider_failure(e)
                 if status is not None and status < 500 and status != 429:
                     # Key、模型名写错这类问题，重试也一样
                     break

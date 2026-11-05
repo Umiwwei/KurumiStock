@@ -46,9 +46,11 @@ class JudgeResult:
 class JudgeError(Exception):
     """评审失败（调用模型出错、输出不合法）。这条断言记为失败，不算跳过。"""
 
-    def __init__(self, message: str, usage: Usage | None = None):
+    def __init__(self, message: str, usage: Usage | None = None, *, failover: bool = False):
         super().__init__(message)
         self.usage = usage
+        # 是供应商的故障，换一家可能就好（见 judge.provider_failure）
+        self.failover = failover
 
 
 # Agent 写这些表靠的不是工具，而是回答之后的后台抽取，memory 能力打开才有写入路径

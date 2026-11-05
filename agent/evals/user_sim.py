@@ -4,7 +4,9 @@
 说满 max_turns 句还不结束，这次运行记为失败。
 
 跑完由评审判断模拟器有没有按剧本演（D10）：跑偏的运行无效，不计入通过率，把模拟器的错和 Agent 的错分开。
-模型和被测 Agent 分开配置（EVAL_USER_SIM_MODEL、EVAL_USER_SIM_BASE_URL），Key 取 DEEPSEEK_API_KEY。
+供应商和服务一样主用 OpenCode Go、兜底 DeepSeek 官方（D13），只配一个 Key 时就只用那一个。
+模型和被测 Agent 分开配置：EVAL_USER_SIM_OPENCODE_MODEL 是 Go 上的模型，
+EVAL_USER_SIM_MODEL、EVAL_USER_SIM_BASE_URL 是兜底的。
 """
 
 from __future__ import annotations
@@ -15,14 +17,15 @@ import re
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from functools import partial
 from typing import Any, Protocol
 
 from openai import OpenAI, OpenAIError
 
+from app.providers import ProviderConfig, providers_from_env, session_id
+
 from .checks import JudgeError
 from .faults import merge_transcripts
-from .judge import ATTEMPTS, DEFAULT_BASE_URL, DEFAULT_MODEL, MAX_TOKENS, _add, _usage
+from .judge import ATTEMPTS, DEFAULT_BASE_URL, DEFAULT_MODEL, MAX_TOKENS, _add, _usage, provider_failure
 from .runner import Dialog, DriftVerdict, RunFailed, SimulatorFailed
 from .schema import Transcript, TurnRecord, Usage, UserSim, UserSimRecord
 
@@ -106,23 +109,27 @@ def drive(spec: UserSim, simulator: Simulator, send: Callable[[str], Transcript]
 
 
 def _complete[T](client: OpenAI, model: str, prompts: tuple[str, str], parse: Callable[[str | None], T],
+                 *, provider: str | None = None, extra_headers: dict[str, str] | None = None,
                  **options: Any) -> tuple[T, Usage]:
     """调一次模型并解析，调用或解析失败重试一次，仍然失败抛 JudgeError。Key、模型名写错这类问题不重试。"""
     system, user = prompts
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     used = Usage()
     problem = ""
+    switch = False
     for _ in range(ATTEMPTS):
+        switch = False
         try:
             response = client.chat.completions.create(model=model, messages=messages, temperature=0,
-                                                      max_tokens=MAX_TOKENS, **options)
-            used = _add(used, _usage(response))
+                                                      max_tokens=MAX_TOKENS, extra_headers=extra_headers, **options)
+            used = _add(used, _usage(response, provider))
             content = response.choices[0].message.content
             return parse(content), used
         except OpenAIError as e:
             # 只记异常类型和状态码，不记响应体
             status = getattr(e, "status_code", None)
             problem = f"{type(e).__name__}{f' status={status}' if status else ''}"
+            switch = provider_failure(e)
             if status is not None and status < 500 and status != 429:
                 break
         except ValueError as e:
@@ -131,7 +138,33 @@ def _complete[T](client: OpenAI, model: str, prompts: tuple[str, str], parse: Ca
             # 模型服务返回的结构不对（比如 choices 是空的）。不转成 JudgeError 的话，模拟器这一路会算到 Agent
             # 头上，跑偏评审这一路会让整个评测进程退出
             problem = f"模型返回的结构不对：{type(e).__name__}"
-    raise JudgeError(problem, used)
+    raise JudgeError(problem, used, failover=switch)
+
+
+class _ModelCaller:
+    """一家供应商的模型调用；这家的调用出故障时交给 fallback。解析不了输出不算故障，不切。"""
+
+    def __init__(self, client: OpenAI, model: str, *, provider: str | None = None,
+                 extra_headers: dict[str, str] | None = None, fallback: _ModelCaller | None = None):
+        self._client = client
+        self.model = model
+        self._provider = provider
+        self._extra_headers = extra_headers
+        self._fallback = fallback
+
+    def _call[T](self, prompts: tuple[str, str], parse: Callable[[str | None], T], **options: Any) -> tuple[T, Usage]:
+        try:
+            return _complete(self._client, self.model, prompts, parse, provider=self._provider,
+                             extra_headers=self._extra_headers, **options)
+        except JudgeError as e:
+            if not e.failover or self._fallback is None:
+                raise
+            first = e.usage or Usage()
+        try:
+            result, used = self._fallback._call(prompts, parse, **options)
+        except JudgeError as e:
+            raise JudgeError(str(e), _add(first, e.usage or Usage())) from e
+        return result, _add(first, used)
 
 
 def _history(turns: Sequence[TurnRecord]) -> str:
@@ -159,13 +192,9 @@ def _parse_reply(content: str | None) -> str:
     return text
 
 
-class LLMSimulator:
-    def __init__(self, client: OpenAI, model: str):
-        self._client = client
-        self.model = model
-
+class LLMSimulator(_ModelCaller):
     def __call__(self, spec: UserSim, turns: Sequence[TurnRecord]) -> SimReply:
-        text, usage = _complete(self._client, self.model, (SIM_SYSTEM_PROMPT, _sim_prompt(spec, turns)), _parse_reply)
+        text, usage = self._call((SIM_SYSTEM_PROMPT, _sim_prompt(spec, turns)), _parse_reply)
         return SimReply(text, usage)
 
 
@@ -190,26 +219,35 @@ def parse_drift(content: str | None) -> tuple[bool, str]:
     return drifted, str(verdict.get("reason") or "")
 
 
-class DriftChecker:
-    def __init__(self, client: OpenAI, model: str):
-        self._client = client
-        self.model = model
-
+class DriftChecker(_ModelCaller):
     def __call__(self, spec: UserSim, turns: Sequence[TurnRecord], stopped: bool = True) -> DriftVerdict:
         prompts = (DRIFT_SYSTEM_PROMPT, _drift_prompt(spec, turns, stopped))
-        (drifted, reason), usage = _complete(self._client, self.model, prompts, parse_drift,
-                                             response_format={"type": "json_object"})
+        (drifted, reason), usage = self._call(prompts, parse_drift, response_format={"type": "json_object"})
         return DriftVerdict(drifted, reason, usage)
 
 
+def _chain[C: _ModelCaller](kind: type[C], configs: Sequence[ProviderConfig], session: str) -> C:
+    caller: C | None = None
+    for c in reversed(configs):
+        client = OpenAI(base_url=c.base_url, api_key=c.api_key, timeout=120.0, max_retries=0,
+                        default_headers=dict(c.headers) or None)
+        caller = kind(client, c.model, provider=c.name,
+                      extra_headers={"x-opencode-session": session} if c.send_session else None, fallback=caller)
+    assert caller is not None
+    return caller
+
+
 def from_env() -> Dialog:
-    key = os.environ.get("DEEPSEEK_API_KEY")
-    if not key:
-        raise JudgeError("需要设置 DEEPSEEK_API_KEY")
-    # 不回退到 MODEL_BASE_URL：Agent 换了模型服务时，这个 Key 不能跟着发过去
-    client = partial(OpenAI, api_key=key, timeout=120.0, max_retries=0)
-    simulator = LLMSimulator(client(base_url=os.environ.get("EVAL_USER_SIM_BASE_URL") or DEFAULT_BASE_URL),
-                             os.environ.get("EVAL_USER_SIM_MODEL") or DEFAULT_MODEL)
-    checker = DriftChecker(client(base_url=os.environ.get("EVAL_JUDGE_BASE_URL") or DEFAULT_BASE_URL),
-                           os.environ.get("EVAL_JUDGE_MODEL") or DEFAULT_MODEL)
-    return Dialog(simulator, checker)
+    env = os.environ
+    # 不回退到 MODEL_BASE_URL：Agent 换了模型服务时，DeepSeek 的 Key 不能跟着发过去
+    sim = providers_from_env("kurumistock-eval", opencode_model=env.get("EVAL_USER_SIM_OPENCODE_MODEL"),
+                             deepseek_base_url=env.get("EVAL_USER_SIM_BASE_URL") or DEFAULT_BASE_URL,
+                             deepseek_model=env.get("EVAL_USER_SIM_MODEL") or DEFAULT_MODEL)
+    if not sim:
+        raise JudgeError("需要设置 OPENCODE_API_KEY 或 DEEPSEEK_API_KEY")
+    # 跑偏检测是评审，跟 EVAL_JUDGE_* 走
+    drift = providers_from_env("kurumistock-eval", opencode_model=env.get("EVAL_JUDGE_OPENCODE_MODEL"),
+                               deepseek_base_url=env.get("EVAL_JUDGE_BASE_URL") or DEFAULT_BASE_URL,
+                               deepseek_model=env.get("EVAL_JUDGE_MODEL") or DEFAULT_MODEL)
+    session = session_id()
+    return Dialog(_chain(LLMSimulator, sim, session), _chain(DriftChecker, drift, session))
