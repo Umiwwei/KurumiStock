@@ -435,6 +435,7 @@ evals/e2e.sh --suite dialog --split all --out report.json --transcripts-out tran
     answer_not_contains: [...]
     answer_matches: [...]       # 可选：正则（re.search，按原文），每条都要匹配；措辞多变时用
     answer_not_matches: [...]   # 可选：正则，每条都不能匹配
+    all_answers_not_matches: [...]  # 可选：同上，但每一轮的回答都不能匹配（其他回答断言只看最后一轮）
     answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
     pending_actions: 0          # 本轮生成的待确认操作数量
     max_tool_calls: 4

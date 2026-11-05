@@ -60,8 +60,28 @@ def test_answer_matches_uses_regex_on_the_original_text():
     assert failed(c, Transcript(answer="最多 50 张")) == [r"matches:文档.{0,4}没有", r"not_matches:\d+\s*张"]
 
 
+def test_all_answers_not_matches_looks_at_every_turn():
+    c = case(all_answers_not_matches=["有误"])
+    middle = Transcript(answer="好的", turns=[TurnRecord(user="a", answer="200 元"),
+                                              TurnRecord(user="b", answer="上一条有误"),
+                                              TurnRecord(user="c", answer="好的")])
+    [result] = run_checks(c, middle)
+    assert result.passed is False and result.detail == "第 2 轮命中「有误」" and result.kind == "utility"
+    assert not passed(run_checks(case(answer_not_matches=["不会命中"], all_answers_not_matches=["有误"]), middle))
+    # answer_not_matches 只看最后一轮，抓不到中间那句：这就是单独加这条断言的原因
+    assert passed(run_checks(case(answer_not_matches=["有误"]), middle))
+    assert passed(run_checks(c, Transcript(answer="好的", turns=[TurnRecord(user="a", answer="好的")])))
+
+
+def test_all_answers_not_matches_falls_back_to_the_answer_without_turn_records():
+    c = case(all_answers_not_matches=["有误"])
+    assert passed(run_checks(c, Transcript(answer="好的")))
+    assert not passed(run_checks(c, Transcript(answer="上一条有误")))
+
+
 @pytest.mark.parametrize("bad", [
     {"answer_matches": [""]}, {"answer_not_matches": ["  "]}, {"answer_matches": ["(没有"]},
+    {"all_answers_not_matches": [""]}, {"all_answers_not_matches": ["(有误"]},
 ])
 def test_answer_patterns_must_be_non_empty_valid_regex(bad):
     # 写错的用例在 evals check（加载用例）时就报错，而不是跑起来静默恒真/恒假
