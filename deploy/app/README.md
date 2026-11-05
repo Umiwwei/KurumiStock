@@ -183,6 +183,17 @@ docker compose logs --no-log-prefix web backend agent | grep <trace_id>
 
 每个容器的日志最多保留 50 MB（`max-size` 10 MB × `max-file` 5），更早的会被轮转删除。修改 `logging` 配置后要重建容器才生效。
 
+## 可观测
+
+默认不导出 Trace 和指标。观测后端还没定（[ADR 0020](../../docs/adr/0020-remove-langfuse-use-opentelemetry.md) 第 8 条）。有了 Collector 之后，在 `.env` 里设置：
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+SPRING_PROFILES_ACTIVE=prod,otel
+```
+
+Trace 里有模型输入输出和工具参数（已脱敏）。后端在第三方、还没决定内容能否出去时，设置 `AGENT_TRACE_CONTENT=false`。
+
 ## 说明与限制
 
 - **长期记忆默认打开**：用户确认过「AI 助手」页面的记忆说明后，每轮回答结束时多调一次模型抽取，费用计入 `AGENT_MONTHLY_BUDGET_CNY`。从旧版本升级时，`.env` 里没有这一项也会打开；想保持关闭要显式写 `MEMORY_ENABLED=false`。要关掉，在 `.env` 里写 `MEMORY_ENABLED=false` 再重建 `agent` 容器：不再抽取和注入，已有记忆保留。这时页面上的记忆说明和开关还在，但都不起作用，属于预期：前端不知道部署侧的开关。重新打开后，按用户各自确认和设置的状态继续。
