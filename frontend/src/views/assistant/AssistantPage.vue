@@ -852,6 +852,8 @@ export default defineComponent({
           appendCancelPendingNote(reply, writer)
         }
       } finally {
+        // 一个字都没收到就失败或取消时清空，免得之后恢复任务时被当成这次的等待时间
+        firstDeltaStartedAt = null
         writer.settle()
         reply.status = ''
         sending.value = false
