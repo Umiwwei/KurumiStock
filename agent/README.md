@@ -671,8 +671,8 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 
 | 字段 | 含义 |
 |---|---|
-| `provider` | 实际用的供应商；中途切换过是 `mixed` |
-| `provider_switched_runs` | 切换过供应商的运行次数。两边模型版本不一定相同，大于 0 时和基线比较要注明 |
+| `provider` | 实际产生用量的供应商；两家都有用量时是 `mixed` |
+| `provider_switched_runs` | 有调用没能用上主供应商的运行次数，全部走了兜底的也算。两边模型版本不一定相同，大于 0 时和基线比较要注明 |
 | `by_provider` | 每个供应商的 token、调用次数、额度和费用；评审的在 `judge_by_provider` |
 | `quota_usd` | Go 的额度消耗，取接口返回的 `usage.opencode.allowance`。不是实际花费 |
 | `cost_cny` / `cost_cny_idle` | 兜底的估算费用，分别按高峰价和空闲价。只走 Go 时是 0 |

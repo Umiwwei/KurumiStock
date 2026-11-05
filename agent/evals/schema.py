@@ -316,6 +316,8 @@ class Transcript(BaseModel):
     quota_usd: float | None = None
     # 这次运行实际用的供应商；用过不止一个（中途发生过切换）时是 mixed
     provider: str | None = None
+    # 这次运行发生过切换：有调用没能用上主供应商。全部走了兜底时 provider 是兜底，这里仍然是 True
+    provider_switched: bool = False
     # 失败时的部分结果
     failure: Failure | None = None
     # 用户模拟器驱动的运行才有

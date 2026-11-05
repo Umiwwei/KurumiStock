@@ -217,6 +217,10 @@ class FailoverModel:
             try:
                 async for event in model.stream(messages, tools, max_tokens):
                     emitted = emitted or isinstance(event, TextDelta)
+                    if index > 0 and isinstance(event, ModelResponse):
+                        # 主供应商失败的调用没有用量，只看用量分不出切换过，所以在这里标上
+                        for entry in event.usage.providers.values():
+                            entry["failovers"] = 1
                     yield event
                 return
             except ModelError as e:

@@ -386,6 +386,7 @@ def merge_transcripts(first: Transcript, second: Transcript, *, recoveries: int 
         cost_cny_idle=idle,
         quota_usd=quota,
         provider=(names[0] if len(names) == 1 else "mixed") if names else None,
+        provider_switched=first.provider_switched or second.provider_switched or len(names) > 1,
         failure=second.failure,
     )
 

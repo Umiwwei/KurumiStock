@@ -416,12 +416,12 @@ def _by_provider(usages: list[Usage]) -> dict[str, dict[str, float]]:
 
 
 def _provider_summary(transcripts: list[Transcript]) -> dict[str, Any]:
-    """报告里的供应商字段（D13）。provider 为 mixed、provider_switched_runs 大于 0 时，
-    这次运行发生过切换，两边的模型版本不一定相同，和基线比较时要注明。"""
+    """报告里的供应商字段（D13）。provider_switched_runs 大于 0 时这次运行发生过切换，
+    两边的模型版本不一定相同，和基线比较时要注明。"""
     names = {name for t in transcripts for name in t.usage.providers}
     return {
         "provider": None if not names else names.pop() if len(names) == 1 else "mixed",
-        "provider_switched_runs": sum(t.provider == "mixed" for t in transcripts),
+        "provider_switched_runs": sum(t.provider_switched for t in transcripts),
         "by_provider": _by_provider([t.usage for t in transcripts]),
         "quota_usd": sum(t.quota_usd or 0 for t in transcripts),
         # cost_cny 按高峰价，这里是同一份用量按空闲价估算

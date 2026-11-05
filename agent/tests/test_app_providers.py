@@ -482,6 +482,29 @@ def test_billing_marks_mixed_run():
     assert _billing(total)["provider"] == "mixed"
 
 
+def test_full_switch_to_fallback_is_still_marked_switched(api):
+    """来自 DeepSeek 审阅：主供应商失败的调用没有用量，只看用量会把切换当成没发生。"""
+    _, go, ds = api
+    go.mock(return_value=httpx.Response(500, json={"error": {"message": "x"}}))
+    ds.mock(return_value=sse("兜底", DS_USAGE))
+    model, _ = stack(OPENCODE, DEEPSEEK)
+    raw = final(collect(model)).usage
+    usage = _usage({"inputTokens": raw.input_tokens, "outputTokens": raw.output_tokens, "providers": raw.providers})
+    billing = _billing(usage)
+    assert billing["provider"] == DEEPSEEK and billing["provider_switched"] is True
+    summary = _provider_summary([Transcript(usage=usage, **billing)])
+    assert summary["provider"] == DEEPSEEK and summary["provider_switched_runs"] == 1
+
+
+def test_only_fallback_configured_is_not_a_switch(api):
+    _, _, ds = api
+    ds.mock(return_value=sse("好", DS_USAGE))
+    model, _ = stack(DEEPSEEK)
+    raw = final(collect(model)).usage
+    usage = _usage({"providers": raw.providers})
+    assert _billing(usage)["provider_switched"] is False
+
+
 def test_billing_without_provider_info_is_unknown_not_zero():
     """测不出来和没花钱是两回事：不报 0，max_cost_cny 断言才会失败。"""
     assert _billing(Usage(input_tokens=1)) == {}
@@ -627,7 +650,7 @@ def test_user_sim_needs_a_key(monkeypatch):
 def test_merge_transcripts_keeps_provider_billing():
     go, ds = _done_usage(OPENCODE, inputTokens=1, quotaUsd=0.5), _done_usage(DEEPSEEK, inputTokens=1_000_000)
     merged = merge_transcripts(Transcript(usage=go, **_billing(go)), Transcript(usage=ds, **_billing(ds)))
-    assert merged.provider == "mixed" and merged.quota_usd == 0.5
+    assert merged.provider == "mixed" and merged.quota_usd == 0.5 and merged.provider_switched is True
     assert merged.cost_cny == 2 and merged.cost_cny_idle == 1
     assert set(merged.usage.providers) == {OPENCODE, DEEPSEEK}
 

@@ -170,6 +170,7 @@ def _billing(usage: Usage) -> dict[str, Any]:
     entries = usage.providers.values()
     names = list(usage.providers)
     return {"provider": names[0] if len(names) == 1 else "mixed",
+            "provider_switched": len(names) > 1 or any(e.get("failovers") for e in entries),
             "quota_usd": sum(e.get("quotaUsd", 0) for e in entries),
             "cost_cny": Decimal(str(sum(e.get("costCny", 0) for e in entries))),
             "cost_cny_idle": Decimal(str(sum(e.get("costCnyIdle", 0) for e in entries)))}
