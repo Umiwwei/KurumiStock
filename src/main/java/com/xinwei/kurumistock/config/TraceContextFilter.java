@@ -1,5 +1,7 @@
 package com.xinwei.kurumistock.config;
 
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,19 +15,22 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 请求关联（ADR 0020 第 1 步）：沿用请求头 traceparent 里的 Trace ID，写进日志的 MDC 和响应头 X-Trace-Id。
+ * 请求关联（ADR 0020）：把这次请求的 Trace ID 写进日志的 MDC（键名 trace_id，和 Agent、nginx 一致）和响应头 X-Trace-Id。
  *
- * <p>请求头可能来自浏览器，不可信：格式不对就生成新的，原值不进日志。优先级最高，
- * Spring Security 拒绝的请求（401/403）和 CORS 预检也带上 ID。接入 OTel（第 2 步）时由它替换。
+ * <p>ID 取自当前 span，这样日志、响应头和导出的 Trace 是同一个。所以要排在 Spring 的观测过滤器
+ * （HIGHEST_PRECEDENCE + 1）之后，在 Spring Security 之前，被拒绝的请求（401/403）和 CORS 预检也带上 ID。
+ *
+ * <p>没有 span 时才自己解析 traceparent。这个头可能来自浏览器，不可信：格式不对就生成新的，原值不进日志。
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class TraceContextFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(TraceContextFilter.class);
@@ -38,10 +43,19 @@ public class TraceContextFilter extends OncePerRequestFilter {
     private static final String INVALID_TRACE_ID = "0".repeat(32);
     private static final String INVALID_PARENT_ID = "0".repeat(16);
 
+    private final ObjectProvider<Tracer> tracer;
+
+    public TraceContextFilter(ObjectProvider<Tracer> tracer) {
+        this.tracer = tracer;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String traceId = resolveTraceId(Collections.list(request.getHeaders(TRACEPARENT_HEADER)));
+        String traceId = currentTraceId();
+        if (traceId == null) {
+            traceId = resolveTraceId(Collections.list(request.getHeaders(TRACEPARENT_HEADER)));
+        }
         response.setHeader(TRACE_ID_HEADER, traceId);
         long startNanos = System.nanoTime();
         try (MDC.MDCCloseable ignored = MDC.putCloseable(MDC_KEY, traceId)) {
@@ -53,6 +67,13 @@ public class TraceContextFilter extends OncePerRequestFilter {
                         request.getRequestURI(), response.getStatus(), (System.nanoTime() - startNanos) / 1_000_000);
             }
         }
+    }
+
+    private String currentTraceId() {
+        Tracer available = tracer.getIfAvailable();
+        Span span = available == null ? null : available.currentSpan();
+        String traceId = span == null ? null : span.context().traceId();
+        return traceId == null || traceId.isEmpty() ? null : traceId;
     }
 
     /** 重复的 traceparent 按规范无效，当作没有。 */
