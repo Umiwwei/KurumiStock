@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import logging
 import re
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -31,6 +33,21 @@ _SSE_EVENT = re.compile(r"^event: (\S+)", re.MULTILINE)
 _SSE_KINDS = frozenset({"meta", "delta", "tool_call", "tool_result", "progress", "snapshot", "done", "error"})
 
 _model_operation: ContextVar[str] = ContextVar("model_operation", default="chat")
+
+log = logging.getLogger(__name__)
+
+
+def _best_effort(record: Callable[..., None]) -> Callable[..., None]:
+    """指标是辅助功能：记录失败只写日志。这些方法在预算记账之前、模型流和 SSE 流当中被调用，不能往外抛。"""
+
+    @functools.wraps(record)
+    def wrapper(*args: Any, **kwargs: Any) -> None:
+        try:
+            record(*args, **kwargs)
+        except Exception:  # noqa: BLE001
+            log.warning("指标记录失败", exc_info=True)
+
+    return wrapper
 
 
 @contextmanager
@@ -82,6 +99,7 @@ class AgentMetrics:
         self._client_time_to_first_delta = seconds("kurumi.client.time_to_first_delta",
                                                    "前端发出请求到处理首个 delta，由前端上报")
 
+    @_best_effort
     def record_model_call(self, *, model: str, provider: str, duration_s: float, response: ModelResponse | None,
                           cost: float = 0.0, error: str | None = None) -> None:
         attributes = {"gen_ai.operation.name": _model_operation.get(), "gen_ai.request.model": model,
@@ -108,6 +126,7 @@ class AgentMetrics:
             self._time_per_output_token.record((last - first) / (usage.output_tokens - 1),
                                                {**attributes, "gen_ai.output.type": output_type})
 
+    @_best_effort
     def record_turn(self, *, stop: str, prompt: str, duration_s: float, time_to_first_delta_s: float | None,
                     model_calls: int, tool_calls: int, continuations: int, turn_index: int | None) -> None:
         attributes = {"kurumi.stop": stop, "kurumi.prompt": prompt}
@@ -120,20 +139,25 @@ class AgentMetrics:
         if turn_index is not None:
             self._turn_index.record(turn_index)
 
+    @_best_effort
     def record_sse_event(self, route: str, kind: str) -> None:
         self._sse_events.add(1, {"kurumi.route": route, "kurumi.sse.event": kind if kind in _SSE_KINDS else "other"})
 
+    @_best_effort
     def record_sse_stream(self, route: str, outcome: str, max_gap_s: float) -> None:
         attributes = {"kurumi.route": route, "kurumi.sse.outcome": outcome}
         self._sse_streams.add(1, attributes)
         self._sse_max_gap.record(max_gap_s, attributes)
 
+    @_best_effort
     def record_sse_resume(self, route: str) -> None:
         self._sse_resumes.add(1, {"kurumi.route": route})
 
+    @_best_effort
     def record_sse_queue_backlog(self, size: int) -> None:
         self._sse_queue_backlog.record(size)
 
+    @_best_effort
     def record_client_time_to_first_delta(self, seconds: float) -> None:
         self._client_time_to_first_delta.record(seconds)
 

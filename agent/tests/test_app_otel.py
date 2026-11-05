@@ -473,3 +473,28 @@ def test_client_timing_is_rate_limited_separately_from_chat(settings, telemetry)
         assert c.post("/v1/telemetry/client-timing", json={"firstDeltaMs": 1}, headers=auth()).status_code == 429
         # 上报超限不影响发消息
         assert c.app.state.limiter.acquire(1001) is None
+
+
+class BrokenInstrument:
+    def record(self, *_, **__):
+        raise RuntimeError("provider 已关闭")
+
+    add = record
+
+
+class BrokenMeter:
+    def create_histogram(self, *_, **__):
+        return BrokenInstrument()
+
+    create_counter = create_histogram
+
+
+def test_metric_failures_do_not_break_the_turn_or_skip_billing(settings):
+    broken = Telemetry(None, AgentMetrics(BrokenMeter()), lambda: None)
+    with TestClient(create_app(settings, transport=httpx.MockTransport(RecordingJava()), model=FakeModel(reply("好")),
+                               telemetry=broken)) as c:
+        response = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
+        used = c.app.state.budget.used(1001)
+    assert response.status_code == 200 and "event: done" in response.text
+    # 预算记账在记录指标之后，指标出错不能把它跳过
+    assert used == 120
