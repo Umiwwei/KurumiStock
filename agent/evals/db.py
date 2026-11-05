@@ -4,7 +4,7 @@
 这里按版本号顺序直接执行，结果与 Flyway 一致；以后如果用到 Flyway 的占位符或 Java 迁移，改成调用 Flyway。
 
 模板库和运行库的名字都带随机后缀，同一个 PostgreSQL 上可以同时跑多次评测。模板库在进程退出时删除；
-进程被 SIGKILL 或 SIGTERM 杀掉时来不及删，模板库和运行库会留下来，确认没有评测在跑之后，按前缀手动删掉。
+进程被 SIGKILL 或 SIGTERM 杀掉时来不及删，模板库和运行库会留下来，确认没有评测在跑之后手动删掉。
 """
 
 from __future__ import annotations
