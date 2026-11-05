@@ -79,7 +79,8 @@ class ClientTimingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # 上限 10 分钟：比这更久的不是首字延迟，是前端时钟或页面挂起
-    firstDeltaMs: float = Field(ge=0, le=600_000, allow_inf_nan=False)
+    # strict：宽松模式下 true 会变成 1，"12" 会变成 12
+    firstDeltaMs: float = Field(ge=0, le=600_000, allow_inf_nan=False, strict=True)
 
 
 @router.post("/telemetry/client-timing", status_code=status.HTTP_204_NO_CONTENT, response_model=None)

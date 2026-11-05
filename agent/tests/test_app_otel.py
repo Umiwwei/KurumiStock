@@ -446,6 +446,8 @@ def test_client_timing_requires_login(settings, telemetry, reader):
     {"firstDeltaMs": -1},
     {"firstDeltaMs": 600_001},
     {"firstDeltaMs": "快"},
+    {"firstDeltaMs": "12"},
+    {"firstDeltaMs": True},
     {},
     {"firstDeltaMs": 1, "userId": 2},
     {"firstDeltaMs": 1, "metric": "gen_ai.client.inference.usage.input_tokens"},
@@ -549,3 +551,10 @@ def test_client_timing_rejects_oversized_body(settings, telemetry, reader):
     assert response.status_code == 413
     assert response.json() == {"code": "body_too_large"}
     assert not points(reader, "kurumi.client.time_to_first_delta")
+
+
+@pytest.mark.parametrize("value", [0, 12, 12.5, 600_000])
+def test_client_timing_accepts_plain_numbers(settings, telemetry, value):
+    with client_for_timing(settings, telemetry) as c:
+        response = c.post("/v1/telemetry/client-timing", json={"firstDeltaMs": value}, headers=auth())
+    assert response.status_code == 204
