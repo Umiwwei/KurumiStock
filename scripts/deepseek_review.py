@@ -10,6 +10,7 @@ Key 不会打印。只用标准库，不需要装依赖。
 """
 
 import argparse
+import http.client
 import json
 import os
 import subprocess
@@ -93,8 +94,9 @@ def call(provider: dict, messages: list[dict]) -> dict:
         if e.code in (401, 403, 429) or e.code >= 500 or '"server_error"' in body:
             raise Failover(message) from e
         sys.exit(message)
-    except (urllib.error.URLError, TimeoutError) as e:
-        raise Failover(f"连不上 {provider['name']}：{e}") from e
+    # URLError、超时、连接中断都是 OSError；响应读到一半断掉是 HTTPException；返回的不是 JSON 也换下一家
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
+        raise Failover(f"连不上 {provider['name']}：{type(e).__name__}: {e}") from e
 
 
 def complete(configured: list[dict], messages: list[dict]) -> tuple[dict, dict]:

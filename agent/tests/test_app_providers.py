@@ -1,6 +1,7 @@
 """模型供应商切换（D13）：用 respx 在 HTTP 层模拟两家供应商，走真实的 OpenAI SDK。"""
 
 import asyncio
+import http.client
 import importlib.util
 import json
 import urllib.error
@@ -580,6 +581,15 @@ def test_judge_falls_back_on_provider_failure(api, judge_env, tmp_path):
     assert "x-opencode-session" not in ds.calls.last.request.headers
 
 
+def test_judge_falls_back_on_upstream_400(api, judge_env, tmp_path):
+    """来自 DeepSeek 审阅：评审的切换规则也要覆盖 Go 的 400 + server_error。"""
+    _, go, ds = api
+    go.mock(return_value=httpx.Response(400, json={"error": {"type": "server_error", "message": "Upstream"}}))
+    ds.mock(return_value=_judge_response(usage=DS_USAGE))
+    assert _score(tmp_path).score == 5
+    assert go.call_count == 1 and ds.call_count == 1
+
+
 def test_judge_does_not_fall_back_on_request_error(api, judge_env, tmp_path):
     _, go, ds = api
     go.mock(return_value=httpx.Response(400, json={"error": {"type": "invalid", "message": "bad"}}))
@@ -695,7 +705,10 @@ def _review(monkeypatch, *outcomes, env=None):
         item = outcomes[len(seen) - 1]
         if isinstance(item, Exception):
             raise item
-        return _Reply(item)
+        reply_ = _Reply(item if not isinstance(item, bytes) else {})
+        if isinstance(item, bytes):
+            reply_._body = item
+        return reply_
 
     monkeypatch.setattr(review.urllib.request, "urlopen", fake)
     configured = review.providers(env if env is not None else {"OPENCODE_API_KEY": "go", "DEEPSEEK_API_KEY": "ds"})
@@ -716,16 +729,24 @@ def test_review_prefers_go(monkeypatch):
 
 
 @pytest.mark.parametrize("failure", [
-    urllib.error.URLError("连不上"), TimeoutError(), _http_error(401, "{}"), _http_error(403, "{}"),
+    urllib.error.URLError("连不上"), TimeoutError(), ConnectionResetError(), http.client.IncompleteRead(b""),
+    _http_error(401, "{}"), _http_error(403, "{}"),
     _http_error(429, "{}"), _http_error(502, "{}"),
     _http_error(400, '{"error":{"type":"server_error","message":"Upstream request failed"}}'),
-], ids=["network", "timeout", "401", "403", "429", "502", "400-upstream"])
+], ids=["network", "timeout", "reset", "incomplete", "401", "403", "429", "502", "400-upstream"])
 def test_review_falls_back(monkeypatch, failure):
     review, configured, seen = _review(monkeypatch, failure, OK_REVIEW)
     provider, _ = review.complete(configured, [])
     assert provider["name"] == "DeepSeek" and seen[1].full_url == review.DEEPSEEK_URL
     assert seen[1].get_header("Authorization") == "Bearer ds"
     assert seen[1].get_header("X-opencode-session") is None
+
+
+def test_review_falls_back_on_invalid_json(monkeypatch):
+    """来自 DeepSeek 审阅：200 但响应体不是 JSON，不能直接带 traceback 退出。"""
+    review, configured, _ = _review(monkeypatch, b"not json", OK_REVIEW)
+    provider, _ = review.complete(configured, [])
+    assert provider["name"] == "DeepSeek"
 
 
 def test_review_does_not_fall_back_on_request_error(monkeypatch):
