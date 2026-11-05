@@ -163,7 +163,7 @@ class _ModelCaller:
         try:
             result, used = self._fallback._call(prompts, parse, **options)
         except JudgeError as e:
-            raise JudgeError(str(e), _add(first, e.usage or Usage())) from e
+            raise JudgeError(str(e), _add(first, e.usage or Usage()), failover=e.failover) from e
         return result, _add(first, used)
 
 
