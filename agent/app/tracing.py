@@ -55,6 +55,9 @@ class _LangfuseSpan:
 
     def end(self, **fields: Any) -> None:
         try:
+            usage = fields.get("usage_details")
+            if usage:
+                fields["usage_details"] = {k: v for k, v in usage.items() if k != "cache_read"}
             if fields:
                 self._obs.update(**fields)
             self._obs.end()

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -24,7 +25,9 @@ from .kurumi.client import KurumiClient
 from .logs import configure_logging
 from .memory import ConversationStore
 from .memory_service import MemoryService
+from .metrics import MeteredModel
 from .model import ChatModel, OpenAICompatibleModel, close_model
+from .otel import Telemetry, create_telemetry
 from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
 from .rag_retrieval import build_retriever
 from .task_api import router as task_router
@@ -33,6 +36,8 @@ from .tools.registry import ToolExecutor
 from .trace_context import TRACE_ID_HEADER, TRACEPARENT_HEADER, TraceContextMiddleware
 from .tracing import Tracer, create_tracer
 
+VERSION = "0.1.0"
+
 
 def _model(s: Settings) -> ChatModel:
     if s.deepseek_api_key is None or not s.deepseek_api_key.get_secret_value().strip():
@@ -40,9 +45,19 @@ def _model(s: Settings) -> ChatModel:
     return OpenAICompatibleModel(s.model_base_url, s.deepseek_api_key.get_secret_value(), s.model_name)
 
 
+def _provider(base_url: str) -> str:
+    """指标里的供应商标签：只能是有限的几个值，不用完整地址。"""
+    host = urlparse(base_url).hostname or "unknown"
+    for name in ("deepseek", "opencode"):
+        if name in host:
+            return name
+    return "other"
+
+
 def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTransport | None = None,
                model: ChatModel | None = None, tracer: Tracer | None = None,
-               quota: QuotaConfig | None = None, monthly_budget: MonthlyBudget | None = None) -> FastAPI:
+               quota: QuotaConfig | None = None, monthly_budget: MonthlyBudget | None = None,
+               telemetry: Telemetry | None = None) -> FastAPI:
     """transport、model、tracer、quota、monthly_budget 只给测试用：替换网络请求、模型、追踪、配额和预算。"""
     # 创建应用时就读配置：缺少必填项时直接启动失败；认证依赖读 app.state.settings，不依赖 lifespan 是否执行
     s = settings or get_settings()
@@ -51,6 +66,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         configure_logging(s.log_format, s.log_level)
     q = quota or QuotaConfig(daily_tokens_user=s.daily_tokens_user, daily_tokens_admin=s.daily_tokens_admin,
                              requests_per_minute=s.requests_per_minute)
+
+    observability = telemetry or create_telemetry(s.otel_endpoint, capture_content=s.trace_content, version=VERSION)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -61,6 +78,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                                      transport=transport) as http:
             chat_model = model or _model(s)
             app.state.limiter = RateLimiter(q.requests_per_minute)
+            # 前端上报单独限流：不占用户发消息的额度
+            app.state.telemetry_limiter = RateLimiter(q.requests_per_minute)
             app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
             app.state.breaker = CircuitBreaker(q.breaker_cooldown_s)
             app.state.monthly_budget = monthly_budget or MonthlyBudget(
@@ -70,7 +89,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             # 对话行为与 P1 完全一致（done 里没有 citations）。构造本身不加载模型（首次检索才加载）。
             retriever = build_retriever(s) if s.rag_enabled else None
             # 先查全站额度再调模型；重试和熔断在里层
-            budgeted = BudgetedModel(ResilientModel(chat_model, app.state.breaker), app.state.monthly_budget)
+            metered = MeteredModel(chat_model, observability.metrics, provider=_provider(s.model_base_url),
+                                   prices=app.state.monthly_budget.prices)
+            budgeted = BudgetedModel(ResilientModel(metered, app.state.breaker), app.state.monthly_budget)
             kurumi = KurumiClient(http, s.agent_service_token.get_secret_value())
             # 长期记忆（P3）：只在 MEMORY_ENABLED=true 时构造；关闭时不加载抽取提示词、不调记忆接口。
             # 抽取和对话用同一个计费模型，花费计入月度预算
@@ -81,7 +102,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 tools=ToolExecutor(kurumi),
                 memory=ConversationStore(),
                 prompt=prompt,
-                tracer=tracer or create_tracer(
+                tracer=tracer or observability.tracer or create_tracer(
                     s.langfuse_public_key,
                     s.langfuse_secret_key.get_secret_value() if s.langfuse_secret_key else None,
                     s.langfuse_host),
@@ -96,6 +117,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 budget=app.state.budget,
                 retriever=retriever,
                 memories=memories,
+                metrics=observability.metrics,
                 write_tools=s.write_tools_enabled,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
@@ -117,11 +139,13 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 if memories is not None:
                     await memories.aclose()
                 await close_model(chat_model)
+                observability.shutdown()
 
     # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md
-    app = FastAPI(title="KurumiStock Agent", version="0.1.0", lifespan=lifespan,
+    app = FastAPI(title="KurumiStock Agent", version=VERSION, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = s
+    app.state.metrics = observability.metrics
     app.include_router(router)
     app.include_router(task_router)
     # 只用 Authorization 头传令牌，不用 Cookie，所以不开 allow_credentials。

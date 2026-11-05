@@ -27,7 +27,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
 from langgraph.config import get_stream_writer
@@ -41,6 +41,7 @@ from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from ..tools.compact import compact_tool_result
 from ..tools.registry import ToolExecutor, ToolResult, ToolSpec, WriteOrigin
 from ..tools.write_gate import WRITE_NOT_ALLOWED, writes_open
+from ..trace_context import use_parent
 from ..tracing import Span
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,15 @@ class TurnLimits:
         # 配置错误在构造/启动期暴露，不要等到用户请求里压缩时才发现
         if self.tool_result_max_chars is not None and self.tool_result_max_chars < 512:
             raise ValueError("tool_result_max_chars 至少为 512（AGENT_TOOL_RESULT_MAX_CHARS 的下限）")
+
+
+@dataclass
+class TurnStats:
+    """一轮里的计数。放在上下文里：出错时状态图拿不到最终状态，但这些数还在。"""
+
+    model_calls: int = 0
+    tool_calls: int = 0
+    continuations: int = 0
 
 
 @dataclass(frozen=True)
@@ -95,6 +105,7 @@ class TurnContext:
     writes_on: bool = False
     write_specs: tuple[ToolSpec, ...] = ()
     write_origin: WriteOrigin | None = None
+    stats: TurnStats = field(default_factory=TurnStats)
 
 
 # answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
@@ -307,6 +318,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         remaining = _output_remaining(ctx, usage)
         if remaining is None:
             return _result(base_messages, answer, usage, "output_limit", call_text)
+        ctx.stats.model_calls += 1
         generation = ctx.span.child("model", "generation", model=ctx.model.name,
                                     input=redact_tool_results(call_messages),
                                     model_parameters={"max_tokens": remaining})
@@ -329,7 +341,10 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             raise
         ctx.meter.add(response.usage)
         generation.end(output=response.text or None,
-                       usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
+                       usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens,
+                                      "cache_read": response.usage.cached_tokens},
+                       metadata={"finish_reason": response.finish_reason,
+                                 "time_to_first_chunk_s": response.first_chunk_s})
         total = ModelUsage()
         total.add(usage)
         total.add(response.usage)
@@ -378,6 +393,7 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         call_messages = [*base_messages, {"role": "assistant", "content": call_text},
                          {"role": "user", "content": CONTINUE_PROMPT}]
         continuations += 1
+        ctx.stats.continuations += 1
 
 
 async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:
@@ -411,9 +427,12 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             write({"type": "tool_result", "name": name, "ok": False, "error": error})
         else:
             write({"type": "tool_call", "name": name, "args": args})
+            ctx.stats.tool_calls += 1
             span = ctx.span.child(name, "tool", input=args)
             try:
-                result = await _run_tool(ctx, name, args)
+                # Langfuse 和 Noop 的 span 没有 span_id，这时 traceparent 不变
+                with use_parent(getattr(span, "span_id", None)):
+                    result = await _run_tool(ctx, name, args)
             except BaseException as e:
                 span.end(level="ERROR", status_message=type(e).__name__)
                 raise

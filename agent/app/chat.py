@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .auth import CurrentUser
@@ -40,6 +40,7 @@ from .citations import CitationHit
 from .graph.turn import TurnLimits
 from .memory import ConversationStore
 from .memory_service import MemoryService
+from .metrics import AgentMetrics, noop_metrics
 from .model import ChatModel
 from .prompts import Prompt
 from .quota import DailyTokenBudget
@@ -64,12 +65,13 @@ class ChatService:
     memories: MemoryService | None = None
     # 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时由 app/main.py 打开。只有这个入口传 allow_writes，任务接口不传
     write_tools: bool = False
+    metrics: AgentMetrics = field(default_factory=noop_metrics)
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
                                   budget=self.budget, retriever=self.retriever, memories=self.memories,
-                                  write_tools=self.write_tools)
+                                  write_tools=self.write_tools, metrics=self.metrics)
 
     @property
     def runner(self) -> TurnRunner:
@@ -85,6 +87,7 @@ class ChatService:
         runner.retriever = self.retriever
         runner.memories = self.memories
         runner.write_tools = self.write_tools
+        runner.metrics = self.metrics
         return runner
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:

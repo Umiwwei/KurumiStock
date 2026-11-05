@@ -142,7 +142,9 @@ async def test_cancelled_turn_still_ends_the_span_and_charges_used_tokens(http):
         if event["type"] == "tool_result":
             state["cancel"] = True
     # 取消也走 finally：turn span 正常结束，第一次模型调用消耗的 100+20 token 仍然记账
-    assert tracer.ended[-1] == {"level": "WARNING", "status_message": CANCELLED}
+    assert {k: tracer.ended[-1][k] for k in ("level", "status_message")} == {"level": "WARNING",
+                                                                             "status_message": CANCELLED}
+    assert tracer.ended[-1]["metadata"]["stop"] == CANCELLED
     assert budget.used(USER.user_id) == 120
 
 
@@ -180,5 +182,7 @@ async def test_client_disconnect_still_ends_the_span_and_charges_tokens(http):
     await stream.__anext__()  # meta
     await stream.__anext__()  # 第一段文字
     await stream.aclose()
-    assert tracer.ended[-1] == {"level": "WARNING", "status_message": "client_disconnected"}
+    assert {k: tracer.ended[-1][k] for k in ("level", "status_message")} == {"level": "WARNING",
+                                                                             "status_message": "client_disconnected"}
+    assert tracer.ended[-1]["metadata"]["stop"] == "client_disconnected"
     assert budget.used(USER.user_id) == 120

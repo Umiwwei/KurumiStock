@@ -17,11 +17,12 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .auth import CurrentUser, current_user
 from .budget import MonthlyBudget
 from .chat import ChatService
+from .metrics import AgentMetrics, instrument_sse
 from .quota import AGENT_UNAVAILABLE, CircuitBreaker, DailyTokenBudget, RateLimiter, Rejection
 from .sse import sse
 
@@ -65,8 +66,32 @@ async def chat(body: ChatRequest, request: Request, user: User) -> StreamingResp
         async for event in service.turn(user, body.message, body.conversationId):
             yield sse(event)
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
+    return StreamingResponse(instrument_sse(stream(), request.app.state.metrics, "chat"),
+                             media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class ClientTimingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # 上限 10 分钟：比这更久的不是首字延迟，是前端时钟或页面挂起
+    firstDeltaMs: float = Field(ge=0, le=600_000, allow_inf_nan=False)
+
+
+@router.post("/telemetry/client-timing", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+async def client_timing(request: Request, user: User) -> Response | JSONResponse:
+    """前端上报用户 TTFT（ADR 0020）：只收这一个数，需要登录、单独限流，不把 Collector 暴露给浏览器。"""
+    rejection = request.app.state.telemetry_limiter.acquire(user.user_id)
+    if rejection:
+        return reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
+    # 自己解析：FastAPI 的 422 会回显输入，NaN 没法序列化成 JSON，会变成 500
+    try:
+        body = ClientTimingRequest.model_validate_json(await request.body())
+    except ValidationError:
+        return JSONResponse({"code": "invalid_body"}, status_code=422)
+    metrics: AgentMetrics = request.app.state.metrics
+    metrics.record_client_time_to_first_delta(body.firstDeltaMs / 1000)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

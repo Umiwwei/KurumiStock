@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -61,6 +63,23 @@ def current_trace_id() -> str | None:
 def current_traceparent() -> str | None:
     context = _current.get()
     return context.traceparent if context else None
+
+
+@contextmanager
+def use_parent(parent_id: str | None) -> Iterator[None]:
+    """这段代码发给下游的 traceparent 以 parent_id 为父 span，下游的 span 才能挂在它下面。
+
+    没有 span（没开 OTel）时不变。
+    """
+    context = _current.get()
+    if context is None or parent_id is None:
+        yield
+        return
+    token = _current.set(TraceContext(context.trace_id, parent_id))
+    try:
+        yield
+    finally:
+        _current.reset(token)
 
 
 class TraceContextMiddleware:
