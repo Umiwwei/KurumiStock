@@ -13,8 +13,8 @@
 python3 scripts/deepseek_review.py --base origin/main --head <PR 分支> --description <PR 描述文件> --output <结果文件>
 ```
 
-- 模型固定用 `deepseek-flash`（脚本里写死了），不要换。
-- Key 在环境变量 `DEEPSEEK_API_KEY` 里，不要打印，也不要写进文件或日志。
+- 模型固定（脚本里写死了），不要换：主用 OpenCode Go 的 `deepseek-v4.1-flash`，出故障时脚本自动切到 DeepSeek 官方的 `deepseek-flash`。
+- Key 在环境变量 `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY` 里，至少配一个，不要打印，也不要写进文件或日志。
 - PR 描述文件里放 PR 的标题和正文，从 GitHub 上取。这个文件和结果文件都放在仓库外面（比如临时目录），不要提交。
 - 只对 PR 的完整 diff 审一轮（`--base origin/main`）。按意见修完就结束，**不再**用上一轮的 head 作 `--base` 去审修复提交。
 - 审阅意见只是参考，最终以核实结果为准。
@@ -69,7 +69,7 @@ python3 -m unittest discover -s tools/marketdata -v
 ```
 
 ```bash
-# Agent 端到端冒烟评测：真实调用 deepseek-flash（冒烟一次约 30 轮对话），需要后端的 jar
+# Agent 端到端冒烟评测：真实调用模型（OpenCode Go 为主、DeepSeek 兜底，冒烟一次约 30 轮对话），需要后端的 jar
 ./mvnw -B -DskipTests package
 cd agent
 EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out <结果文件>
