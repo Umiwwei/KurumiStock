@@ -1,8 +1,14 @@
+import subprocess
+import sys
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
 import psycopg
 import pytest
 
 from app.eval_adapter import LiveAgent
-from evals.db import MIGRATIONS_DIR, migration_files
+from evals.db import MIGRATIONS_DIR, EvalDatabase, migration_files
 from evals.runner import expected_value, run_case
 from evals.schema import Case, Transcript
 
@@ -15,6 +21,76 @@ def test_migrations_sorted_by_numeric_version(tmp_path):
 
 def test_repository_has_baseline_migration():
     assert migration_files(MIGRATIONS_DIR)[0].name.startswith("V1__")
+
+
+def _databases_like(admin_url, pattern):
+    with psycopg.connect(admin_url) as conn:
+        rows = conn.execute("SELECT datname FROM pg_database WHERE datname LIKE %s", (pattern,)).fetchall()
+    return [row[0] for row in rows]
+
+
+@pytest.fixture
+def same_prefix_runs(ds, eval_db):
+    """两个前缀相同的 EvalDatabase，相当于同一个 PostgreSQL 上并发的两次评测（平时都用默认前缀）。"""
+    prefix = f"kurumi_evaltest_{uuid.uuid4().hex[:8]}"
+    yield EvalDatabase(eval_db.admin_url, ds, prefix=prefix), EvalDatabase(eval_db.admin_url, ds, prefix=prefix)
+    assert _databases_like(eval_db.admin_url, f"{prefix}%") == []
+
+
+def test_prepare_leaves_another_runs_template_alone(same_prefix_runs):
+    first, second = same_prefix_runs
+    try:
+        first.prepare()
+        with psycopg.connect(first.url(first.template)) as conn:
+            conn.execute("CREATE TABLE only_in_first ()")
+        second.prepare()
+        with first.scratch_db() as url, psycopg.connect(url) as conn:
+            assert conn.execute("SELECT to_regclass('only_in_first')").fetchone()[0] is not None
+        second.close()
+        with first.scratch_db() as url, psycopg.connect(url) as conn:
+            assert conn.execute("SELECT to_regclass('only_in_first')").fetchone()[0] is not None
+    finally:
+        first.close()
+        second.close()
+
+
+def test_concurrent_prepares_on_one_server_all_succeed(same_prefix_runs):
+    # 改之前会撞上 UniqueViolation（pg_database_datname_index）或 template database does not exist
+    barrier = threading.Barrier(len(same_prefix_runs))
+
+    def run(db):
+        barrier.wait(timeout=30)
+        db.prepare()
+        with db.scratch_db() as url, psycopg.connect(url) as conn:
+            assert conn.execute("SELECT count(*) FROM users WHERE username = 'eval_alice'").fetchone()[0] == 1
+
+    try:
+        with ThreadPoolExecutor(len(same_prefix_runs)) as pool:
+            for _ in range(3):
+                for future in [pool.submit(run, db) for db in same_prefix_runs]:
+                    future.result()
+    finally:
+        for db in same_prefix_runs:
+            db.close()
+
+
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_template_is_dropped_when_the_process_exits(eval_db, exit_code):
+    # 调用方不用自己收尾：正常结束、sys.exit 都不留下模板库
+    prefix = f"kurumi_evaltest_{uuid.uuid4().hex[:8]}"
+    script = (
+        "import sys\n"
+        "from evals import dataset\n"
+        "from evals.db import EvalDatabase\n"
+        f"db = EvalDatabase(sys.argv[1], dataset.load(), prefix={prefix!r})\n"
+        "db.prepare()\n"
+        "print(db.template)\n"
+        f"sys.exit({exit_code})\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script, eval_db.admin_url], capture_output=True, text=True)
+    assert done.returncode == exit_code, done.stderr
+    assert done.stdout.strip().startswith(f"{prefix}_tpl")
+    assert _databases_like(eval_db.admin_url, f"{prefix}%") == []
 
 
 def test_fixtures_load_and_expected_values_compute(ds, eval_db):
