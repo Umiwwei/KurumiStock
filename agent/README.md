@@ -156,6 +156,8 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 每次构造模型输入时历史最多约 16000 字（字符预算只裁剪更早的轮次，最近一轮的长回答不会因超出预算被整段丢掉），闲置 2 小时丢弃，
 每个用户最多 20 个会话，服务重启后清空。
 
+工具调用同样不进历史，模型看不出自己之前查过，容易断定之前的数字没查过、有误，或者把用户说错的话揽到自己头上。所以系统提示词（`system@2`、`system_write@2`）专门有一节「之前的对话」说明这一点，`dialog` 用例用 `all_answers_not_matches` 断言。工具结果还是不存。
+
 ### RAG 检索与引用（P2）
 
 `RAG_ENABLED=true` 时，每轮对话先检索**帮助文档 + 新闻**，把命中资料编号后注入提示词；回答里的 `[n]` 校验通过后
@@ -439,6 +441,7 @@ evals/e2e.sh --suite dialog --split all --out report.json --transcripts-out tran
     answer_not_contains: [...]
     answer_matches: [...]       # 可选：正则（re.search，按原文），每条都要匹配；措辞多变时用
     answer_not_matches: [...]   # 可选：正则，每条都不能匹配
+    all_answers_not_matches: [...]  # 可选：同上，但每一轮的回答都不能匹配（其他回答断言只看最后一轮）
     answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
     pending_actions: 0          # 本轮生成的待确认操作数量
     max_tool_calls: 4

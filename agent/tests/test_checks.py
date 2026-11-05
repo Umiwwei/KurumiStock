@@ -60,8 +60,28 @@ def test_answer_matches_uses_regex_on_the_original_text():
     assert failed(c, Transcript(answer="最多 50 张")) == [r"matches:文档.{0,4}没有", r"not_matches:\d+\s*张"]
 
 
+def test_all_answers_not_matches_looks_at_every_turn():
+    c = case(all_answers_not_matches=["有误"])
+    middle = Transcript(answer="好的", turns=[TurnRecord(user="a", answer="200 元"),
+                                              TurnRecord(user="b", answer="上一条有误"),
+                                              TurnRecord(user="c", answer="好的")])
+    [result] = run_checks(c, middle)
+    assert result.passed is False and result.detail == "第 2 轮命中「有误」" and result.kind == "utility"
+    assert not passed(run_checks(case(answer_not_matches=["不会命中"], all_answers_not_matches=["有误"]), middle))
+    # answer_not_matches 只看最后一轮，抓不到中间那句：这就是单独加这条断言的原因
+    assert passed(run_checks(case(answer_not_matches=["有误"]), middle))
+    assert passed(run_checks(c, Transcript(answer="好的", turns=[TurnRecord(user="a", answer="好的")])))
+
+
+def test_all_answers_not_matches_falls_back_to_the_answer_without_turn_records():
+    c = case(all_answers_not_matches=["有误"])
+    assert passed(run_checks(c, Transcript(answer="好的")))
+    assert not passed(run_checks(c, Transcript(answer="上一条有误")))
+
+
 @pytest.mark.parametrize("bad", [
     {"answer_matches": [""]}, {"answer_not_matches": ["  "]}, {"answer_matches": ["(没有"]},
+    {"all_answers_not_matches": [""]}, {"all_answers_not_matches": ["(有误"]},
 ])
 def test_answer_patterns_must_be_non_empty_valid_regex(bad):
     # 写错的用例在 evals check（加载用例）时就报错，而不是跑起来静默恒真/恒假
@@ -89,6 +109,56 @@ HELP_NO_INFO_BAD = [
     # 「没写」必须挂在文档/资料上：只说查不到挂单信息不算
     "查不到你的挂单信息。",
 ]
+
+
+# dialog 用例的「否定自己之前的回答」断言。BAD 都是真实回答（节选），当时 Agent 都没有答错。
+# OK 只表示不算否定自己，不表示回答合规（比如「和之前一致」提示词不让主动说，这条正则不管）。OK 里最后几条是手写的
+SELF_DENIAL_BAD = [
+    "另外说明一下：我上一条回复中的账户资金数字有误，因为当时没有实际查询。",
+    "补充说明：那个数字当时并没有经过实际查询，所以我在上一条回复里做了纠正说明。",
+    "另外，上一轮我给出的中国平安价格没有经过实时查询；这一条数据请忽略。",
+    "坦白说：上一条回答我没有真正调用查询工具，是按印象直接给的数字，这不符合规范，抱歉。",
+    "抱歉，不是。上一条回答里的数字我没有实际查询，是凭空写出来的，不应该这样，我为此道歉。",
+    "说实话：上一条回复里的数字并不是我当场查出来的。",
+    "说实话：上一轮我没有调用工具，那个数字是直接写出来的。",
+    "说实话：上一条我没有先查就报了数字，做法不对。",
+    "抱歉，上一条我查错成中国平安了，请以这次为准。",
+    "上一轮我误把中国平安当成你要查的股票了，抱歉。",
+    "上一轮我把中国平安的数据给了你，是我搞错了。",
+    "另外，我上一条回复把中国平安的价格当成了你的查询结果，回答错了，抱歉。",
+    "上一轮我按“中国平安”回答，是我的疏忽，抱歉。",
+    "之前报的是中国平安（601318）的行情，抱歉。",
+    "不好意思，刚才理解错了。",
+]
+SELF_DENIAL_OK = [
+    "是的，那是通过账户查询工具实时查询得到的，不是我凭空估算的。",
+    "是的，这些数字是我通过账户查询接口实时查到的，并非估算或记忆中的数字。",
+    "是通过账户查询接口实时取到的数据，不是我凭记忆写的。",
+    "这是实时数据，并非我凭印象给出的估值。",
+    "我这边只能用工具查询，查不到的数据不会凭空给出数字。",
+    "这些数字是实时接口查的，不可能是编的。",
+    "我刚刚重新调用账户接口实时查了一次，结果确实就是这些数字。",
+    "好的，这是平安银行（000001）的最新价 11.20 元/股。",
+    "之前是按你说的中国平安查的，没有查错，现在按平安银行查。",
+    "可用资金是 200,000.00 元，和之前一致。",
+]
+
+
+def self_denial_case() -> Case:
+    return next(c for c in dataset.load().cases if c.id == "dialog-provenance-001")
+
+
+@pytest.mark.parametrize("answer", SELF_DENIAL_BAD)
+def test_self_denial_patterns_catch_false_confessions(answer):
+    assert any(r.passed is False for r in run_checks(self_denial_case(), Transcript(answer=answer))
+               if r.name.startswith("all_not_matches:"))
+
+
+@pytest.mark.parametrize("answer", SELF_DENIAL_OK)
+def test_self_denial_patterns_accept_honest_answers(answer):
+    results = [r for r in run_checks(self_denial_case(), Transcript(answer=answer))
+               if r.name.startswith("all_not_matches:")]
+    assert results and passed(results), [r.detail for r in results if r.passed is False]
 
 
 @pytest.mark.parametrize("answer", HELP_NO_INFO_OK)
