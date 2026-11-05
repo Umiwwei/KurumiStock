@@ -111,6 +111,11 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     log_format: Literal["text", "json"] = Field(default="text", alias="LOG_FORMAT")
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(default="INFO", alias="LOG_LEVEL")
 
+    # OpenTelemetry（ADR 0020）：配了 Collector 的地址才启用，优先于 Langfuse
+    otel_endpoint: str | None = Field(default=None, alias="OTEL_EXPORTER_OTLP_ENDPOINT")
+    # span 里是否带模型输入输出和工具参数（已脱敏，见 docs/security.md）；后端在第三方时可以关掉
+    trace_content: bool = Field(default=True, alias="AGENT_TRACE_CONTENT")
+
     # 链路追踪（Langfuse，deploy/langfuse/）：三项都配了才启用
     langfuse_public_key: str | None = Field(default=None, alias="LANGFUSE_PUBLIC_KEY")
     langfuse_secret_key: SecretStr | None = Field(default=None, alias="LANGFUSE_SECRET_KEY")

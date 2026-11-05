@@ -131,6 +131,8 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
 | `LOG_FORMAT` | 日志格式，`text` 或 `json`。compose 部署用 `json` | `text` |
 | `LOG_LEVEL` | Agent 自己代码的日志级别（`DEBUG` / `INFO` / `WARNING` / `ERROR`）；第三方库固定只输出 WARNING 以上 | `INFO` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTel Collector 的 OTLP/HTTP 基础地址，配了才采集，优先于 Langfuse | 不采集 |
+| `AGENT_TRACE_CONTENT` | span 里是否带模型输入输出和工具参数（已脱敏） | `true` |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
 | `CORS_ALLOWED_ORIGINS` | 允许直接调对话接口的前端地址，逗号分隔 | `http://localhost:5173` |
 | `AGENT_MONTHLY_BUDGET_CNY` | 全站每月预算（元），日限额 = 月预算 ÷ 当月天数 | `100` |
@@ -321,6 +323,51 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 | Java | `TraceContextFilter` | 每个请求结束时一行；部署时 `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` 输出 JSON，本地是文本 |
 
 三个服务的 JSON 日志里字段都叫 `trace_id`。MCP、定时入库和 Java 的定时任务不经过这条链路：MCP 和入库调 Java 时由 Java 生成 ID，定时任务的日志没有 ID。
+
+## Trace 和指标（OpenTelemetry）
+
+[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 2 步。默认不导出。本地用一体镜像看效果：
+
+```bash
+docker run --rm -p 127.0.0.1:4318:4318 -p 127.0.0.1:3000:3000 grafana/otel-lgtm
+```
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 uv run uvicorn --factory app.main:create_app --port 8000
+```
+
+```bash
+SPRING_PROFILES_ACTIVE=dev,otel OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 ./mvnw spring-boot:run
+```
+
+然后打开 `http://localhost:3000`，在 Tempo 里按响应头 `X-Trace-Id` 查。一轮对话的 Trace：
+
+```text
+chat_turn（kurumi-agent，根 span，带本轮汇总）
+├─ chat <模型>
+├─ execute_tool <工具>
+│  └─ http get /internal/agent/v1/...（kurumi-backend）
+│     └─ query（SQL，只有占位符）
+└─ chat <模型>
+```
+
+Agent 的指标都写在 `agent/app/metrics.py`，这是唯一写指标名的地方：
+
+| 指标 | 含义 |
+|---|---|
+| `gen_ai.client.inference.time_to_first_chunk` | 模型 TTFT：发出请求到首个 chunk，工具调用参数也算 |
+| `kurumi.agent.turn.time_to_first_delta` | 整轮 TTFT：本轮开始（检索之前）到首次发出 `delta`，主要 SLO 指标 |
+| `kurumi.client.time_to_first_delta` | 用户 TTFT：前端发出请求到处理首个 `delta`，由前端上报 |
+| `kurumi.llm.time_per_output_token` | TPOT：`(末 chunk − 首 chunk) / (输出 token − 1)`。看 `gen_ai.output.type=text`；纯工具调用往往一次到达，数值没有意义 |
+| `gen_ai.client.inference.duration`、`.usage.*` | 单次模型调用的耗时和 token，`gen_ai.operation.name` 区分对话和记忆抽取 |
+| `kurumi.llm.cost` | 按 `MODEL_PRICE_*` 估算的费用，不是账单 |
+| `kurumi.agent.turn.duration`、`.model_calls`、`.tool_calls`、`.continuations` | 一轮的耗时和循环次数，`kurumi.stop` 区分结果 |
+| `kurumi.agent.conversation.turn_index` | 这一轮是会话的第几轮。会话在进程内存里，重启后重新计数 |
+| `kurumi.sse.events`、`.streams`、`.max_gap`、`.resumes`、`.queue_backlog` | SSE 事件数、结束方式、最大停顿（不含心跳）、重连次数、队列积压 |
+
+指标标签必须是有限集合：`user_id`、会话 ID、股票代码只放在 span 属性上。Java 的指标由 Spring 自动提供（`http.server.requests`、`jvm.*`、`hikaricp.*`、`tasks.scheduled.execution`）。
+
+Agent 没有用 FastAPI 和 httpx 的自动埋点：工具 span 已经覆盖对 Java 的调用，自动埋点还会自己解析 `traceparent`，和请求关联用的 ID 不一致。
 
 ## 链路追踪（Langfuse）
 

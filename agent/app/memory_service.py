@@ -41,6 +41,7 @@ from .contract.generated import (
 )
 from .kurumi.client import KurumiApiError, KurumiClient
 from .memory_extract import ExistingMemory, Extraction, ExtractionError, extract, filter_extraction, redact_answer
+from .metrics import model_operation
 from .model import ChatModel
 from .prompts import Prompt
 
@@ -175,8 +176,9 @@ class MemoryService:
         if not (snapshot.enabled and snapshot.noticeAcknowledged):
             return
         existing = to_existing(snapshot)
-        result = await extract(self.model, self.prompt.text, user_message, redact_answer(answer, entity_names),
-                               existing)
+        with model_operation("memory_extract"):
+            result = await extract(self.model, self.prompt.text, user_message, redact_answer(answer, entity_names),
+                                   existing)
         filtered = filter_extraction(result.extraction, existing)
         if filtered.dropped:
             # 只记原因的计数，不记被丢掉的内容（§3.3）

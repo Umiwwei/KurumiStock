@@ -29,6 +29,7 @@ from starlette.types import Receive, Scope, Send
 from .api import reject
 from .auth import CurrentUser, current_user
 from .budget import MonthlyBudget
+from .metrics import AgentMetrics, instrument_sse
 from .quota import AGENT_UNAVAILABLE, CircuitBreaker, DailyTokenBudget, RateLimiter, Rejection
 from .sse import PING, format_sse, sse_with_id
 from .tasks import (
@@ -187,7 +188,7 @@ def _snapshot_payload(task: Task, last_event_seq: int) -> dict[str, Any]:
 
 
 async def _event_stream(registry: TaskRegistry, user_id: int, task: Task, after: int,
-                        heartbeat_s: float, started: dict[str, bool]) -> AsyncIterator[str]:
+                        heartbeat_s: float, started: dict[str, bool], metrics: AgentMetrics) -> AsyncIterator[str]:
     """先发 snapshot，再回放 seq > after 的已存事件，最后接实时；终态事件发出后关闭。
 
     snapshot 边界、subscribe、replay 三步在同一个事件循环 tick 内完成（中间没有 await），所以
@@ -219,6 +220,7 @@ async def _event_stream(registry: TaskRegistry, user_id: int, task: Task, after:
             except TimeoutError:
                 yield PING
                 continue
+            metrics.record_sse_queue_backlog(queue.qsize())
             if item is None:
                 # 终态哨兵；终态事件在这之前已经入队，顺序由 tasks.py 保证
                 break
@@ -299,7 +301,12 @@ async def task_events(task_id: str, request: Request, user: User,
                             headers={"Retry-After": "60"})
     heartbeat_s: float = request.app.state.settings.heartbeat_s
     started = {"value": False}
-    stream = _event_stream(registry, user.user_id, task, _parse_after(after, last_event_id), heartbeat_s, started)
+    metrics: AgentMetrics = request.app.state.metrics
+    start_after = _parse_after(after, last_event_id)
+    if start_after > 0:
+        metrics.record_sse_resume("tasks")
+    stream = instrument_sse(_event_stream(registry, user.user_id, task, start_after, heartbeat_s, started, metrics),
+                            metrics, "tasks")
     return _EventStreamingResponse(stream, media_type="text/event-stream",
                                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                                    registry=registry, user_id=user.user_id, started=started)

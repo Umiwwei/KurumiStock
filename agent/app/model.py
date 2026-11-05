@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -59,6 +60,9 @@ class ModelResponse:
     tool_calls: list[ModelToolCall] = field(default_factory=list)
     usage: ModelUsage = field(default_factory=ModelUsage)
     finish_reason: str | None = None
+    # 从发出请求算起，首个和最后一个带输出的 chunk 的时间（秒）；没有输出时为空
+    first_chunk_s: float | None = None
+    last_chunk_s: float | None = None
 
 
 class ModelError(Exception):
@@ -109,6 +113,7 @@ class OpenAICompatibleModel:
             kwargs["tools"] = tools_param(tools)
         result = ModelResponse()
         calls: dict[int, ModelToolCall] = {}
+        started = time.perf_counter()
         try:
             stream = await self._client.chat.completions.create(**kwargs)
             async for chunk in stream:
@@ -118,6 +123,11 @@ class OpenAICompatibleModel:
                                               (getattr(details, "cached_tokens", None) or 0) if details else 0)
                 for choice in chunk.choices:
                     delta = choice.delta
+                    if delta.content or delta.tool_calls or getattr(delta, "reasoning_content", None):
+                        now = time.perf_counter() - started
+                        if result.first_chunk_s is None:
+                            result.first_chunk_s = now
+                        result.last_chunk_s = now
                     if delta.content:
                         result.text += delta.content
                         yield TextDelta(delta.content)
