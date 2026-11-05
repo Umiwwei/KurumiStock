@@ -171,6 +171,7 @@ import {
   createTask,
   getTask,
   listTasks,
+  reportFirstDelta,
   streamChat,
   streamTaskEvents,
 } from '@/core/services/AgentService'
@@ -257,6 +258,13 @@ export default defineComponent({
     const messages = ref<AIMessage[]>([])
     const newMessageText = ref('')
     const sending = ref(false)
+    // 用户发出这条消息的时刻；收到首个 delta 后清空。恢复上次的任务时不算：那不是这次等待的时间
+    let firstDeltaStartedAt: number | null = null
+    const markFirstDelta = () => {
+      if (firstDeltaStartedAt === null) return
+      reportFirstDelta(performance.now() - firstDeltaStartedAt)
+      firstDeltaStartedAt = null
+    }
     const cancelling = ref(false)
     // 刷新恢复进行中：期间禁止发送，否则用户的新消息会和恢复出来的事件流并发，
     // 两个 consumeTask 同时改 controller/activeReply/taskId（取消按钮甚至可能取消错任务）
@@ -551,6 +559,7 @@ export default defineComponent({
                 setReplyStatus(reply, progressText(data))
               },
               onDelta: (delta) => {
+                markFirstDelta()
                 setReplyStatus(reply, '')
                 writer.append(delta)
               },
@@ -768,6 +777,7 @@ export default defineComponent({
           conversationId = data.conversationId
         },
         onDelta: (delta) => {
+          markFirstDelta()
           reply.status = ''
           writer.append(delta)
         },
@@ -808,6 +818,7 @@ export default defineComponent({
       const reply = messages.value[messages.value.length - 1]
       reply.status = THINKING_STATUS
       activeReply = reply
+      firstDeltaStartedAt = performance.now()
       sending.value = true
       cancelling.value = false
       controller = new AbortController()
