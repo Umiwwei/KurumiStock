@@ -443,8 +443,8 @@ def test_expired_jwt_fails_task_with_auth_expired(app_factory):
         created = create_task(client, "长任务", headers=auth(expires_in=2))
         assert created.status_code == 202
         task_id = created.json()["taskId"]
-        # 原 token 已过期，用同用户的新 token 查询
-        snapshot = wait_status(client, task_id, {"failed"}, timeout=5.0)
+        # 原 token 已过期，用同用户的新 token 查询。模型要等 2.4 秒，上限比这个留足余量
+        snapshot = wait_status(client, task_id, {"failed"}, timeout=6.0)
     assert snapshot["errorCode"] == "auth_expired"
     assert len(model.calls) == 1  # 过期后不再发起模型调用
     assert model.calls[0][0]  # 第一次调用确实发生过
