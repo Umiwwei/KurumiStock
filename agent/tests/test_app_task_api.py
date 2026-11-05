@@ -436,10 +436,11 @@ def test_delete_completed_task_is_conflict(app_factory):
 # ---- 10. JWT 过期 ----
 
 def test_expired_jwt_fails_task_with_auth_expired(app_factory):
-    model = DelayedModel(1.4, reply("", ("get_positions", {})), reply("不应答"))
+    # exp 按整秒算，token 实际还能活 1～2 秒：至少 1 秒够创建任务、发出第一次模型调用，模型慢过 2 秒就一定过期了
+    model = DelayedModel(2.4, reply("", ("get_positions", {})), reply("不应答"))
     app = app_factory(model)
     with TestClient(app) as client:
-        created = create_task(client, "长任务", headers=auth(expires_in=1))
+        created = create_task(client, "长任务", headers=auth(expires_in=2))
         assert created.status_code == 202
         task_id = created.json()["taskId"]
         # 原 token 已过期，用同用户的新 token 查询
