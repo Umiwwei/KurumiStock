@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app import prompts
 from app.config import Settings
 from app.main import create_app
 from app.model import ModelResponse, ModelUsage, TextDelta
@@ -331,7 +332,7 @@ def test_event_stream_protocol_contract(app_factory):
     assert by_kind["done"]["usage"] == {"inputTokens": 200, "outputTokens": 40, "cachedTokens": 0}
     assert by_kind["tool_call"] == {"name": "get_positions", "args": {}}
     assert by_kind["tool_result"] == {"name": "get_positions", "ok": True, "error": None}
-    assert by_kind["progress"]["status"] == "running" and by_kind["meta"]["prompt"] == "system@1"
+    assert by_kind["progress"]["status"] == "running" and by_kind["meta"]["prompt"] == prompts.load("system").ref
 
 
 # ---- 7. 断开约 3 秒后重连（Last-Event-ID / after） ----
