@@ -7,6 +7,7 @@
     python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要 DEEPSEEK_API_KEY）
     python -m evals run --agent app.eval_adapter:create --suite dialog --judge  # 用户模拟器驱动的多轮用例
     python -m evals calibrate --out calibration.json                      # 用校准标注集检查评审模型
+    evals/e2e.sh --ground-truth --out report.json                         # 金标轨迹自检（不调用模型，要真实 Java）
 
 数据库连接串取环境变量 EVAL_DB_URL（账号需要 CREATEDB 权限），例如
 postgresql://kurumi:kurumi@localhost:5432/postgres
@@ -132,6 +133,18 @@ def calibrate(args: argparse.Namespace) -> int:
     return 0 if report["passed"] else 1
 
 
+def ground_truth(args: argparse.Namespace) -> int:
+    ds = dataset.load()
+    errors = dataset.lint(ds)
+    if errors:
+        print("\n".join(f"✗ {e}" for e in errors))
+        return 1
+    # 放在这里导入：要加载 Agent 服务，别的子命令用不到
+    from . import ground_truth as checker
+
+    return checker.main(ds, _db(ds), args.out)
+
+
 def run(args: argparse.Namespace) -> int:
     ds = dataset.load()
     errors = dataset.lint(ds)
@@ -239,6 +252,9 @@ def main() -> int:
     p = sub.add_parser("check", help="检查用例与 fixture")
     p.add_argument("--db", action="store_true", help="在 EVAL_DB_URL 上装载 fixture 并计算期望值")
     p.set_defaults(func=check)
+    p = sub.add_parser("ground-truth", help="金标轨迹自检：不调用模型，要真实 Java（用 evals/e2e.sh --ground-truth）")
+    p.add_argument("--out", help="报告 JSON 输出路径")
+    p.set_defaults(func=ground_truth)
     p = sub.add_parser("run", help="对 Agent 运行评测")
     p.add_argument("--agent", required=True, help="module:factory，factory() 返回实现 run(case, session) 的对象")
     p.add_argument("--smoke", action="store_true", help="只跑冒烟用例（PR 上用）")

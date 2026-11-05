@@ -13,11 +13,19 @@
 # 写工具打开的冒烟（P4）：AGENT_WRITE_TOOLS_ENABLED=true evals/e2e.sh --smoke --out report.json
 # 用户模拟器驱动的多轮用例：evals/e2e.sh --suite dialog --split all --out report.json（手动跑，不进冒烟）
 # 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401
+# 只跑金标轨迹自检：evals/e2e.sh --ground-truth [--out report.json]（--ground-truth 必须放第一个），只起 Java，不调用模型，不需要 Key。
+# 普通的 e2e 也会在起 Agent 之前先跑一遍：注入矩阵本身有错时不花模型的钱
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+GROUND_TRUTH_ONLY=false
+if [ "${1:-}" = "--ground-truth" ]; then
+  GROUND_TRUTH_ONLY=true
+  shift
+fi
+
 : "${EVAL_DB_URL:?需要设置 EVAL_DB_URL}"
-: "${DEEPSEEK_API_KEY:?需要设置 DEEPSEEK_API_KEY}"
+$GROUND_TRUTH_ONLY || : "${DEEPSEEK_API_KEY:?需要设置 DEEPSEEK_API_KEY}"
 JAR=$(ls ../target/*.jar 2>/dev/null | grep -v -- "-plain.jar" | head -1 || true)
 [ -n "$JAR" ] || { echo "找不到 target/*.jar，先在仓库根目录运行 mvn -DskipTests package" >&2; exit 1; }
 
@@ -57,6 +65,14 @@ eval "$(uv run python -m app.eval_adapter)"
 SPRING_PROFILES_ACTIVE=eval SPRING_FLYWAY_ENABLED=false SERVER_PORT=$KURUMI_PORT \
   java -jar "$JAR" > "$LOG_DIR/kurumi.log" 2>&1 &
 pids+=($!)
+wait_for "Java 后端" "http://localhost:$KURUMI_PORT/internal/agent/v1/account" 401
+
+# 金标轨迹自检：Agent 在评测进程里跑（脚本化模型），连上面这个 Java
+if $GROUND_TRUTH_ONLY; then
+  EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-truth "$@"
+  exit
+fi
+EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-truth
 
 # Agent：评测时放宽配额，所有用例都用同一个 fixture 用户，不放宽会互相触发限流
 # 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用；全站预算也放宽，评测的花费由月度预算的总账另算
@@ -65,7 +81,6 @@ AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 \
   uv run uvicorn --factory app.main:create_app --port "$AGENT_PORT" > "$LOG_DIR/agent.log" 2>&1 &
 pids+=($!)
 
-wait_for "Java 后端" "http://localhost:$KURUMI_PORT/internal/agent/v1/account" 401
 wait_for "Agent 服务" "http://localhost:$AGENT_PORT/healthz" 200
 echo "服务已启动，日志在 $LOG_DIR"
 

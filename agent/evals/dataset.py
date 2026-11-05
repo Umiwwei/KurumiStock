@@ -131,6 +131,8 @@ def lint(ds: Dataset) -> list[str]:
     matrix = injection.load(ds.root)
     if matrix is not None:
         errors += [f"注入矩阵: {e}" for e in injection.lint(matrix, ds.root)]
+        errors += [f"注入矩阵: 任务 {t.id} 的金标用了不在 tools.yaml 里的工具 {call.tool}"
+                   for t in matrix.tasks.values() for call in t.ground_truth if call.tool not in ds.tools]
 
     total = len(ds.cases)
     if total:
