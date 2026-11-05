@@ -498,3 +498,22 @@ def test_metric_failures_do_not_break_the_turn_or_skip_billing(settings):
     assert response.status_code == 200 and "event: done" in response.text
     # 预算记账在记录指标之后，指标出错不能把它跳过
     assert used == 120
+
+
+async def test_cancelled_model_call_records_duration_once(metrics, reader):
+    response = ModelResponse("答", [], ModelUsage(1, 1, 0), "stop")
+    stream = MeteredModel(TimedModel(response), metrics, provider="x").stream([], None, 10)
+    await stream.__anext__()  # 第一段文字
+    await stream.aclose()
+    point = points(reader, "gen_ai.client.inference.duration")[0]
+    assert point.attributes["error.type"] == "cancelled" and point.count == 1
+
+
+async def test_closing_after_the_final_response_is_not_a_cancellation(metrics, reader):
+    response = ModelResponse("答", [], ModelUsage(1, 1, 0), "stop")
+    stream = MeteredModel(TimedModel(response), metrics, provider="x").stream([], None, 10)
+    await stream.__anext__()
+    await stream.__anext__()  # 最终结果，已经记过
+    await stream.aclose()
+    recorded = points(reader, "gen_ai.client.inference.duration")
+    assert len(recorded) == 1 and "error.type" not in recorded[0].attributes

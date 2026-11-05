@@ -179,13 +179,22 @@ class MeteredModel:
     async def stream(self, messages: list[dict[str, Any]], tools: list[ToolSpec] | None,
                      max_tokens: int) -> AsyncIterator[TextDelta | ModelResponse]:
         started = time.perf_counter()
+        finished = False
         try:
             async for event in self._inner.stream(messages, tools, max_tokens):
                 if isinstance(event, ModelResponse):
+                    finished = True
                     self._metrics.record_model_call(model=self.name, provider=self._provider,
                                                     duration_s=time.perf_counter() - started, response=event,
                                                     cost=self._cost(event.usage))
                 yield event
+        except (GeneratorExit, asyncio.CancelledError):
+            # 只有耗时：usage 在流结束时才到，中途断开拿不到，这部分 token 模型服务那边已经算了
+            if not finished:
+                self._metrics.record_model_call(model=self.name, provider=self._provider,
+                                                duration_s=time.perf_counter() - started, response=None,
+                                                error="cancelled")
+            raise
         except ModelError as e:
             self._metrics.record_model_call(model=self.name, provider=self._provider,
                                             duration_s=time.perf_counter() - started, response=None,
