@@ -169,6 +169,7 @@ def create_telemetry(endpoint: str | None, *, capture_content: bool = True, vers
     if not endpoint:
         return disabled()
     base = endpoint.rstrip("/")
+    tracer_provider = None
     try:
         resource = Resource.create({"service.name": SERVICE_NAME, "service.version": version})
         tracer_provider = TracerProvider(resource=resource, id_generator=RequestTraceIdGenerator())
@@ -177,6 +178,9 @@ def create_telemetry(endpoint: str | None, *, capture_content: bool = True, vers
             PeriodicExportingMetricReader(OTLPMetricExporter(endpoint=f"{base}/v1/metrics"))])
     except Exception:  # noqa: BLE001 — 观测是辅助功能，初始化失败不能拖垮对话
         log.warning("OTel 初始化失败，不采集", exc_info=True)
+        # 先创建的 tracer_provider 已经起了导出线程
+        if tracer_provider is not None:
+            tracer_provider.shutdown()
         return disabled()
 
     def shutdown() -> None:

@@ -517,3 +517,26 @@ async def test_closing_after_the_final_response_is_not_a_cancellation(metrics, r
     await stream.aclose()
     recorded = points(reader, "gen_ai.client.inference.duration")
     assert len(recorded) == 1 and "error.type" not in recorded[0].attributes
+
+
+def test_failed_init_shuts_down_what_was_created(monkeypatch):
+    created = []
+
+    class RecordingProvider(TracerProvider):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            created.append(self)
+            self.was_shut_down = False
+
+        def shutdown(self):
+            self.was_shut_down = True
+            super().shutdown()
+
+    def boom(*_, **__):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("app.otel.TracerProvider", RecordingProvider)
+    monkeypatch.setattr("app.otel.MeterProvider", boom)
+    result = create_telemetry("http://127.0.0.1:1")
+    assert result.tracer is None
+    assert created[0].was_shut_down
