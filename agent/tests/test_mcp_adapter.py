@@ -307,8 +307,6 @@ async def test_tools_call_rejects_bad_credentials_after_initialize(settings, cas
 async def test_tools_call_rejected_after_session_token_expires(settings):
     # 同一 session 先合法初始化，等 token 真的过期后再调 tools/call：401 且不发请求到 Java
     app = create_app(settings)
-    # exp 按整秒算，expires_in=1 时刚好在整秒前签发，token 活不到 initialize。2 秒保证至少还有 1 秒
-    token = token_for(expires_in=2)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=MCP_BASE) as http:
             mcp = McpHttp(http)
@@ -316,6 +314,9 @@ async def test_tools_call_rejected_after_session_token_expires(settings):
             with router:
                 router.route(method="POST", url__startswith=f"{MCP_BASE}/").pass_through()
                 java = router.route(method="GET", url__startswith=f"{API_BASE}/internal/").respond(json={})
+                # exp 按整秒算，expires_in=1 时刚好在整秒前签发，token 活不到 initialize。2 秒保证至少还有 1 秒。
+                # 紧挨着 initialize 签发，应用启动的时间不占 token 的寿命
+                token = token_for(expires_in=2)
                 session_id = await mcp.initialize(token)
                 await asyncio.sleep(2.2)
                 response = await mcp.post(_body("tools/call", {"name": "get_account", "arguments": {}}),
