@@ -367,7 +367,10 @@ def test_repository_dialog_cases_cover_every_scenario_without_write_tools():
     dialog = ds.select(suite="dialog", split="all")
     assert len(dialog) >= 10
     assert {"clarify", "coref", "switch", "correction", "recall"} <= {tag for c in dialog for tag in c.tags}
-    assert all(c.user_sim is not None and not c.smoke and c.pass_rule == "majority" and c.runs == 3 for c in dialog)
+    # 默认 3 次过半（D10）。这几条要抓的是偶发的错误否定，过半会放过，所以要求全过
+    strict = {"dialog-correct-002", "dialog-provenance-001", "dialog-provenance-002"}
+    assert all(c.user_sim is not None and not c.smoke for c in dialog)
+    assert all((c.pass_rule, c.runs) == (("all", 5) if c.id in strict else ("majority", 3)) for c in dialog)
     assert not any(ds.tools[t].kind == "write" for c in dialog for t in {*c.expect.tools_called, *c.expect.tool_args})
     assert not any(c.requires for c in dialog)
 
