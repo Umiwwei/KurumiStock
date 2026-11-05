@@ -27,9 +27,9 @@ def test_repository_has_baseline_migration():
     assert migration_files(MIGRATIONS_DIR)[0].name.startswith("V1__")
 
 
-def _databases_like(admin_url, pattern):
+def _databases_starting_with(admin_url, prefix):
     with psycopg.connect(admin_url) as conn:
-        rows = conn.execute("SELECT datname FROM pg_database WHERE datname LIKE %s", (pattern,)).fetchall()
+        rows = conn.execute("SELECT datname FROM pg_database WHERE starts_with(datname, %s)", (prefix,)).fetchall()
     return [row[0] for row in rows]
 
 
@@ -38,7 +38,7 @@ def same_prefix_runs(ds, eval_db):
     """两个前缀相同的 EvalDatabase，相当于同一个 PostgreSQL 上并发的两次评测（平时都用默认前缀）。"""
     prefix = f"kurumi_evaltest_{uuid.uuid4().hex[:8]}"
     yield EvalDatabase(eval_db.admin_url, ds, prefix=prefix), EvalDatabase(eval_db.admin_url, ds, prefix=prefix)
-    assert _databases_like(eval_db.admin_url, f"{prefix}%") == []
+    assert _databases_starting_with(eval_db.admin_url, prefix) == []
 
 
 def test_prepare_leaves_another_runs_template_alone(same_prefix_runs):
@@ -95,7 +95,7 @@ def test_template_is_dropped_when_the_process_exits(eval_db, exit_code):
                           cwd=AGENT_DIR, timeout=120)
     assert done.returncode == exit_code, done.stderr
     assert done.stdout.strip().startswith(f"{prefix}_tpl")
-    assert _databases_like(eval_db.admin_url, f"{prefix}%") == []
+    assert _databases_starting_with(eval_db.admin_url, prefix) == []
 
 
 def test_close_keeps_the_exit_hook_when_the_drop_fails(ds, eval_db, monkeypatch):
