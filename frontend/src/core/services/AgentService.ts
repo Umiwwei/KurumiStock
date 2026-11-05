@@ -338,6 +338,18 @@ const jsonHeaders = (): Record<string, string> => ({
   [TRACEPARENT_HEADER]: newTraceparent(),
 });
 
+/**
+ * 上报用户看到首字的耗时（ADR 0020）。只是观测数据，失败了也不影响对话。
+ */
+export const reportFirstDelta = (firstDeltaMs: number): void => {
+  fetch(`${AGENT_API_URL}/v1/telemetry/client-timing`, {
+    method: "POST",
+    headers: { ...jsonHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ firstDeltaMs }),
+    keepalive: true,
+  }).catch(() => undefined);
+};
+
 const errorCodeOf = async (response: Response): Promise<string> => {
   // 错误体统一是 {"code": "..."}；422 校验错误等没有 code
   try {

@@ -148,6 +148,8 @@ OpenCode 的 Key 只发给 `OPENCODE_BASE_URL`，DeepSeek 的 Key 只发给 `MOD
 预算只记 DeepSeek 官方的花费。OpenCode Go 是包月订阅，不计入预算，额度消耗另记（`quotaUsd`）；`GET /v1/budget` 还会给出本月切到兜底的次数（`failovers`），其中因 429 切换的次数（`quotaFailovers`）多半是 Go 额度用完。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
 `{"code": "budget_daily_exhausted" | "budget_monthly_exhausted"}`（一轮中途用尽时是 SSE `error` 事件），和模型故障的 `agent_unavailable` 区分开。
+前端用 `POST /v1/telemetry/client-timing`（`{"firstDeltaMs": 数字}`，需要登录、单独限流，成功 204）上报用户看到首字的耗时，只用于指标。
+
 管理员可以用 `GET /v1/budget` 查看本月、今日的花费和限额。估算值每周和供应商账单核对一次（[ADR 0020](../docs/adr/0020-remove-langfuse-use-opentelemetry.md)）。
 429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
 给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
@@ -293,6 +295,8 @@ app/
   tracing.py        Langfuse 追踪
   trace_context.py  请求关联：traceparent、X-Trace-Id（见 docs/development.md）
   logs.py           日志配置：LOG_FORMAT、trace_id
+  otel.py           OpenTelemetry：Tracer 实现和导出（见 docs/development.md）
+  metrics.py        指标：名字都写在这里
   api.py            对话接口
   main.py           FastAPI 入口
 ```

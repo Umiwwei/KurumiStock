@@ -19,6 +19,7 @@ from app.budget import IDLE_PRICES, PEAK_PRICES, BudgetedModel, MonthlyBudget, P
 from app.config import Settings
 from app.eval_adapter import _add_usage, _billing, _usage
 from app.main import _models, create_app
+from app.metrics import MeteredModel
 from app.model import ModelError, ModelResponse, ModelUsage, TextDelta, model_session
 from app.providers import (
     DEEPSEEK,
@@ -403,6 +404,36 @@ def test_default_prices_match_peak():
     assert Prices(fields["price_input_cny"].default, fields["price_cached_input_cny"].default,
                   fields["price_output_cny"].default) == PEAK_PRICES
     assert IDLE_PRICES.input * 2 == PEAK_PRICES.input
+
+
+def test_metered_model_reports_no_cost_for_go(api):
+    """合入 OTel 后的回归：走 Go 时指标不能报出并不存在的花费。"""
+    _, go, ds = api
+    go.mock(return_value=sse("主", {**GO_USAGE, "prompt_tokens": 1_000_000}))
+    ds.mock(return_value=sse("兜底", DS_USAGE))
+    costs = []
+
+    class Metrics:
+        def record_model_call(self, **fields):
+            costs.append((fields["provider"], fields.get("cost")))
+
+    def metered(name):
+        configs = resolve_providers(user_agent="x", opencode_key="k" if name == OPENCODE else None,
+                                    deepseek_key="k" if name == DEEPSEEK else None,
+                                    opencode_base_url="http://go.test/v1", deepseek_base_url="http://ds.test")
+        return MeteredModel(build_models(configs)[0], Metrics(), provider=name, prices=PEAK_PRICES)
+
+    collect(metered(OPENCODE))
+    collect(metered(DEEPSEEK))
+    assert costs == [(OPENCODE, 0.0), (DEEPSEEK, 10.0)]
+
+
+def test_failover_app_wires_metrics_per_provider(settings, monkeypatch):
+    """服务用两个 Key 启动时，能走完链路并返回组合熔断器。"""
+    both = settings.model_copy(update={"deepseek_api_key": SecretStr("d"), "opencode_api_key": SecretStr("o")})
+    app = create_app(both, transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"items": []})))
+    with TestClient(app):
+        assert isinstance(app.state.breaker, BreakerGroup)
 
 
 def test_usage_cost_ignores_go():

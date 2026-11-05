@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
 from contextvars import ContextVar
@@ -87,6 +88,9 @@ class ModelResponse:
     tool_calls: list[ModelToolCall] = field(default_factory=list)
     usage: ModelUsage = field(default_factory=ModelUsage)
     finish_reason: str | None = None
+    # 从发出请求算起，首个和最后一个带输出的 chunk 的时间（秒）；没有输出时为空
+    first_chunk_s: float | None = None
+    last_chunk_s: float | None = None
 
 
 class ModelError(Exception):
@@ -132,6 +136,7 @@ class OpenAICompatibleModel:
         self._client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=timeout_s, max_retries=0,
                                    default_headers=headers)
         self.name = name
+        self.base_url = base_url
         self.provider = provider
         self._send_session = send_session
         # fixed_session（评测的运行 ID）优先；不在对话里的调用用进程内稳定的随机值
@@ -162,6 +167,7 @@ class OpenAICompatibleModel:
             kwargs["extra_headers"] = {"x-opencode-session": session}
         result = ModelResponse()
         calls: dict[int, ModelToolCall] = {}
+        started = time.perf_counter()
         try:
             stream = await self._client.chat.completions.create(**kwargs)
             async for chunk in stream:
@@ -169,6 +175,11 @@ class OpenAICompatibleModel:
                     result.usage = self._usage(chunk.usage)
                 for choice in chunk.choices:
                     delta = choice.delta
+                    if delta.content or delta.tool_calls or getattr(delta, "reasoning_content", None):
+                        now = time.perf_counter() - started
+                        if result.first_chunk_s is None:
+                            result.first_chunk_s = now
+                        result.last_chunk_s = now
                     if delta.content:
                         result.text += delta.content
                         yield TextDelta(delta.content)

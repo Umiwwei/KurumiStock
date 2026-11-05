@@ -27,6 +27,8 @@ class Message:
 class _Conversation:
     messages: list[Message] = field(default_factory=list)
     touched: float = 0.0
+    # 已完成的轮数。messages 只保留最近几轮，不能用它的长度算
+    turns: int = 0
 
 
 class ConversationStore:
@@ -81,6 +83,12 @@ class ConversationStore:
                 del messages[:2]
         return messages
 
+    def turn_index(self, user_id: int, conversation_id: str) -> int:
+        """这一轮是会话的第几轮，从 1 开始。会话过期或服务重启后重新计数。"""
+        convs = self._expire(user_id, self._clock())
+        conv = convs.get(conversation_id) if convs else None
+        return (conv.turns if conv else 0) + 1
+
     def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str) -> None:
         """一轮对话正常结束后调用。出错的轮次不写入，免得把半截回答当成上下文。"""
         now = self._clock()
@@ -91,6 +99,7 @@ class ConversationStore:
         conv = convs.pop(conversation_id, None) or _Conversation()
         conv.messages += [Message("user", user_text), Message("assistant", answer)]
         del conv.messages[:-self._max_messages]
+        conv.turns += 1
         conv.touched = now
         convs[conversation_id] = conv
         while len(convs) > self._max_per_user:

@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .auth import CurrentUser
@@ -40,6 +40,7 @@ from .citations import CitationHit
 from .graph.turn import TurnLimits
 from .memory import ConversationStore
 from .memory_service import MemoryService
+from .metrics import AgentMetrics, noop_metrics
 from .model import ChatModel
 from .prompts import Prompt
 from .quota import DailyTokenBudget
@@ -66,12 +67,14 @@ class ChatService:
     write_tools: bool = False
     # AGENT_REPORT_PROVIDER_USAGE=true（只给评测）时 done.usage 带上按供应商分开的用量
     report_provider_usage: bool = False
+    metrics: AgentMetrics = field(default_factory=noop_metrics)
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
                                   budget=self.budget, retriever=self.retriever, memories=self.memories,
-                                  write_tools=self.write_tools, report_provider_usage=self.report_provider_usage)
+                                  write_tools=self.write_tools, report_provider_usage=self.report_provider_usage,
+                                  metrics=self.metrics)
 
     @property
     def runner(self) -> TurnRunner:
@@ -88,6 +91,7 @@ class ChatService:
         runner.memories = self.memories
         runner.write_tools = self.write_tools
         runner.report_provider_usage = self.report_provider_usage
+        runner.metrics = self.metrics
         return runner
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:

@@ -36,7 +36,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .auth import CurrentUser
@@ -51,12 +51,14 @@ from .graph.turn import (
     TurnContext,
     TurnLimits,
     TurnState,
+    TurnStats,
     build_graph,
     recursion_limit,
 )
 from .memory import ConversationStore
 from .memory_context import format_memories
 from .memory_service import MemoryService, stock_names
+from .metrics import AgentMetrics, noop_metrics
 from .model import ChatModel, ModelError, ModelUsage, model_session
 from .prompts import Prompt
 from .providers import conversation_session
@@ -64,6 +66,7 @@ from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
 from .rag.news import NEWS_SOURCE_PREFIX
 from .tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
 from .tools.write_gate import has_write_intent
+from .trace_context import use_parent
 from .tracing import Tracer
 
 log = logging.getLogger(__name__)
@@ -98,6 +101,7 @@ class TurnRunner:
     write_tools: bool = False
     # 只给评测打开（AGENT_REPORT_PROVIDER_USAGE）：done.usage 带上按供应商分开的用量
     report_provider_usage: bool = False
+    metrics: AgentMetrics = field(default_factory=noop_metrics)
 
     def __post_init__(self) -> None:
         self._graph = build_graph()
@@ -107,6 +111,7 @@ class TurnRunner:
                   is_cancelled: Callable[[], bool] | None = None,
                   auth_deadline: float | None = None,
                   allow_writes: bool = False) -> AsyncIterator[dict[str, Any]]:
+        started = time.perf_counter()
         cid = conversation_id or self.memory.new_id()
         # 每个请求在自己的 asyncio 任务里跑，这里不用还原
         model_session.set(conversation_session(cid))
@@ -115,6 +120,12 @@ class TurnRunner:
         # 追踪记录在 finally 里结束：出错、客户端中途断开（GeneratorExit）时也不会留下没结束的记录
         outcome: dict[str, Any] = {"level": "WARNING", "status_message": "client_disconnected"}
         meter = ModelUsage()
+        stats = TurnStats()
+        first_delta_s: float | None = None
+        turn_index: int | None = None
+        stop: str | None = None
+        # 发给 Java 的 traceparent 以这一轮的 span 为父；工具调用另外用自己的 span
+        span_id = getattr(span, "span_id", None)
         # done 发出之后交给后台抽取的这一轮（用户消息、去掉引用编号的回答、工具结果里的股票名称）
         extraction: tuple[str, set[str]] | None = None
         try:
@@ -124,6 +135,7 @@ class TurnRunner:
             # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
             hits = await self._retrieve(text, deadline=deadline)
             history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
+            turn_index = self.memory.turn_index(user.user_id, cid)
             # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
             previous_user = next((m.content for m in reversed(history) if m.role == "user"), None)
             writes_on = self.write_tools and allow_writes
@@ -136,7 +148,8 @@ class TurnRunner:
             extract_after = False
             if self.memories is not None:
                 # 等上一轮抽取的时间也算本轮耗时：配置了墙钟预算时 load 只用掉剩余预算的一部分
-                snapshot = await self.memories.load(user, deadline=deadline)
+                with use_parent(span_id):
+                    snapshot = await self.memories.load(user, deadline=deadline)
                 if snapshot is not None:
                     extract_after = snapshot.enabled and snapshot.noticeAcknowledged
                     context = format_memories(snapshot.items if extract_after else [])
@@ -157,13 +170,16 @@ class TurnRunner:
                               deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled,
                               writes_on=writes_on,
                               write_specs=write_tool_specs() if write_intent else (),
-                              write_origin=WriteOrigin(cid, self.prompt.ref) if write_intent else None)
+                              write_origin=WriteOrigin(cid, self.prompt.ref) if write_intent else None,
+                              stats=stats)
             final: TurnState = {}
             async for mode, chunk in self._graph.astream(
                 {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
                 config={"recursion_limit": recursion_limit(self.limits)},
             ):
                 if mode == "custom":
+                    if first_delta_s is None and chunk.get("type") == "delta":
+                        first_delta_s = time.perf_counter() - started
                     yield chunk
                 else:
                     final = chunk
@@ -178,6 +194,7 @@ class TurnRunner:
                                      if m.get("role") == "tool")
                     extraction = (plain, stock_names(tool_contents))
             outcome = {"output": answer}
+            stop = final.get("stop", "answered")
             done = {
                 "type": "done",
                 "answer": answer,
@@ -221,7 +238,17 @@ class TurnRunner:
             outcome = {"level": "ERROR", "status_message": INTERNAL}
             done = {"type": "error", "code": INTERNAL}
         finally:
-            span.end(**outcome)
+            stop = stop or outcome.get("status_message", "unknown")
+            # 汇总写在这一轮的根 span 上，查询时只扫根 span 就够了
+            span.end(**outcome, metadata={
+                "stop": stop, "turn_index": turn_index, "model_calls": stats.model_calls,
+                "tool_calls": stats.tool_calls, "continuations": stats.continuations,
+                "time_to_first_delta_s": first_delta_s, "input_tokens": meter.input_tokens,
+                "output_tokens": meter.output_tokens, "cached_tokens": meter.cached_tokens})
+            self.metrics.record_turn(stop=stop, prompt=self.prompt.ref, duration_s=time.perf_counter() - started,
+                                     time_to_first_delta_s=first_delta_s, model_calls=stats.model_calls,
+                                     tool_calls=stats.tool_calls, continuations=stats.continuations,
+                                     turn_index=turn_index)
             # 出错的轮次也要记账：失败前的模型调用已经消耗了 token
             if self.budget is not None:
                 self.budget.charge(user.user_id, meter.total)
@@ -231,7 +258,9 @@ class TurnRunner:
             # done 发出之后才开始抽取（D3）；调用方收到 done 后关闭生成器（GeneratorExit）也照样交出去。
             # 出错、取消的轮次没有 extraction，不抽取
             if extraction is not None and self.memories is not None and done.get("type") == "done":
-                self.memories.schedule(user, cid, text, *extraction)
+                # 后台任务复制当前上下文，抽取时对 Java 的调用也挂在这一轮下面
+                with use_parent(span_id):
+                    self.memories.schedule(user, cid, text, *extraction)
 
     async def _retrieve(self, text: str, *, deadline: float | None = None) -> list[CitationHit]:
         """检索帮助文档与新闻（D5/T7）。没有 retriever、检索抛错或超时都返回空列表，本轮按没有资料继续。
