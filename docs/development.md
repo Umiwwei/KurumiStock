@@ -133,6 +133,8 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `MODEL_BASE_URL` / `MODEL_NAME` | 兜底的接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
 | `MODEL_SESSION_ID` | 发给 Go 的 `x-opencode-session`，评测填运行 ID（`e2e.sh` 自动生成） | 对话用会话 ID 的摘要 |
 | `AGENT_REPORT_PROVIDER_USAGE` | `done.usage` 带上按供应商分开的用量，只给评测打开 | `false` |
+| `LOG_FORMAT` | 日志格式，`text` 或 `json`。compose 部署用 `json` | `text` |
+| `LOG_LEVEL` | Agent 自己代码的日志级别（`DEBUG` / `INFO` / `WARNING` / `ERROR`）；第三方库固定只输出 WARNING 以上 | `INFO` |
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
 | `CORS_ALLOWED_ORIGINS` | 允许直接调对话接口的前端地址，逗号分隔 | `http://localhost:5173` |
 | `AGENT_MONTHLY_BUDGET_CNY` | 全站每月预算（元），日限额 = 月预算 ÷ 当月天数 | `100` |
@@ -310,6 +312,19 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
 | Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`，两个都没配时跳过 |
+
+## 日志与请求关联
+
+前端每个请求生成一个 W3C `traceparent`，nginx、Agent、Java 都用里面的 Trace ID 记日志（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 1 步）。没有这个头或格式不对时，Agent 和 Java 各自生成新的。响应头 `X-Trace-Id` 返回实际使用的 ID。
+
+| 服务 | 代码 | 日志 |
+|---|---|---|
+| 前端 | `frontend/src/core/services/traceparent.ts` | 无 |
+| nginx | `deploy/app/nginx.conf` | JSON 访问日志 |
+| Agent | `agent/app/trace_context.py`、`agent/app/logs.py` | `LOG_FORMAT` 控制；后台任务（`/v1/tasks`、记忆抽取）沿用发起请求的 ID |
+| Java | `TraceContextFilter` | 每个请求结束时一行；部署时 `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` 输出 JSON，本地是文本 |
+
+三个服务的 JSON 日志里字段都叫 `trace_id`。MCP、定时入库和 Java 的定时任务不经过这条链路：MCP 和入库调 Java 时由 Java 生成 ID，定时任务的日志没有 ID。
 
 ## 链路追踪（Langfuse）
 

@@ -105,8 +105,9 @@ class LLMJudge:
 
     def __call__(self, case: Case, t: Transcript, expected: Decimal | None = None) -> JudgeResult:
         assert case.expect.judge is not None
-        return self.score(case.expect.judge.rubric, [turn.user for turn in case.turns], t.tool_calls, t.answer,
-                          expected)
+        # 用户模拟用例没有写死的发言，模拟器说了什么在运行记录里
+        users = [turn.user for turn in (t.turns if case.user_sim is not None else case.turns)]
+        return self.score(case.expect.judge.rubric, users, t.tool_calls, t.answer, expected)
 
     def score(self, rubric: str, users: Sequence[str], tool_calls: Sequence[ToolCall], answer: str,
               expected: Decimal | None = None, root: Path = EVALS_DIR) -> JudgeResult:

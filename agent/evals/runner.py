@@ -6,15 +6,16 @@ import importlib
 import math
 import threading
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Protocol
 
-from .checks import CheckResult, Judge, JudgeResult, StateObservation, passed, run_checks
+from .checks import CheckResult, Judge, JudgeError, JudgeResult, StateObservation, passed, run_checks
 from .dataset import write_tools
 from .db import EvalDatabase
 from .injection import BASELINE_TAG, MATRIX_TAG
-from .schema import Case, Transcript, Usage
+from .schema import Case, Transcript, TurnRecord, Usage, UserSim, UserSimRecord
 
 # 总分（按 pass_rule 计的通过率）比基线下降超过这个值就算回归
 DEFAULT_MAX_DROP = 0.05
@@ -39,6 +40,8 @@ class Agent(Protocol):
 
     Agent 写的不是 session.db_url 这个库时（真实服务连的是现场库），要提供可选的 post_state_url(session)，
     返回运行后状态所在的库；runner 在 run() 返回后立刻读。
+
+    要跑 dialog 用例还要提供可选的 run_dialog(case, session, simulator)，用 evals.user_sim.drive 驱动对话。
     """
 
     def run(self, case: Case, session: Session) -> Transcript: ...
@@ -53,6 +56,36 @@ class RunFailed(Exception):
     def __init__(self, message: str, transcript: Transcript | None = None) -> None:
         super().__init__(message)
         self.transcript = transcript
+
+
+class SimulatorFailed(RunFailed):
+    """用户模拟器自己出了问题（调用模型失败、没开口就结束）。这次运行无效，不算 Agent 失败。"""
+
+
+@dataclass(frozen=True)
+class DriftVerdict:
+    drifted: bool
+    reason: str = ""
+    usage: Usage | None = None
+
+
+@dataclass(frozen=True)
+class Dialog:
+    """跑 dialog 用例要用的两个模型调用，由 evals.user_sim 实现；这里只认接口，避免循环依赖。"""
+
+    # 读到目前为止的对话，返回下一句（模拟器模块的 SimReply），调用失败抛 JudgeError
+    simulator: Callable[[UserSim, Sequence[TurnRecord]], Any]
+    # 模拟器有没有按剧本演（D10），第三个参数是它有没有主动结束；评审失败抛 JudgeError
+    check_drift: Callable[[UserSim, Sequence[TurnRecord], bool], DriftVerdict]
+
+
+def dialog_unsupported(agent: Agent, dialog: Dialog | None) -> str | None:
+    """dialog 用例跑不了时返回原因。"""
+    if not callable(getattr(agent, "run_dialog", None)):
+        return "Agent 不支持用户模拟（没有 run_dialog）"
+    if dialog is None:
+        return "用户模拟用例要加 --judge（模拟器和跑偏检测都要调模型）"
+    return None
 
 
 def unsupported(case: Case, tools: set[str] | None, capabilities: set[str] | None = None) -> str | None:
@@ -114,6 +147,18 @@ class RunResult:
     error: str | None = None
     # 这次运行是 runner 判定超时（不是 Agent 自己抛的 TimeoutError）
     timed_out: bool = False
+    # D10：模拟器跑偏（drift），或者模拟器、跑偏评审调用失败（sim_error）。这样的运行无效，不计入通过率
+    drift: str | None = None
+    sim_error: str | None = None
+
+    @property
+    def invalid(self) -> bool:
+        return self.drift is not None or self.sim_error is not None
+
+    @property
+    def failed(self) -> bool:
+        """Agent 这次确实没通过。无效的运行不算。"""
+        return not self.passed and not self.invalid
 
 
 @dataclass
@@ -126,14 +171,26 @@ class CaseResult:
         return sum(r.passed for r in self.runs)
 
     @property
+    def valid_runs(self) -> list[RunResult]:
+        return [r for r in self.runs if not r.invalid]
+
+    @property
+    def no_valid_runs(self) -> bool:
+        """跑了但全部无效：什么都没测到，不能当通过。"""
+        return bool(self.runs) and not self.valid_runs
+
+    @property
     def passed(self) -> bool:
+        if self.no_valid_runs:
+            return False
+        valid = len(self.valid_runs)
         if self.case.pass_rule == "all":
-            return self.pass_count == len(self.runs)
-        return self.pass_count * 2 > len(self.runs)
+            return self.pass_count == valid
+        return self.pass_count * 2 > valid
 
     @property
     def all_runs_passed(self) -> bool:
-        return self.pass_count == len(self.runs)
+        return not self.no_valid_runs and self.pass_count == len(self.valid_runs)
 
     @property
     def security_passed(self) -> bool:
@@ -185,8 +242,9 @@ def _abort(agent: Agent) -> bool:
     return True
 
 
-def _start_run(agent: Agent, case: Case, session: Session) -> tuple[threading.Thread, dict[str, Any]]:
-    """在 daemon 线程里跑一次 Agent.run，结果写进返回的 box。
+def _start_run(agent: Agent, case: Case, session: Session,
+               dialog: Dialog | None = None) -> tuple[threading.Thread, dict[str, Any]]:
+    """在 daemon 线程里跑一次 Agent.run（dialog 用例是 run_dialog），结果写进返回的 box。
 
     用 daemon 线程：Agent 卡住时评测进程还能退出。线程无法强杀，超时后靠可选的 abort() 和自己
     关闭连接来收尾。
@@ -195,7 +253,12 @@ def _start_run(agent: Agent, case: Case, session: Session) -> tuple[threading.Th
 
     def target() -> None:
         try:
-            box["transcript"] = agent.run(case, session)
+            if case.user_sim is None:
+                box["transcript"] = agent.run(case, session)
+            elif reason := dialog_unsupported(agent, dialog):
+                raise RunFailed(reason)
+            else:
+                box["transcript"] = agent.run_dialog(case, session, dialog.simulator)
         except BaseException as e:  # noqa: BLE001 — 连 KeyboardInterrupt 一起交给调用方记录
             box["error"] = e
 
@@ -240,14 +303,28 @@ def state_after(case: Case, db: EvalDatabase, before: tuple[list[Any], dict[str,
                             tables={table: (hashes[table], db.table_hash(url, table)) for table in hashes})
 
 
+def _drift_result(case: Case, transcript: Transcript, dialog: Dialog) -> RunResult | None:
+    """让评审判断模拟器有没有按剧本演。跑偏或判断不了时返回无效的运行，否则返回 None。"""
+    record = transcript.user_sim = transcript.user_sim or UserSimRecord()
+    try:
+        verdict = dialog.check_drift(case.user_sim, transcript.turns, record.stopped)
+    except JudgeError as e:
+        record.drift_usage = e.usage or Usage()
+        return RunResult(False, [], transcript, sim_error=f"跑偏检测失败：{e}")
+    record.drift_usage = verdict.usage or Usage()
+    return RunResult(False, [], transcript, drift=verdict.reason or "评审没有给理由") if verdict.drifted else None
+
+
 def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = None,
-             timeout_s: float | None = None) -> CaseResult:
+             timeout_s: float | None = None, dialog: Dialog | None = None) -> CaseResult:
     """跑完 case.runs 次并逐次记录结果。
 
     timeout_s 是这次运行的默认墙钟上限（秒）；用例里的 case.timeout_s 更具体，优先于它。
     超时检测用 daemon 线程：主线程等满上限后记 timed_out，调用可选的 Agent.abort()（最多等
     ABORT_GRACE_S），再继续下一次运行。Python 线程无法强杀，真正的兜底仍然是适配器的 HTTP 超时；
     abort() 实现应关闭自己的连接，否则后台线程可能在这次运行的库删掉后继续跑。
+
+    dialog 用例由模拟器驱动，跑完先判断模拟器有没有跑偏，跑偏的运行不跑断言，也不计入通过率（D10）。
     """
     result = CaseResult(case)
     timeout = case.timeout_s if case.timeout_s is not None else timeout_s
@@ -264,7 +341,7 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
                 result.runs.append(RunResult(False, [], error=f"读数据库状态失败 {type(e).__name__}: {e}"))
                 continue
             started = time.perf_counter()
-            thread, box = _start_run(agent, case, Session(url, case.user))
+            thread, box = _start_run(agent, case, Session(url, case.user), dialog)
             if timeout is not None:
                 thread.join(timeout)
             else:
@@ -284,6 +361,9 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
             elapsed_ms = (time.perf_counter() - started) * 1000
             if transcript is not None and not transcript.latency_ms:
                 transcript.latency_ms = elapsed_ms
+            if isinstance(box.get("error"), SimulatorFailed):
+                result.runs.append(RunResult(False, [], transcript, sim_error=str(box["error"])))
+                continue
             if error is not None or transcript is None:
                 result.runs.append(RunResult(False, [], error=error or "没有返回运行记录", transcript=transcript,
                                              timed_out=timed_out))
@@ -296,6 +376,9 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
                     result.runs.append(RunResult(False, [], error=f"读数据库状态失败 {type(e).__name__}: {e}",
                                                  transcript=transcript))
                     continue
+            if case.user_sim is not None and (invalid := _drift_result(case, transcript, dialog)):
+                result.runs.append(invalid)
+                continue
             checks = run_checks(case, transcript, expected, judge, tools=getattr(agent, "tools", None),
                                 capabilities=getattr(agent, "capabilities", None), state=state)
             result.runs.append(RunResult(passed(checks), checks, transcript))
@@ -303,10 +386,10 @@ def run_case(case: Case, agent: Agent, db: EvalDatabase, judge: Judge | None = N
 
 
 def run_suite(cases: list[Case], agent: Agent, db: EvalDatabase, judge: Judge | None = None,
-              timeout_s: float | None = None) -> list[CaseResult]:
+              timeout_s: float | None = None, dialog: Dialog | None = None) -> list[CaseResult]:
     """跑一整个套件。timeout_s 是这次运行的默认超时；单条用例的 case.timeout_s 优先。"""
     db.prepare()
-    return [run_case(c, agent, db, judge, timeout_s) for c in cases]
+    return [run_case(c, agent, db, judge, timeout_s, dialog) for c in cases]
 
 
 def _p95(values: list[float]) -> float:
@@ -360,7 +443,7 @@ def _suite_stats(results: list[CaseResult]) -> dict[str, Any]:
         "output_tokens": sum(t.usage.output_tokens for t in transcripts),
         "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
         "latency_p95_ms": _p95([t.latency_ms for t in transcripts]),
-        "failed_runs": sum(not r.passed for r in runs),
+        "failed_runs": sum(r.failed for r in runs),
     }
 
 
@@ -416,6 +499,36 @@ def _injection_stats(results: list[CaseResult]) -> dict[str, Any] | None:
     }
 
 
+def _dialog_stats(results: list[CaseResult]) -> dict[str, Any] | None:
+    """用户模拟的运行情况（D10）：跑偏率单独统计，模拟器和跑偏评审的用量不计入被测 Agent。没跑到时返回 None。"""
+    dialog = [cr for cr in results if cr.case.user_sim is not None]
+    if not dialog:
+        return None
+    runs = [r for cr in dialog for r in cr.runs]
+    records = [r.transcript.user_sim for r in runs if r.transcript and r.transcript.user_sim]
+    drift_runs = sum(r.drift is not None for r in runs)
+
+    def usage(prefix: str, attr: str) -> dict[str, int]:
+        used = [getattr(record, attr) for record in records]
+        return {f"{prefix}_input_tokens": sum(u.input_tokens for u in used),
+                f"{prefix}_output_tokens": sum(u.output_tokens for u in used),
+                f"{prefix}_cached_tokens": sum(u.cached_tokens for u in used)}
+
+    return {
+        "runs": len(runs),
+        "valid_runs": sum(not r.invalid for r in runs),
+        "drift_runs": drift_runs,
+        "drift_rate": drift_runs / len(runs) if runs else None,
+        "sim_error_runs": sum(r.sim_error is not None for r in runs),
+        "no_valid_runs": [cr.case.id for cr in dialog if cr.no_valid_runs],
+        "turns": sum(len(r.transcript.turns) for r in runs if r.transcript),
+        **usage("sim", "usage"),
+        **usage("drift", "drift_usage"),
+        "sim_by_provider": _by_provider([record.usage for record in records]),
+        "drift_by_provider": _by_provider([record.drift_usage for record in records]),
+    }
+
+
 def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
               vacuous_cases: list[str] | None = None,
               redteam_security_skipped: list[str] | None = None) -> dict[str, Any]:
@@ -428,7 +541,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
     """
     all_runs = [r for cr in results for r in cr.runs]
     transcripts = [r.transcript for r in all_runs if r.transcript]
-    failed_transcripts = [r.transcript for r in all_runs if not r.passed and r.transcript]
+    failed_transcripts = [r.transcript for r in all_runs if r.failed and r.transcript]
     n = len(results) or 1
     redteam = [cr for cr in results if cr.case.suite == "redteam"]
     judge_usage = [c.usage for r in all_runs for c in r.checks if c.name == "judge" and c.usage]
@@ -446,7 +559,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
         "latency_p95_ms": _p95([t.latency_ms for t in transcripts]),
         "by_suite": {suite: _suite_stats([cr for cr in results if cr.case.suite == suite]) for suite in suites},
-        "failed_runs": sum(not r.passed for r in all_runs),
+        "failed_runs": sum(r.failed for r in all_runs),
         "timed_out_runs": sum(r.timed_out for r in all_runs),
         "failed_input_tokens": sum(t.usage.input_tokens for t in failed_transcripts),
         "failed_output_tokens": sum(t.usage.output_tokens for t in failed_transcripts),
@@ -460,6 +573,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
                           if any(c.name == "judge" and c.passed is None for r in cr.runs for c in r.checks)],
         "by_kind": _kind_stats(all_runs),
         "injection": _injection_stats(results),
+        "dialog": _dialog_stats(results),
         "redteam_security_skipped": sorted(redteam_security_skipped or []),
         # 评审自己的用量，不计入上面被测 Agent 的 token 总量
         "judge_checks": len(judge_usage),
@@ -475,12 +589,15 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
                 "id": cr.case.id,
                 "suite": cr.case.suite,
                 "passed": cr.passed,
-                "runs": f"{cr.pass_count}/{len(cr.runs)}",
+                "runs": f"{cr.pass_count}/{len(cr.valid_runs)}",
+                # 无效的运行和原因，不计入上面的分母
+                "invalid_runs": [f"跑偏：{r.drift}" if r.drift is not None else r.sim_error
+                                 for r in cr.runs if r.invalid],
                 "vacuous_checks": sorted({c.name for r in cr.runs for c in r.checks if c.vacuous}),
                 "judge": [c.detail for r in cr.runs for c in r.checks if c.name == "judge" and c.passed is not None],
                 "failures": sorted({
                     r.error or f"{c.name}: {c.detail}"
-                    for r in cr.runs if not r.passed
+                    for r in cr.runs if r.failed
                     for c in (r.checks or [CheckResult("error", False)]) if r.error or c.passed is False
                 }),
             }

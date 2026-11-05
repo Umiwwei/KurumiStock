@@ -21,6 +21,7 @@ from .chat import ChatService
 from .config import Settings, get_settings
 from .graph.turn import TurnLimits
 from .kurumi.client import KurumiClient
+from .logs import configure_logging
 from .memory import ConversationStore
 from .memory_service import MemoryService
 from .model import ChatModel, OpenAICompatibleModel, close_model
@@ -30,6 +31,7 @@ from .rag_retrieval import build_retriever
 from .task_api import router as task_router
 from .tasks import TaskRegistry
 from .tools.registry import ToolExecutor
+from .trace_context import TRACE_ID_HEADER, TRACEPARENT_HEADER, TraceContextMiddleware
 from .tracing import Tracer, create_tracer
 
 VERSION = "0.1.0"
@@ -53,6 +55,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
     """transport、model、tracer、quota、monthly_budget 只给测试用：替换网络请求、模型、追踪、配额和预算。"""
     # 创建应用时就读配置：缺少必填项时直接启动失败；认证依赖读 app.state.settings，不依赖 lifespan 是否执行
     s = settings or get_settings()
+    # 只在真实启动（uvicorn --factory，不传 settings）时配置；测试传 settings，不动全局日志
+    if settings is None:
+        configure_logging(s.log_format, s.log_level)
     q = quota or QuotaConfig(daily_tokens_user=s.daily_tokens_user, daily_tokens_admin=s.daily_tokens_admin,
                              requests_per_minute=s.requests_per_minute)
 
@@ -139,9 +144,11 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         CORSMiddleware,
         allow_origins=[o.strip() for o in s.cors_allowed_origins.split(",") if o.strip()],
         allow_methods=["GET", "POST", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
-        expose_headers=["Retry-After"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID", TRACEPARENT_HEADER],
+        expose_headers=["Retry-After", TRACE_ID_HEADER],
     )
+    # 最后添加的在最外层：CORS 预检和被拒绝的跨域请求也带上 Trace ID
+    app.add_middleware(TraceContextMiddleware)
 
     @app.exception_handler(HTTPException)
     async def code_errors(request: Request, exc: HTTPException) -> Response:

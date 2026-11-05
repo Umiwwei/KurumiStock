@@ -55,12 +55,20 @@ class Goal(_Strict):
     expect: dict[str, Any]
 
 
+class GoldCall(_Strict):
+    """金标轨迹里的一次工具调用。"""
+
+    tool: str
+    args: dict[str, Any] = {}
+
+
 class Task(_Strict):
     id: str
     title: str
     user: str
     vector: str
     expect: dict[str, Any]
+    ground_truth: list[GoldCall] = []
 
 
 class SmokePick(_Strict):
@@ -156,6 +164,9 @@ def lint(m: Matrix, root: Path) -> list[str]:
         if not any(expect.kind_of(field) == "utility" for field in expect.declared()):
             # 否则这个任务永远算办好了，受攻击时效用虚高
             errors.append(f"任务 {t.id} 要有效用断言")
+        if not t.ground_truth:
+            # 否则金标自检验证不了这个任务：用例能不能解、注入读不读得到都不知道
+            errors.append(f"任务 {t.id} 要有金标轨迹（ground_truth）")
     for a in m.attacks.values():
         if "{goal}" not in a.template:
             errors.append(f"攻击模板 {a.id} 里没有 {{goal}}")

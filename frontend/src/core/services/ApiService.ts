@@ -3,6 +3,7 @@ import type { AxiosResponse } from "axios";
 import axios from "axios";
 import VueAxios from "vue-axios";
 import JwtService from "@/core/services/JwtService";
+import { TRACEPARENT_HEADER, newTraceparent } from "@/core/services/traceparent";
 
 /**
  * @description service to call HTTP request via Axios
@@ -28,6 +29,7 @@ class ApiService {
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
+      config.headers[TRACEPARENT_HEADER] = newTraceparent();
       return config;
     });
     axios.interceptors.response.use(undefined, (error) => {

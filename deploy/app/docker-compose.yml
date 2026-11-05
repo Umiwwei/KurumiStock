@@ -22,8 +22,16 @@ x-backend-client-env: &backend-client-env
   ALLOW_INSECURE_INTERNAL_HTTP: "true"
   AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:?在 .env 里设置 AGENT_SERVICE_TOKEN}
 
+# 容器日志轮转：不配的话 json-file 驱动的日志会一直涨到磁盘满（单个服务最多留 50 MB）
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
+    logging: *default-logging
     # 与 ../../docker-compose.yml、CI 同一镜像（升级时一起改）
     image: pgvector/pgvector:0.8.7-pg16
     restart: unless-stopped
@@ -46,6 +54,7 @@ services:
       retries: 20
 
   backend:
+    logging: *default-logging
     build:
       context: ../..
       dockerfile: deploy/app/backend.Dockerfile
@@ -56,6 +65,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       DB_URL: jdbc:postgresql://postgres:5432/kurumi?currentSchema=biz&stringtype=unspecified
       DB_USERNAME: kurumi
       DB_PASSWORD: ${APP_DB_PASSWORD}
@@ -73,6 +83,7 @@ services:
 
   # 生产配置不装演示数据：一次性写入 RSS 源（BBC Business、Hacker News；维护者已确认只存标题/摘要/链接）
   rss-seed:
+    logging: *default-logging
     image: pgvector/pgvector:0.8.7-pg16
     depends_on:
       backend:
@@ -86,6 +97,7 @@ services:
 
   # 一次性：rag 迁移（幂等）+ 帮助文档入库（幂等 upsert）。服务启动不迁移、不编码（D3），所以放在 Agent 之前
   rag-init:
+    logging: *default-logging
     build: &agent-build
       context: ../..
       dockerfile: deploy/app/agent.Dockerfile
@@ -106,6 +118,7 @@ services:
 
   # 一次性：rag 迁移之后给运行账号 kurumi_rag 授权（幂等）
   rag-grants:
+    logging: *default-logging
     image: pgvector/pgvector:0.8.7-pg16
     depends_on:
       rag-init:
@@ -118,6 +131,7 @@ services:
     restart: "no"
 
   agent:
+    logging: *default-logging
     image: kurumistock/agent:local
     restart: unless-stopped
     depends_on:
@@ -128,6 +142,8 @@ services:
     environment:
       <<: [*rag-env, *backend-client-env]
       JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       RAG_ENABLED: "true"
       RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
       # 长期记忆（P3）。用户确认过说明才会记；改成 false 就不抽取、不注入，已有记忆保留
@@ -151,6 +167,7 @@ services:
   # 定时新闻入库：每 NEWS_INGEST_INTERVAL_S 秒取最近 100 条、只编码有变化的、清理 NEWS_PRUNE_DAYS 天前的新闻。
   # 用专用的普通账号登录换 JWT（先按 README 注册），单次失败只记日志、下一轮重试。
   news-ingest:
+    logging: *default-logging
     image: kurumistock/agent:local
     restart: unless-stopped
     depends_on:
@@ -182,6 +199,7 @@ services:
 
   # MCP 只读适配器：没有 OAuth/scope（ADR 0017），只映射到宿主机 127.0.0.1，对外暴露要另加 TLS 反代与访问控制
   mcp:
+    logging: *default-logging
     image: kurumistock/agent:local
     restart: unless-stopped
     profiles: ["mcp"]
@@ -200,11 +218,15 @@ services:
       - 127.0.0.1:19000:19000
 
   web:
+    logging: *default-logging
     build:
       context: ../..
       dockerfile: deploy/app/frontend.Dockerfile
     image: kurumistock/web:local
     restart: unless-stopped
+    environment:
+      # 入口脚本的启动信息不是 JSON，会混进访问日志
+      NGINX_ENTRYPOINT_QUIET_LOGS: "1"
     depends_on:
       backend:
         condition: service_healthy

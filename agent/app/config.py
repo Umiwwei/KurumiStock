@@ -8,6 +8,7 @@ from __future__ import annotations
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -114,6 +115,10 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     model_session_id: str | None = Field(default=None, alias="MODEL_SESSION_ID")
     # done.usage 里带上按供应商分开的用量。只给评测打开，默认不让终端用户看到供应商和额度
     report_provider_usage: bool = Field(default=False, alias="AGENT_REPORT_PROVIDER_USAGE")
+
+    # 日志：部署时用 json，本地默认 text。级别只管 app 自己的日志
+    log_format: Literal["text", "json"] = Field(default="text", alias="LOG_FORMAT")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(default="INFO", alias="LOG_LEVEL")
 
     # 链路追踪（Langfuse，deploy/langfuse/）：三项都配了才启用
     langfuse_public_key: str | None = Field(default=None, alias="LANGFUSE_PUBLIC_KEY")
