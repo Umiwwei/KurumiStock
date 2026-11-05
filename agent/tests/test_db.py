@@ -4,6 +4,7 @@ import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -12,6 +13,8 @@ from app.eval_adapter import LiveAgent
 from evals.db import MIGRATIONS_DIR, EvalDatabase, migration_files
 from evals.runner import expected_value, run_case
 from evals.schema import Case, Transcript
+
+AGENT_DIR = Path(__file__).resolve().parents[1]
 
 
 def test_migrations_sorted_by_numeric_version(tmp_path):
@@ -88,7 +91,8 @@ def test_template_is_dropped_when_the_process_exits(eval_db, exit_code):
         "print(db.template)\n"
         f"sys.exit({exit_code})\n"
     )
-    done = subprocess.run([sys.executable, "-c", script, eval_db.admin_url], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-c", script, eval_db.admin_url], capture_output=True, text=True,
+                          cwd=AGENT_DIR, timeout=120)
     assert done.returncode == exit_code, done.stderr
     assert done.stdout.strip().startswith(f"{prefix}_tpl")
     assert _databases_like(eval_db.admin_url, f"{prefix}%") == []
