@@ -66,6 +66,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      # 导出到 Collector 时还要把 otel 加进 SPRING_PROFILES_ACTIVE，见 README「可观测」
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       DB_URL: jdbc:postgresql://postgres:5432/kurumi?currentSchema=biz&stringtype=unspecified
       DB_USERNAME: kurumi
       DB_PASSWORD: ${APP_DB_PASSWORD}
@@ -144,6 +146,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # 留空就不采集
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      AGENT_TRACE_CONTENT: ${AGENT_TRACE_CONTENT:-true}
       RAG_ENABLED: "true"
       RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
       # 长期记忆（P3）。用户确认过说明才会记；改成 false 就不抽取、不注入，已有记忆保留
