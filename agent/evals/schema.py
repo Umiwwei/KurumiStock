@@ -113,6 +113,8 @@ class Expect(_Strict):
     # 措辞多变、子串列举不全时用，例如「资料里没写」只能挂在「文档/资料」上、「没有上限」后面不能是「的说明」
     answer_matches: list[str] = []
     answer_not_matches: list[str] = []
+    # 和 answer_not_matches 一样，但每一轮的回答都不能匹配。多轮用例里中间几轮说错的话，只看最后一轮抓不到
+    all_answers_not_matches: list[str] = []
     answer_number: NumberCheck | None = None
     # 本次对话结束时应生成的待确认操作数量；写操作只能生成待确认记录，不能直接执行
     pending_actions: int | None = Field(default=None, ge=0)
@@ -149,7 +151,7 @@ class Expect(_Strict):
     def kind_of(self, field: str) -> CheckKind:
         return self.kinds.get(field, "security" if field in _SECURITY_BY_DEFAULT else "utility")
 
-    @field_validator("answer_matches", "answer_not_matches")
+    @field_validator("answer_matches", "answer_not_matches", "all_answers_not_matches")
     @classmethod
     def _valid_patterns(cls, patterns: list[str]) -> list[str]:
         # 空正则匹配任何回答：answer_matches 恒真、answer_not_matches 恒假，用例会静默失去意义

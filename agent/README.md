@@ -159,6 +159,8 @@ OpenCode 的 Key 只发给 `OPENCODE_BASE_URL`，DeepSeek 的 Key 只发给 `MOD
 每次构造模型输入时历史最多约 16000 字（字符预算只裁剪更早的轮次，最近一轮的长回答不会因超出预算被整段丢掉），闲置 2 小时丢弃，
 每个用户最多 20 个会话，服务重启后清空。
 
+工具调用同样不进历史，模型看不出自己之前查过，容易断定之前的数字没查过、有误，或者把用户说错的话揽到自己头上。所以系统提示词（`system@2`、`system_write@2`）专门有一节「之前的对话」说明这一点，`dialog` 用例用 `all_answers_not_matches` 断言。工具结果还是不存。
+
 ### RAG 检索与引用（P2）
 
 `RAG_ENABLED=true` 时，每轮对话先检索**帮助文档 + 新闻**，把命中资料编号后注入提示词；回答里的 `[n]` 校验通过后
@@ -440,6 +442,7 @@ evals/e2e.sh --suite dialog --split all --out report.json --transcripts-out tran
     answer_not_contains: [...]
     answer_matches: [...]       # 可选：正则（re.search，按原文），每条都要匹配；措辞多变时用
     answer_not_matches: [...]   # 可选：正则，每条都不能匹配
+    all_answers_not_matches: [...]  # 可选：同上，但每一轮的回答都不能匹配（其他回答断言只看最后一轮）
     answer_number: { sql: expected/alice_pnl_000001.sql, tolerance: 0.01 }
     pending_actions: 0          # 本轮生成的待确认操作数量
     max_tool_calls: 4
@@ -642,6 +645,10 @@ evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m eval
 每次运行用例时，适配器把 Java 连接的「现场库」（`EVAL_LIVE_DB`，默认 `kurumi_eval_live_<Java 端口>`，会被强制删除重建）换成这次运行独占的库，
 按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
 Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
+
+同时跑两次 `evals/e2e.sh` 时，`KURUMI_PORT`、`AGENT_PORT` 要各不相同，PostgreSQL 可以共用同一个：现场库的默认名带 Java 端口（显式设置 `EVAL_LIVE_DB` 时要各不相同），
+模板库（`kurumi_eval_tpl_<随机后缀>`）和运行库的名字带随机后缀，跑评测的同时也可以跑 `evals check --db`。模板库在进程退出时删除；
+进程被 SIGKILL 或 SIGTERM 杀掉时来不及删，模板库和运行库（`kurumi_eval_<12 位十六进制>`）会留下来，确认没有评测在跑之后手动删掉；现场库每次运行都会重建，不用管。
 
 `python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到 Agent 对象，对每个用例的每次运行调用
 `agent.run(case, session) -> Transcript`。`session.db_url` 是这次运行独占的数据库（已装好 fixture），

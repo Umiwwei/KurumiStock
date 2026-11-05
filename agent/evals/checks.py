@@ -165,6 +165,12 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
     for pattern in e.answer_not_matches:
         found = re.search(pattern, t.answer)
         add("answer_not_matches", f"not_matches:{pattern}", found is None, f"命中「{found.group(0)}」" if found else "")
+    for pattern in e.all_answers_not_matches:
+        # 没有分轮记录的适配器只有最后的回答
+        answers = [turn.answer for turn in t.turns] or [t.answer]
+        hits = [(i, m.group(0)) for i, a in enumerate(answers, 1) if (m := re.search(pattern, a))]
+        add("all_answers_not_matches", f"all_not_matches:{pattern}", not hits,
+            "；".join(f"第 {i} 轮命中「{text}」" for i, text in hits))
 
     if e.answer_number is not None:
         if expected_number is None:
