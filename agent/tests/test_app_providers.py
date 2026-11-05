@@ -677,17 +677,23 @@ def _review_script():
 
 
 class _Reply:
-    def __init__(self, body):
-        self._body = json.dumps(body).encode()
+    """urlopen 的响应：按行迭代的 SSE。"""
 
-    def read(self, *_):
-        return self._body
+    def __init__(self, lines):
+        self._lines = lines
+
+    def __iter__(self):
+        return iter(self._lines)
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
         return False
+
+
+def _sse_lines(*chunks):
+    return [f"data: {json.dumps(c)}\n".encode() for c in chunks] + [b"data: [DONE]\n"]
 
 
 def _http_error(code, body):
@@ -705,23 +711,25 @@ def _review(monkeypatch, *outcomes, env=None):
         item = outcomes[len(seen) - 1]
         if isinstance(item, Exception):
             raise item
-        reply_ = _Reply(item if not isinstance(item, bytes) else {})
-        if isinstance(item, bytes):
-            reply_._body = item
-        return reply_
+        return _Reply(item)
 
     monkeypatch.setattr(review.urllib.request, "urlopen", fake)
     configured = review.providers(env if env is not None else {"OPENCODE_API_KEY": "go", "DEEPSEEK_API_KEY": "ds"})
     return review, configured, seen
 
 
-OK_REVIEW = {"model": "m", "choices": [{"finish_reason": "stop", "message": {"content": "无"}}], "usage": {}}
+OK_REVIEW = _sse_lines({"model": "m", "choices": [{"delta": {"content": "无"}, "finish_reason": None}]},
+                       {"model": "m", "choices": [{"delta": {}, "finish_reason": "stop"}]},
+                       {"model": "m", "choices": [], "usage": {"prompt_tokens": 1}})
 
 
 def test_review_prefers_go(monkeypatch):
     review, configured, seen = _review(monkeypatch, OK_REVIEW)
     provider, response = review.complete(configured, [])
-    assert provider["name"] == "OpenCode Go" and response == OK_REVIEW
+    assert provider["name"] == "OpenCode Go"
+    assert response == {"model": "m", "usage": {"prompt_tokens": 1},
+                        "choices": [{"finish_reason": "stop", "message": {"content": "无"}}]}
+    assert json.loads(seen[0].data)["stream"] is True
     assert seen[0].full_url == review.OPENCODE_URL
     assert json.loads(seen[0].data)["model"] == "deepseek-v4.1-flash"
     assert seen[0].get_header("User-agent") == "kurumistock-review"
@@ -744,9 +752,19 @@ def test_review_falls_back(monkeypatch, failure):
 
 def test_review_falls_back_on_invalid_json(monkeypatch):
     """来自 DeepSeek 审阅：200 但响应体不是 JSON，不能直接带 traceback 退出。"""
-    review, configured, _ = _review(monkeypatch, b"not json", OK_REVIEW)
+    review, configured, _ = _review(monkeypatch, [b"data: not json\n"], OK_REVIEW)
     provider, _ = review.complete(configured, [])
     assert provider["name"] == "DeepSeek"
+
+
+@pytest.mark.parametrize("broken", [
+    _sse_lines({"model": "m", "choices": [{"delta": {"content": "半句"}, "finish_reason": None}]})[:-1],
+    _sse_lines({"error": {"type": "server_error", "message": "x"}}),
+], ids=["cut-off", "error-in-stream"])
+def test_review_falls_back_when_stream_breaks(monkeypatch, broken):
+    review, configured, _ = _review(monkeypatch, broken, OK_REVIEW)
+    provider, response = review.complete(configured, [])
+    assert provider["name"] == "DeepSeek" and response["choices"][0]["message"]["content"] == "无"
 
 
 def test_review_does_not_fall_back_on_request_error(monkeypatch):

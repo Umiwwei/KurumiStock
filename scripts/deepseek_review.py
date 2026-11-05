@@ -24,6 +24,7 @@ OPENCODE_URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
 OPENCODE_MODEL = "deepseek-v4.1-flash"
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 DEEPSEEK_MODEL = "deepseek-flash"
+IDLE_TIMEOUT_S = 300
 
 SYSTEM = (
     "你是资深代码审阅者，熟悉 Spring Boot / Spring Security / jOOQ / Flyway / PostgreSQL / Vue / Python。"
@@ -70,6 +71,28 @@ def providers(env=os.environ) -> list[dict]:
     return result
 
 
+def read_stream(lines) -> dict:
+    """把 SSE 拼成和非流式一样的响应。没等到 finish_reason 就断了算这一家的故障。"""
+    content: list[str] = []
+    model = usage = finish = None
+    for raw in lines:
+        line = raw.decode().strip()
+        if not line.startswith("data: ") or line == "data: [DONE]":
+            continue
+        chunk = json.loads(line[len("data: "):])
+        if chunk.get("error"):
+            raise Failover(f"流里返回了错误：{str(chunk['error'])[:300]}")
+        model = chunk.get("model") or model
+        usage = chunk.get("usage") or usage
+        for choice in chunk.get("choices") or []:
+            content.append((choice.get("delta") or {}).get("content") or "")
+            finish = choice.get("finish_reason") or finish
+    if finish is None:
+        raise Failover("流没有正常结束")
+    return {"model": model, "usage": usage or {},
+            "choices": [{"finish_reason": finish, "message": {"content": "".join(content)}}]}
+
+
 def call(provider: dict, messages: list[dict]) -> dict:
     payload = {
         "model": provider["model"],
@@ -77,7 +100,9 @@ def call(provider: dict, messages: list[dict]) -> dict:
         "reasoning_effort": "max",
         # 推理 token 也算在 max_tokens 里，给小了会只有推理、没有正文
         "max_tokens": 200_000,
-        "stream": False,
+        # 必须流式：Go 不会等长时间的非流式请求（大 diff 时干等到超时），流式同样的内容 9 分钟跑完（2026-11-05 实测）
+        "stream": True,
+        "stream_options": {"include_usage": True},
     }
     request = urllib.request.Request(provider["url"], data=json.dumps(payload).encode(), headers={
         **provider["headers"],
@@ -85,8 +110,9 @@ def call(provider: dict, messages: list[dict]) -> dict:
         "Authorization": f"Bearer {provider['key']}",
     })
     try:
-        with urllib.request.urlopen(request, timeout=1800) as r:
-            return json.load(r)
+        # 流式下这是两次收到数据之间最多等多久，不是总时长
+        with urllib.request.urlopen(request, timeout=IDLE_TIMEOUT_S) as r:
+            return read_stream(r)
     except urllib.error.HTTPError as e:
         body = e.read().decode(errors="replace")[:1000]
         message = f"{provider['name']} 返回 HTTP {e.code}：{body}"
