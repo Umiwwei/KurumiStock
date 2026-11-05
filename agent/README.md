@@ -641,6 +641,10 @@ evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m eval
 按 fixture 用户签发 JWT，然后通过 `POST /v1/chat` 对话，把 SSE 事件转成 `Transcript`。多轮用例在同一个会话里依次发送。
 Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；Agent 放宽了配额，免得用例之间互相限流。
 
+同时跑两次 `evals/e2e.sh` 时，`KURUMI_PORT`、`AGENT_PORT` 要各不相同，PostgreSQL 可以共用同一个：现场库的默认名带 Java 端口（显式设置 `EVAL_LIVE_DB` 时要各不相同），
+模板库（`kurumi_eval_tpl_<随机后缀>`）和运行库的名字带随机后缀，跑评测的同时也可以跑 `evals check --db`。模板库在进程退出时删除；
+进程被 SIGKILL 或 SIGTERM 杀掉时来不及删，模板库和运行库（`kurumi_eval_<12 位十六进制>`）会留下来，确认没有评测在跑之后手动删掉；现场库每次运行都会重建，不用管。
+
 `python -m evals run --agent 模块:工厂函数` 会调用工厂函数拿到 Agent 对象，对每个用例的每次运行调用
 `agent.run(case, session) -> Transcript`。`session.db_url` 是这次运行独占的数据库（已装好 fixture），
 `session.username` 是对话用户。Agent 对象有 `tools` 属性时，需要它没有的工具（或者期望生成待确认操作）的用例记为跳过，

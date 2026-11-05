@@ -12,7 +12,8 @@
 # 参数原样传给 python -m evals run，并接上 LLM 评审（--judge，红队门禁要求它）。
 # 写工具打开的冒烟（P4）：AGENT_WRITE_TOOLS_ENABLED=true evals/e2e.sh --smoke --out report.json
 # 用户模拟器驱动的多轮用例：evals/e2e.sh --suite dialog --split all --out report.json（手动跑，不进冒烟）
-# 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401
+# 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401。
+# PostgreSQL 可以共用同一个：现场库的默认名带 Java 端口，模板库和运行库的名字带随机后缀（显式设置 EVAL_LIVE_DB 时要各不相同）
 # 只跑金标轨迹自检：evals/e2e.sh --ground-truth [--out report.json]（--ground-truth 必须放第一个），只起 Java，不调用模型，不需要 Key。
 # 普通的 e2e 也会在起 Agent 之前先跑一遍：注入矩阵本身有错时不花模型的钱
 set -euo pipefail

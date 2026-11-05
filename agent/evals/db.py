@@ -2,10 +2,14 @@
 
 模板库 = 后端 Flyway 迁移（db/migration）+ 公共 fixture。迁移目前都是纯 SQL，
 这里按版本号顺序直接执行，结果与 Flyway 一致；以后如果用到 Flyway 的占位符或 Java 迁移，改成调用 Flyway。
+
+模板库和运行库的名字都带随机后缀，同一个 PostgreSQL 上可以同时跑多次评测。模板库在进程退出时删除；
+进程被 SIGKILL 或 SIGTERM 杀掉时来不及删，模板库和运行库会留下来，确认没有评测在跑之后手动删掉。
 """
 
 from __future__ import annotations
 
+import atexit
 import re
 import uuid
 from collections.abc import Iterator
@@ -37,7 +41,7 @@ class EvalDatabase:
         """admin_url 指向任意一个可连接的库（如 postgres），账号需要 CREATEDB 权限。"""
         self.admin_url = admin_url
         self.dataset = dataset
-        self.template = f"{prefix}_tpl"
+        self.template = f"{prefix}_tpl_{uuid.uuid4().hex[:12]}"
         self.prefix = prefix
 
     def url(self, dbname: str) -> str:
@@ -53,15 +57,25 @@ class EvalDatabase:
         conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
     def prepare(self) -> None:
-        """重建模板库。每次评测开始时调用一次。"""
+        """重建这个实例的模板库。每次评测开始时调用一次。"""
         with self._admin() as admin:
             self._drop(admin, self.template)
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(self.template)))
+        # 建好就登记，后面迁移失败时也能删掉；同一个实例重复 prepare 只登记一次
+        atexit.unregister(self.close)
+        atexit.register(self.close)
         with psycopg.connect(self.url(self.template), autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(SCHEMA)))
             for f in migration_files():
                 conn.execute(f.read_text())
             conn.execute(self.dataset.path(BASE_FIXTURE).read_text())
+
+    def close(self) -> None:
+        """删除模板库。进程退出时会自动调用，提前收尾时才需要手动调用。"""
+        with self._admin() as admin:
+            self._drop(admin, self.template)
+        # 删成功才摘掉，提前收尾失败时退出时还能再试一次
+        atexit.unregister(self.close)
 
     @contextmanager
     def case_db(self, case: Case) -> Iterator[str]:
