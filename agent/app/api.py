@@ -71,6 +71,10 @@ async def chat(body: ChatRequest, request: Request, user: User) -> StreamingResp
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+# 这个请求只有一个数字。边读边查，不把超长的请求体读进内存；Agent 不一定在 nginx 后面
+CLIENT_TIMING_MAX_BYTES = 1024
+
+
 class ClientTimingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -84,9 +88,14 @@ async def client_timing(request: Request, user: User) -> Response | JSONResponse
     rejection = request.app.state.telemetry_limiter.acquire(user.user_id)
     if rejection:
         return reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > CLIENT_TIMING_MAX_BYTES:
+            return JSONResponse({"code": "body_too_large"}, status_code=413)
     # 自己解析：FastAPI 的 422 会回显输入，NaN 没法序列化成 JSON，会变成 500
     try:
-        body = ClientTimingRequest.model_validate_json(await request.body())
+        body = ClientTimingRequest.model_validate_json(bytes(raw))
     except ValidationError:
         return JSONResponse({"code": "invalid_body"}, status_code=422)
     metrics: AgentMetrics = request.app.state.metrics

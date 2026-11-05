@@ -540,3 +540,12 @@ def test_failed_init_shuts_down_what_was_created(monkeypatch):
     result = create_telemetry("http://127.0.0.1:1")
     assert result.tracer is None
     assert created[0].was_shut_down
+
+
+def test_client_timing_rejects_oversized_body(settings, telemetry, reader):
+    with client_for_timing(settings, telemetry) as c:
+        response = c.post("/v1/telemetry/client-timing", content=b"x" * 2048,
+                          headers={**auth(), "Content-Type": "application/json"})
+    assert response.status_code == 413
+    assert response.json() == {"code": "body_too_large"}
+    assert not points(reader, "kurumi.client.time_to_first_delta")
