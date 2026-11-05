@@ -227,6 +227,8 @@ async def instrument_sse(events: AsyncIterator[str], metrics: AgentMetrics, rout
                     outcome = "error"
             yield chunk
     except (GeneratorExit, asyncio.CancelledError):
+        # 客户端断开时 Starlette 取消任务，所以是 CancelledError，不能靠异常类型区分。
+        # 服务关闭也会走到这里，算进这一类：那时候连接确实断了，数量也很少
         outcome = "client_disconnected"
         raise
     except Exception:
