@@ -64,12 +64,14 @@ class ChatService:
     memories: MemoryService | None = None
     # 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时由 app/main.py 打开。只有这个入口传 allow_writes，任务接口不传
     write_tools: bool = False
+    # AGENT_REPORT_PROVIDER_USAGE=true（只给评测）时 done.usage 带上按供应商分开的用量
+    report_provider_usage: bool = False
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
                                   budget=self.budget, retriever=self.retriever, memories=self.memories,
-                                  write_tools=self.write_tools)
+                                  write_tools=self.write_tools, report_provider_usage=self.report_provider_usage)
 
     @property
     def runner(self) -> TurnRunner:
@@ -85,6 +87,7 @@ class ChatService:
         runner.retriever = self.retriever
         runner.memories = self.memories
         runner.write_tools = self.write_tools
+        runner.report_provider_usage = self.report_provider_usage
         return runner
 
     async def turn(self, user: CurrentUser, text: str, conversation_id: str | None) -> AsyncIterator[dict[str, Any]]:

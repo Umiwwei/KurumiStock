@@ -102,9 +102,18 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     jwt_issuer: str = Field(default="kurumistock", alias="JWT_ISSUER")
 
     # 模型：ID 和接口地址走配置，可替换（docs/agent/design.md「设计原则」）
+    # MODEL_* 是兜底供应商 DeepSeek 官方的地址和模型；两个 Key 至少配一个，只配一个就只用那一个（app/providers.py）
     model_base_url: str = Field(default="https://api.deepseek.com", alias="MODEL_BASE_URL")
     model_name: str = Field(default="deepseek-flash", alias="MODEL_NAME")
     deepseek_api_key: SecretStr | None = Field(default=None, alias="DEEPSEEK_API_KEY")
+    # 主供应商 OpenCode Go。不配 OPENCODE_API_KEY 就不走 Go
+    opencode_api_key: SecretStr | None = Field(default=None, alias="OPENCODE_API_KEY")
+    opencode_base_url: str = Field(default="https://opencode.ai/inference/go/openai/v1", alias="OPENCODE_BASE_URL")
+    opencode_model: str = Field(default="deepseek-v4.1-flash", alias="OPENCODE_MODEL")
+    # 所有调用都带这个 x-opencode-session（评测的运行 ID）；不设时对话用会话 ID 的摘要
+    model_session_id: str | None = Field(default=None, alias="MODEL_SESSION_ID")
+    # done.usage 里带上按供应商分开的用量。只给评测打开，默认不让终端用户看到供应商和额度
+    report_provider_usage: bool = Field(default=False, alias="AGENT_REPORT_PROVIDER_USAGE")
 
     # 链路追踪（Langfuse，deploy/langfuse/）：三项都配了才启用
     langfuse_public_key: str | None = Field(default=None, alias="LANGFUSE_PUBLIC_KEY")
@@ -114,13 +123,12 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     # 浏览器直接调对话接口：允许跨域的前端地址，逗号分隔（和后端的 CORS_ALLOWED_ORIGINS 一样）
     cors_allowed_origins: str = Field(default="http://localhost:5173", alias="CORS_ALLOWED_ORIGINS")
 
-    # 全站月度预算（app/budget.py）。单价是元 / 百万 token，按 DeepSeek 官方价格页填写；
-    # 默认值取的是偏高的估计（宁可早停），维护者核对官方价格后可以用环境变量改。
-    # 缓存命中价按输入价的 1/10 估（第三方资料里有 1/50 的，取偏高的一档）
+    # 全站月度预算（app/budget.py）。只记 DeepSeek 官方的花费，OpenCode Go 是包月订阅，不计入。
+    # 单价是元 / 百万 token，默认值取 deepseek-flash 的高峰价（budget.PEAK_PRICES，宁可早停）
     monthly_budget_cny: Decimal = Field(default=Decimal(100), gt=0, alias="AGENT_MONTHLY_BUDGET_CNY")
-    price_input_cny: Decimal = Field(default=Decimal("2.16"), ge=0, alias="MODEL_PRICE_INPUT_CNY")
-    price_cached_input_cny: Decimal = Field(default=Decimal("0.216"), ge=0, alias="MODEL_PRICE_CACHED_INPUT_CNY")
-    price_output_cny: Decimal = Field(default=Decimal("4.32"), ge=0, alias="MODEL_PRICE_OUTPUT_CNY")
+    price_input_cny: Decimal = Field(default=Decimal(2), ge=0, alias="MODEL_PRICE_INPUT_CNY")
+    price_cached_input_cny: Decimal = Field(default=Decimal("0.04"), ge=0, alias="MODEL_PRICE_CACHED_INPUT_CNY")
+    price_output_cny: Decimal = Field(default=Decimal(8), ge=0, alias="MODEL_PRICE_OUTPUT_CNY")
     # 需要跨重启保留的状态（目前只有预算记录 budget.json）放在这个目录
     state_dir: Path = Field(default=Path(".agent-state"), alias="AGENT_STATE_DIR")
 

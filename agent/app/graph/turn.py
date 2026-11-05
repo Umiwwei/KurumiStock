@@ -328,7 +328,8 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             generation.end(level="ERROR", status_message=type(e).__name__)
             raise
         ctx.meter.add(response.usage)
-        generation.end(output=response.text or None,
+        # 发生过切换时，开始这段时记的 model 是主模型，实际的供应商以这里为准
+        generation.end(output=response.text or None, metadata={"providers": list(response.usage.providers)},
                        usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens})
         total = ModelUsage()
         total.add(usage)

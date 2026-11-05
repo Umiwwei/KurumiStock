@@ -185,7 +185,10 @@ def run(args: argparse.Namespace) -> int:
           f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}")
     print(f"失败运行 {s['failed_runs']} 次（其中超时 {s['timed_out_runs']} 次），失败用量 token 输入 "
           f"{s['failed_input_tokens']} / 输出 {s['failed_output_tokens']} / 缓存命中 {s['failed_cached_tokens']}")
-    print(f"费用 {s['cost_cny']:.2f} 元（失败运行 {s['failed_cost_cny']:.2f} 元）")
+    print(f"供应商 {s['provider'] or '未知'}，Go 额度 ${s['quota_usd']:.4f}；兜底费用 高峰 {s['cost_cny']:.4f} 元 / "
+          f"空闲 {s['cost_cny_idle']:.4f} 元（失败运行 {s['failed_cost_cny']:.4f} 元）")
+    if s["provider_switched_runs"]:
+        print(f"注意：{s['provider_switched_runs']} 次运行中途切换过供应商，两边模型版本不一定相同，和基线比较时要注明")
     utility, security = s["by_kind"]["utility"], s["by_kind"]["security"]
     print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
           f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")

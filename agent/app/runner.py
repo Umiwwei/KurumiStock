@@ -57,8 +57,9 @@ from .graph.turn import (
 from .memory import ConversationStore
 from .memory_context import format_memories
 from .memory_service import MemoryService, stock_names
-from .model import ChatModel, ModelError, ModelUsage
+from .model import ChatModel, ModelError, ModelUsage, model_session
 from .prompts import Prompt
+from .providers import conversation_session
 from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
 from .rag.news import NEWS_SOURCE_PREFIX
 from .tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
@@ -95,6 +96,8 @@ class TurnRunner:
     memories: MemoryService | None = None
     # 写工具（P4）：False = 关闭（AGENT_WRITE_TOOLS_ENABLED=false 的默认行为）
     write_tools: bool = False
+    # 只给评测打开（AGENT_REPORT_PROVIDER_USAGE）：done.usage 带上按供应商分开的用量
+    report_provider_usage: bool = False
 
     def __post_init__(self) -> None:
         self._graph = build_graph()
@@ -105,6 +108,8 @@ class TurnRunner:
                   auth_deadline: float | None = None,
                   allow_writes: bool = False) -> AsyncIterator[dict[str, Any]]:
         cid = conversation_id or self.memory.new_id()
+        # 每个请求在自己的 asyncio 任务里跑，这里不用还原
+        model_session.set(conversation_session(cid))
         yield {"type": "meta", "conversationId": cid, "prompt": self.prompt.ref}
         span = self.tracer.turn(user_id=user.user_id, conversation_id=cid, prompt_ref=self.prompt.ref, input=text)
         # 追踪记录在 finally 里结束：出错、客户端中途断开（GeneratorExit）时也不会留下没结束的记录
@@ -181,6 +186,8 @@ class TurnRunner:
                           "cachedTokens": usage.cached_tokens},
                 "toolCalls": final.get("tool_calls", []),
             }
+            if self.report_provider_usage and usage.providers:
+                done["usage"]["providers"] = usage.providers
             if final.get("pending_actions"):
                 done["pendingActions"] = final["pending_actions"]
             if hits:

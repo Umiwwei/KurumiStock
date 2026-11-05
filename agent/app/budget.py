@@ -11,6 +11,9 @@
 花费按模型返回的 token 用量和配置的单价估算（MODEL_PRICE_*），以 Langfuse 成本报表为准每周核对。
 花费记在一个 JSON 文件里（AGENT_STATE_DIR），服务重启不清零；每次记账后原子地写回。
 P1 单实例部署；多实例时换成共享存储，接口不变。
+
+OpenCode Go 是包月订阅，没有按 token 的边际费用：它的调用不计入花费，只把额度消耗另记一笔。
+切到兜底供应商的次数也记在这里，其中 429 单独统计（多半是 Go 额度用完），频繁出现时再定限流策略。
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from .model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
+from .providers import OPENCODE
 from .quota import TZ, Rejection
 from .tools.registry import ToolSpec
 
@@ -53,6 +57,34 @@ class Prices:
                 + usage.output_tokens * self.output) / _MILLION
 
 
+# DeepSeek 官方 deepseek-flash 的价格（维护者提供，2026-11-04）。预算和报告的 cost_cny 按高峰价，宁可早停；
+# 报告另给一份空闲价。改价格时 config.py 里 MODEL_PRICE_* 的默认值一起改（有测试对齐）
+PEAK_PRICES = Prices(Decimal(2), Decimal("0.04"), Decimal(8))
+IDLE_PRICES = Prices(Decimal(1), Decimal("0.02"), Decimal(4))
+
+
+def provider_cost(providers: dict[str, dict[str, float]], prices: Prices) -> Decimal:
+    """按供应商分开的用量折算花费，订阅的供应商不计。"""
+    total = Decimal(0)
+    for name, entry in providers.items():
+        if name != OPENCODE:
+            total += prices.cost(ModelUsage(int(entry.get("inputTokens", 0)), int(entry.get("outputTokens", 0)),
+                                            int(entry.get("cachedTokens", 0))))
+    return total
+
+
+def usage_cost(usage: ModelUsage, prices: Prices) -> Decimal:
+    """一次用量的花费。没有供应商信息（假模型、旧的原始记录）时按全部计费。"""
+    return provider_cost(usage.providers, prices) if usage.providers else prices.cost(usage)
+
+
+def priced_providers(providers: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    """给评测报告用：每个供应商的用量加上高峰价和空闲价的估算花费。"""
+    return {name: {**entry, "costCny": float(provider_cost({name: entry}, PEAK_PRICES)),
+                   "costCnyIdle": float(provider_cost({name: entry}, IDLE_PRICES))}
+            for name, entry in providers.items()}
+
+
 class BudgetExhausted(ModelError):
     """额度用尽，没有调用模型。不是模型故障：不重试、不熔断。"""
 
@@ -71,6 +103,9 @@ class MonthlyBudget:
         self._lock = threading.Lock()
         self._month, self._day = "", ""
         self._month_spent = self._day_spent = Decimal(0)
+        # 本月 Go 额度消耗（美元）、切到下一个供应商的次数、其中因 429 切换的次数。只统计，不参与限额
+        self._month_quota_usd = Decimal(0)
+        self._month_failovers = self._month_quota_failovers = 0
         # 记账写不进文件时置位：重启会丢掉这段花费，所以按已用完处理，直到修好并重启
         self._persist_failed = False
         self._load()
@@ -88,6 +123,14 @@ class MonthlyBudget:
             if not (month_spent.is_finite() and day_spent.is_finite()) or month_spent < 0 or day_spent < 0:
                 raise ValueError("花费不是有限的非负数")
             self._month, self._day, self._month_spent, self._day_spent = month, day, month_spent, day_spent
+            # 这几项是后加的统计，旧文件没有；它们不影响限额，坏了也只是统计不准，不按额度用完处理
+            try:
+                self._month_quota_usd = Decimal(str(data.get("month_quota_usd", "0")))
+                self._month_failovers = int(data.get("month_failovers", 0))
+                self._month_quota_failovers = int(data.get("month_quota_failovers", 0))
+            except (ValueError, TypeError, ArithmeticError):
+                log.warning("预算记录 %s 里的额度统计无法解析，从 0 开始", self._file)
+                self._month_quota_usd, self._month_failovers, self._month_quota_failovers = Decimal(0), 0, 0
         # ArithmeticError：Decimal 解析非数字字符串；OSError：读不了文件。都不能让服务起不来
         except (ValueError, KeyError, TypeError, ArithmeticError, OSError):
             # 文件坏了不能当成「没花过钱」悄悄放开：按本月已用完处理，等人检查
@@ -110,7 +153,9 @@ class MonthlyBudget:
             return
         self._file.parent.mkdir(parents=True, exist_ok=True)
         data = {"month": self._month, "day": self._day,
-                "month_spent": str(self._month_spent), "day_spent": str(self._day_spent)}
+                "month_spent": str(self._month_spent), "day_spent": str(self._day_spent),
+                "month_quota_usd": str(self._month_quota_usd), "month_failovers": self._month_failovers,
+                "month_quota_failovers": self._month_quota_failovers}
         fd, tmp = tempfile.mkstemp(dir=self._file.parent, prefix=".budget-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -125,6 +170,7 @@ class MonthlyBudget:
         month, day = now.strftime("%Y-%m"), now.strftime("%Y-%m-%d")
         if month != self._month:
             self._month, self._month_spent = month, Decimal(0)
+            self._month_quota_usd, self._month_failovers, self._month_quota_failovers = Decimal(0), 0, 0
         if day != self._day:
             self._day, self._day_spent = day, Decimal(0)
         return now
@@ -148,27 +194,43 @@ class MonthlyBudget:
                 return Rejection(BUDGET_DAILY_EXHAUSTED, max(1, int((tomorrow - now).total_seconds())))
             return None
 
+    def _persist(self) -> None:
+        # P1 单实例、量小：在锁里同步写文件（每次模型调用一次，文件很小）。并发多时再改成锁外异步落盘
+        try:
+            self._save()
+        except OSError:
+            self._persist_failed = True
+            log.exception("预算记录写入失败，AI 助手按本月额度已用完停用，修好状态目录后重启")
+
     def charge(self, usage: ModelUsage) -> Decimal:
-        cost = self.prices.cost(usage)
-        if cost <= 0:
+        cost = usage_cost(usage, self.prices)
+        quota = Decimal(str(sum(e.get("quotaUsd", 0) for e in usage.providers.values())))
+        if cost <= 0 and quota <= 0:
             return cost
         with self._lock:
             self._roll()
             self._month_spent += cost
             self._day_spent += cost
-            # P1 单实例、量小：在锁里同步写文件（每次模型调用一次，文件很小）。并发多时再改成锁外异步落盘
-            try:
-                self._save()
-            except OSError:
-                self._persist_failed = True
-                log.exception("预算记录写入失败，AI 助手按本月额度已用完停用，修好状态目录后重启")
+            self._month_quota_usd += quota
+            self._persist()
         return cost
+
+    def record_failover(self, status: int | None) -> None:
+        """切到下一个供应商时调用。429 单独统计：多半是 Go 额度（含 5 小时、一周的分段上限）用完。"""
+        with self._lock:
+            self._roll()
+            self._month_failovers += 1
+            if status == 429:
+                self._month_quota_failovers += 1
+            self._persist()
 
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             now = self._roll()
             return {"month": self._month, "monthSpent": float(self._month_spent), "monthLimit": float(self.monthly),
-                    "daySpent": float(self._day_spent), "dayLimit": float(self.daily_limit(now))}
+                    "daySpent": float(self._day_spent), "dayLimit": float(self.daily_limit(now)),
+                    "quotaUsd": float(self._month_quota_usd), "failovers": self._month_failovers,
+                    "quotaFailovers": self._month_quota_failovers}
 
 
 class BudgetedModel:
