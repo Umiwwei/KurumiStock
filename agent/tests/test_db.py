@@ -1,3 +1,4 @@
+import atexit
 import subprocess
 import sys
 import threading
@@ -91,6 +92,20 @@ def test_template_is_dropped_when_the_process_exits(eval_db, exit_code):
     assert done.returncode == exit_code, done.stderr
     assert done.stdout.strip().startswith(f"{prefix}_tpl")
     assert _databases_like(eval_db.admin_url, f"{prefix}%") == []
+
+
+def test_close_keeps_the_exit_hook_when_the_drop_fails(ds, eval_db, monkeypatch):
+    db = EvalDatabase(eval_db.admin_url, ds, prefix="kurumi_evaltest_unused")
+    unregistered = []
+    monkeypatch.setattr(atexit, "unregister", unregistered.append)
+
+    def fail(*_):
+        raise psycopg.OperationalError("连不上")
+
+    monkeypatch.setattr(db, "_drop", fail)
+    with pytest.raises(psycopg.OperationalError):
+        db.close()
+    assert unregistered == []
 
 
 def test_fixtures_load_and_expected_values_compute(ds, eval_db):

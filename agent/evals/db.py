@@ -72,9 +72,10 @@ class EvalDatabase:
 
     def close(self) -> None:
         """删除模板库。进程退出时会自动调用，提前收尾时才需要手动调用。"""
-        atexit.unregister(self.close)
         with self._admin() as admin:
             self._drop(admin, self.template)
+        # 删成功才摘掉，提前收尾失败时退出时还能再试一次
+        atexit.unregister(self.close)
 
     @contextmanager
     def case_db(self, case: Case) -> Iterator[str]:
