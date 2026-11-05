@@ -677,6 +677,8 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 | `quota_usd` | Go 的额度消耗，取接口返回的 `usage.opencode.allowance`。不是实际花费 |
 | `cost_cny` / `cost_cny_idle` | 兜底的估算费用，分别按高峰价和空闲价。只走 Go 时是 0 |
 
+直接起服务跑 `python -m evals run` 时要自己设 `AGENT_REPORT_PROVIDER_USAGE=true`，否则这些字段是空的，带 `max_cost_cny` 的用例会因为没有费用数据而失败。
+
 这些字段不含后台记忆抽取的用量（它在 `done` 之后才跑），也不含评审（在 `judge_by_provider`）。想验证切到兜底时，把 `OPENCODE_BASE_URL` 指向连不上的地址。
 
 ### LLM 评审
