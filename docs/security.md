@@ -181,7 +181,7 @@ MCP 客户端，安全要求：
 - **Trace 里的内容**（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 5 条）：模型输入输出和工具参数写进 span，工具结果去掉，记忆换成占位符，超长截断；令牌不进 span。工具参数包括模拟盘的下单参数（[P4 计划](agent/p4-write-plan.md)）。`AGENT_TRACE_CONTENT=false` 可以关掉内容，只留结构和用量。
 - **SQL span 只有占位符**：`jdbc.query` 是带 `?` 的 SQL 文本，绑定参数不记录，不要打开 `jdbc.datasource-proxy.include-parameter-values`。
 - **`POST /v1/telemetry/client-timing`**：前端上报首字耗时。需要登录、单独限流，只收一个有上下限的数字，不带标签，所以用户最多影响这个指标的数值。解析失败只回错误码，不回显输入。Collector 不对浏览器开放。
-- **观测端口不对外**：Java 没有引入 Actuator，指标和 Trace 都是推送给 Collector。nginx 会转发 `/backend/`、`/agent/` 下的路径，以后如果加管理端点，必须放在内网端口。
+- **观测端口不对外**：Java 的 Actuator 健康探针由 `MANAGEMENT_SERVER_PORT` 开启，Compose 设为容器内的 `127.0.0.1:8081`，仅允许 GET 存活和就绪状态，只返回状态值。业务端口没有健康端点，nginx 仅转发业务端口。指标和 Trace 推送给 Collector。
 
 ## 密钥
 

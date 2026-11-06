@@ -119,6 +119,22 @@ cd KurumiStock
 docker compose ps
 ```
 
+后端的健康检查访问容器内 `127.0.0.1:8081/actuator/health/readiness`。应用完成启动且数据库
+可连接时返回 200，数据库连接失败时返回 503；查询超过 2 秒时探针也判为失败。存活检查
+`/actuator/health/liveness` 只反映应用存活状态。两者都只返回 `status` 字段。
+管理端口只绑定容器回环地址，可在容器内部查看。
+
+```bash
+docker compose exec backend curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8081/actuator/health/readiness
+```
+
+Compose 用就绪状态控制依赖服务的启动顺序，运行期间标记 unhealthy 后仍需运维处理。
+数据库恢复后，下一次成功的探针会恢复 healthy。现有配置每 5 秒检查一次，连续失败 60 次
+才标记 unhealthy。2 秒超时限制 curl 的等待时间；curl 退出后，服务端的数据库检查会继续执行，
+获取连接按 HikariCP 的 `connectionTimeout` 结束，默认最长等待 30 秒。数据库故障期间可能
+同时存在多个等待连接的探测请求。`restart: unless-stopped` 在进程退出时起作用，
+健康检查失败本身不会触发容器重启或让 nginx 停止转发请求。
+
 ```bash
 curl -sS http://127.0.0.1:8088/agent/healthz
 ```
