@@ -130,7 +130,9 @@ docker compose exec backend curl --fail --silent --show-error --max-time 2 http:
 
 Compose 用就绪状态控制依赖服务的启动顺序，运行期间标记 unhealthy 后仍需运维处理。
 数据库恢复后，下一次成功的探针会恢复 healthy。现有配置每 5 秒检查一次，连续失败 60 次
-才标记 unhealthy；2 秒超时只限制单次探测。`restart: unless-stopped` 在进程退出时起作用，
+才标记 unhealthy。2 秒超时限制 curl 的等待时间；curl 退出后，服务端的数据库检查会继续执行，
+获取连接按 HikariCP 的 `connectionTimeout` 结束，默认最长等待 30 秒。数据库故障期间可能
+同时存在多个等待连接的探测请求。`restart: unless-stopped` 在进程退出时起作用，
 健康检查失败本身不会触发容器重启或让 nginx 停止转发请求。
 
 ```bash
