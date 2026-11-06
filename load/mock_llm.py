@@ -19,9 +19,11 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 
-FIRST_CHUNK_S = int(os.environ.get("MOCK_FIRST_CHUNK_MS", "300")) / 1000
-CHUNK_S = int(os.environ.get("MOCK_CHUNK_MS", "20")) / 1000
-CHUNKS = int(os.environ.get("MOCK_CHUNKS", "30"))
+FIRST_CHUNK_S = int(os.environ.get("MOCK_FIRST_CHUNK_MS") or "300") / 1000
+CHUNK_S = int(os.environ.get("MOCK_CHUNK_MS") or "20") / 1000
+CHUNKS = int(os.environ.get("MOCK_CHUNKS") or "30")
+if FIRST_CHUNK_S < 0 or CHUNK_S < 0 or CHUNKS < 1:
+    raise ValueError("假模型等待时间必须非负，MOCK_CHUNKS 必须大于 0")
 
 app = FastAPI()
 

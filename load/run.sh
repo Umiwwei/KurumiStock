@@ -198,7 +198,7 @@ manifest.update(heap=os.environ['JVM_HEAP'], commit=output('git', 'rev-parse', '
                 cpus=os.cpu_count(), docker=output('docker', 'info', '--format', '{{.NCPU}} cpus {{.MemTotal}} bytes'),
                 k6=output('k6', 'version'), java=output('java', '-version').splitlines()[0],
                 python=platform.python_version(), started_at=datetime.now(timezone.utc).isoformat(),
-                mock={key: os.environ.get(key, default) for key, default in
+                mock={key: os.environ.get(key) or default for key, default in
                       (('MOCK_FIRST_CHUNK_MS', '300'), ('MOCK_CHUNK_MS', '20'), ('MOCK_CHUNKS', '30'))},
                 build='reused' if os.environ.get('SKIP_BUILD') == '1' else 'fresh')
 (root / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')

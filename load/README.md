@@ -31,6 +31,8 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 | `SKIP_BUILD` | 设成 `1` 时不重新打包，用现成的 jar | 不设 |
 
 需要 k6、Docker、uv、JDK 21、Python 3.10+。任一阈值不达标、业务检查失败、报告缺失或账目不一致时退出码非 0，结果仍然保留。
+假模型耗时变量未设置或为空时用默认值；等待时间必须非负、文本 chunk 数必须大于 0。
+存在多个可执行 jar 时会拒绝启动，请先 `./mvnw clean package -DskipTests` 清理旧产物。
 
 每次使用独立的 Compose project，并在启动前检查端口；不会清理其他运行的环境。
 并行运行时需分别设置 `LOAD_DB_PORT`、`JAVA_PORT`、`JAVA_MGMT_PORT`、`AGENT_PORT`、`MOCK_PORT`。
