@@ -125,6 +125,9 @@ SYMBOLS=$(psql_load -Atc "select string_agg(symbol, ',') from (select symbol fro
 EXPECTED_POSITION_VALUE=$(psql_load -Atc "select min(position_value) from load_test.expected_assets
     having count(*) > 0 and count(distinct position_value) = 1") || exit 1
 [ -n "$EXPECTED_POSITION_VALUE" ] || { echo "当前资产 fixture 的预期市值必须一致" >&2; exit 1; }
+EXPECTED_CASH=$(psql_load -Atc "select min(cash) from load_test.expected_assets
+    having count(*) > 0 and count(distinct cash) = 1") || exit 1
+[ -n "$EXPECTED_CASH" ] || { echo "当前资产 fixture 的初始现金必须一致" >&2; exit 1; }
 psql_load -At -F $'\t' -c "select 'accounts', count(*) from load_test.initial_assets
     union all select 'initial_positions', count(*) from load_test.initial_positions
     union all select 'quotes', count(*) from biz.latest_quote
@@ -176,7 +179,7 @@ sample_resources >"$OUT/resources.csv" 2>/dev/null &
 pids+=("$!")
 
 status=0
-export MODE RATE AGENT_RATE DURATION USERS HOLDINGS JVM_HEAP WORKLOAD EXPECTED_POSITION_VALUE
+export MODE RATE AGENT_RATE DURATION USERS HOLDINGS JVM_HEAP WORKLOAD EXPECTED_POSITION_VALUE EXPECTED_CASH
 python3 - "$OUT" "$JAR" <<'PY' || exit 1
 import hashlib
 import json
@@ -203,6 +206,7 @@ manifest.update(heap=os.environ['JVM_HEAP'], commit=output('git', 'rev-parse', '
                 cpus=os.cpu_count(), docker=output('docker', 'info', '--format', '{{.NCPU}} cpus {{.MemTotal}} bytes'),
                 k6=output('k6', 'version'), java=output('java', '-version').splitlines()[0],
                 python=platform.python_version(), started_at=datetime.now(timezone.utc).isoformat(),
+                expected_assets={'cash': os.environ['EXPECTED_CASH'], 'position_value': os.environ['EXPECTED_POSITION_VALUE']},
                 mock={key: os.environ.get(key) or default for key, default in
                       (('MOCK_FIRST_CHUNK_MS', '300'), ('MOCK_CHUNK_MS', '20'), ('MOCK_CHUNKS', '30'))},
                 build='reused' if os.environ.get('SKIP_BUILD') == '1' else 'fresh')

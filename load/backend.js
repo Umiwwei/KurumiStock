@@ -74,12 +74,13 @@ export default function ({ accounts }) {
   if (ASSETS_ONLY) {
     const res = get(`/assets/${userId}`, 'assets');
     const expected = Number(__ENV.EXPECTED_POSITION_VALUE);
+    const cash = Number(__ENV.EXPECTED_CASH);
     check(res, {
       'asset status 200': (r) => r.status === 200,
       'asset values match fixture': (r) => r.status === 200
-        && r.json('accountBalance') === 1000000
+        && r.json('accountBalance') === cash
         && r.json('positionValue') === expected
-        && r.json('totalAssets') === 1000000 + expected,
+        && r.json('totalAssets') === cash + expected,
     });
     return;
   }
