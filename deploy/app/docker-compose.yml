@@ -154,7 +154,9 @@ services:
       RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
       # 长期记忆（P3）。用户确认过说明才会记；改成 false 就不抽取、不注入，已有记忆保留
       MEMORY_ENABLED: ${MEMORY_ENABLED:-true}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:?在 .env 里设置 DEEPSEEK_API_KEY}
+      # 两个 Key 至少配一个，都没配时 Agent 启动失败。OPENCODE_API_KEY 留空就只走 DeepSeek
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       MODEL_NAME: ${MODEL_NAME:-deepseek-flash}
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
       AGENT_MONTHLY_BUDGET_CNY: ${AGENT_MONTHLY_BUDGET_CNY:-100}

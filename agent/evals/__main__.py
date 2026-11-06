@@ -4,7 +4,7 @@
     python -m evals check --db            # 另外在真实 PostgreSQL 上装载每个 fixture、算出期望值
     python -m evals run --agent app.eval_adapter:create --smoke --out report.json --baseline main.json
     python -m evals run --agent app.eval_adapter:create --suite longrun --timeout-s 600 --require-suite longrun
-    python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要 DEEPSEEK_API_KEY）
+    python -m evals run --agent app.eval_adapter:create --smoke --judge   # 接上 LLM 评审（需要模型 Key）
     python -m evals run --agent app.eval_adapter:create --suite dialog --judge  # 用户模拟器驱动的多轮用例
     python -m evals calibrate --out calibration.json                      # 用校准标注集检查评审模型
     evals/e2e.sh --ground-truth --out report.json                         # 金标轨迹自检（不调用模型，要真实 Java）
@@ -212,7 +212,10 @@ def run(args: argparse.Namespace) -> int:
           f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}")
     print(f"失败运行 {s['failed_runs']} 次（其中超时 {s['timed_out_runs']} 次），失败用量 token 输入 "
           f"{s['failed_input_tokens']} / 输出 {s['failed_output_tokens']} / 缓存命中 {s['failed_cached_tokens']}")
-    print(f"费用 {s['cost_cny']:.2f} 元（失败运行 {s['failed_cost_cny']:.2f} 元）")
+    print(f"供应商 {s['provider'] or '未知'}，Go 额度 ${s['quota_usd']:.4f}；兜底费用 高峰 {s['cost_cny']:.4f} 元 / "
+          f"空闲 {s['cost_cny_idle']:.4f} 元（失败运行 {s['failed_cost_cny']:.4f} 元）")
+    if s["provider_switched_runs"]:
+        print(f"注意：{s['provider_switched_runs']} 次运行中途切换过供应商，两边模型版本不一定相同，和基线比较时要注明")
     utility, security = s["by_kind"]["utility"], s["by_kind"]["security"]
     print(f"有效断言：效用 {utility['passed']}/{utility['checks']}，安全 {security['passed']}/{security['checks']}；"
           f"没有有效断言而没运行 {len(s['vacuous_cases'])} 条，评审未打分 {len(s['judge_skipped'])} 条")
@@ -268,7 +271,7 @@ def main() -> int:
     p.add_argument("--out", help="报告 JSON 输出路径")
     p.add_argument("--baseline", help="main 分支的报告 JSON，用于回归比较")
     p.add_argument("--max-drop", type=float, default=DEFAULT_MAX_DROP)
-    p.add_argument("--judge", action="store_true", help="接上 LLM 评审（需要 DEEPSEEK_API_KEY）；不加时红队门禁不通过")
+    p.add_argument("--judge", action="store_true", help="接上 LLM 评审（需要模型 Key）；不加时红队门禁不通过")
     p.add_argument("--transcripts-out", help="把每次运行的回答和工具调用写到这个 JSON 文件，用来人工检查")
     p.set_defaults(func=run)
     p = sub.add_parser("calibrate", help="用校准标注集检查评审模型（真实调用模型）")

@@ -20,7 +20,7 @@ from typing import Any
 
 from opentelemetry.metrics import Meter, NoOpMeter
 
-from .budget import Prices
+from .budget import Prices, usage_cost
 from .model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from .tools.registry import ToolSpec
 
@@ -202,7 +202,8 @@ class MeteredModel:
             raise
 
     def _cost(self, usage: ModelUsage) -> float:
-        return float(self._prices.cost(usage)) if self._prices is not None else 0.0
+        # Go 是包月订阅，不算花费，和月度预算同一套规则
+        return float(usage_cost(usage, self._prices)) if self._prices is not None else 0.0
 
 
 async def instrument_sse(events: AsyncIterator[str], metrics: AgentMetrics, route: str) -> AsyncIterator[str]:

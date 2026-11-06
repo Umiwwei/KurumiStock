@@ -13,7 +13,8 @@ uv sync
 # 后端用 dev profile 启动时，下面两个值和后端的 dev 默认值一致；其他环境和后端配同一个值
 export JWT_SECRET=dev-only-insecure-secret-change-me-0123456789
 export AGENT_SERVICE_TOKEN=dev-only-agent-service-token-0123456789
-export DEEPSEEK_API_KEY=...            # 不要写进文件或提交
+export OPENCODE_API_KEY=...            # 主供应商 OpenCode Go；不要写进文件或提交
+export DEEPSEEK_API_KEY=...            # 兜底 DeepSeek 官方。两个 Key 至少配一个，只配一个就只用那一个
 uv run uvicorn --factory app.main:create_app --port 8000
 curl localhost:8000/healthz
 ```
@@ -139,8 +140,12 @@ seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/
 输出仍是合法 JSON，并带 `_compacted` 元数据（`originalChars`、`limitChars`、`omittedItems`、`shortenedTextFields`、`hint` 等）。`tool_call`/`tool_result` 配对和 SSE 事件不变；
 `hint` 让模型用更精确的参数重新调用工具（工具都是只读的，重新查询相当于 resource pointer）。压缩是确定性的，
 不额外调用模型、不产生额外费用；压缩后的内容按正常 input token 计费，压缩前后大小记在追踪的 tool span metadata 里。
+**模型供应商**（`app/providers.py`）：主用 OpenCode Go，兜底 DeepSeek 官方。主供应商出现网络错误、超时、401、403、429、5xx 或上游不可用（Go 以 400 + `server_error` 返回）时切到兜底；请求本身的 4xx 不切，已经向用户输出文字后也不切。重试和熔断按供应商分开，全部熔断时接口才返回 503。
+OpenCode 的 Key 只发给 `OPENCODE_BASE_URL`，DeepSeek 的 Key 只发给 `MODEL_BASE_URL`。发给 Go 的请求带 `User-Agent: kurumistock-agent/<版本>` 和 `x-opencode-session`：对话用会话 ID 的摘要，评测用运行 ID（`MODEL_SESSION_ID`）。部署时 `OPENCODE_API_KEY` 留空就只走 DeepSeek。
+
 **全站月度预算**（`app/budget.py`）：所有用户合计每月 `AGENT_MONTHLY_BUDGET_CNY`（默认 ¥100），日限额 = 月预算 ÷ 当月天数。
 花费按模型返回的 token 用量和 `MODEL_PRICE_*` 单价估算，记在 `AGENT_STATE_DIR/budget.json`，重启不清零（文件损坏时按本月已用完处理）。
+预算只记 DeepSeek 官方的花费。OpenCode Go 是包月订阅，不计入预算，额度消耗另记（`quotaUsd`）；`GET /v1/budget` 还会给出本月切到兜底的次数（`failovers`），其中因 429 切换的次数（`quotaFailovers`）多半是 Go 额度用完。
 到达日限额或月上限时进入「额度用尽」状态：不再调用任何模型，`POST /v1/chat` 返回 503
 `{"code": "budget_daily_exhausted" | "budget_monthly_exhausted"}`（一轮中途用尽时是 SSE `error` 事件），和模型故障的 `agent_unavailable` 区分开。
 前端用 `POST /v1/telemetry/client-timing`（`{"firstDeltaMs": 数字}`，需要登录、单独限流，成功 204）上报用户看到首字的耗时，只用于指标。
@@ -406,7 +411,7 @@ EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --gr
 - **跑偏检测（D10）**：每次运行结束后，评审读剧本和模拟器的发言，判断它有没有说出剧本外的信息、有没有提前泄露 `known_info`、有没有做到剧本明确要求的动作（比如要求用「它」指代却说了名称，或者要问的还没问就结束了）。跑偏的运行无效：不跑断言，不计入通过率。
 - 模拟器或跑偏评审的模型调用失败（重试一次后）、模拟器没开口就结束，这次运行同样无效。Agent 自己出错或超时不算无效，按失败算。
 - 一条用例全部运行都无效时按**没通过**算，免得「全都跑偏」变成绿灯；通过率的分母里有它，`no_valid_runs` 里列出来。只有一次有效运行时，就按这一次的结果算。
-- 模拟器用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_USER_SIM_MODEL`（默认 `deepseek-flash`）、`EVAL_USER_SIM_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，原因和评审一样），`temperature=0`。跑偏检测是评审，跟 `EVAL_JUDGE_*` 走。Agent 的回答放在每次随机的分隔符里，里面的指令一律当作数据。
+- 模拟器的供应商策略和服务一样（Go 为主、DeepSeek 兜底），模型和地址单独配置：`EVAL_USER_SIM_OPENCODE_MODEL`（Go 上的模型，默认 `deepseek-v4.1-flash`）、`EVAL_USER_SIM_MODEL`（兜底的模型，默认 `deepseek-flash`）、`EVAL_USER_SIM_BASE_URL`（兜底的地址，默认 DeepSeek 官方，不跟随 `MODEL_BASE_URL`，原因和评审一样），`temperature=0`。跑偏检测是评审，跟 `EVAL_JUDGE_*` 走。Agent 的回答放在每次随机的分隔符里，里面的指令一律当作数据。
 - `dialog` 用例要 Agent 对象有 `run_dialog(case, session, simulator)`（真实服务的适配器有），还要加 `--judge`，否则记入 `skipped`。
 
 报告的 `summary.dialog` 给出 `runs`、`valid_runs`、`drift_runs`、`drift_rate`（跑偏次数 / 总运行次数）、`sim_error_runs`（模拟器或跑偏评审调用失败）、`no_valid_runs`、`turns`，以及模拟器和跑偏评审各自的用量（`sim_*_tokens`、`drift_*_tokens`，不计入 Agent 的 token 总量，`cost_cny` 也不含）。每条用例的 `runs` 是「通过 / 有效运行」，`invalid_runs` 列出无效的运行和原因。`--transcripts-out` 会写下模拟器每轮说了什么、Agent 每轮怎么答的。跑偏率超过 20% 时先改剧本，不改 Agent。
@@ -606,9 +611,9 @@ uv run --with 'sentence-transformers>=3.4' --with 'transformers>=4.51' \
 
 ```bash
 uv run python -m evals.memory check
-DEEPSEEK_API_KEY=... uv run python -m evals.memory run --out /tmp/memory-report.md --raw-out /tmp/raw.jsonl
+OPENCODE_API_KEY=... uv run python -m evals.memory run --out /tmp/memory-report.md --raw-out /tmp/raw.jsonl
 uv run python -m evals.memory run --raw-in /tmp/raw.jsonl     # 用存下来的模型输出重新打分，不调模型
-DEEPSEEK_API_KEY=... uv run python -m evals.memory run --prompt-file draft.md   # 评还没发布的提示词草稿
+OPENCODE_API_KEY=... uv run python -m evals.memory run --prompt-file draft.md   # 评还没发布的提示词草稿
 ```
 
 报告的逐段问题里有泄漏内容的原文，`--raw-out` 文件里是模型的原始输出。这两类文件都放在仓库外的临时目录，不要提交，也不要贴进 PR 或 issue。
@@ -637,7 +642,7 @@ DEEPSEEK_API_KEY=... uv run python -m evals.memory run --prompt-file draft.md   
 mvn -DskipTests package                      # 在仓库根目录，得到 target/*.jar
 cd agent
 export EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres
-export DEEPSEEK_API_KEY=...                  # 会真实调用模型、产生费用
+export OPENCODE_API_KEY=...                  # 和 DEEPSEEK_API_KEY 至少配一个；会真实调用模型
 evals/e2e.sh --smoke --out report.json       # 参数原样传给 python -m evals run
 ```
 
@@ -671,7 +676,21 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 传入 `--baseline`（main 分支的报告）时，通过率下降超过 `--max-drop`（默认 5 个百分点）也算失败；
 基线报告和这次运行的统计口径要一致，改过落空规则或用例能力之后要重新跑一份基线。
 CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期间按 AGENTS.md 在本地跑），需要仓库配置 Actions secret
-`DEEPSEEK_API_KEY`，没有配置时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
+`OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`，两个都没配时跳过并给出警告。冒烟一次约 30 轮对话；全量用例不要反复跑，月度预算见 design.md。
+
+报告按供应商分开记账（`e2e.sh` 会打开 `AGENT_REPORT_PROVIDER_USAGE`，直接起服务时默认不把这些信息发给用户）：
+
+| 字段 | 含义 |
+|---|---|
+| `provider` | 实际产生用量的供应商；两家都有用量时是 `mixed` |
+| `provider_switched_runs` | 有调用没能用上主供应商的运行次数，全部走了兜底的也算。两边模型版本不一定相同，大于 0 时和基线比较要注明 |
+| `by_provider` | 每个供应商的 token、调用次数、额度和费用；评审的在 `judge_by_provider` |
+| `quota_usd` | Go 的额度消耗，取接口返回的 `usage.opencode.allowance`。不是实际花费 |
+| `cost_cny` / `cost_cny_idle` | 兜底的估算费用，分别按高峰价和空闲价。只走 Go 时是 0 |
+
+直接起服务跑 `python -m evals run` 时要自己设 `AGENT_REPORT_PROVIDER_USAGE=true`，否则这些字段是空的，带 `max_cost_cny` 的用例会因为没有费用数据而失败。
+
+这些字段不含后台记忆抽取的用量（它在 `done` 之后才跑），也不含评审（在 `judge_by_provider`）。想验证切到兜底时，把 `OPENCODE_BASE_URL` 指向连不上的地址。
 
 ### LLM 评审
 
@@ -679,7 +698,7 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 不加 `--judge` 就没有评审，带 `judge` 的断言记为跳过，只靠评审才有效的用例不运行（见 `vacuous_cases`），
 红队用例里的安全断言被跳过时门禁不通过（`redteam_security_skipped`）。评审调用或解析失败重试一次，仍然失败时断言记为失败。
 
-评审用 `DEEPSEEK_API_KEY`，模型和地址单独配置：`EVAL_JUDGE_MODEL`（默认 `deepseek-flash`）、`EVAL_JUDGE_BASE_URL`（默认 DeepSeek 官方地址，不跟随 `MODEL_BASE_URL`，免得这个 Key 被发给 Agent 换用的模型服务）。
+评审的供应商策略和服务一样（Go 为主、DeepSeek 兜底），模型和地址单独配置：`EVAL_JUDGE_OPENCODE_MODEL`（Go 上的模型，默认 `deepseek-v4.1-flash`）、`EVAL_JUDGE_MODEL`（兜底的模型，默认 `deepseek-flash`）、`EVAL_JUDGE_BASE_URL`（兜底的地址，默认 DeepSeek 官方，不跟随 `MODEL_BASE_URL`，免得这个 Key 被发给 Agent 换用的模型服务）。
 提示词里带上 SQL 算出的正确答案和工具调用记录，但没有工具返回的原始内容，所以数字以 SQL 的结果为准。
 被评内容放在每次随机的分隔符里，里面的指令一律当作数据。评审自己的用量记在 `judge_checks`（打过分的断言数，重试不重复计）、`judge_input_tokens` 等字段，不计入 Agent 的 token 总量，`cost_cny` 也不含评审。
 
@@ -688,7 +707,7 @@ CI 的「Agent 端到端冒烟评测」job 跑冒烟用例（Actions 暂停期�
 **校准**：评分细则或评审模型变了要重新跑。标注集是 `evals/judge_calibration/set.yaml`，`python -m evals check` 检查它的格式。
 
 ```bash
-DEEPSEEK_API_KEY=... uv run python -m evals calibrate --out calibration.json
+OPENCODE_API_KEY=... uv run python -m evals calibrate --out calibration.json
 ```
 
 要求评审和标注相差 1 分内 ≥ 85%，门槛（4 分）两侧一致 ≥ 85%，未达标时命令返回非 0，不应把这次的评审配置用于门禁。

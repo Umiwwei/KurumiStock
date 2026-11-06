@@ -22,7 +22,7 @@
 - Python 服务（FastAPI + LangGraph），通过 `/internal/agent/v1/*` 调用 Java；不直接访问业务库。
 - 用户身份只来自 Java 签发的 JWT，模型不能指定 userId。
 - 写操作前，状态图用 interrupt 暂停；前端弹出确认卡片，用户确认后才调用 Java 执行。
-- 模型用 DeepSeek；Key 只放在 Agent 服务的环境变量 `DEEPSEEK_API_KEY` 里（见 [security.md](../security.md#密钥)）。
+- 模型用 DeepSeek，OpenCode Go 为主、DeepSeek 官方兜底；Key 只放在 Agent 服务的环境变量 `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY` 里（见 [security.md](../security.md#密钥)）。
 
 ## 落地路线
 
@@ -100,7 +100,7 @@ M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通
 
 | 事项 | 决定 | 来源 |
 |---|---|---|
-| 模型 ID | `deepseek-flash`（`GET /models` 核对过，另有 `deepseek-v4-pro`）。日常对话、评测里的打分模型和用户模拟器都用 `deepseek-flash`（2026-11-04 改，原来打分用 `deepseek-v4-pro`）。2026-11-04 起，所有调用 DeepSeek 模型的地方都改成主用 OpenCode Go 订阅的 `deepseek-v4.1-flash`（Key 在 `OPENCODE_API_KEY`），DeepSeek 官方的 `deepseek-flash` 作兜底，见 [评测升级计划](eval-env-injection-plan.md) D13；其中线上对话（Agent 运行时）是否也走 Go 还待确认（计划 §8） | 核对 + 维护者确认 |
+| 模型 ID | `deepseek-flash`（`GET /models` 核对过，另有 `deepseek-v4-pro`）。日常对话、评测里的打分模型和用户模拟器都用 `deepseek-flash`（2026-11-04 改，原来打分用 `deepseek-v4-pro`）。所有调用 DeepSeek 模型的地方主用 OpenCode Go 订阅的 `deepseek-v4.1-flash`（Key 在 `OPENCODE_API_KEY`），DeepSeek 官方的 `deepseek-flash` 作兜底，见 [评测升级计划](eval-env-injection-plan.md) D13，代码在 T0 里实现。线上对话是否也走 Go 还待确认（计划 §8）：确认前部署时 `OPENCODE_API_KEY` 留空，只走 DeepSeek | 核对 + 维护者确认 |
 | DeepSeek Key | 由维护者持有。云端放在环境变量 `DEEPSEEK_API_KEY`；本地用 `.env` 注入（根目录 `.gitignore` 已忽略 `.env`），变量名相同，禁止提交进仓库。泄漏时由维护者在 DeepSeek 后台作废并换新 | 维护者确认（已配置）+ 认可建议（本地约定） |
 | 月度预算 | 所有用户合计每月 ¥100，按月累计核算。上文的配额是单用户上限，与预算相互独立。P1 实现两道限制：日限额 = 月预算 ÷ 当月天数；月累计到上限后当月停用 AI 助手。到达任一限制时进入单独的「额度用尽」状态（带原因：日限额 / 月上限），只停用 AI 助手，其他功能照常；这个状态下不调用任何收费模型（也不回退到备用模型），和「模型故障」区分开。提示文案按原因区分：日限额是「今日额度已用完，明天恢复」，月上限是「本月额度已用完，下月 1 日恢复」。花费和供应商账单每周核对一次（[ADR 0020](../adr/0020-remove-langfuse-use-opentelemetry.md)，原来是 Langfuse 成本报表），接近上限时先问维护者 | 认可建议；核对来源由维护者改定（2026-11-04） |
 | GPU | 没有。向量模型用 Qwen3-Embedding-0.6B（CPU），选型见 [ADR 0015](../adr/0015-embedding-model-selection.md) | 维护者确认 |

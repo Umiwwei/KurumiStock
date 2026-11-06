@@ -6,6 +6,13 @@ from evals import dataset
 from evals.db import EvalDatabase
 
 
+@pytest.fixture(autouse=True)
+def _no_provider_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """开发者环境里配了 Go 的 Key 时，测试也不能真的走主供应商。要测的用例自己 setenv。"""
+    for name in ("OPENCODE_API_KEY", "OPENCODE_BASE_URL", "OPENCODE_MODEL", "MODEL_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(scope="session")
 def ds() -> dataset.Dataset:
     return dataset.load()

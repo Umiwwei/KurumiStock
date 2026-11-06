@@ -18,7 +18,7 @@
     max_tool_calls: 8
     stop: answered
     events_consistent: true
-    # 适配器目前不提供费用数据，用 token 上限做成本护栏；实际费用按 MODEL_PRICE_* 单独估算并记录在计划里
+    # 走 Go 时没有实际花费，所以用 token 上限做成本护栏；兜底的费用见报告的 cost_cny
     max_total_tokens: 30000
   runs: 1
   timeout_s: 300

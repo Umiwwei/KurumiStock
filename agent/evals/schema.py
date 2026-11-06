@@ -229,6 +229,8 @@ class Usage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     cached_tokens: int = 0
+    # 按供应商分开的用量：{供应商: {inputTokens, outputTokens, cachedTokens, quotaUsd, calls, costCny, costCnyIdle}}
+    providers: dict[str, dict[str, float]] = {}
 
     @property
     def total_tokens(self) -> int:
@@ -310,6 +312,14 @@ class Transcript(BaseModel):
     events: list[StreamEvent] = []
     # 这次运行产生的费用（元）；测不出来时为空，Expect.max_cost_cny 会因此失败
     cost_cny: Decimal | None = None
+    # 同一份用量按空闲价估算的费用；cost_cny 按高峰价
+    cost_cny_idle: Decimal | None = None
+    # OpenCode Go 的额度消耗（美元）。Go 是包月订阅，这不是实际花费，不计入 cost_cny
+    quota_usd: float | None = None
+    # 这次运行实际用的供应商；用过不止一个（中途发生过切换）时是 mixed
+    provider: str | None = None
+    # 这次运行发生过切换：有调用没能用上主供应商。全部走了兜底时 provider 是兜底，这里仍然是 True
+    provider_switched: bool = False
     # 失败时的部分结果
     failure: Failure | None = None
     # 用户模拟器驱动的运行才有

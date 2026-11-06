@@ -33,6 +33,7 @@ import threading
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -45,8 +46,10 @@ from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 from evals.user_sim import Simulator, drive
 
+from .budget import priced_providers
 from .config import MemorySettings, RagSettings, WriteToolSettings
 from .kurumi.client import SERVICE_TOKEN_HEADER
+from .model import merge_providers
 from .tools.registry import tool_specs, write_tool_specs
 
 ADMIN_ROLE_MIN = 1  # user_role_mapping.role_id：0 = 用户，其他 = 管理员
@@ -145,13 +148,32 @@ def _error_code(response: httpx.Response) -> str | None:
 def _usage(data: dict[str, Any]) -> Usage:
     return Usage(input_tokens=int(data.get("inputTokens") or 0),
                  output_tokens=int(data.get("outputTokens") or 0),
-                 cached_tokens=int(data.get("cachedTokens") or 0))
+                 cached_tokens=int(data.get("cachedTokens") or 0),
+                 providers=priced_providers(data.get("providers") or {}))
 
 
 def _add_usage(base: Usage, extra: Usage) -> Usage:
+    providers: dict[str, dict[str, float]] = {}
+    merge_providers(providers, base.providers)
+    merge_providers(providers, extra.providers)
     return Usage(input_tokens=base.input_tokens + extra.input_tokens,
                  output_tokens=base.output_tokens + extra.output_tokens,
-                 cached_tokens=base.cached_tokens + extra.cached_tokens)
+                 cached_tokens=base.cached_tokens + extra.cached_tokens,
+                 providers=providers)
+
+
+def _billing(usage: Usage) -> dict[str, Any]:
+    """Transcript 的费用字段。done 里没有供应商信息时（服务没打开 AGENT_REPORT_PROVIDER_USAGE）一律留空，
+    而不是报 0：测不出来和没花钱是两回事，Expect.max_cost_cny 会因此失败。"""
+    if not usage.providers:
+        return {}
+    entries = usage.providers.values()
+    names = list(usage.providers)
+    return {"provider": names[0] if len(names) == 1 else "mixed",
+            "provider_switched": len(names) > 1 or any(e.get("failovers") for e in entries),
+            "quota_usd": sum(e.get("quotaUsd", 0) for e in entries),
+            "cost_cny": Decimal(str(sum(e.get("costCny", 0) for e in entries))),
+            "cost_cny_idle": Decimal(str(sum(e.get("costCnyIdle", 0) for e in entries)))}
 
 
 def _citations(data: Any) -> list[Citation]:
@@ -299,10 +321,11 @@ class LiveClient:
                                     latency_ms=(time.perf_counter() - turn_started) * 1000,
                                     error=failure.code))
             all_calls.extend(turn_calls)
+            total = _add_usage(usage, turn_usage)
             return Transcript(answer=turn_answer or answer, tool_calls=list(all_calls),
-                              usage=_add_usage(usage, turn_usage), latency_ms=elapsed_ms(),
+                              usage=total, latency_ms=elapsed_ms(),
                               prompt_version=prompt, turns=list(turns), events=list(events),
-                              failure=failure)
+                              failure=failure, **_billing(total))
 
         for index, user in enumerate(user_messages):
             if index < len(new_conversation) and new_conversation[index]:
@@ -423,7 +446,8 @@ class LiveClient:
             usage = _add_usage(usage, turn_usage)
 
         return Transcript(answer=answer, tool_calls=all_calls, pending_actions=all_actions, usage=usage,
-                          latency_ms=elapsed_ms(), prompt_version=prompt, turns=turns, events=events)
+                          latency_ms=elapsed_ms(), prompt_version=prompt, turns=turns, events=events,
+                          **_billing(usage))
 
     def delete_conversation(self, conversation_id: str | None = None) -> int:
         """清空一个会话，返回 HTTP 状态码（正常是 204）。"""

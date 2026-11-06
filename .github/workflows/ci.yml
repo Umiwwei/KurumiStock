@@ -122,7 +122,8 @@ jobs:
     name: Agent 端到端冒烟评测
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # 真实调用模型：需要仓库的 Actions secret DEEPSEEK_API_KEY。没有配置时跳过并给出警告。
+    # 真实调用模型：需要仓库的 Actions secret OPENCODE_API_KEY 或 DEEPSEEK_API_KEY。两个都没配时跳过并给出警告。
+    # 现在只有 workflow_dispatch 触发。以后恢复 pull_request 触发时，fork 来的 PR 不能拿到 secret，只在 push 到 main 或手动触发时注入
     # 密钥只挂在跑评测的那一步上：checkout、setup-*、Maven、uv sync 这些步骤会执行第三方代码，不能让它们读到
     # 镜像带 pgvector：e2e 起的 Agent 服务走 P2 的 rag 迁移时要在这个库上建 vector 列
     # vector 扩展由 Agent 侧 `python -m app.rag.migrate`（agent/db/rag/V1__chunk.sql 的 `create extension if not exists vector`）自建；
@@ -145,9 +146,9 @@ jobs:
       EVAL_DB_URL: postgresql://kurumi:kurumi@localhost:5432/postgres
     steps:
       - id: key
-        run: echo "present=${{ secrets.DEEPSEEK_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
+        run: echo "present=${{ secrets.OPENCODE_API_KEY != '' || secrets.DEEPSEEK_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
       - if: steps.key.outputs.present != 'true'
-        run: echo "::warning::没有配置 DEEPSEEK_API_KEY，跳过 Agent 端到端评测"
+        run: echo "::warning::没有配置 OPENCODE_API_KEY 和 DEEPSEEK_API_KEY，跳过 Agent 端到端评测"
       - if: steps.key.outputs.present == 'true'
         uses: actions/checkout@v4
       - if: steps.key.outputs.present == 'true'
@@ -172,6 +173,7 @@ jobs:
         working-directory: agent
         run: evals/e2e.sh --smoke --out "$RUNNER_TEMP/eval-report.json"
         env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           E2E_LOG_DIR: ${{ runner.temp }}/e2e-logs
       - if: always() && steps.key.outputs.present == 'true'

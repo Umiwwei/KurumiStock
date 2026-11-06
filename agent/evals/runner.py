@@ -404,6 +404,32 @@ def _cost(transcripts: list[Transcript]) -> float:
     return float(sum((t.cost_cny for t in transcripts if t.cost_cny is not None), Decimal("0")))
 
 
+def _by_provider(usages: list[Usage]) -> dict[str, dict[str, float]]:
+    """按供应商合计用量。"""
+    totals: dict[str, dict[str, float]] = {}
+    for usage in usages:
+        for name, entry in usage.providers.items():
+            target = totals.setdefault(name, {})
+            for key, value in entry.items():
+                target[key] = target.get(key, 0) + value
+    return totals
+
+
+def _provider_summary(transcripts: list[Transcript]) -> dict[str, Any]:
+    """报告里的供应商字段（D13）。provider_switched_runs 大于 0 时这次运行发生过切换，
+    两边的模型版本不一定相同，和基线比较时要注明。"""
+    names = {name for t in transcripts for name in t.usage.providers}
+    return {
+        "provider": None if not names else names.pop() if len(names) == 1 else "mixed",
+        "provider_switched_runs": sum(t.provider_switched for t in transcripts),
+        "by_provider": _by_provider([t.usage for t in transcripts]),
+        "quota_usd": sum(t.quota_usd or 0 for t in transcripts),
+        # cost_cny 按高峰价，这里是同一份用量按空闲价估算
+        "cost_cny_idle": float(sum((t.cost_cny_idle for t in transcripts if t.cost_cny_idle is not None),
+                                   Decimal("0"))),
+    }
+
+
 def _suite_stats(results: list[CaseResult]) -> dict[str, Any]:
     """单个 suite 的汇总，字段与总分一致（不含 skipped 等全局字段）。"""
     n = len(results) or 1
@@ -498,6 +524,8 @@ def _dialog_stats(results: list[CaseResult]) -> dict[str, Any] | None:
         "turns": sum(len(r.transcript.turns) for r in runs if r.transcript),
         **usage("sim", "usage"),
         **usage("drift", "drift_usage"),
+        "sim_by_provider": _by_provider([record.usage for record in records]),
+        "drift_by_provider": _by_provider([record.drift_usage for record in records]),
     }
 
 
@@ -538,6 +566,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "failed_cached_tokens": sum(t.usage.cached_tokens for t in failed_transcripts),
         "cost_cny": _cost(transcripts),
         "failed_cost_cny": _cost(failed_transcripts),
+        **_provider_summary(transcripts),
         "skipped": dict(sorted((skipped or {}).items())),
         "vacuous_cases": sorted(vacuous_cases or []),
         "judge_skipped": [cr.case.id for cr in results
@@ -551,6 +580,7 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "judge_input_tokens": sum(u.input_tokens for u in judge_usage),
         "judge_output_tokens": sum(u.output_tokens for u in judge_usage),
         "judge_cached_tokens": sum(u.cached_tokens for u in judge_usage),
+        "judge_by_provider": _by_provider(judge_usage),
     }
     return {
         "summary": summary,
