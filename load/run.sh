@@ -89,8 +89,16 @@ if [ "${SKIP_BUILD:-}" != 1 ]; then
     -Djooq.codegen.url="jdbc:postgresql://localhost:$LOAD_DB_PORT/kurumi" >"$OUT/build.log" 2>&1 \
     || { echo "打包失败，见 $OUT/build.log" >&2; exit 1; }
 fi
-JAR=$(ls target/*.jar 2>/dev/null | grep -v -- '-plain.jar' | head -1)
-[ -n "$JAR" ] || { echo "找不到 target/*.jar" >&2; exit 1; }
+jars=()
+for candidate in target/*.jar; do
+  [ -f "$candidate" ] || continue
+  [[ "$candidate" = *-plain.jar ]] || jars+=("$candidate")
+done
+[ "${#jars[@]}" = 1 ] || {
+  echo "期望唯一的可执行 jar，实际找到 ${#jars[@]} 个；请先 clean package 清理旧产物" >&2
+  exit 1
+}
+JAR=${jars[0]}
 
 # 只在这次运行里有效的随机密钥
 JWT_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
