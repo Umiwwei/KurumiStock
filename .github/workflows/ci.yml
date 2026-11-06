@@ -61,6 +61,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m unittest discover -s tools/marketdata -v
+      - run: python -m unittest discover -s load -v
 
   frontend:
     name: 前端（构建 + 质量基线）
@@ -80,6 +81,7 @@ jobs:
       - run: npm run build-only
       # 类型错误和 lint 错误只能比 quality-baseline.json 少
       - run: npm run check-baseline
+      - run: node --test ../load/test_sse.mjs
 
   evals:
     name: Agent 评测框架
