@@ -32,6 +32,12 @@ def ledger(**changes):
 
 
 class ReportTest(unittest.TestCase):
+    def test_assets_workload_rejects_incomplete_response_checks(self):
+        data = summary()
+        data["metrics"]["checks"]["passes"] = 100
+        with self.assertRaisesRegex(ValueError, "未全部完成"):
+            summarize(data, "backend", workload="assets")
+
     def test_assets_workload_rejects_trading_or_missing_backend(self):
         for mode, trades in (("backend", 1), ("agent", 0)):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:

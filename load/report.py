@@ -63,6 +63,8 @@ def summarize(data: dict, suite: str, *, workload: str = "mixed") -> dict:
     requests = metrics["http_reqs{phase:load}"]["count"]
     if requests <= 0:
         raise ValueError("没有业务请求")
+    if suite == "backend" and workload == "assets" and metrics["checks"]["passes"] != requests * 2:
+        raise ValueError("资产请求未全部完成状态及数值检查")
     endpoints = {}
     names = ("assets",) if suite == "backend" and workload == "assets" else ENDPOINTS[suite]
     for name in names:
@@ -112,8 +114,8 @@ def main() -> int:
     (root / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     lines = ["# 本地压测结果", "", f"- 门禁：{'通过' if result['passed'] else '失败'}"]
     manifest = result.get("manifest", {})
-    for key in ("commit", "source_sha256", "mode", "workload", "rate", "agent_rate",
-                "duration", "users", "holdings", "heap"):
+    for key in ("commit", "runtime_commit", "source_sha256", "mode", "workload", "rate",
+                "agent_rate", "warmup_requests", "duration", "users", "holdings", "heap"):
         if key in manifest:
             lines.append(f"- {key}：`{manifest[key]}`")
     lines += ["", "登录准备阶段不计入业务请求数和错误率；以下耗时单位为毫秒。", "",

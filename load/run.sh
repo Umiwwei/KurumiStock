@@ -23,6 +23,7 @@ AGENT_RATE=${AGENT_RATE:-2}
 DURATION=${DURATION:-5m}
 USERS=${USERS:-100}
 HOLDINGS=${HOLDINGS:-8}
+WARMUP_REQUESTS=${WARMUP_REQUESTS:-0}
 JVM_HEAP=${JVM_HEAP:-1g}
 export LOAD_DB_PORT=${LOAD_DB_PORT:-15440}
 JAVA_PORT=${JAVA_PORT:-18180}
@@ -40,6 +41,8 @@ for value in "$RATE" "$AGENT_RATE" "$USERS"; do
   [[ "$value" =~ ^[1-9][0-9]*$ ]] || { echo "RATE、AGENT_RATE、USERS 必须是正整数" >&2; exit 2; }
 done
 [[ "$HOLDINGS" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "HOLDINGS 必须是非负整数" >&2; exit 2; }
+[[ "$WARMUP_REQUESTS" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "WARMUP_REQUESTS 必须是非负整数" >&2; exit 2; }
+[ "$WARMUP_REQUESTS" = 0 ] || [ "$WORKLOAD" = assets ] || { echo "预热只用于 assets 场景" >&2; exit 2; }
 # 在创建任何服务前检查端口，避免把旧进程的就绪响应当成这次服务启动成功。
 ports=("$LOAD_DB_PORT" "$JAVA_PORT" "$JAVA_MGMT_PORT")
 [ "$MODE" = backend ] || ports+=("$AGENT_PORT" "$MOCK_PORT")
@@ -86,22 +89,30 @@ echo "== 启动 PostgreSQL（端口 ${LOAD_DB_PORT}）"
 "${COMPOSE[@]}" up -d --wait postgres || exit 1
 PG_CONTAINER=$("${COMPOSE[@]}" ps -q postgres)
 
-if [ "${SKIP_BUILD:-}" != 1 ]; then
+if [ -z "${LOAD_JAR:-}" ] && [ "${SKIP_BUILD:-}" != 1 ]; then
   echo "== 打包后端"
   ./mvnw -B -q -DskipTests package \
     -Djooq.codegen.url="jdbc:postgresql://localhost:$LOAD_DB_PORT/kurumi" >"$OUT/build.log" 2>&1 \
     || { echo "打包失败，见 $OUT/build.log" >&2; exit 1; }
 fi
-jars=()
-for candidate in target/*.jar; do
-  [ -f "$candidate" ] || continue
-  [[ "$candidate" = *-plain.jar ]] || jars+=("$candidate")
-done
-[ "${#jars[@]}" = 1 ] || {
-  echo "期望唯一的可执行 jar，实际找到 ${#jars[@]} 个；请先 clean package 清理旧产物" >&2
-  exit 1
-}
-JAR=${jars[0]}
+RUNTIME_COMMIT=$(git rev-parse HEAD)
+if [ -n "${LOAD_JAR:-}" ]; then
+  JAR=$LOAD_JAR
+  [ -f "$JAR" ] || { echo "LOAD_JAR 不是现有文件" >&2; exit 1; }
+  [ -n "${APP_REVISION:-}" ] || { echo "外部 jar 必须通过 APP_REVISION 注明来源提交" >&2; exit 1; }
+  RUNTIME_COMMIT=$(git rev-parse --verify "${APP_REVISION}^{commit}") || exit 1
+else
+  jars=()
+  for candidate in target/*.jar; do
+    [ -f "$candidate" ] || continue
+    [[ "$candidate" = *-plain.jar ]] || jars+=("$candidate")
+  done
+  [ "${#jars[@]}" = 1 ] || {
+    echo "期望唯一的可执行 jar，实际找到 ${#jars[@]} 个；请先 clean package 清理旧产物" >&2
+    exit 1
+  }
+  JAR=${jars[0]}
+fi
 
 # 只在这次运行里有效的随机密钥
 JWT_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
@@ -181,6 +192,7 @@ pids+=("$!")
 
 status=0
 export MODE RATE AGENT_RATE DURATION USERS HOLDINGS JVM_HEAP WORKLOAD EXPECTED_POSITION_VALUE EXPECTED_CASH
+export WARMUP_REQUESTS RUNTIME_COMMIT
 python3 - "$OUT" "$JAR" <<'PY' || exit 1
 import hashlib
 import json
@@ -200,8 +212,9 @@ digest = hashlib.sha256()
 for path in files:
     digest.update(str(path).encode() + b'\0' + path.read_bytes() + b'\0')
 manifest = {key.lower(): os.environ[key] for key in
-            ('MODE', 'RATE', 'AGENT_RATE', 'DURATION', 'USERS', 'HOLDINGS', 'WORKLOAD')}
+            ('MODE', 'RATE', 'AGENT_RATE', 'DURATION', 'USERS', 'HOLDINGS', 'WORKLOAD', 'WARMUP_REQUESTS')}
 manifest.update(heap=os.environ['JVM_HEAP'], commit=output('git', 'rev-parse', 'HEAD'),
+                runtime_commit=os.environ['RUNTIME_COMMIT'],
                 source_sha256=digest.hexdigest(), jar_sha256=hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest(),
                 dirty=bool(output('git', 'status', '--porcelain')), platform=platform.platform(),
                 cpus=os.cpu_count(), docker=output('docker', 'info', '--format', '{{.NCPU}} cpus {{.MemTotal}} bytes'),
@@ -210,7 +223,8 @@ manifest.update(heap=os.environ['JVM_HEAP'], commit=output('git', 'rev-parse', '
                 expected_assets={'cash': os.environ['EXPECTED_CASH'], 'position_value': os.environ['EXPECTED_POSITION_VALUE']},
                 mock={key: os.environ.get(key) or default for key, default in
                       (('MOCK_FIRST_CHUNK_MS', '300'), ('MOCK_CHUNK_MS', '20'), ('MOCK_CHUNKS', '30'))},
-                build='reused' if os.environ.get('SKIP_BUILD') == '1' else 'fresh')
+                build='external' if os.environ.get('LOAD_JAR') else
+                      ('reused' if os.environ.get('SKIP_BUILD') == '1' else 'fresh'))
 (root / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n')
 PY
 {

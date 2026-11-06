@@ -12,6 +12,10 @@ const RATE = Number(__ENV.RATE || 20);
 const ASSETS_ONLY = __ENV.WORKLOAD === 'assets';
 const EXPECTED_POSITION = ASSETS_ONLY ? expectedNumber('EXPECTED_POSITION_VALUE', __ENV.EXPECTED_POSITION_VALUE) : 0;
 const EXPECTED_CASH = ASSETS_ONLY ? expectedNumber('EXPECTED_CASH', __ENV.EXPECTED_CASH) : 0;
+const WARMUP_REQUESTS = expectedNumber('WARMUP_REQUESTS', __ENV.WARMUP_REQUESTS || '0');
+if (!Number.isInteger(WARMUP_REQUESTS) || WARMUP_REQUESTS < 0 || (WARMUP_REQUESTS > 0 && !ASSETS_ONLY)) {
+  throw new Error('WARMUP_REQUESTS 必须是非负整数，且只用于 assets 场景');
+}
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 // 这个虚拟用户买入、还没卖出的持仓。只卖买过的，所以 400/409/422 都算失败：
@@ -61,6 +65,22 @@ export function setup() {
     for (const res of http.batch(batch)) {
       if (res.status !== 200) throw new Error(`登录失败：HTTP ${res.status}`);
       accounts.push({ token: res.json('api_token'), userId: res.json('user_id') });
+    }
+  }
+  // 在 setup 预热，不进入 assets 延迟和 phase=load 的请求数；SQL 统计包含这部分请求。
+  for (let start = 0; start < WARMUP_REQUESTS; start += 10) {
+    const requests = [];
+    for (let i = 0; i < Math.min(10, WARMUP_REQUESTS - start); i++) {
+      const account = accounts[(start + i) % accounts.length];
+      requests.push(['GET', `${BASE}/assets/${account.userId}`, null, {
+        headers: { Authorization: `Bearer ${account.token}` },
+        tags: { name: 'warmup_assets', phase: 'warmup' },
+      }]);
+    }
+    for (const res of http.batch(requests)) {
+      if (res.status !== 200 || !assetValuesMatch(res.body, EXPECTED_CASH, EXPECTED_POSITION)) {
+        throw new Error('预热资产响应与 fixture 不一致');
+      }
     }
   }
   return { accounts };
