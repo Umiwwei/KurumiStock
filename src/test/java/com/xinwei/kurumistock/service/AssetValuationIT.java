@@ -111,8 +111,8 @@ class AssetValuationIT extends IntegrationTest {
     }
 
     @Test
-    void emptyPortfolioKeepsTheCashBalance() {
-        assertValuation("0.00", "1000.00");
+    void emptyPortfolioKeepsTheCashBalanceWithoutReadingQuotes() {
+        assertThat(quoteSelects(() -> assertValuation("0.00", "1000.00"))).isZero();
     }
 
     @Test
@@ -130,8 +130,7 @@ class AssetValuationIT extends IntegrationTest {
     }
 
     @Test
-    void quoteReadsStayConstantAsThePortfolioGrows() {
-        assertThat(quoteSelects(() -> assertValuation("0.00", "1000.00"))).isZero();
+    void multipleHoldingsUseOneQuoteSelect() {
         data.position(userId, STOCK, "100", "10");
         data.position(userId, OTHER, "10", "20");
         data.quote(STOCK, "12");
