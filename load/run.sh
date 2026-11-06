@@ -16,6 +16,7 @@ MODE=${1:-all}
 case "$MODE" in all|backend|agent) ;; *) echo "用法：load/run.sh [all|backend|agent]" >&2; exit 2 ;; esac
 WORKLOAD=${WORKLOAD:-mixed}
 case "$WORKLOAD" in mixed|assets) ;; *) echo "WORKLOAD 只能是 mixed 或 assets" >&2; exit 2 ;; esac
+[ "$MODE:$WORKLOAD" != agent:assets ] || { echo "assets 场景必须运行后端负载" >&2; exit 2; }
 
 RATE=${RATE:-20}
 AGENT_RATE=${AGENT_RATE:-2}

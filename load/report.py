@@ -95,6 +95,8 @@ def main() -> int:
         workload = result["manifest"].get("workload", "mixed")
         if mode not in ("all", "backend", "agent"):
             raise ValueError("未知压测模式")
+        if mode == "agent" and workload == "assets":
+            raise ValueError("assets 场景必须运行后端负载")
         for suite in (("backend", "agent") if mode == "all" else (mode,)):
             data = json.loads((root / f"{suite}-summary.json").read_text())
             result["suites"][suite] = summarize(data, suite, workload=workload)
@@ -102,6 +104,8 @@ def main() -> int:
                 raise ValueError(f"{suite} 进程退出码非 0")
         result["ledger"] = read_ledger((root / "ledger.tsv").read_text(),
                                        require_trades=mode != "agent" and workload != "assets")
+        if workload == "assets" and result["ledger"]["executed_trades"] != 0:
+            raise ValueError("只读资产场景不允许成交")
         result["passed"] = True
     except (OSError, ValueError, KeyError, TypeError) as exc:
         result["errors"].append(str(exc))

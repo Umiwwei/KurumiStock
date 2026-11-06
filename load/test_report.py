@@ -32,6 +32,18 @@ def ledger(**changes):
 
 
 class ReportTest(unittest.TestCase):
+    def test_assets_workload_rejects_trading_or_missing_backend(self):
+        for mode, trades in (("backend", 1), ("agent", 0)):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "manifest.json").write_text(json.dumps({"mode": mode, "workload": "assets"}))
+                (root / "backend-summary.json").write_text(json.dumps(summary()))
+                (root / "backend.exit").write_text("0")
+                (root / "ledger.tsv").write_text(ledger(executed_trades=trades))
+                result = subprocess.run([sys.executable, str(Path(__file__).with_name("report.py")), directory],
+                                        check=False, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+
     def test_assets_workload_requires_only_the_assets_endpoint(self):
         data = summary()
         data["metrics"] = {key: value for key, value in data["metrics"].items()
