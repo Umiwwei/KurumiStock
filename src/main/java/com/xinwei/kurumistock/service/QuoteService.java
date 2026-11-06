@@ -5,6 +5,9 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 import static com.xinwei.kurumistock.jooq.Tables.LATEST_QUOTE;
@@ -38,8 +41,29 @@ public class QuoteService {
                 .from(LATEST_QUOTE)
                 .where(LATEST_QUOTE.SYMBOL.eq(symbol))
                 .fetchOptional(LATEST_QUOTE.PRICE)
-                .map(p -> p.setScale(PRICE_SCALE, RoundingMode.HALF_UP))
-                .filter(p -> p.signum() > 0)
-                .map(p -> new Quote(symbol, p, "latest_quote"));
+                .flatMap(p -> normalize(symbol, p));
+    }
+
+    /** 批量取价与逐只取价保持同一业务精度；缺价和取整后非正数的报价不放入结果。 */
+    public Map<String, Quote> latestBatch(Collection<String> symbols) {
+        if (symbols.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Quote> quotes = new HashMap<>();
+        for (var row : dsl.select(LATEST_QUOTE.SYMBOL, LATEST_QUOTE.PRICE)
+                .from(LATEST_QUOTE)
+                .where(LATEST_QUOTE.SYMBOL.in(symbols))
+                .fetch()) {
+            normalize(row.value1(), row.value2()).ifPresent(quote -> quotes.put(quote.symbol(), quote));
+        }
+        return Map.copyOf(quotes);
+    }
+
+    private static Optional<Quote> normalize(String symbol, BigDecimal price) {
+        if (price == null) {
+            return Optional.empty();
+        }
+        BigDecimal rounded = price.setScale(PRICE_SCALE, RoundingMode.HALF_UP);
+        return rounded.signum() > 0 ? Optional.of(new Quote(symbol, rounded, "latest_quote")) : Optional.empty();
     }
 }

@@ -104,6 +104,25 @@ class AssetValuationIT extends IntegrationTest {
         assertThat(assetService.getAssetByUserId(other)).isNull();
     }
 
+    @Test
+    void emptyPortfolioKeepsTheCashBalance() {
+        assertValuation("0.00", "1000.00");
+    }
+
+    @Test
+    void batchValuationPreservesPrecisionAndCostFallbacks() {
+        data.position(userId, STOCK, "3", "10");
+        data.position(userId, OTHER, "2", "20");
+        data.position(userId, "ROUND_ZERO", "1", "7");
+        data.position(userId, "NO_QUOTE", "4", "5");
+        data.quote(STOCK, "12.345678");
+        data.quote(OTHER, "0");
+        data.quote("ROUND_ZERO", "0.0004");
+
+        // 12.346 × 3 + 40 + 7 + 20，最后把总市值四舍五入到分。
+        assertValuation("104.04", "1104.04");
+    }
+
     private void assertValuation(String positionValue, String totalAssets) {
         UserAsset asset = assetService.getAssetByUserId(userId);
         assertThat(asset.getPositionValue()).isEqualByComparingTo(positionValue);

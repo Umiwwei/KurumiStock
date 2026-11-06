@@ -46,11 +46,13 @@ public class AssetService {
         if (asset == null) {
             return null;
         }
+        var holdings = userPositionMapper.openHoldings(userId);
+        var quotes = quoteService.latestBatch(holdings.stream().map(OpenHolding::symbol).toList());
         BigDecimal positionValue = BigDecimal.ZERO;
-        for (OpenHolding holding : userPositionMapper.openHoldings(userId)) {
-            positionValue = positionValue.add(quoteService.latest(holding.symbol())
-                    .map(quote -> quote.price().multiply(holding.quantity()))
-                    .orElse(holding.costValue()));
+        for (OpenHolding holding : holdings) {
+            var quote = quotes.get(holding.symbol());
+            positionValue = positionValue.add(quote == null
+                    ? holding.costValue() : quote.price().multiply(holding.quantity()));
         }
         positionValue = positionValue.setScale(2, RoundingMode.HALF_UP);
         BigDecimal cash = Objects.requireNonNullElse(asset.getAccountBalance(), BigDecimal.ZERO);
