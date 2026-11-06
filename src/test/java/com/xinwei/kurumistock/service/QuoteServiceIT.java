@@ -5,6 +5,8 @@ import com.xinwei.kurumistock.support.TestData;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 价格只来自 latest_quote；没有价格或价格不为正数时为空。 */
@@ -28,5 +30,19 @@ class QuoteServiceIT extends IntegrationTest {
         data.quote("ZERO", "0");
 
         assertThat(quoteService.latest("ZERO")).isEmpty();
+    }
+
+    @Test
+    void batchQuotesKeepSingleQuotePrecisionAndMissingPriceRules() {
+        data.quote("BATCH_OK", "187.123456");
+        data.quote("BATCH_ZERO", "0");
+        data.quote("BATCH_TINY", "0.0004");
+
+        var quotes = quoteService.latestBatch(List.of("BATCH_OK", "BATCH_OK", "BATCH_ZERO", "BATCH_TINY", "MISSING"));
+
+        assertThat(quotes).containsOnlyKeys("BATCH_OK");
+        assertThat(quotes.get("BATCH_OK")).isEqualTo(quoteService.latest("BATCH_OK").orElseThrow());
+        assertThat(quoteService.latest("BATCH_TINY")).isEmpty();
+        assertThat(quoteService.latestBatch(List.of())).isEmpty();
     }
 }

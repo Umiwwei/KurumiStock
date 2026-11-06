@@ -1,0 +1,889 @@
+{
+  "schema_version": 1,
+  "units": "latencies in milliseconds",
+  "environment": {
+    "platform": "macOS-26.7.1-arm64-arm-64bit",
+    "cpus": 8,
+    "docker": "4 cpus 6197444608 bytes",
+    "java": "openjdk version \"21.0.13.0.3\" 2026-10-24",
+    "python": "3.12.14",
+    "k6": "k6 v2.3.0 (commit/devel, go1.27.1, darwin/arm64)"
+  },
+  "cold_screening": [
+    {
+      "stage": "before",
+      "run": 1,
+      "holdings": 0,
+      "exit": 0,
+      "directory": "load/results/20261107-011330-43507",
+      "requests": 3001,
+      "p50": 6.604,
+      "p95": 9.674,
+      "p99": 13.976,
+      "quote_sql_calls": 0,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "0",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 2,
+      "holdings": 4,
+      "exit": 0,
+      "directory": "load/results/20261107-011416-43884",
+      "requests": 3001,
+      "p50": 7.131,
+      "p95": 12.026,
+      "p99": 122.305,
+      "quote_sql_calls": 12004,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "4",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 3,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-011458-44048",
+      "requests": 3001,
+      "p50": 6.82,
+      "p95": 10.656,
+      "p99": 75.158,
+      "quote_sql_calls": 24008,
+      "checks": {
+        "fails": 0,
+        "passes": 6002,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 4,
+      "holdings": 4,
+      "exit": 0,
+      "directory": "load/results/20261107-011542-44224",
+      "requests": 3001,
+      "p50": 6.979,
+      "p95": 11.524,
+      "p99": 17.85,
+      "quote_sql_calls": 12004,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "4",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 5,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-011623-44367",
+      "requests": 3001,
+      "p50": 6.792,
+      "p95": 10.119,
+      "p99": 18.012,
+      "quote_sql_calls": 24008,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 6,
+      "holdings": 0,
+      "exit": 0,
+      "directory": "load/results/20261107-011705-44509",
+      "requests": 3001,
+      "p50": 6.618,
+      "p95": 10.927,
+      "p99": 13.734,
+      "quote_sql_calls": 0,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "0",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 7,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-011747-44655",
+      "requests": 3001,
+      "p50": 6.732,
+      "p95": 10.276,
+      "p99": 18.241,
+      "quote_sql_calls": 24008,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 8,
+      "holdings": 0,
+      "exit": 0,
+      "directory": "load/results/20261107-011829-44805",
+      "requests": 3001,
+      "p50": 6.724,
+      "p95": 10.954,
+      "p99": 13.678,
+      "quote_sql_calls": 0,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "0",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before",
+      "run": 9,
+      "holdings": 4,
+      "exit": 0,
+      "directory": "load/results/20261107-011910-44950",
+      "requests": 3001,
+      "p50": 6.922,
+      "p95": 10.928,
+      "p99": 18.871,
+      "quote_sql_calls": 12004,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "4",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before-high",
+      "run": 1,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-012019-45123",
+      "requests": 15000,
+      "p50": 5.0205,
+      "p95": 11.096099999999998,
+      "p99": 229.86808,
+      "quote_sql_calls": 120000,
+      "checks": {
+        "fails": 0,
+        "passes": 30000,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before-high",
+      "run": 2,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-012105-45416",
+      "requests": 15001,
+      "p50": 5.274,
+      "p95": 11.097,
+      "p99": 221.938,
+      "quote_sql_calls": 120008,
+      "checks": {
+        "passes": 30002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "before-high",
+      "run": 3,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-012147-45569",
+      "requests": 15001,
+      "p50": 4.929,
+      "p95": 13.151,
+      "p99": 285.979,
+      "quote_sql_calls": 120008,
+      "checks": {
+        "fails": 0,
+        "passes": 30002,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "a53f647151901045f9bc69a280ac31a226a1edee6aaffbec7072b0f8fedf8136",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 1,
+      "holdings": 0,
+      "exit": 0,
+      "directory": "load/results/20261107-012405-45815",
+      "requests": 3000,
+      "p50": 6.797000000000001,
+      "p95": 11.531549999999996,
+      "p99": 15.55344,
+      "quote_sql_calls": 0,
+      "checks": {
+        "passes": 6000,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "0",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 2,
+      "holdings": 4,
+      "exit": 0,
+      "directory": "load/results/20261107-012456-46095",
+      "requests": 3001,
+      "p50": 7.145,
+      "p95": 11.969,
+      "p99": 16.631,
+      "quote_sql_calls": 3001,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "4",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 3,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-012538-46244",
+      "requests": 3001,
+      "p50": 7.2,
+      "p95": 12.783,
+      "p99": 32.631,
+      "quote_sql_calls": 3001,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 4,
+      "holdings": 4,
+      "exit": 0,
+      "directory": "load/results/20261107-012619-46403",
+      "requests": 3001,
+      "p50": 7.222,
+      "p95": 12.011,
+      "p99": 16.657,
+      "quote_sql_calls": 3001,
+      "checks": {
+        "fails": 0,
+        "passes": 6002,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "4",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 5,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-012700-46549",
+      "requests": 3001,
+      "p50": 7.24,
+      "p95": 12.178,
+      "p99": 16.081,
+      "quote_sql_calls": 3001,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 6,
+      "holdings": 0,
+      "exit": 0,
+      "directory": "load/results/20261107-012742-46695",
+      "requests": 3001,
+      "p50": 6.744,
+      "p95": 11.668,
+      "p99": 14.004,
+      "quote_sql_calls": 0,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "0",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 7,
+      "holdings": 8,
+      "exit": 0,
+      "directory": "load/results/20261107-012823-46866",
+      "requests": 3001,
+      "p50": 7.4,
+      "p95": 13.032,
+      "p99": 16.754,
+      "quote_sql_calls": 3001,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 8,
+      "holdings": 0,
+      "exit": 0,
+      "directory": "load/results/20261107-012905-47009",
+      "requests": 3000,
+      "p50": 6.739,
+      "p95": 10.946,
+      "p99": 13.58326,
+      "quote_sql_calls": 0,
+      "checks": {
+        "passes": 6000,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "0",
+        "heap": "1g"
+      }
+    },
+    {
+      "stage": "after",
+      "run": 9,
+      "holdings": 4,
+      "exit": 0,
+      "directory": "load/results/20261107-012947-47162",
+      "requests": 3001,
+      "p50": 7.485,
+      "p95": 13.085,
+      "p99": 16.744,
+      "quote_sql_calls": 3001,
+      "checks": {
+        "passes": 6002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "report_passed": true,
+      "manifest": {
+        "commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "652ed1b53aeb5cdf5ff5492d9859d7b8d137e9b5cfd3cfffda1bc6d33f26bb8b",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "100",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "4",
+        "heap": "1g"
+      }
+    }
+  ],
+  "warmed_pairs": [
+    {
+      "pair": 1,
+      "version": "before",
+      "exit": 0,
+      "directory": "load/results/20261107-014150-48000",
+      "requests": 15000,
+      "checks": {
+        "passes": 30000,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "p50": 4.648,
+      "p95": 5.689,
+      "p99": 7.454129999999998,
+      "quote_sql_calls": 240000,
+      "data_read_sql_calls": 300000,
+      "passed": true,
+      "manifest": {
+        "commit": "a7955fcadf019d8208d51ad331f7e4043139498e",
+        "runtime_commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "915fe5f362163fa4dd5a09623f5ef84e632e465275939c716b0dab1db4ad72fc",
+        "jar_sha256": "c465db7fbb980cce88c45494c51e998548093aebff4ff96546799ff41f0e62ca",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g",
+        "warmup_requests": "15000",
+        "expected_assets": {
+          "cash": "1000000.00",
+          "position_value": "8360.00"
+        }
+      }
+    },
+    {
+      "pair": 1,
+      "version": "after",
+      "exit": 0,
+      "directory": "load/results/20261107-014254-48195",
+      "requests": 15001,
+      "checks": {
+        "passes": 30002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "p50": 3.069,
+      "p95": 3.546,
+      "p99": 4.572,
+      "quote_sql_calls": 30001,
+      "data_read_sql_calls": 90003,
+      "passed": true,
+      "manifest": {
+        "commit": "a7955fcadf019d8208d51ad331f7e4043139498e",
+        "runtime_commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "915fe5f362163fa4dd5a09623f5ef84e632e465275939c716b0dab1db4ad72fc",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g",
+        "warmup_requests": "15000",
+        "expected_assets": {
+          "cash": "1000000.00",
+          "position_value": "8360.00"
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "version": "after",
+      "exit": 0,
+      "directory": "load/results/20261107-014350-48373",
+      "requests": 15001,
+      "checks": {
+        "fails": 0,
+        "passes": 30002,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "p50": 3.067,
+      "p95": 3.563,
+      "p99": 5.043,
+      "quote_sql_calls": 30001,
+      "data_read_sql_calls": 90003,
+      "passed": true,
+      "manifest": {
+        "commit": "a7955fcadf019d8208d51ad331f7e4043139498e",
+        "runtime_commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "915fe5f362163fa4dd5a09623f5ef84e632e465275939c716b0dab1db4ad72fc",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g",
+        "warmup_requests": "15000",
+        "expected_assets": {
+          "cash": "1000000.00",
+          "position_value": "8360.00"
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "version": "before",
+      "exit": 0,
+      "directory": "load/results/20261107-014444-48549",
+      "requests": 15000,
+      "checks": {
+        "passes": 30000,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "p50": 4.454,
+      "p95": 5.427,
+      "p99": 7.474259999999997,
+      "quote_sql_calls": 240000,
+      "data_read_sql_calls": 300000,
+      "passed": true,
+      "manifest": {
+        "commit": "a7955fcadf019d8208d51ad331f7e4043139498e",
+        "runtime_commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "915fe5f362163fa4dd5a09623f5ef84e632e465275939c716b0dab1db4ad72fc",
+        "jar_sha256": "c465db7fbb980cce88c45494c51e998548093aebff4ff96546799ff41f0e62ca",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g",
+        "warmup_requests": "15000",
+        "expected_assets": {
+          "cash": "1000000.00",
+          "position_value": "8360.00"
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "version": "before",
+      "exit": 0,
+      "directory": "load/results/20261107-014547-48761",
+      "requests": 15000,
+      "checks": {
+        "passes": 30000,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "p50": 9.006,
+      "p95": 11.390249999999996,
+      "p99": 14.315079999999998,
+      "quote_sql_calls": 240000,
+      "data_read_sql_calls": 300000,
+      "passed": true,
+      "manifest": {
+        "commit": "a7955fcadf019d8208d51ad331f7e4043139498e",
+        "runtime_commit": "c80778407a951e42831368842807d1300406fb48",
+        "source_sha256": "915fe5f362163fa4dd5a09623f5ef84e632e465275939c716b0dab1db4ad72fc",
+        "jar_sha256": "c465db7fbb980cce88c45494c51e998548093aebff4ff96546799ff41f0e62ca",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g",
+        "warmup_requests": "15000",
+        "expected_assets": {
+          "cash": "1000000.00",
+          "position_value": "8360.00"
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "version": "after",
+      "exit": 0,
+      "directory": "load/results/20261107-014655-48958",
+      "requests": 15001,
+      "checks": {
+        "passes": 30002,
+        "fails": 0,
+        "thresholds": {
+          "rate==1": false
+        },
+        "value": 1
+      },
+      "p50": 2.998,
+      "p95": 5.137,
+      "p99": 6.985,
+      "quote_sql_calls": 30001,
+      "data_read_sql_calls": 90003,
+      "passed": true,
+      "manifest": {
+        "commit": "a7955fcadf019d8208d51ad331f7e4043139498e",
+        "runtime_commit": "cd49bd3b4ed932815c06a33cb883127581404ecd",
+        "source_sha256": "915fe5f362163fa4dd5a09623f5ef84e632e465275939c716b0dab1db4ad72fc",
+        "jar_sha256": "55007e4f7059be87133dcf82687ecc4109cb4e5c15e8f5469860c4c9c2e9ab34",
+        "rate": "500",
+        "duration": "30s",
+        "users": "100",
+        "holdings": "8",
+        "heap": "1g",
+        "warmup_requests": "15000",
+        "expected_assets": {
+          "cash": "1000000.00",
+          "position_value": "8360.00"
+        }
+      }
+    }
+  ]
+}

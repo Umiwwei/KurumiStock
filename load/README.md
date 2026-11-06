@@ -23,10 +23,13 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 | 变量 | 说明 | 默认值 |
 |---|---|---|
 | `RATE` | Java 每秒请求数 | `20` |
+| `WORKLOAD` | `mixed` 为原混合负载，`assets` 只读取资产并核对固定估值，不产生交易 | `mixed` |
 | `AGENT_RATE` | Agent 每秒对话轮数 | `2` |
 | `DURATION` | 每个场景的时长 | `5m` |
 | `USERS` | 压测账号数 | `100` |
 | `HOLDINGS` | 每个账号初始持仓种类数，每种 10 股；不能超过演示行情的股票数（目前 8 种） | `8` |
+| `WARMUP_REQUESTS` | assets 场景在 setup 额外执行的预热请求数，不计入接口延迟和业务请求数；SQL 统计包含预热 | `0` |
+| `LOAD_JAR` / `APP_REVISION` | 显式运行另一个构建产物时，同时注明其来源提交；清单记录实际 jar 哈希和 `runtime_commit` | 不设 |
 | `JVM_HEAP` | Java 堆大小 | `1g` |
 | `SKIP_BUILD` | 设成 `1` 时不重新打包，用现成的 jar | 不设 |
 
@@ -82,6 +85,15 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 
 下一阶段的实验问题与验收标准见 [性能与可靠性推进计划](../docs/performance.md)。
 新版工具的首轮测量见 [2026-11-06 参考基线](../docs/performance-baseline-2026-11-06.md)。
+资产批量取价的初筛与预热配对结果见 [2026-11-07 实验报告](../docs/asset-valuation-experiment-2026-11-07.md)。
+
+资产查询对照实验：`WORKLOAD=assets HOLDINGS=8 RATE=100 DURATION=30s load/run.sh backend`。
+分别取 0、4、8 种持仓，各重复三轮；整个测量窗口不交易，持仓种类数保持不变。
+每个响应都核对现金、市值和总资产，最后仍执行完整账目核对。此只读场景允许成交数为零。
+该场景必须零成交；不允许与仅 Agent 的模式组合。期望值来自实际起始快照，并记录在 manifest。
+比较稳定运行时，可加 `WARMUP_REQUESTS=15000`，让 JVM 与查询先预热；前后版本应交替运行并各重复三轮。
+使用 `LOAD_JAR=/绝对路径/app.jar APP_REVISION=<来源提交>` 可在同一套压测脚本下轮换两个版本；
+来源提交是调用方声明，复核时同时检查构建来源与 `jar_sha256`，不能只信标签。
 
 ## 初始探测（旧脚本）
 

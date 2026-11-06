@@ -7,6 +7,9 @@ import com.xinwei.kurumistock.support.IntegrationTest;
 import com.xinwei.kurumistock.support.TestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.jooq.DSLContext;
+import org.jooq.ExecuteListener;
+import org.jooq.ExecuteType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -14,6 +17,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -33,6 +38,7 @@ class AssetValuationIT extends IntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
     @Autowired TokenService tokenService;
+    @Autowired DSLContext dsl;
 
     int userId;
 
@@ -102,6 +108,55 @@ class AssetValuationIT extends IntegrationTest {
     void noAccountGivesNull() {
         int other = data.newUser().getUserId();
         assertThat(assetService.getAssetByUserId(other)).isNull();
+    }
+
+    @Test
+    void emptyPortfolioKeepsTheCashBalanceWithoutReadingQuotes() {
+        assertThat(quoteSelects(() -> assertValuation("0.00", "1000.00"))).isZero();
+    }
+
+    @Test
+    void batchValuationPreservesPrecisionAndCostFallbacks() {
+        data.position(userId, STOCK, "123", "10");
+        data.position(userId, OTHER, "2", "20");
+        data.position(userId, "ROUND_ZERO", "1", "7");
+        data.position(userId, "NO_QUOTE", "4", "5");
+        data.quote(STOCK, "12.345678");
+        data.quote(OTHER, "0");
+        data.quote("ROUND_ZERO", "0.0004");
+
+        // 12.346 × 123 + 40 + 7 + 20；若错误使用原始八位报价，结果会变成 1585.52。
+        assertValuation("1585.56", "2585.56");
+    }
+
+    @Test
+    void multipleHoldingsUseOneQuoteSelect() {
+        data.position(userId, STOCK, "100", "10");
+        data.position(userId, OTHER, "10", "20");
+        data.quote(STOCK, "12");
+        data.quote(OTHER, "20");
+        assertThat(quoteSelects(() -> assertValuation("1400.00", "2400.00"))).isOne();
+    }
+
+    /** 统计真实 jOOQ 报价 SELECT；MyBatis 的账户/持仓查询不在这里混算。 */
+    private int quoteSelects(Runnable action) {
+        var config = dsl.configuration();
+        var original = config.executeListenerProviders();
+        var providers = Arrays.copyOf(original, original.length + 1);
+        var count = new AtomicInteger();
+        Thread owner = Thread.currentThread();
+        providers[original.length] = () -> ExecuteListener.onExecuteStart(ctx -> {
+            if (Thread.currentThread() == owner && ctx.type() == ExecuteType.READ) {
+                count.incrementAndGet();
+            }
+        });
+        config.set(providers);
+        try {
+            action.run();
+            return count.get();
+        } finally {
+            config.set(original);
+        }
     }
 
     private void assertValuation(String positionValue, String totalAssets) {

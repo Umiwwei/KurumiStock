@@ -37,7 +37,9 @@ def read_ledger(text: str, *, require_trades: bool) -> dict[str, int]:
     return rows
 
 
-def summarize(data: dict, suite: str) -> dict:
+def summarize(data: dict, suite: str, *, workload: str = "mixed") -> dict:
+    if workload not in ("mixed", "assets"):
+        raise ValueError("未知业务负载")
     metrics = data["metrics"]
     required = ("checks", "dropped_iterations", "http_req_failed{phase:load}", "http_reqs{phase:load}")
     for name in required:
@@ -61,8 +63,11 @@ def summarize(data: dict, suite: str) -> dict:
     requests = metrics["http_reqs{phase:load}"]["count"]
     if requests <= 0:
         raise ValueError("没有业务请求")
+    if suite == "backend" and workload == "assets" and metrics["checks"]["passes"] != requests * 2:
+        raise ValueError("资产请求未全部完成状态及数值检查")
     endpoints = {}
-    for name in ENDPOINTS[suite]:
+    names = ("assets",) if suite == "backend" and workload == "assets" else ENDPOINTS[suite]
+    for name in names:
         metric = metrics[f"http_req_duration{{name:{name}}}"]
         if not metric.get("thresholds"):
             raise ValueError(f"缺少接口门禁：{name}")
@@ -89,21 +94,28 @@ def main() -> int:
     try:
         result["manifest"] = json.loads((root / "manifest.json").read_text())
         mode = result["manifest"]["mode"]
+        workload = result["manifest"].get("workload", "mixed")
         if mode not in ("all", "backend", "agent"):
             raise ValueError("未知压测模式")
+        if mode == "agent" and workload == "assets":
+            raise ValueError("assets 场景必须运行后端负载")
         for suite in (("backend", "agent") if mode == "all" else (mode,)):
             data = json.loads((root / f"{suite}-summary.json").read_text())
-            result["suites"][suite] = summarize(data, suite)
+            result["suites"][suite] = summarize(data, suite, workload=workload)
             if (root / f"{suite}.exit").read_text().strip() != "0":
                 raise ValueError(f"{suite} 进程退出码非 0")
-        result["ledger"] = read_ledger((root / "ledger.tsv").read_text(), require_trades=mode != "agent")
+        result["ledger"] = read_ledger((root / "ledger.tsv").read_text(),
+                                       require_trades=mode != "agent" and workload != "assets")
+        if workload == "assets" and result["ledger"]["executed_trades"] != 0:
+            raise ValueError("只读资产场景不允许成交")
         result["passed"] = True
     except (OSError, ValueError, KeyError, TypeError) as exc:
         result["errors"].append(str(exc))
     (root / "report.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     lines = ["# 本地压测结果", "", f"- 门禁：{'通过' if result['passed'] else '失败'}"]
     manifest = result.get("manifest", {})
-    for key in ("commit", "source_sha256", "mode", "rate", "agent_rate", "duration", "users", "holdings", "heap"):
+    for key in ("commit", "runtime_commit", "source_sha256", "mode", "workload", "rate",
+                "agent_rate", "warmup_requests", "duration", "users", "holdings", "heap"):
         if key in manifest:
             lines.append(f"- {key}：`{manifest[key]}`")
     lines += ["", "登录准备阶段不计入业务请求数和错误率；以下耗时单位为毫秒。", "",
