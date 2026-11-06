@@ -15,7 +15,7 @@ description: 按 AGENTS.md 的 PR 流程处理一个 PR：用 deepseek-flash 审
    - 把标题和描述写进草稿目录（scratchpad，没有的话用 `mktemp`）里的一个文件，不要放进仓库。然后运行：
      `python3 scripts/deepseek_review.py --base origin/main --head HEAD --description <文件> --output <结果文件>`
    - 这一步要几分钟，放到后台跑，同时可以开始第 5 步的准备。
-   - 不要打印 `DEEPSEEK_API_KEY`。
+   - 不要打印 `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY`。
 4. **逐条核实。** 对照代码判断每条意见是否属实。
    - 属实：修复，补测试，按 CONTRIBUTING 的规范提交，推到 PR 分支。head SHA 会变，记下新的。
    - 只审这一轮：修复提交不再送 DeepSeek 审。

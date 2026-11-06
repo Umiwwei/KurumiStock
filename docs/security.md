@@ -185,7 +185,10 @@ MCP 客户端，安全要求：
 
 ## 密钥
 
-- 密钥只放在后端的环境变量里：`JWT_SECRET`、`AGENT_SERVICE_TOKEN`（Java 和 Agent 两边配同一个值），以及 Agent 服务用的 `DEEPSEEK_API_KEY`。
+- 密钥只放在后端的环境变量里：`JWT_SECRET`、`AGENT_SERVICE_TOKEN`（Java 和 Agent 两边配同一个值），以及 Agent 服务用的 `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY`。
+- 模型 Key 只作为环境变量传给进程，不作为命令行参数、不落盘、不打印。两个 Key 各自只发给自己的地址（`OPENCODE_BASE_URL`、`MODEL_BASE_URL`），改地址前先确认对方可信。
+- `OPENCODE_API_KEY`：本地存在钥匙串（服务名 `opencode`），用时读进环境变量：`OPENCODE_API_KEY="$(security find-generic-password -s opencode -w)" <命令>`；部署放 `.env`，CI 放 Actions secret。`.env.example` 只放空占位。轮换时在 OpenCode 控制台新建 Key，更新上面几处，再删除旧 Key。怀疑泄漏时立刻在控制台作废；期间把它留空，服务会只走 DeepSeek。
+- CI 的端到端评测现在只能手动触发。以后恢复 `pull_request` 触发时，fork 来的 PR 不能拿到模型 Key，只在 push 到 main 或手动触发时注入。
 - 永远不要放进 `frontend/.env` 的 `VITE_` 变量：它们会被打包进浏览器代码。
 - 本地 `.env` 文件已在 `.gitignore` 里；不要把密钥贴到 issue、PR 或聊天里。
 - 曾经泄露过的 Key（早期前端代码里的 OpenAI Key，仍在 git 历史中）必须在服务商处作废，删代码不等于失效。

@@ -25,7 +25,7 @@ docker compose up -d                  # PostgreSQL（带 pgvector 扩展）
 cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 ```
 
-要用智能助手「小祥」，再按 [agent/README.md](../agent/README.md#agent-服务) 启动 Agent 服务（:8000，需要 `DEEPSEEK_API_KEY`）。
+要用智能助手「小祥」，再按 [agent/README.md](../agent/README.md#agent-服务) 启动 Agent 服务（:8000，需要 `OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`）。
 
 演示账号：`demo@kurumi.local / demo123`（普通用户），`admin@kurumi.local / admin123`（管理员）。
 
@@ -127,8 +127,12 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_SERVICE_TOKEN` | 和后端配同一个值，至少 32 字节 | 必填 |
 | `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT，至少 32 字节 | 必填 |
 | `JWT_ISSUER` | JWT 的签发者，和后端 `TokenService` 一致 | `kurumistock` |
-| `MODEL_BASE_URL` / `MODEL_NAME` | 模型接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
-| `DEEPSEEK_API_KEY` | 模型的 Key，只放在 Agent 服务的环境变量里 | 必填 |
+| `OPENCODE_API_KEY` | 主供应商 OpenCode Go 的 Key，只放在 Agent 服务的环境变量里。和 `DEEPSEEK_API_KEY` 至少配一个，只配一个就只用那一个 | 不走 Go |
+| `OPENCODE_BASE_URL` / `OPENCODE_MODEL` | Go 的接口地址和模型 ID | `https://opencode.ai/inference/go/openai/v1` / `deepseek-v4.1-flash` |
+| `DEEPSEEK_API_KEY` | 兜底供应商 DeepSeek 官方的 Key | 不走兜底 |
+| `MODEL_BASE_URL` / `MODEL_NAME` | 兜底的接口地址和模型 ID | `https://api.deepseek.com` / `deepseek-flash` |
+| `MODEL_SESSION_ID` | 发给 Go 的 `x-opencode-session`，评测填运行 ID（`e2e.sh` 自动生成） | 对话用会话 ID 的摘要 |
+| `AGENT_REPORT_PROVIDER_USAGE` | `done.usage` 带上按供应商分开的用量，只给评测打开 | `false` |
 | `LOG_FORMAT` | 日志格式，`text` 或 `json`。compose 部署用 `json` | `text` |
 | `LOG_LEVEL` | Agent 自己代码的日志级别（`DEBUG` / `INFO` / `WARNING` / `ERROR`）；第三方库固定只输出 WARNING 以上 | `INFO` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OTel Collector 的 OTLP/HTTP 基础地址，配了才采集，优先于 Langfuse | 不采集 |
@@ -136,7 +140,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` / `LANGFUSE_HOST` | 链路追踪，三项都配了才启用 | 不启用 |
 | `CORS_ALLOWED_ORIGINS` | 允许直接调对话接口的前端地址，逗号分隔 | `http://localhost:5173` |
 | `AGENT_MONTHLY_BUDGET_CNY` | 全站每月预算（元），日限额 = 月预算 ÷ 当月天数 | `100` |
-| `MODEL_PRICE_INPUT_CNY` / `MODEL_PRICE_CACHED_INPUT_CNY` / `MODEL_PRICE_OUTPUT_CNY` | 模型单价（元 / 百万 token），用来估算花费。默认值是偏高的估计，按 DeepSeek 官方价格页核对后修改 | `2.16` / `0.216` / `4.32` |
+| `MODEL_PRICE_INPUT_CNY` / `MODEL_PRICE_CACHED_INPUT_CNY` / `MODEL_PRICE_OUTPUT_CNY` | DeepSeek 官方的单价（元 / 百万 token），用来估算花费，OpenCode Go 不计。默认值是 `deepseek-flash` 的高峰价，宁可早停 | `2` / `0.04` / `8` |
 | `AGENT_STATE_DIR` | 需要跨重启保留的状态（预算记录 `budget.json`）放在这里 | `.agent-state` |
 | `AGENT_MAX_TOOL_CALLS` | 一轮/单任务最多工具调用次数 | `8` |
 | `AGENT_MODEL_MAX_TOKENS` | 单次模型响应的输出 token 上限 | `4096` |
@@ -309,7 +313,7 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
-| Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `DEEPSEEK_API_KEY`，没配时跳过 |
+| Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`，两个都没配时跳过 |
 
 ## 日志与请求关联
 

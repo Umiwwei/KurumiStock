@@ -28,7 +28,8 @@ from .memory_service import MemoryService
 from .metrics import MeteredModel
 from .model import ChatModel, OpenAICompatibleModel, close_model
 from .otel import Telemetry, create_telemetry
-from .quota import CircuitBreaker, DailyTokenBudget, QuotaConfig, RateLimiter, ResilientModel
+from .providers import build_models, resolve_providers, with_failover
+from .quota import DailyTokenBudget, QuotaConfig, RateLimiter
 from .rag_retrieval import build_retriever
 from .task_api import router as task_router
 from .tasks import TaskRegistry
@@ -39,10 +40,16 @@ from .tracing import Tracer, create_tracer
 VERSION = "0.1.0"
 
 
-def _model(s: Settings) -> ChatModel:
-    if s.deepseek_api_key is None or not s.deepseek_api_key.get_secret_value().strip():
-        raise RuntimeError("没有配置 DEEPSEEK_API_KEY")
-    return OpenAICompatibleModel(s.model_base_url, s.deepseek_api_key.get_secret_value(), s.model_name)
+def _models(s: Settings) -> list[OpenAICompatibleModel]:
+    configs = resolve_providers(
+        user_agent=f"kurumistock-agent/{VERSION}",
+        opencode_key=s.opencode_api_key.get_secret_value() if s.opencode_api_key else None,
+        deepseek_key=s.deepseek_api_key.get_secret_value() if s.deepseek_api_key else None,
+        opencode_base_url=s.opencode_base_url, opencode_model=s.opencode_model,
+        deepseek_base_url=s.model_base_url, deepseek_model=s.model_name)
+    if not configs:
+        raise RuntimeError("没有配置 OPENCODE_API_KEY 或 DEEPSEEK_API_KEY")
+    return build_models(configs, fixed_session=s.model_session_id)
 
 
 def _provider(base_url: str) -> str:
@@ -76,12 +83,11 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         prompt = prompts.load("system_write" if s.write_tools_enabled else "system")
         async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
                                      transport=transport) as http:
-            chat_model = model or _model(s)
+            chat_models: list[ChatModel] = [model] if model is not None else list(_models(s))
             app.state.limiter = RateLimiter(q.requests_per_minute)
             # 前端上报单独限流：不占用户发消息的额度
             app.state.telemetry_limiter = RateLimiter(q.requests_per_minute)
             app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
-            app.state.breaker = CircuitBreaker(q.breaker_cooldown_s)
             app.state.monthly_budget = monthly_budget or MonthlyBudget(
                 s.monthly_budget_cny, Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny),
                 s.state_dir / "budget.json")
@@ -89,9 +95,14 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             # 对话行为与 P1 完全一致（done 里没有 citations）。构造本身不加载模型（首次检索才加载）。
             retriever = build_retriever(s) if s.rag_enabled else None
             # 先查全站额度再调模型；重试和熔断在里层
-            metered = MeteredModel(chat_model, observability.metrics, provider=_provider(s.model_base_url),
-                                   prices=app.state.monthly_budget.prices)
-            budgeted = BudgetedModel(ResilientModel(metered, app.state.breaker), app.state.monthly_budget)
+            # 指标放在每个供应商的重试里面，时间才是单次请求的；重试和熔断按供应商分开，全部熔断时接口才返回 503
+            metered = [MeteredModel(m, observability.metrics,
+                                    provider=_provider(getattr(m, "base_url", s.model_base_url)),
+                                    prices=app.state.monthly_budget.prices)
+                       for m in chat_models]
+            resilient, app.state.breaker = with_failover(metered, q.breaker_cooldown_s,
+                                                         app.state.monthly_budget.record_failover)
+            budgeted = BudgetedModel(resilient, app.state.monthly_budget)
             kurumi = KurumiClient(http, s.agent_service_token.get_secret_value())
             # 长期记忆（P3）：只在 MEMORY_ENABLED=true 时构造；关闭时不加载抽取提示词、不调记忆接口。
             # 抽取和对话用同一个计费模型，花费计入月度预算
@@ -119,6 +130,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 memories=memories,
                 metrics=observability.metrics,
                 write_tools=s.write_tools_enabled,
+                report_provider_usage=s.report_provider_usage,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
             # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。
@@ -138,7 +150,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 await app.state.tasks.shutdown()
                 if memories is not None:
                     await memories.aclose()
-                await close_model(chat_model)
+                for chat_model in chat_models:
+                    await close_model(chat_model)
                 observability.shutdown()
 
     # 不开放 /docs、/redoc、/openapi.json：接口说明写在 agent/README.md

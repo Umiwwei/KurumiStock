@@ -4,7 +4,8 @@
 # 前提：
 #   - 已经在仓库根目录 mvn package 出 target/*.jar（可以 -DskipTests）
 #   - EVAL_DB_URL 指向一个有 CREATEDB 权限的 PostgreSQL 账号，例如 postgresql://kurumi:kurumi@localhost:5432/postgres
-#   - DEEPSEEK_API_KEY 已设置（会真实调用模型、产生费用：冒烟用例约 30 轮对话）
+#   - OPENCODE_API_KEY、DEEPSEEK_API_KEY 至少设置一个（都设置时 Go 为主、DeepSeek 兜底；会真实调用模型：冒烟用例约 30 轮对话）
+#     想验证切到兜底时，把 OPENCODE_BASE_URL 指向一个连不上的地址
 #
 # 用法（在 agent/ 下）：evals/e2e.sh --smoke --out report.json
 # 长期记忆打开的冒烟（P3）：MEMORY_ENABLED=true evals/e2e.sh --smoke --require-suite memory --out report.json，
@@ -26,7 +27,7 @@ if [ "${1:-}" = "--ground-truth" ]; then
 fi
 
 : "${EVAL_DB_URL:?需要设置 EVAL_DB_URL}"
-$GROUND_TRUTH_ONLY || : "${DEEPSEEK_API_KEY:?需要设置 DEEPSEEK_API_KEY}"
+$GROUND_TRUTH_ONLY || [ -n "${OPENCODE_API_KEY:-}${DEEPSEEK_API_KEY:-}" ] || { echo "需要设置 OPENCODE_API_KEY 或 DEEPSEEK_API_KEY" >&2; exit 1; }
 JAR=$(ls ../target/*.jar 2>/dev/null | grep -v -- "-plain.jar" | head -1 || true)
 [ -n "$JAR" ] || { echo "找不到 target/*.jar，先在仓库根目录运行 mvn -DskipTests package" >&2; exit 1; }
 
@@ -42,6 +43,8 @@ export JWT_SECRET=${JWT_SECRET:-$(python3 -c 'import secrets; print(secrets.toke
 export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 # 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时 Java 的写操作开关也要打开，否则创建接口都是 503
 export AGENT_WRITES_ENABLED=${AGENT_WRITES_ENABLED:-${AGENT_WRITE_TOOLS_ENABLED:-false}}
+# 这次运行的 ID：服务和评审发给 Go 的 x-opencode-session 都用它（D13）
+export MODEL_SESSION_ID=${MODEL_SESSION_ID:-eval-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')}
 
 pids=()
 cleanup() {
@@ -78,7 +81,7 @@ EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-trut
 # Agent：评测时放宽配额，所有用例都用同一个 fixture 用户，不放宽会互相触发限流
 # 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用；全站预算也放宽，评测的花费由月度预算的总账另算
 KURUMI_API_URL=http://localhost:$KURUMI_PORT AGENT_REQUESTS_PER_MINUTE=1000 AGENT_STATE_DIR="$LOG_DIR/state" AGENT_MONTHLY_BUDGET_CNY=100000 \
-AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 \
+AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 AGENT_REPORT_PROVIDER_USAGE=true \
   uv run uvicorn --factory app.main:create_app --port "$AGENT_PORT" > "$LOG_DIR/agent.log" 2>&1 &
 pids+=($!)
 

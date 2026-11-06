@@ -6,12 +6,13 @@
 用法：
 
     python -m evals.memory check                               # 只检查标注集，不调模型
-    DEEPSEEK_API_KEY=... python -m evals.memory run --out /tmp/memory-report.md   # .json 后缀写 JSON
-    DEEPSEEK_API_KEY=... python -m evals.memory run --raw-out /tmp/raw.jsonl      # 另存模型原始输出
+    OPENCODE_API_KEY=... python -m evals.memory run --out /tmp/memory-report.md   # .json 后缀写 JSON
+    OPENCODE_API_KEY=... python -m evals.memory run --raw-out /tmp/raw.jsonl      # 另存模型原始输出
     python -m evals.memory run --raw-in /tmp/raw.jsonl --out report.md            # 用存下来的输出重新打分
-    DEEPSEEK_API_KEY=... python -m evals.memory run --prompt-file draft.md       # 评一个还没发布的提示词草稿
+    OPENCODE_API_KEY=... python -m evals.memory run --prompt-file draft.md       # 评一个还没发布的提示词草稿
 
-模型地址、模型名取 MODEL_BASE_URL、MODEL_NAME（默认 https://api.deepseek.com、deepseek-flash），
+OPENCODE_API_KEY、DEEPSEEK_API_KEY 至少配一个，都配时 Go 为主、DeepSeek 兜底（app/providers.py）。
+兜底的地址、模型名取 MODEL_BASE_URL、MODEL_NAME（默认 https://api.deepseek.com、deepseek-flash），
 费用按 Agent 服务的默认单价估算（app/config.py）。
 
 报告（逐段问题里有泄漏的原文）和 ``--raw-out`` 文件原样包含模型输出。放在仓库外的临时目录，
@@ -39,7 +40,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app import prompts
-from app.budget import Prices
+from app.budget import Prices, usage_cost
 from app.config import Settings
 from app.memory_extract import (
     Extraction,
@@ -49,10 +50,12 @@ from app.memory_extract import (
     parse_output,
     redact_answer,
 )
-from app.model import ModelError, ModelUsage, OpenAICompatibleModel
+from app.model import ModelError, ModelUsage
+from app.providers import build_models, providers_from_env, session_id, with_failover
 
 from . import Counts, Dialogue, DialogueScore, Summary, lint, load, score_dialogue, summarize
 
+FAILOVER_COOLDOWN_S = 60.0
 DEFAULT_MIN_PRECISION = 0.90
 DEFAULT_MIN_RECALL = 0.80
 
@@ -105,16 +108,19 @@ async def _run_one(model: Any, prompt: str, d: Dialogue, sem: asyncio.Semaphore)
 
 
 async def _run_model(dialogues: Sequence[Dialogue], prompt: str, concurrency: int) -> list[dict[str, Any]]:
-    key = os.environ.get("DEEPSEEK_API_KEY")
-    if not key:
-        sys.exit("需要设置 DEEPSEEK_API_KEY（或用 --raw-in 重新打分）")
-    model = OpenAICompatibleModel(os.environ.get("MODEL_BASE_URL", "https://api.deepseek.com"), key,
-                                  os.environ.get("MODEL_NAME", "deepseek-flash"))
+    configs = providers_from_env("kurumistock-eval", deepseek_base_url=os.environ.get("MODEL_BASE_URL"),
+                                 deepseek_model=os.environ.get("MODEL_NAME"))
+    if not configs:
+        sys.exit("需要设置 OPENCODE_API_KEY 或 DEEPSEEK_API_KEY（或用 --raw-in 重新打分）")
+    models = build_models(configs, fixed_session=session_id())
+    # 只有一个供应商时不加熔断，重试还是 _run_one 那一次；有兜底时主供应商熔断后其余对话直接走兜底
+    model = models[0] if len(models) == 1 else with_failover(models, FAILOVER_COOLDOWN_S)[0]
     sem = asyncio.Semaphore(concurrency)
     try:
         return list(await asyncio.gather(*(_run_one(model, prompt, d, sem) for d in dialogues)))
     finally:
-        await model.aclose()
+        for m in models:
+            await m.aclose()
 
 
 def _score(d: Dialogue, record: dict[str, Any]) -> DialogueScore:
@@ -216,7 +222,8 @@ def run(args: argparse.Namespace) -> int:
     usage = ModelUsage()
     for r in records:
         usage.add(ModelUsage(**r["usage"]))
-    cost = _default_prices().cost(usage)
+    cost = usage_cost(usage, _default_prices())
+    quota = sum(e.get("quotaUsd", 0) for e in usage.providers.values())
     latencies = sorted(r.get("latency_ms", 0) for r in records)
     p95 = latencies[max(0, math.ceil(len(latencies) * 0.95) - 1)] if latencies else 0  # nearest-rank
     summaries = [summarize([s for s in scores if s.dialogue.split == split], split)
@@ -224,7 +231,8 @@ def run(args: argparse.Namespace) -> int:
     failures = [f for s in summaries for f in _gate(s, args.min_precision, args.min_recall)]
 
     lines = ["# 记忆抽取评测", "", f"提示词 {prompt_ref}；token 输入 {usage.input_tokens} / 输出 {usage.output_tokens} "
-             f"/ 缓存命中 {usage.cached_tokens}；费用约 {cost.quantize(Decimal('0.01'))} 元；"
+             f"/ 缓存命中 {usage.cached_tokens}；供应商 {'、'.join(usage.providers) or '未知'}；Go 额度 ${quota:.4f}；"
+             f"兜底费用约 {cost.quantize(Decimal('0.01'))} 元；"
              f"单段 P95 延迟 {p95} ms", ""]
     for s in summaries:
         lines += _summary_lines(s) + [""]
@@ -234,8 +242,8 @@ def run(args: argparse.Namespace) -> int:
     if args.out:
         out = Path(args.out)
         if out.suffix == ".json":
-            payload = {"prompt": prompt_ref, "usage": vars(usage), "cost_cny": float(cost), "p95_ms": p95,
-                       "failures": failures,
+            payload = {"prompt": prompt_ref, "usage": vars(usage), "cost_cny": float(cost), "quota_usd": quota,
+                       "p95_ms": p95, "failures": failures,
                        "summaries": [_summary_json(s) for s in summaries]}
             out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         else:
