@@ -85,6 +85,7 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 
 下一阶段的实验问题与验收标准见 [性能与可靠性推进计划](../docs/performance.md)。
 新版工具的首轮测量见 [2026-11-06 参考基线](../docs/performance-baseline-2026-11-06.md)。
+资产批量取价的初筛与预热配对结果见 [2026-11-07 实验报告](../docs/asset-valuation-experiment-2026-11-07.md)。
 
 资产查询对照实验：`WORKLOAD=assets HOLDINGS=8 RATE=100 DURATION=30s load/run.sh backend`。
 分别取 0、4、8 种持仓，各重复三轮；整个测量窗口不交易，持仓种类数保持不变。
