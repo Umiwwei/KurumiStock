@@ -65,6 +65,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      MANAGEMENT_SERVER_PORT: "8081"
       LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
       # 导出到 Collector 时还要把 otel 加进 SPRING_PROFILES_ACTIVE，见 README「可观测」
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -76,8 +77,8 @@ services:
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
       SCHEDULING_ENABLED: "true"
     healthcheck:
-      # 端口开始监听说明 Flyway 迁移已跑完（Spring 在上下文刷新最后才启动 Web 服务器）
-      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8080'"]
+      # 应用完成启动且数据库可连接才就绪；8081 仅绑定容器的回环地址。
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "2", "http://127.0.0.1:8081/actuator/health/readiness"]
       interval: 5s
       timeout: 3s
       retries: 60

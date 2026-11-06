@@ -88,6 +88,15 @@ class AccessControlIT extends IntegrationTest {
         return request.header("Authorization", "Bearer " + token);
     }
 
+    @Test
+    void healthProbesAreUnavailableThroughBusinessApi() throws Exception {
+        for (String path : List.of("/actuator/health/readiness", "/actuator/health/liveness")) {
+            mvc.perform(get(path)).andExpect(status().isNotFound());
+            mvc.perform(as(aliceToken, get(path))).andExpect(status().isNotFound());
+            mvc.perform(as(adminToken, get(path))).andExpect(status().isNotFound());
+        }
+    }
+
     private MockHttpServletRequestBuilder json(String token, MockHttpServletRequestBuilder request, String body) {
         return as(token, request).contentType(MediaType.APPLICATION_JSON).content(body);
     }

@@ -63,6 +63,12 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
 | `MARKETDATA_ZONE` | 行情读接口把 UTC 时间换算成本地时间（不带时区）用的时区 | `Asia/Shanghai` |
 | `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟）。测试里固定关闭 | `true` |
+| `MANAGEMENT_SERVER_PORT` | 健康探针端口，绑定 `127.0.0.1`；本地需要时设置为独立端口，例如 `8081`。多套服务并行运行时各用一个端口 | `-1`（关闭监听），部署 Compose 设为 `8081` |
+
+开启管理端口后，`GET /actuator/health/readiness` 在应用完成启动且数据库可连接时返回 HTTP 200，
+数据库连接失败或应用停止接收请求时返回 503。`GET /actuator/health/liveness` 反映应用存活状态。
+两者都只返回 `status` 字段。Flyway 启动迁移失败会阻止应用完成启动，就绪探针不会成功。
+接口位于独立管理端口，业务 OpenAPI 契约由原有分组生成。
 
 ## 交易与定时任务
 
