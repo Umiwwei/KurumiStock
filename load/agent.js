@@ -4,6 +4,7 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import exec from 'k6/execution';
+import { toolResults } from './sse.mjs';
 
 const USERS = Number(__ENV.USERS || 100);
 const RATE = Number(__ENV.RATE || 2);
@@ -64,9 +65,7 @@ export default function ({ tokens }) {
   let tools = [];
   let validStream = true;
   try {
-    tools = String(res.body).split(/\r?\n\r?\n/)
-      .filter((frame) => frame.startsWith('event: tool_result\n'))
-      .map((frame) => JSON.parse(frame.slice(frame.indexOf('data: ') + 6)));
+    tools = toolResults(res.body);
   } catch (_) {
     validStream = false;
   }

@@ -43,6 +43,7 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 | `run.sh` | 起环境、跑 k6、核对账目、清理 |
 | `backend.js` | Java 混合负载：行情 70%、资产和持仓 20%、新闻 5%、市价单 5% |
 | `agent.js` | 对话负载：一半纯文本，一半先调一次 `get_account` |
+| `sse.mjs`、`test_sse.mjs` | 工具结果断言使用的 SSE 解析与 Node 标准库测试 |
 | `mock_llm.py` | 假模型，耗时用 `MOCK_FIRST_CHUNK_MS`、`MOCK_CHUNK_MS`、`MOCK_CHUNKS` 调 |
 | `seed.sql` | 压测账号 `load_0001` 起，每人 100 万初始现金及指定种类的持仓；固定最新价，保存起始账目快照 |
 | `check_ledger.sql` | 用起始快照 + 成交记录核对余额和持仓，检查账户缺失与负数 |
@@ -63,7 +64,7 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 | `java.log`、`agent.log`、`meta.txt` | 服务日志、运行参数、错误条数 |
 
 重新汇总已有运行：`python3 load/report.py load/results/<运行目录>`。
-工具自检：`python3 -m unittest discover -s load -v`，也纳入 CI 的标准库工具检查。
+工具自检：`python3 -m unittest discover -s load -v`、`node --test load/test_sse.mjs`，也纳入 CI。
 
 ## 比较口径
 
