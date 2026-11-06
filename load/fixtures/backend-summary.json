@@ -1,0 +1,99 @@
+{
+  "fixture": {
+    "k6": "v2.3.0",
+    "origin": "真实 20 秒短测的 --summary-export；仅保留报告使用的指标",
+    "expected_requests": 401
+  },
+  "metrics": {
+    "checks": {
+      "passes": 401,
+      "fails": 0,
+      "thresholds": {
+        "rate==1": false
+      },
+      "value": 1
+    },
+    "dropped_iterations": {
+      "count": 0,
+      "rate": 0,
+      "thresholds": {
+        "count==0": false
+      }
+    },
+    "http_req_failed{phase:load}": {
+      "passes": 0,
+      "fails": 401,
+      "thresholds": {
+        "rate<0.01": false
+      },
+      "value": 0
+    },
+    "http_reqs{phase:load}": {
+      "count": 401,
+      "rate": 18.2318621842171,
+      "thresholds": {
+        "count>0": false
+      }
+    },
+    "http_req_duration{name:quote}": {
+      "med": 9.064,
+      "p(95)": 15.896,
+      "p(99)": 184.004,
+      "max": 285.069,
+      "avg": 13.93165671641791,
+      "thresholds": {
+        "p(95)<300": false
+      }
+    },
+    "http_req_duration{name:quote_recent}": {
+      "med": 11.9295,
+      "p(95)": 18.25569999999999,
+      "p(99)": 25.01450999999999,
+      "max": 35.783,
+      "avg": 12.409062500000006,
+      "thresholds": {
+        "p(95)<300": false
+      }
+    },
+    "http_req_duration{name:assets}": {
+      "avg": 22.004749999999998,
+      "med": 21.9555,
+      "p(95)": 35.051899999999996,
+      "p(99)": 38.98397,
+      "max": 39.677,
+      "thresholds": {
+        "p(95)<300": false
+      }
+    },
+    "http_req_duration{name:positions}": {
+      "max": 12.174,
+      "avg": 5.813225000000001,
+      "med": 5.0489999999999995,
+      "p(95)": 11.092600000000001,
+      "p(99)": 11.80857,
+      "thresholds": {
+        "p(95)<300": false
+      }
+    },
+    "http_req_duration{name:news_page}": {
+      "max": 166.431,
+      "avg": 27.357199999999995,
+      "med": 12.889,
+      "p(95)": 119.76414999999997,
+      "p(99)": 157.09763,
+      "thresholds": {
+        "p(95)<300": false
+      }
+    },
+    "http_req_duration{name:market_order}": {
+      "avg": 23.363600000000005,
+      "med": 22.412,
+      "p(95)": 31.713699999999996,
+      "p(99)": 33.91314,
+      "max": 34.463,
+      "thresholds": {
+        "p(95)<500": false
+      }
+    }
+  }
+}

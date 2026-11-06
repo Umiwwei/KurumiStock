@@ -32,6 +32,12 @@ def ledger(**changes):
 
 
 class ReportTest(unittest.TestCase):
+    def test_real_k6_legacy_export(self):
+        fixture = json.loads((Path(__file__).parent / "fixtures/backend-summary.json").read_text())
+        result = summarize(fixture, "backend")
+        self.assertEqual(result["requests"], fixture["fixture"]["expected_requests"])
+        self.assertEqual(result["failed_request_rate"], 0)
+
     def test_legacy_false_means_passed(self):
         self.assertEqual(summarize(summary(), "backend")["requests"], 100)
 
