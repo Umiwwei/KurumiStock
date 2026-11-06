@@ -23,6 +23,7 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 | 变量 | 说明 | 默认值 |
 |---|---|---|
 | `RATE` | Java 每秒请求数 | `20` |
+| `WORKLOAD` | `mixed` 为原混合负载，`assets` 只读取资产并核对固定估值，不产生交易 | `mixed` |
 | `AGENT_RATE` | Agent 每秒对话轮数 | `2` |
 | `DURATION` | 每个场景的时长 | `5m` |
 | `USERS` | 压测账号数 | `100` |
@@ -82,6 +83,10 @@ AGENT_RATE=10 load/run.sh agent             # 只压 Agent，每秒 10 轮对话
 
 下一阶段的实验问题与验收标准见 [性能与可靠性推进计划](../docs/performance.md)。
 新版工具的首轮测量见 [2026-11-06 参考基线](../docs/performance-baseline-2026-11-06.md)。
+
+资产查询对照实验：`WORKLOAD=assets HOLDINGS=8 RATE=100 DURATION=30s load/run.sh backend`。
+分别取 0、4、8 种持仓，各重复三轮；整个测量窗口不交易，持仓种类数保持不变。
+每个响应都核对现金、市值和总资产，最后仍执行完整账目核对。此只读场景允许成交数为零。
 
 ## 初始探测（旧脚本）
 

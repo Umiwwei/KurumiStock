@@ -14,6 +14,8 @@ cd "$(dirname "$0")/.."
 
 MODE=${1:-all}
 case "$MODE" in all|backend|agent) ;; *) echo "用法：load/run.sh [all|backend|agent]" >&2; exit 2 ;; esac
+WORKLOAD=${WORKLOAD:-mixed}
+case "$WORKLOAD" in mixed|assets) ;; *) echo "WORKLOAD 只能是 mixed 或 assets" >&2; exit 2 ;; esac
 
 RATE=${RATE:-20}
 AGENT_RATE=${AGENT_RATE:-2}
@@ -120,6 +122,8 @@ psql_load -q -v users="$USERS" -v holdings="$HOLDINGS" -f - <load/seed.sql >/dev
   || { echo "写入压测账号或初始持仓失败" >&2; exit 1; }
 SYMBOLS=$(psql_load -Atc "select string_agg(symbol, ',') from (select symbol from biz.latest_quote order by symbol limit 20) s")
 [ -n "$SYMBOLS" ] || { echo "latest_quote 是空的，下单和行情都测不了" >&2; exit 1; }
+EXPECTED_POSITION_VALUE=$(psql_load -Atc "select coalesce(sum(price * 10), 0) from
+    (select price from biz.latest_quote order by symbol limit $HOLDINGS) q") || exit 1
 psql_load -At -F $'\t' -c "select 'accounts', count(*) from load_test.initial_assets
     union all select 'initial_positions', count(*) from load_test.initial_positions
     union all select 'quotes', count(*) from biz.latest_quote
@@ -171,7 +175,7 @@ sample_resources >"$OUT/resources.csv" 2>/dev/null &
 pids+=("$!")
 
 status=0
-export MODE RATE AGENT_RATE DURATION USERS HOLDINGS JVM_HEAP
+export MODE RATE AGENT_RATE DURATION USERS HOLDINGS JVM_HEAP WORKLOAD EXPECTED_POSITION_VALUE
 python3 - "$OUT" "$JAR" <<'PY' || exit 1
 import hashlib
 import json
@@ -191,7 +195,7 @@ digest = hashlib.sha256()
 for path in files:
     digest.update(str(path).encode() + b'\0' + path.read_bytes() + b'\0')
 manifest = {key.lower(): os.environ[key] for key in
-            ('MODE', 'RATE', 'AGENT_RATE', 'DURATION', 'USERS', 'HOLDINGS')}
+            ('MODE', 'RATE', 'AGENT_RATE', 'DURATION', 'USERS', 'HOLDINGS', 'WORKLOAD')}
 manifest.update(heap=os.environ['JVM_HEAP'], commit=output('git', 'rev-parse', 'HEAD'),
                 source_sha256=digest.hexdigest(), jar_sha256=hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest(),
                 dirty=bool(output('git', 'status', '--porcelain')), platform=platform.platform(),

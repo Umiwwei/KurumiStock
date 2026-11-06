@@ -8,6 +8,7 @@ const BASE = __ENV.BASE_URL;
 const SYMBOLS = __ENV.SYMBOLS.split(',');
 const USERS = Number(__ENV.USERS || 100);
 const RATE = Number(__ENV.RATE || 20);
+const ASSETS_ONLY = __ENV.WORKLOAD === 'assets';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 // 这个虚拟用户买入、还没卖出的持仓。只卖买过的，所以 400/409/422 都算失败：
@@ -33,12 +34,14 @@ export const options = {
     'http_reqs{phase:load}': ['count>0'],
     checks: ['rate==1'],
     dropped_iterations: ['count==0'],
-    'http_req_duration{name:quote}': ['p(95)<300'],
-    'http_req_duration{name:quote_recent}': ['p(95)<300'],
     'http_req_duration{name:assets}': ['p(95)<300'],
-    'http_req_duration{name:positions}': ['p(95)<300'],
-    'http_req_duration{name:news_page}': ['p(95)<300'],
-    'http_req_duration{name:market_order}': ['p(95)<500'],
+    ...(ASSETS_ONLY ? {} : {
+      'http_req_duration{name:quote}': ['p(95)<300'],
+      'http_req_duration{name:quote_recent}': ['p(95)<300'],
+      'http_req_duration{name:positions}': ['p(95)<300'],
+      'http_req_duration{name:news_page}': ['p(95)<300'],
+      'http_req_duration{name:market_order}': ['p(95)<500'],
+    }),
   },
 };
 
@@ -68,6 +71,18 @@ export default function ({ accounts }) {
   const symbol = SYMBOLS[(iteration + Math.floor(iteration / 100)) % SYMBOLS.length];
   const auth = { Authorization: `Bearer ${token}` };
   const get = (url, name) => http.get(`${BASE}${url}`, { headers: auth, tags: { name, phase: 'load' } });
+  if (ASSETS_ONLY) {
+    const res = get(`/assets/${userId}`, 'assets');
+    const expected = Number(__ENV.EXPECTED_POSITION_VALUE);
+    check(res, {
+      'asset status 200': (r) => r.status === 200,
+      'asset values match fixture': (r) => r.status === 200
+        && r.json('accountBalance') === 1000000
+        && r.json('positionValue') === expected
+        && r.json('totalAssets') === 1000000 + expected,
+    });
+    return;
+  }
   const roll = (iteration % 100) / 100;
   let res;
 

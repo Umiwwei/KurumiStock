@@ -32,6 +32,24 @@ def ledger(**changes):
 
 
 class ReportTest(unittest.TestCase):
+    def test_assets_workload_requires_only_the_assets_endpoint(self):
+        data = summary()
+        data["metrics"] = {key: value for key, value in data["metrics"].items()
+                           if not key.startswith("http_req_duration") or "name:assets" in key}
+        self.assertEqual(set(summarize(data, "backend", workload="assets")["endpoints_ms"]), {"assets"})
+
+    def test_zero_trades_only_passes_for_an_explicit_read_only_workload(self):
+        for workload in ("mixed", "assets", "unknown"):
+            with self.subTest(workload=workload), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "manifest.json").write_text(json.dumps({"mode": "backend", "workload": workload}))
+                (root / "backend-summary.json").write_text(json.dumps(summary()))
+                (root / "backend.exit").write_text("0")
+                (root / "ledger.tsv").write_text(ledger(executed_trades=0))
+                result = subprocess.run([sys.executable, str(Path(__file__).with_name("report.py")), directory],
+                                        check=False, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if workload == "assets" else 1)
+
     def test_real_k6_legacy_export(self):
         fixture = json.loads((Path(__file__).parent / "fixtures/backend-summary.json").read_text())
         result = summarize(fixture, "backend")
