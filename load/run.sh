@@ -122,8 +122,9 @@ psql_load -q -v users="$USERS" -v holdings="$HOLDINGS" -f - <load/seed.sql >/dev
   || { echo "写入压测账号或初始持仓失败" >&2; exit 1; }
 SYMBOLS=$(psql_load -Atc "select string_agg(symbol, ',') from (select symbol from biz.latest_quote order by symbol limit 20) s")
 [ -n "$SYMBOLS" ] || { echo "latest_quote 是空的，下单和行情都测不了" >&2; exit 1; }
-EXPECTED_POSITION_VALUE=$(psql_load -Atc "select coalesce(sum(price * 10), 0) from
-    (select price from biz.latest_quote order by symbol limit $HOLDINGS) q") || exit 1
+EXPECTED_POSITION_VALUE=$(psql_load -Atc "select min(position_value) from load_test.expected_assets
+    having count(*) > 0 and count(distinct position_value) = 1") || exit 1
+[ -n "$EXPECTED_POSITION_VALUE" ] || { echo "当前资产 fixture 的预期市值必须一致" >&2; exit 1; }
 psql_load -At -F $'\t' -c "select 'accounts', count(*) from load_test.initial_assets
     union all select 'initial_positions', count(*) from load_test.initial_positions
     union all select 'quotes', count(*) from biz.latest_quote

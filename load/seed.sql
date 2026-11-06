@@ -43,6 +43,16 @@ CREATE TABLE load_test.initial_assets AS
 SELECT a.user_id, a.account_balance FROM user_assets a JOIN users u USING (user_id)
 WHERE u.username LIKE 'load\_%';
 CREATE TABLE load_test.initial_positions AS
-SELECT p.user_id, p.symbol, sum(p.quantity) AS quantity
+SELECT p.user_id, p.symbol, sum(p.quantity) AS quantity, sum(p.quantity * p.entry_price) AS cost_value
 FROM user_positions p JOIN load_test.initial_assets a USING (user_id)
 GROUP BY p.user_id, p.symbol;
+
+-- 独立 SQL oracle：按实际初始持仓与业务价格精度算出期望值，不重新推断选股顺序和数量。
+CREATE TABLE load_test.expected_assets AS
+SELECT a.user_id, a.account_balance AS cash,
+       round(coalesce(sum(CASE WHEN round(q.price, 3) > 0 THEN round(q.price, 3) * p.quantity
+                               ELSE p.cost_value END), 0), 2) AS position_value
+FROM load_test.initial_assets a
+LEFT JOIN load_test.initial_positions p USING (user_id)
+LEFT JOIN latest_quote q ON q.symbol = p.symbol
+GROUP BY a.user_id, a.account_balance;
