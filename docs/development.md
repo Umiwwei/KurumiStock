@@ -287,9 +287,10 @@ npm run check-baseline                # 类型错误和 lint 错误不能超过 
 
 ```bash
 python3 -m unittest discover -s tools/marketdata
+python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不启动服务
 ```
 
-评测框架见 [agent/README.md](../agent/README.md)。
+评测框架见 [agent/README.md](../agent/README.md)。压测见 [load/README.md](../load/README.md)。
 
 ## 接口文档
 

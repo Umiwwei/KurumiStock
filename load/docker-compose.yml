@@ -1,0 +1,21 @@
+# 压测专用的 PostgreSQL：run.sh 用独立 project、独立端口，跑完连数据一起删。
+# 镜像和 ../docker-compose.yml 一致（升级时一起改）；多开 pg_stat_statements 用来看慢 SQL。
+name: kurumi-load
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_DB: kurumi
+      POSTGRES_USER: kurumi
+      POSTGRES_PASSWORD: kurumi
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    ports:
+      - 127.0.0.1:${LOAD_DB_PORT:-15440}:5432
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kurumi -d kurumi"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
