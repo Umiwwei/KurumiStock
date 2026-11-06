@@ -3,12 +3,15 @@
 import http from 'k6/http';
 import { check } from 'k6';
 import exec from 'k6/execution';
+import { assetValuesMatch, expectedNumber } from './assets.mjs';
 
 const BASE = __ENV.BASE_URL;
 const SYMBOLS = __ENV.SYMBOLS.split(',');
 const USERS = Number(__ENV.USERS || 100);
 const RATE = Number(__ENV.RATE || 20);
 const ASSETS_ONLY = __ENV.WORKLOAD === 'assets';
+const EXPECTED_POSITION = ASSETS_ONLY ? expectedNumber('EXPECTED_POSITION_VALUE', __ENV.EXPECTED_POSITION_VALUE) : 0;
+const EXPECTED_CASH = ASSETS_ONLY ? expectedNumber('EXPECTED_CASH', __ENV.EXPECTED_CASH) : 0;
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 // 这个虚拟用户买入、还没卖出的持仓。只卖买过的，所以 400/409/422 都算失败：
@@ -73,14 +76,10 @@ export default function ({ accounts }) {
   const get = (url, name) => http.get(`${BASE}${url}`, { headers: auth, tags: { name, phase: 'load' } });
   if (ASSETS_ONLY) {
     const res = get(`/assets/${userId}`, 'assets');
-    const expected = Number(__ENV.EXPECTED_POSITION_VALUE);
-    const cash = Number(__ENV.EXPECTED_CASH);
     check(res, {
       'asset status 200': (r) => r.status === 200,
       'asset values match fixture': (r) => r.status === 200
-        && r.json('accountBalance') === cash
-        && r.json('positionValue') === expected
-        && r.json('totalAssets') === cash + expected,
+        && assetValuesMatch(r.body, EXPECTED_CASH, EXPECTED_POSITION),
     });
     return;
   }
