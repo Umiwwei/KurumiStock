@@ -444,7 +444,7 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 
 - span 数量有上界：一次回放、一批消费、一条业务事件各一个，不按 Tick 逐笔建。
 - 消费端把消息里的 trace id 写进日志 MDC（`trace_id`），所以 `grep` 订单请求的 `X-Trace-Id` 能找到对应的通知消费日志。
-- 本地看效果：起 `docker run --rm -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest`，再按「Trace 和指标」里的方式用 `dev,otel` profile 起后端，在 `http://localhost:16686` 按 Trace ID 查。一次下单应该能看到 server span → `message.process` → 通知/Outbox 相关 span；一次回放能看到 `market.tick.publish` → `market.tick.write`。
+- 本地看效果：起 `docker run --rm -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest`，再按「Trace 和指标」里的方式用 `dev,otel` profile 起后端，在 `http://localhost:16686` 按 Trace ID 查。Jaeger 只收 trace，指标导出会一直报连接错误，只验证 trace 时加 `--management.otlp.metrics.export.enabled=false`。一次下单应该能看到 server span → `message.process` → 通知/Outbox 相关 span；一次回放能看到 `market.tick.publish` → `market.tick.write`。
 
 ## Trace 和指标（OpenTelemetry）
 
