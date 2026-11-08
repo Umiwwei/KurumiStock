@@ -45,18 +45,20 @@ public class NotificationService {
             log.warn("收到不完整的事件，忽略：{}", event);
             return;
         }
-        if (repository.insertConsumed(consumerGroup, event.eventId()) == 0) {
-            log.debug("事件 {} 已由消费组 {} 消费过，跳过", event.eventId(), consumerGroup);
-            return;
-        }
+        // 先在内存里校验并算出文案，再写 consumed_event：否则遇到暂时没有文案/缺少 userId 的事件，
+        // 会被永久标记为「已消费」，以后补文案或修数据也无法重放。
         NotificationContent content = describe(event);
         if (content == null) {
-            log.warn("事件 {} 的类型 {} 没有通知文案，忽略", event.eventId(), event.eventType());
+            log.debug("事件 {} 的类型 {} 不产生通知，跳过", event.eventId(), event.eventType());
             return;
         }
-        Integer userId = integer(event.payload().get("userId"));
+        Integer userId = integer(event.payload() == null ? null : event.payload().get("userId"));
         if (userId == null) {
-            log.warn("事件 {} 缺少 userId，无法发送通知", event.eventId());
+            log.warn("事件 {} 缺少 userId，暂时无法发送通知，不记 consumed_event", event.eventId());
+            return;
+        }
+        if (repository.insertConsumed(consumerGroup, event.eventId()) == 0) {
+            log.debug("事件 {} 已由消费组 {} 消费过，跳过", event.eventId(), consumerGroup);
             return;
         }
         int inserted = repository.insertIfAbsent(userId, content.type(), content.title(), content.content(),

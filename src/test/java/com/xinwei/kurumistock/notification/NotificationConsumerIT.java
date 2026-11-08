@@ -78,6 +78,35 @@ class NotificationConsumerIT extends IntegrationTest {
         assertThat(notificationService.unreadCount(other)).isZero();
     }
 
+    @Test
+    void missingUserIdOrUnknownTypeDoesNotMarkConsumed() {
+        // 缺 userId：不能写 consumed_event，修好事件后同一个 eventId 还能处理
+        Map<String, Object> payload = payload(new BigDecimal("12.340"), null);
+        payload.remove("userId");
+        BusinessEvent incomplete = new BusinessEvent("order:13:filled", BusinessEvent.ORDER_FILLED,
+                BusinessEvent.AGGREGATE_TYPE_ORDER, "13", Instant.now(), 1, payload);
+        notificationService.handle(incomplete);
+        assertThat(consumedCount("order:13:filled")).as("缺 userId 不记 consumed_event").isZero();
+
+        notificationService.handle(filledEvent("order:13:filled"));
+        assertThat(consumedCount("order:13:filled")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_notification WHERE user_id = ?", Integer.class,
+                userId)).isEqualTo(1);
+
+        // 不支持的类型：不产生通知，也不留下消费记录，以后补文案还能处理
+        Map<String, Object> placed = payload(new BigDecimal("12.340"), null);
+        BusinessEvent placedEvent = new BusinessEvent("order:14:placed", BusinessEvent.ORDER_PLACED,
+                BusinessEvent.AGGREGATE_TYPE_ORDER, "14", Instant.now(), 1, placed);
+        notificationService.handle(placedEvent);
+        assertThat(consumedCount("order:14:placed")).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM user_notification WHERE event_id = ?", Integer.class,
+                "order:14:placed")).isZero();
+    }
+
+    private int consumedCount(String eventId) {
+        return jdbc.queryForObject("SELECT count(*) FROM consumed_event WHERE event_id = ?", Integer.class, eventId);
+    }
+
     private int count(String table) {
         return jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE " +
                 ("user_notification".equals(table) ? "user_id = ?" : "event_id = ?"), Integer.class,
