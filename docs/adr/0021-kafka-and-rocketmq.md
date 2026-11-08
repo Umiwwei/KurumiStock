@@ -60,11 +60,11 @@
 - 事件是最终一致：下单接口返回时通知可能还没写。用户能查到成交记录，但通知列表会晚一点；接口和文档要把这点写清楚。
 - `TickWriter` 的单写入者前提变成部署约束：Kafka 消费者并发必须保持 1，除非先改造 K 线写入。
 - 消息体是跨进程契约，不能只靠「改代码一起发布」：字段只增不改，`schemaVersion` 进事件体；RocketMQ 的 tag 只放事件类型，不放业务过滤条件。
-- 观测：Kafka 消费积压、Outbox 最旧未发送时间、RocketMQ 消费重试和死信要单独看指标，不进 readiness 探针（探针只看 `readinessState` 和 `db`，避免 broker 抖动导致容器被反复重启）。Trace 上下文目前不跨消息传递（Kafka 侧可接 Spring Kafka 的 observation，RocketMQ 侧要自己塞消息头），后续补。
+- 观测：Kafka 消费积压、Outbox 最旧未发送时间、RocketMQ 消费重试和死信要单独看指标，不进 readiness 探针（探针只看 `readinessState` 和 `db`，避免 broker 抖动导致容器被反复重启）。~~Trace 上下文跨消息传递~~ 已由 [ADR 0022](0022-message-trace-propagation.md) 完成（Kafka header + Outbox 持久化 traceparent）。
 - 安全：broker 只绑回环地址，本地单节点没有 ACL/TLS，不能暴露到公网；生产要账号、权限和网络隔离。事件体里有 userId、股票代码、价格数量，日志里不打印完整 payload（和 SQL 绑定参数的处理一致）。
 - 未做但相关：行情新鲜度检查（撮合和市价单没有校验 `latest_quote.ts` 是否过期）仍待单独决策；本 ADR 不改变成交取价逻辑。
 - 后续工作：
   - 给 `OrderPlaced` 加一个统计消费者（成交额、活跃度投影），验证多消费组各自独立。
   - 行情实时源适配器接进来后，按同一份 `Tick` 约定发布到 `market.tick.v1`。
-  - 前端通知中心（接口先落地，页面后做）。
-  - Trace 上下文跨 Kafka/RocketMQ 传递。
+  - ~~前端通知中心（接口先落地，页面后做）~~（已完成：`/notifications`）。
+  - ~~Trace 上下文跨 Kafka/RocketMQ 传递~~（见 [ADR 0022](0022-message-trace-propagation.md)）。

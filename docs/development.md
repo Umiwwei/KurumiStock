@@ -431,6 +431,21 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 
 三个服务的 JSON 日志里字段都叫 `trace_id`。MCP、定时入库和 Java 的定时任务不经过这条链路：MCP 和入库调 Java 时由 Java 生成 ID，定时任务的日志没有 ID。
 
+消息消费（Kafka 写库、RocketMQ 通知）是例外：它们按消息里的 `traceparent` 接续发布端的 Trace，日志里的 `trace_id` 就是下单请求/回放那一轮的 ID（[ADR 0022](adr/0022-message-trace-propagation.md)）。消息里没有上下文时（历史 Outbox 行、定时撮合产生的事件）才会新开一个 trace。
+
+## 消息链路的 Trace
+
+消息传递 W3C `traceparent`，设计见 [ADR 0022](adr/0022-message-trace-propagation.md)。
+
+| 链路 | 生产端 span | 消费端 span | 上下文在哪 |
+|---|---|---|---|
+| 业务事件（RocketMQ） | 无（沿用下单请求的 span） | `message.process`，每条事件一个 | `outbox_event.trace_parent`，发布时写进 RocketMQ 用户属性 `traceparent` |
+| 行情（Kafka） | `market.tick.publish`，每次回放一个 | `market.tick.write`，每批消息一个 | Kafka record header `traceparent` |
+
+- span 数量有上界：一次回放、一批消费、一条业务事件各一个，不按 Tick 逐笔建。
+- 消费端把消息里的 trace id 写进日志 MDC（`trace_id`），所以 `grep` 订单请求的 `X-Trace-Id` 能找到对应的通知消费日志。
+- 本地看效果：起 `docker run --rm -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest`，再按「Trace 和指标」里的方式用 `dev,otel` profile 起后端，在 `http://localhost:16686` 按 Trace ID 查。一次下单应该能看到 server span → `message.process` → 通知/Outbox 相关 span；一次回放能看到 `market.tick.publish` → `market.tick.write`。
+
 ## Trace 和指标（OpenTelemetry）
 
 [ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 2 步。默认不导出。本地用一体镜像看效果：

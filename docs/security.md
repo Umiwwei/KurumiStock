@@ -176,7 +176,7 @@ MCP 客户端，安全要求：
 
 ## 日志与请求关联
 
-- **`traceparent` 不可信**：这个头来自浏览器。Agent 和 Java 只认完全符合 W3C 格式的值，否则生成新的，原值不写日志、不转发；nginx 同样只记录合法的 Trace ID。Trace ID 只用来关联日志，不做任何鉴权判断。
+- **`traceparent` 不可信**：HTTP 头来自浏览器，消息头/用户属性里的值也来自生产者，都可能被伪造。Agent 和 Java 只认完全符合 W3C 格式的值，否则生成新的，原值不写日志、不转发；nginx 同样只记录合法的 Trace ID。Trace ID 只用来关联日志，不做任何鉴权判断。
 - **不记查询参数和请求头**：nginx 记 `$uri`（不是 `$request_uri`），Java 记 `getRequestURI()`，Agent 的访问日志去掉查询串。Agent 只放开自己和 uvicorn 的日志，第三方库固定 WARNING 以上，因为 httpx 的 INFO 日志带完整 URL 和查询参数。
 - **路径可能带资源 ID**（用户 ID、股票代码），属于已有的访问日志内容。JWT 和服务令牌不进日志。
 - **Trace 里的内容**（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 5 条）：模型输入输出和工具参数写进 span，工具结果去掉，记忆换成占位符，超长截断；令牌不进 span。工具参数包括模拟盘的下单参数（[P4 计划](agent/p4-write-plan.md)）。`AGENT_TRACE_CONTENT=false` 可以关掉内容，只留结构和用量。

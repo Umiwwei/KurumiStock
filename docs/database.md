@@ -113,7 +113,7 @@ ts,symbol,seq,price,size,side
 
 | 表 | 内容 | 注意 |
 |---|---|---|
-| `outbox_event` | 待发布/已发布的业务事件，主键 `event_id` | 和下单、成交、撤单在**同一个事务**里写入；`event_id` 确定性生成（`order:{orderId}:placed|filled|cancelled`），重复写被主键挡住。`payload` 是 JSONB，存发给 RocketMQ 的完整事件体 |
+| `outbox_event` | 待发布/已发布的业务事件，主键 `event_id` | 和下单、成交、撤单在**同一个事务**里写入；`event_id` 确定性生成（`order:{orderId}:placed|filled|cancelled`），重复写被主键挡住。`payload` 是 JSONB，存发给 RocketMQ 的完整事件体；`trace_parent`（可空）存记录事件时的 W3C 上下文，发布器写进 RocketMQ 用户属性，消费端据此接续 trace（[ADR 0022](adr/0022-message-trace-propagation.md)） |
 | `consumed_event` | 每个消费组已处理过的事件，主键 `(consumer_group, event_id)` | 消费者在自己的事务里先 `INSERT … ON CONFLICT DO NOTHING`，插不进去就是重复投递，直接返回消费成功 |
 | `user_notification` | 站内通知，`(user_id, event_id)` 唯一 | 只由通知消费者写，读接口是 `/api/notifications` |
 

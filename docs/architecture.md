@@ -59,6 +59,8 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 
 两套都通过 `app.messaging.*` 开关控制；关闭时进程里没有客户端 bean，也不需要 broker。运行方式和本地验证见 [development.md](development.md#消息队列可选)，表结构见 [database.md](database.md#业务事件与站内通知消息)。
 
+消息链路会传 W3C `traceparent`（[ADR 0022](adr/0022-message-trace-propagation.md)）：业务事件的父上下文在下单事务里存进 `outbox_event.trace_parent`，由发布器写进 RocketMQ 用户属性；Kafka 行情在 record header 里带 `traceparent`。消费端开 CONSUMER span 并沿用消息里的 `trace_id` 记日志，所以一次下单的 Trace 能查到通知写库，一轮回放能查到写库批次。
+
 ## 一次请求怎么走
 
 以「用户修改自己的一条持仓」`PUT /api/user_positions/{positionId}` 为例：
@@ -92,8 +94,8 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`（智能助手）、`news/`、`forum/`、`messages/`（私信）、`personal/`（待办、笔记、天气、意见反馈）、`admin/`（用户与权限、反馈处理、资讯源）、`auth/`、`errors/` |
-| `src/api/` | 按领域封装的后端接口：`trading`、`community`、`personal`、`admin` |
+| `src/views/` | 页面：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`（智能助手）、`news/`、`forum/`、`messages/`（私信）、`notifications/`（通知中心）、`personal/`（待办、笔记、天气、意见反馈）、`admin/`（用户与权限、反馈处理、资讯源）、`auth/`、`errors/` |
+| `src/api/` | 按领域封装的后端接口：`trading`、`community`、`personal`、`admin`、`notifications` |
 | `src/components/ui/` | 通用组件：`KcPanel`（内容卡片）、`KcStat`（指标卡）、`KcAvatar`、`KcChange`（红涨绿跌）、`KcChart`（套好主题的 ApexCharts） |
 | `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料）、`AgentService`（智能助手） |
 | `src/stores/` | Pinia：`auth`（登录状态）、`theme`（浅色 / 深色 / 跟随系统） |

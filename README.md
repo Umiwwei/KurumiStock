@@ -1,6 +1,6 @@
 # KurumiStock
 
-模拟炒股平台：行情查询、模拟交易（市价单 / 限价单）、自选与持仓、财经新闻与 RSS、论坛、好友聊天、客服反馈，以及微信小程序入口。正在接入智能助手（Agent），取代原来散落在前端的 AI 调用。
+模拟炒股平台：行情查询、模拟交易（市价单 / 限价单）、自选与持仓、站内通知（成交/撤单提醒）、财经新闻与 RSS、论坛、好友聊天、客服反馈，以及微信小程序入口。正在接入智能助手（Agent），取代原来散落在前端的 AI 调用。
 
 - 后端：Java 21、Spring Boot 4.1、Spring Security（JWT）、MyBatis-Plus（新代码用 jOOQ）、PostgreSQL 16 + Flyway
 - 前端：Vue 3、Vite、Pinia、Element Plus
