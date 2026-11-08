@@ -146,9 +146,9 @@ const metaOf = (n: NotificationDto): NotifyMeta =>
   TYPE_META[n.type] ?? { label: "通知", icon: Bell, tone: "neutral" };
 
 /** 第一页：首次进入、刷新、切换筛选都走这里 */
-let pageSeq = 0;
+let listVersion = 0;
 async function loadFirstPage() {
-  const seq = ++pageSeq;
+  const version = ++listVersion;
   loading.value = true;
   try {
     const page = await listNotifications(
@@ -156,14 +156,14 @@ async function loadFirstPage() {
       undefined,
       unreadParam.value
     );
-    // 连续切换筛选时只认最新一次请求的结果
-    if (seq !== pageSeq) return;
+    // 连续切换筛选/刷新时只认最新一次请求的结果
+    if (version !== listVersion) return;
     items.value = page;
     hasMore.value = page.length === LIMIT;
   } catch {
-    if (seq === pageSeq) ElMessage.error("加载通知失败");
+    if (version === listVersion) ElMessage.error("加载通知失败");
   } finally {
-    if (seq === pageSeq) loading.value = false;
+    if (version === listVersion) loading.value = false;
   }
 }
 
@@ -172,6 +172,8 @@ async function loadMore() {
   const last = items.value[items.value.length - 1];
   if (!last || loadingMore.value) return;
   const showing = filter.value;
+  // 记录版本：请求期间如果触发了刷新/切换筛选，第一页会把列表整个换掉，这里的旧结果必须丢弃
+  const version = listVersion;
   loadingMore.value = true;
   try {
     const page = await listNotifications(
@@ -179,12 +181,11 @@ async function loadMore() {
       last.notificationId,
       unreadParam.value
     );
-    // 请求期间切换了筛选就不要把旧结果拼到新列表后面
-    if (showing !== filter.value) return;
+    if (version !== listVersion || showing !== filter.value) return;
     items.value = [...items.value, ...page];
     hasMore.value = page.length === LIMIT;
   } catch {
-    if (showing === filter.value) ElMessage.error("加载更多失败");
+    if (version === listVersion && showing === filter.value) ElMessage.error("加载更多失败");
   } finally {
     loadingMore.value = false;
   }
