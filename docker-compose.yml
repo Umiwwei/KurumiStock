@@ -68,8 +68,6 @@ services:
       JAVA_OPT_EXT: -Xms256m -Xmx256m -Xmn128m
     ports:
       - 127.0.0.1:9876:9876
-    volumes:
-      - kurumi_rocketmq_namesrv:/home/rocketmq/logs
 
   rocketmq-broker:
     image: apache/rocketmq:5.3.2
@@ -83,13 +81,13 @@ services:
       JAVA_OPT_EXT: -Xms512m -Xmx512m -Xmn256m
     ports:
       - 127.0.0.1:10911:10911
+    # 只读挂载 broker 配置；store 目录不挂卷：镜像里没有这个目录，挂空卷会变成 root 所有、
+    # 容器里的 rocketmq 用户（uid 3000）写不进去，broker 起不来。本地验证用容器可写层即可，
+    # docker compose down 后消息数据丢弃，这是单节点验证的预期。
     volumes:
       - ./deploy/messaging/broker.conf:/home/rocketmq/rocketmq-5.3.2/conf/broker.conf:ro
-      - kurumi_rocketmq_broker:/home/rocketmq/store
 
 volumes:
   kurumi_pg_data:
   kurumi_kafka_data:
-  kurumi_rocketmq_namesrv:
-  kurumi_rocketmq_broker:
 
