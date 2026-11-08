@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.messaging.rocketmq;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.messaging.BusinessEvent;
 import com.xinwei.kurumistock.messaging.EventTransport;
 import org.apache.rocketmq.client.exception.MQClientException;
@@ -41,12 +42,16 @@ public class RocketMqEventTransport implements EventTransport, SmartLifecycle {
     }
 
     @Override
-    public void publish(BusinessEvent event) throws Exception {
+    public void publish(BusinessEvent event, String traceParent) throws Exception {
         if (!running) {
             throw new IllegalStateException("RocketMQ producer 未启动，事件 " + event.eventId() + " 暂时不能发送");
         }
         byte[] body = json.writeValueAsString(event).getBytes(StandardCharsets.UTF_8);
         Message message = new Message(properties.topic(), event.eventType(), event.eventId(), body);
+        if (traceParent != null && !traceParent.isBlank()) {
+            // 用户属性随消息体一起过 broker，消费端从 MessageExt.getUserProperty 取出来接续 trace
+            message.putUserProperty(TracePropagation.TRACEPARENT, traceParent);
+        }
         SendResult result = producer.send(message);
         log.debug("事件 {} 已投递：topic={} tag={} msgId={}", event.eventId(), properties.topic(),
                 event.eventType(), result.getMsgId());

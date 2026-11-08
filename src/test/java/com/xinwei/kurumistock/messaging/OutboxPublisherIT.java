@@ -19,32 +19,39 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Outbox 发布器（ADR 0021）：用假的 EventTransport 直接 new 发布器，验证状态流转、失败退避、事件去重和清理。
+ * Outbox 发布器（ADR 0021）：用假的 EventTransport 直接 new 发布器，验证状态流转、失败退避、事件去重和清理，
+ * 以及记录事件时抓到的 traceparent 原样交给传输层（消费端据此接续 trace）。
  */
 class OutboxPublisherIT extends IntegrationTest {
 
     private static final String TOPIC = "business_event_v1";
     private static final Duration RETENTION = Duration.ofDays(7);
+    private static final String TRACE_PARENT =
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
     @Autowired OutboxRepository repository;
     @Autowired JsonMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
 
-    /** 记录事件、可配置失败的假传输层。 */
+    /** 记录事件和收到的 traceparent、可配置失败的假传输层。 */
     private static final class RecordingTransport implements EventTransport {
-        private final List<BusinessEvent> published = new ArrayList<>();
+        private final List<Sent> published = new ArrayList<>();
         private RuntimeException failure;
         private int attempts;
 
         @Override
-        public void publish(BusinessEvent event) {
+        public void publish(BusinessEvent event, String traceParent) {
             attempts++;
             if (failure != null) {
                 throw failure;
             }
-            published.add(event);
+            published.add(new Sent(event, traceParent));
         }
+    }
+
+    /** 一次投递：事件 + 传输层收到的 traceparent。 */
+    private record Sent(BusinessEvent event, String traceParent) {
     }
 
     private OutboxPublisher publisher(EventTransport transport) {
@@ -52,7 +59,11 @@ class OutboxPublisherIT extends IntegrationTest {
     }
 
     private void insert(BusinessEvent event) {
-        assertThat(repository.insert(event, TOPIC, json.writeValueAsString(event))).isEqualTo(1);
+        insert(event, null);
+    }
+
+    private void insert(BusinessEvent event, String traceParent) {
+        assertThat(repository.insert(event, TOPIC, json.writeValueAsString(event), traceParent)).isEqualTo(1);
     }
 
     private static BusinessEvent event(String eventId) {
@@ -69,7 +80,7 @@ class OutboxPublisherIT extends IntegrationTest {
 
         assertThat(publisher(transport).publishPending()).isEqualTo(1);
 
-        assertThat(transport.published).extracting(BusinessEvent::eventId).containsExactly("order:1:filled");
+        assertThat(transport.published).extracting(sent -> sent.event().eventId()).containsExactly("order:1:filled");
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT status, attempts, published_at FROM outbox_event WHERE event_id = ?", "order:1:filled");
         assertThat(row.get("status")).isEqualTo("published");
@@ -117,9 +128,35 @@ class OutboxPublisherIT extends IntegrationTest {
     }
 
     @Test
+    void passesStoredTraceParentToTransport() {
+        insert(event("order:6:filled"), TRACE_PARENT);
+        RecordingTransport transport = new RecordingTransport();
+
+        assertThat(publisher(transport).publishPending()).isEqualTo(1);
+
+        assertThat(transport.published).singleElement().satisfies(sent -> {
+            assertThat(sent.event().eventId()).isEqualTo("order:6:filled");
+            assertThat(sent.traceParent()).isEqualTo(TRACE_PARENT);
+        });
+        assertThat(jdbc.queryForObject("SELECT trace_parent FROM outbox_event WHERE event_id = ?", String.class,
+                "order:6:filled")).isEqualTo(TRACE_PARENT);
+    }
+
+    @Test
+    void passesNullTraceParentForEventsWithoutTrace() {
+        insert(event("order:7:filled"));
+        RecordingTransport transport = new RecordingTransport();
+
+        assertThat(publisher(transport).publishPending()).isEqualTo(1);
+
+        assertThat(transport.published).singleElement().extracting(Sent::traceParent).isNull();
+    }
+
+    @Test
     void duplicateEventIdIsStoredOnce() {
         insert(event("order:3:filled"));
-        int duplicate = repository.insert(event("order:3:filled"), TOPIC, json.writeValueAsString(event("order:3:filled")));
+        int duplicate = repository.insert(event("order:3:filled"), TOPIC,
+                json.writeValueAsString(event("order:3:filled")), null);
 
         assertThat(duplicate).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE event_id = ?", Integer.class,

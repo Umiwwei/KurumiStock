@@ -8,6 +8,10 @@ package com.xinwei.kurumistock.messaging;
  */
 public interface EventTransport {
 
-    /** 把事件投递给 broker。broker 确认后才返回；失败抛异常。 */
-    void publish(BusinessEvent event) throws Exception;
+    /**
+     * 把事件投递给 broker。broker 确认后才返回；失败抛异常。
+     *
+     * @param traceParent 记录事件时的 W3C traceparent，可为空；生产实现把它放进消息属性，让消费端接上同一个 trace
+     */
+    void publish(BusinessEvent event, String traceParent) throws Exception;
 }

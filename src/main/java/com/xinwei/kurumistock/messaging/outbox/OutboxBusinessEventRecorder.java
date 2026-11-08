@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.messaging.outbox;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.jooq.Tables;
 import com.xinwei.kurumistock.messaging.BusinessEvent;
 import com.xinwei.kurumistock.messaging.BusinessEventRecorder;
@@ -32,12 +33,15 @@ public class OutboxBusinessEventRecorder implements BusinessEventRecorder {
     private final JsonMapper json;
     private final String topic;
     private final DSLContext dsl;
+    private final TracePropagation tracePropagation;
 
-    public OutboxBusinessEventRecorder(OutboxRepository repository, JsonMapper json, String topic, DSLContext dsl) {
+    public OutboxBusinessEventRecorder(OutboxRepository repository, JsonMapper json, String topic, DSLContext dsl,
+                                       TracePropagation tracePropagation) {
         this.repository = repository;
         this.json = json;
         this.topic = topic;
         this.dsl = dsl;
+        this.tracePropagation = tracePropagation;
     }
 
     @Override
@@ -95,7 +99,9 @@ public class OutboxBusinessEventRecorder implements BusinessEventRecorder {
                 Instant.now(),
                 SCHEMA_VERSION,
                 payload);
-        int inserted = repository.insert(event, topic, json.writeValueAsString(event));
+        // 记录事件时抓当前上下文（HTTP 请求线程里就是这次请求的 span），发布器再把它带进 RocketMQ 用户属性
+        int inserted = repository.insert(event, topic, json.writeValueAsString(event),
+                tracePropagation.currentTraceParent());
         if (inserted == 0) {
             log.debug("事件 {} 已存在，跳过重复记录", event.eventId());
         } else {

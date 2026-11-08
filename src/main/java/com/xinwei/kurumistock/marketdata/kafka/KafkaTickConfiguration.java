@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.marketdata.kafka;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -54,8 +55,9 @@ public class KafkaTickConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
-    KafkaTickPublisher kafkaTickPublisher(KafkaTemplate<String, String> kafkaTickTemplate, KafkaTickProperties properties) {
-        return new KafkaTickPublisher(kafkaTickTemplate, properties.topic(),
+    KafkaTickPublisher kafkaTickPublisher(KafkaTemplate<String, String> kafkaTickTemplate,
+                                          KafkaTickProperties properties, TracePropagation tracePropagation) {
+        return new KafkaTickPublisher(kafkaTickTemplate, tracePropagation, properties.topic(),
                 properties.sendTimeout(), properties.shutdownTimeout());
     }
 

@@ -6,6 +6,8 @@ import com.xinwei.kurumistock.service.PendingOrderService;
 import com.xinwei.kurumistock.service.TradeOrderService;
 import com.xinwei.kurumistock.support.IntegrationTest;
 import com.xinwei.kurumistock.support.TestData;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +38,7 @@ class BusinessEventRecordingIT extends IntegrationTest {
     @Autowired TestData data;
     @Autowired JdbcTemplate jdbc;
     @Autowired JsonMapper json;
+    @Autowired Tracer tracer;
 
     int userId;
 
@@ -129,6 +132,24 @@ class BusinessEventRecordingIT extends IntegrationTest {
         String eventId = "order:" + orderId + ":cancelled";
         assertThat(eventIds()).containsExactly(eventId, "order:" + orderId + ":placed");
         assertThat(event(eventId).payload().get("side")).isEqualTo("sell");
+    }
+
+    @Test
+    void recordsTraceParentOfCurrentSpan() {
+        data.quote(STOCK, "12.34");
+        Span span = tracer.spanBuilder().name("order.place").kind(Span.Kind.PRODUCER).start();
+
+        try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
+            tradeOrderService.handleMarketOrder(userId, STOCK, new BigDecimal("10"), Side.BUY);
+
+            String traceParent = jdbc.queryForObject(
+                    "SELECT trace_parent FROM outbox_event WHERE payload->'payload'->>'userId' = ?", String.class,
+                    String.valueOf(userId));
+            assertThat(traceParent).as("记录事件时抓的是当前 span 的 traceparent")
+                    .matches("00-" + span.context().traceId() + "-[0-9a-f]{16}-[0-9a-f]{2}");
+        } finally {
+            span.end();
+        }
     }
 
     @Test

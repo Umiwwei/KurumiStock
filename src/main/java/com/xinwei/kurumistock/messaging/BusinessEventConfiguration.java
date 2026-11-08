@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.messaging;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.messaging.outbox.OutboxBusinessEventRecorder;
 import com.xinwei.kurumistock.messaging.outbox.OutboxRepository;
 import com.xinwei.kurumistock.messaging.rocketmq.RocketMqProperties;
@@ -24,8 +25,9 @@ public class BusinessEventConfiguration {
     @Bean
     @ConditionalOnProperty(name = "app.messaging.events.enabled", havingValue = "true")
     public BusinessEventRecorder outboxBusinessEventRecorder(OutboxRepository repository, JsonMapper jsonMapper,
-                                                             RocketMqProperties properties, DSLContext dsl) {
-        return new OutboxBusinessEventRecorder(repository, jsonMapper, properties.topic(), dsl);
+                                                             RocketMqProperties properties, DSLContext dsl,
+                                                             TracePropagation tracePropagation) {
+        return new OutboxBusinessEventRecorder(repository, jsonMapper, properties.topic(), dsl, tracePropagation);
     }
 
     @Bean

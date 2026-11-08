@@ -1,6 +1,14 @@
 package com.xinwei.kurumistock.marketdata.kafka;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.marketdata.Tick;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -15,11 +23,13 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -56,6 +66,7 @@ class KafkaTickFlowIT {
     @Autowired KafkaTickPublisher publisher;
     @Autowired KafkaTickConsumer consumer;
     @Autowired JdbcTemplate jdbc;
+    @Autowired Tracer tracer;
 
     private static EmbeddedKafkaBroker startBroker() {
         EmbeddedKafkaBroker broker = new EmbeddedKafkaKraftBroker(1, 1, TOPIC);
@@ -143,6 +154,55 @@ class KafkaTickFlowIT {
         assertThat(((Number) barAgain.get("trade_count")).intValue()).isEqualTo(3);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM market_tick WHERE symbol = ?", Long.class, SYMBOL))
                 .isEqualTo(3);
+    }
+
+    /**
+     * 发布端把当前 span 的 traceparent 写进消息 header：测试线程开一个 span，在它的作用域里发一笔，
+     * 再用独立的消费组（从 earliest 读）取到这条消息，检查 header 里的 trace id 与 span 一致。
+     */
+    @Test
+    void carriesTraceParentHeaderOfPublisherSpan() throws Exception {
+        Tick tick = tick(T0.plusSeconds(600), 600, "10.00000010", "0.00000001", "B");
+        Span span = tracer.spanBuilder().name("test.publish").kind(Span.Kind.PRODUCER).start();
+        String traceId;
+        try (Tracer.SpanInScope ignored = tracer.withSpan(span)) {
+            traceId = span.context().traceId();
+            publisher.accept(tick);
+        } finally {
+            span.end();
+        }
+
+        String traceParent = readTraceParentOfSeq(tick.seq());
+        assertThat(traceParent).as("消息 header 里应该有发布端注入的 traceparent").isNotNull();
+        assertThat(traceParent).startsWith("00-" + traceId + "-");
+    }
+
+    private String readTraceParentOfSeq(long seq) {
+        try (KafkaConsumer<String, String> raw = rawConsumer()) {
+            raw.subscribe(List.of(TOPIC));
+            long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : raw.poll(Duration.ofMillis(500))) {
+                    if (!SYMBOL.equals(record.key()) || TickJsonCodec.decode(record.value()).seq() != seq) {
+                        continue;
+                    }
+                    Header header = record.headers().lastHeader(TracePropagation.TRACEPARENT);
+                    return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
+                }
+            }
+            return null;
+        }
+    }
+
+    private static KafkaConsumer<String, String> rawConsumer() {
+        Properties properties = new Properties();
+        properties.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, BROKER.getBrokersAsString());
+        properties.put(ConsumerConfig.GROUP_ID_CONFIG, "trace-header-" + UUID.randomUUID());
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
+        return new KafkaConsumer<>(properties);
     }
 
     private static Tick tick(Instant ts, long seq, String price, String size, String side) {

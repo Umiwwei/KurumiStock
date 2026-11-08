@@ -42,9 +42,10 @@ public class OutboxRepository {
      * 写入一条待发布事件。eventId 已存在时什么都不做（主键冲突被 DO NOTHING 吃掉），返回 0。
      *
      * @param payloadJson 整个事件的 JSON，发布器按它投递
+     * @param traceParent 记录事件时当前 trace 的 traceparent，可为 null（历史行或没有 tracing 时）
      * @return 1 表示新写入，0 表示重复事件
      */
-    public int insert(BusinessEvent event, String topic, String payloadJson) {
+    public int insert(BusinessEvent event, String topic, String payloadJson, String traceParent) {
         var o = OUTBOX_EVENT;
         return dsl.insertInto(o)
                 .set(o.EVENT_ID, event.eventId())
@@ -53,6 +54,7 @@ public class OutboxRepository {
                 .set(o.AGGREGATE_ID, event.aggregateId())
                 .set(o.TOPIC, topic)
                 .set(o.PAYLOAD, JSONB.jsonb(payloadJson))
+                .set(o.TRACE_PARENT, traceParent)
                 .set(o.STATUS, "pending")
                 .onConflict(o.EVENT_ID).doNothing()
                 .execute();
