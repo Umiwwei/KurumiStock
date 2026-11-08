@@ -90,8 +90,9 @@ class RocketMqRoundTripIT extends IntegrationTest {
     }
 
     private boolean published(String eventId) {
-        return jdbc.queryForObject("SELECT status = 'published' FROM outbox_event WHERE event_id = ?", Boolean.class,
-                eventId);
+        // 事件不存在时 queryForObject 返回 null，直接拆箱会 NPE，断言信息也就丢了
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT status = 'published' FROM outbox_event WHERE event_id = ?", Boolean.class, eventId));
     }
 
     private int notificationCount(int userId) {
