@@ -37,8 +37,8 @@ class KafkaTickPublisherTest {
         assertThat(json).contains("\"symbol\":\"AAPL\"")
                 .contains("\"ts\":\"2026-10-27T13:30:00.123456789Z\"")
                 .contains("\"seq\":42")
-                .contains("\"price\":12345.67890123")
-                .contains("\"size\":0.00000001")
+                .contains("\"price\":\"12345.67890123\"")
+                .contains("\"size\":\"0.00000001\"")
                 .contains("\"side\":null");
         assertThat(TickJsonCodec.decode(json)).isEqualTo(tick);
     }

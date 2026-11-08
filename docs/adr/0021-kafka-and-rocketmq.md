@@ -19,7 +19,7 @@
 
 ## 决策
 
-1. **Kafka 只承载行情 Tick 流。** topic `market.tick.v1`，消息体是 JSON（`symbol`、`ts`、`seq`、`price`、`size`、`side`），以 `symbol` 为分区键。
+1. **Kafka 只承载行情 Tick 流。** topic `market.tick.v1`，消息体是 JSON（`symbol`、`ts`、`seq`、`price`、`size`、`side`；`price`、`size` 用十进制字符串，避免科学计数法和精度问题），以 `symbol` 为分区键。
    - 回放（以及将来接入的实时源）可以通过 `app.marketdata.replay.mode=publish` 只把 Tick 发到 Kafka，不写库；另一个进程用 `app.messaging.kafka.consumer-enabled=true` 批量消费、调用同一个 `TickWriter` 写库。发布端和写入端是两个部署单元，后端重启不会带走采集器。
    - 消费者使用手动提交：**数据库事务提交成功之后**才 `ack`。重复投递由 `market_tick` 的主键 `(symbol, ts, seq)` 和 `(symbol, 时间桶)` 的 K 线合并逻辑兜住，结果不会重复计数。
    - Kafka 消费容器的并发固定为 1：`TickWriter` 的单写入者前提不能因为多消费者被破坏；要加吞吐得先改写入路径（拆成两条固定顺序的语句），这不是本 ADR 的范围。
