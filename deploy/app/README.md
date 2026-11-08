@@ -145,6 +145,20 @@ docker compose exec postgres psql -U postgres -d kurumi -c "select count(*) filt
 
 然后浏览器打开 `PUBLIC_ORIGIN`，登录后在「小祥」里问一个平台使用问题，例如「市价单怎么成交」。回答下方会出现「参考来源」卡片。
 
+## 消息队列（可选，未包含在这份部署里）
+
+行情 Kafka 和业务事件 RocketMQ 都是可选的（[ADR 0021](../../docs/adr/0021-kafka-and-rocketmq.md)），这份单机部署**不启动它们**，后端按默认配置关闭即可。原因：
+
+- 4 核 / 8 GB 的机器上两份向量模型已占约 5 GB，Kafka 和 RocketMQ 再加常驻内存放不下。
+- 单节点 broker 没有高可用，不能当生产方案；要上线得按可用性目标单独规划副本、持久化、权限和监控。
+
+只想在服务器上验证消息链路时，可以参考根目录 `docker-compose.yml` 的 `messaging` profile：
+
+- Kafka 单节点 KRaft，约 512 MB 堆；RocketMQ namesrv + broker，broker 必须把 `JAVA_OPT_EXT` 从默认的 `-Xms8g -Xmx8g` 压到 512 MB 左右，否则会 OOM。
+- broker 的 `broker.conf` 在 `deploy/messaging/broker.conf`，`brokerIP1` 要改成后端实际能访问的地址，端口 10911 不要暴露到公网。
+- 后端起在同一个 compose 网络里时，用 `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`、`ROCKETMQ_NAME_SERVER=rocketmq-namesrv:9876`，并且 broker 的 `brokerIP1` 要用容器名或容器网络 IP。
+- 两套中间件都没有 ACL/TLS，只能在内网或本机验证。
+
 ## MCP 只读适配器（可选）
 
 ```bash

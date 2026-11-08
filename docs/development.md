@@ -62,7 +62,13 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `AGENT_SERVICE_TOKEN` | Agent 内部接口的服务令牌，至少 32 字节；Agent 服务配同一个值。不配时内部接口拒绝所有请求 | dev 下有一个不安全的固定值 |
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
 | `MARKETDATA_ZONE` | 行情读接口把 UTC 时间换算成本地时间（不带时区）用的时区 | `Asia/Shanghai` |
-| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟）。测试里固定关闭 | `true` |
+| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟、Outbox 发布器）。测试里固定关闭 | `true` |
+| `MARKETDATA_REPLAY_MODE` | 回放写哪里：`write` 直接写库，`publish` 只发 Kafka | `write` |
+| `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event`（不需要 broker，可单独测试） | `false` |
+| `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | 行情 Kafka 总开关与 broker 地址 | `false` / `localhost:9092` |
+| `KAFKA_PRODUCER_ENABLED` / `KAFKA_CONSUMER_ENABLED` | 本实例只发 / 只收（两个都 `true` 时同进程收发，只用于学习演示） | `true` / `true` |
+| `ROCKETMQ_ENABLED` / `ROCKETMQ_NAME_SERVER` | 业务事件 RocketMQ 总开关与 namesrv 地址 | `false` / `localhost:9876` |
+| `ROCKETMQ_CONSUMER_ENABLED` | 本实例是否启动通知消费者 | `true` |
 | `MANAGEMENT_SERVER_PORT` | 健康探针端口，绑定 `127.0.0.1`；本地需要时设置为独立端口，例如 `8081`。多套服务并行运行时各用一个端口 | `-1`（关闭监听），部署 Compose 设为 `8081` |
 
 开启管理端口后，`GET /actuator/health/readiness` 在应用完成启动且数据库可连接时返回 HTTP 200，
@@ -90,6 +96,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `app.marketdata.replay.enabled` | 是否回放 | `false` |
 | `app.marketdata.replay.file` | 规范化逐笔文件，`.csv` 或 `.csv.gz` | 无，开启时必填 |
 | `app.marketdata.replay.speed` | 倍速。大于 0 时时间平移到「现在」，按原始节奏（乘以倍速）播放；`0` 表示不等待、保留原始时间，用于导入历史数据或测吞吐 | `1.0` |
+| `app.marketdata.replay.mode` | `write` 直接批量写库；`publish` 只发到 Kafka 的 `market.tick.v1`，需要同时打开 `app.messaging.kafka.enabled`（[ADR 0021](adr/0021-kafka-and-rocketmq.md)） | `write` |
 | `app.marketdata.replay.loop` | 播完从头再来，每轮时间顺延 | `false` |
 | `app.marketdata.ingest.batch-size` | 每批最多写多少笔 | `5000` |
 | `app.marketdata.ingest.flush-interval` | 一批最多攒多久 | `200ms` |
@@ -257,6 +264,90 @@ uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / 
 - 缺配置或配置非法时启动失败，只报字段名、不回显值；工具与契约双向漂移、参数里出现身份字段也会启动失败。
 - 验证：`uv run pytest tests/test_mcp_adapter.py`（92 条只读与越权用例必须 100% 通过；升级 `mcp` SDK 前要重跑）；
   安全要求见 [security.md](security.md#mcp-只读适配器)。
+
+## 消息队列（可选）
+
+行情 Tick 走 Kafka、交易后的业务事件走 RocketMQ（[ADR 0021](adr/0021-kafka-and-rocketmq.md)）。两套默认都关闭，关闭时进程里没有客户端 bean、也不需要 broker；下面全部是可选的本地验证步骤。
+
+### 起中间件
+
+```bash
+docker compose --profile messaging up -d          # Kafka 127.0.0.1:9092、RocketMQ namesrv 127.0.0.1:9876 / broker 10911
+docker compose --profile messaging ps             # 看状态
+```
+
+单节点只用于本地验证，没有高可用；RocketMQ 的 store 不挂卷（镜像里没有该目录，挂空卷会变成 root 所有导致 broker 起不来），`docker compose down` 后消息数据丢弃。Kafka 的 topic 数据放在 `kurumi_kafka_data` 卷里。
+
+### 行情 Tick：Kafka
+
+回放可以直接写库（默认），也可以只发 Kafka、由另一个实例消费写库。两个进程分别用同一个 jar 起：
+
+```bash
+# 终端 1：写库实例（Web + 消费）
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.messaging.kafka.enabled=true --app.messaging.kafka.consumer-enabled=true --app.messaging.kafka.producer-enabled=false"
+
+# 终端 2：发布实例（用另一个端口，不跑定时任务，只回放并发布；回放播完进程会空闲，Ctrl+C 结束）
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--server.port=18081 --app.scheduling.enabled=false --app.messaging.kafka.enabled=true --app.messaging.kafka.producer-enabled=true --app.messaging.kafka.consumer-enabled=false --app.marketdata.replay.enabled=true --app.marketdata.replay.mode=publish --app.marketdata.replay.file=/data/ticks-2026-10-27.csv.gz --app.marketdata.replay.speed=1"
+```
+
+发布实例必须占一个端口（不能用 `--spring.main.web-application-type=none`：`SecurityConfig` 依赖 Web 安全链，非 Web 模式起不来）。
+
+验证：写库实例的日志里出现消费统计，`market_tick`、`latest_quote`、K 线照常更新（和直写模式结果一致）。
+
+```bash
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max(ts) from biz.market_tick"
+```
+
+单进程同时收发（`producer-enabled` 和 `consumer-enabled` 都打开 + `mode=publish`）只是学习演示：发布和消费在同一个 JVM 里，没有解耦收益，见 ADR 0021。
+
+| 配置 | 说明 | 默认值 |
+|---|---|---|
+| `app.messaging.kafka.enabled` | 总开关；关闭时不创建任何 Kafka bean | `false` |
+| `app.messaging.kafka.bootstrap-servers` | broker 地址 | `localhost:9092` |
+| `app.messaging.kafka.topic` | 行情 topic，消息以 `symbol` 为 key | `market.tick.v1` |
+| `app.messaging.kafka.consumer-group` | 写库消费组 | `kurumi-market-writer` |
+| `app.messaging.kafka.max-poll-records` | 一次 poll 最多多少条，一批写一个事务 | `5000` |
+
+消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。消费积压看日志里的批大小和写入条数，或者 `kafka-consumer-groups.sh`。
+
+### 业务事件：Outbox + RocketMQ
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.messaging.events.enabled=true --app.messaging.rocketmq.enabled=true"
+```
+
+下单之后事件先落 `outbox_event`，发布器每秒取一批发到 `business.event.v1`，通知消费者写 `user_notification`：
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8080/login -H 'Content-Type: application/json' \
+  -d '{"email":"demo@kurumi.local","password":"demo123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"userId":1,"symbol":"000001","quantity":10,"side":"buy"}'
+curl -s localhost:8080/api/notifications -H "Authorization: Bearer $TOKEN"
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select event_type, status, attempts from biz.outbox_event order by created_at desc limit 5"
+```
+
+事件的产生、发布和消费都不影响下单接口本身：通知晚到是预期的（最终一致）。`app.messaging.events.enabled` 可以单独打开，用来验证「事务内写 Outbox + 幂等消费」，此时不需要 broker。
+
+| 配置 | 说明 | 默认值 |
+|---|---|---|
+| `app.messaging.events.enabled` | 是否往 `outbox_event` 写事件 | `false` |
+| `app.messaging.rocketmq.enabled` | 是否起发布器和消费者（要求 events 也打开） | `false` |
+| `app.messaging.rocketmq.name-server` | namesrv 地址 | `localhost:9876` |
+| `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与两个 group | `business.event.v1` / … |
+| `app.messaging.rocketmq.publish-delay-ms` | 发布器轮询间隔 | `1000` |
+| `app.messaging.rocketmq.max-attempts` | 发送失败最大重试次数（退避 2^attempts 秒，上限 5 分钟） | `8` |
+| `app.messaging.rocketmq.published-retention` | 已发布事件保留多久 | `7d` |
+
+### 测试里的消息
+
+- Kafka 集成测试用 `spring-kafka-test` 的内嵌 broker（`EmbeddedKafkaBroker`），不需要 Docker，也不连本地 Kafka。
+- 业务事件/通知的测试用 `app.messaging.events.enabled=true` + 假 transport，不需要 RocketMQ。
+- 唯一需要真实 broker 的是 `RocketMqRoundTripIT`，它由环境变量 `ROCKETMQ_NAME_SERVER` 守卫，默认跳过：
+
+```bash
+ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw -B verify -Dit.test=RocketMqRoundTripIT -DfailIfNoTests=false
+```
 
 ## 测试
 

@@ -24,5 +24,6 @@
 | [0018](0018-frontend-own-ui-layer.md) | 前端去掉 Metronic，Element Plus 加一层自建组件，页面按功能扁平组织 | 提议中 |
 | [0019](0019-long-term-memory-storage-and-boundaries.md) | 长期记忆存在 Java 侧，由代码控制写入，模型没有写记忆的工具 | 已接受 |
 | [0020](0020-remove-langfuse-use-opentelemetry.md) | 去掉 Langfuse，追踪、指标和日志统一走 OpenTelemetry | 已接受 |
+| [0021](0021-kafka-and-rocketmq.md) | 行情走 Kafka，交易后的业务事件走 RocketMQ + Outbox，两套都默认关闭 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
