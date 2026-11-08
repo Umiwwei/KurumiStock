@@ -14,4 +14,7 @@ CREATE TABLE user_notification (
     CONSTRAINT user_notification_event_unique UNIQUE (user_id, event_id)
 );
 
-CREATE INDEX idx_user_notification_user_time ON user_notification (user_id, create_time DESC);
+-- 列表按 notification_id 倒序翻页（游标分页），索引排序键跟着游标走；
+-- 未读筛选（unread=true）再加一条部分索引，避免全量排序。
+CREATE INDEX idx_user_notification_user_id ON user_notification (user_id, notification_id DESC);
+CREATE INDEX idx_user_notification_unread ON user_notification (user_id, notification_id DESC) WHERE is_read = false;
