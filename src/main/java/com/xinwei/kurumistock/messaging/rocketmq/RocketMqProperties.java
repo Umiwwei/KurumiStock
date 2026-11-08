@@ -46,6 +46,19 @@ public record RocketMqProperties(@DefaultValue("false") boolean enabled,
         validateName("app.messaging.rocketmq.topic", topic);
         validateName("app.messaging.rocketmq.producer-group", producerGroup);
         validateName("app.messaging.rocketmq.consumer-group", consumerGroup);
+        requirePositive("app.messaging.rocketmq.publisher-batch-size", publisherBatchSize);
+        requirePositive("app.messaging.rocketmq.max-attempts", maxAttempts);
+        requirePositive("app.messaging.rocketmq.publish-delay-ms", publishDelayMs);
+        if (publishedRetention == null || publishedRetention.isNegative()) {
+            throw new IllegalStateException("app.messaging.rocketmq.published-retention 不能为负：" + publishedRetention);
+        }
+    }
+
+    /** 取值为 0 会让发布器要么取不到事件、要么永远跳过重试，启动时直接失败。 */
+    private static void requirePositive(String key, long value) {
+        if (value <= 0) {
+            throw new IllegalStateException(key + " 必须大于 0：" + value);
+        }
     }
 
     private static void validateName(String key, String value) {
