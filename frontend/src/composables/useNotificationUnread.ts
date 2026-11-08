@@ -16,11 +16,12 @@ let timer: number | undefined;
 let requestSeq = 0;
 
 async function refresh(): Promise<void> {
+  // 即使未登录也要递增序号：登出瞬间还在飞的请求返回后，不能把旧账号的未读数写回角标
+  const seq = ++requestSeq;
   if (!JwtService.getToken()) {
     count.value = 0;
     return;
   }
-  const seq = ++requestSeq;
   try {
     const value = await fetchUnreadCount();
     if (seq === requestSeq) count.value = value;
