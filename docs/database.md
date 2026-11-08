@@ -117,7 +117,7 @@ ts,symbol,seq,price,size,side
 | `consumed_event` | 每个消费组已处理过的事件，主键 `(consumer_group, event_id)` | 消费者在自己的事务里先 `INSERT … ON CONFLICT DO NOTHING`，插不进去就是重复投递，直接返回消费成功 |
 | `user_notification` | 站内通知，`(user_id, event_id)` 唯一 | 只由通知消费者写，读接口是 `/api/notifications` |
 
-- 发布器每轮取 `status = 'pending'` 且 `next_attempt_at <= now()` 的行（`ORDER BY created_at, event_id`，`FOR UPDATE SKIP LOCKED`），发送成功后写 `published` 和 `published_at`；失败写 `attempts + 1` 和 `last_error`，退避 `2^attempts` 秒（上限 5 分钟）。
+- 发布器每轮取 `status = 'pending'` 且 `next_attempt_at <= now()` 的行（`ORDER BY created_at, event_id`，`FOR UPDATE SKIP LOCKED`），发送成功后写 `published` 和 `published_at`；失败写 `attempts + 1` 和 `last_error`，第 n 次失败后等 `2^n` 秒再试（上限 5 分钟）。
 - 发送成功但标记之前进程崩溃，下次会重发同一个 `event_id`：消费端的 `consumed_event` 和 `user_notification` 的唯一键保证只生效一次。
 - 已发布的行按 `app.messaging.rocketmq.published-retention`（默认 7 天）由发布器顺手删掉；`pending` 行不会被清理，积压要靠指标和日志看。
 - 事件体是跨进程契约：字段只增不改，`schemaVersion` 随事件发出去。不要往 `outbox_event` 手工插业务事件来「补数据」——事件应该由业务事务产生。

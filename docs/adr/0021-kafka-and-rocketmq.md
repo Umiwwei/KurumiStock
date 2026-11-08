@@ -28,7 +28,7 @@
 
 2. **RocketMQ 只承载交易后的业务事件，发布走 PostgreSQL Outbox。**
    - 新增 `outbox_event`：和下单/成交/撤单的业务数据在同一个事务里写入。事件 ID 是确定性的（`order:{orderId}:placed|filled|cancelled`），重复写被主键挡住。
-   - 后台发布器按 `(created_at, event_id)` 顺序取出待发送事件（`FOR UPDATE SKIP LOCKED`），发送到 topic `business_event_v1`（tag = 事件类型，key = event_id；topic 名只能用字母、数字和 `_ - | %`，所以不用点号分隔）；收到 broker 确认后标记 `published`。失败按 2^attempts 秒退避（上限 5 分钟），超过 `max-attempts` 的留在表里告警，不静默丢弃。
+   - 后台发布器按 `(created_at, event_id)` 顺序取出待发送事件（`FOR UPDATE SKIP LOCKED`），发送到 topic `business_event_v1`（tag = 事件类型，key = event_id；topic 名只能用字母、数字和 `_ - | %`，所以不用点号分隔）；收到 broker 确认后标记 `published`。失败按 2^n 秒退避（第 n 次失败，上限 5 分钟），超过 `max-attempts` 的留在表里告警，不静默丢弃。
    - 先发事件、后返回给用户不是目标：**交易本身同步完成**，事件只是「已经发生」的通知。市价单只发 `OrderFilled`，不发 `OrderPlaced`，避免消费者看到订单从未存在过的中间态；限价单发 `OrderPlaced`，成交或撤单时再发终态事件。
    - 事件在同一个业务事务里写，业务回滚则事件一起消失；Outbox 行提交后发布器才看得见。
    - 消费者幂等：每个消费组在自己的事务里先插 `consumed_event`（`ON CONFLICT DO NOTHING`），插不进去说明处理过，直接返回消费成功；插得进去才写业务副作用，两者同一事务提交。

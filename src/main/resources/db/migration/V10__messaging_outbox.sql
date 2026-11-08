@@ -2,7 +2,7 @@
 -- 两者都只由 messaging 包使用；行情 Tick 不进这里，只走 Kafka。
 
 -- 业务事件 Outbox：和下单/成交/撤单的业务数据在同一个事务里写入，提交后由发布器异步投递到 RocketMQ。
--- event_id 是确定性的（业务对象 + 状态版本，例如 order:42:filled:1），重复写同一个事件会被主键挡住。
+-- event_id 是确定性的（业务对象 + 状态，例如 order:42:filled），重复写同一个事件会被主键挡住。
 -- 发布器按 next_attempt_at / created_at 取待发送行，收到 broker 确认后才把 status 改成 published；
 -- 发成功但标记前崩溃的话，下次会重发同一个 event_id，由消费者幂等（consumed_event）保证只生效一次。
 CREATE TABLE outbox_event (

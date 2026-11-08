@@ -87,8 +87,9 @@ public class OutboxRepository {
     }
 
     /**
-     * 记录一次发送失败：attempts + 1，next_attempt_at = now() + 2^attempts 秒（上限 5 分钟）。
-     * SET 里的 attempts 是旧值，所以 {@code power(2, attempts + 1)} 正好是递增后的退避秒数。
+     * 记录一次发送失败：attempts + 1，下次可重试时间 = now() + 2^attempts 秒（attempts 用递增后的值，
+     * 所以第 1 次失败等 2 秒、第 2 次等 4 秒，上限 5 分钟）。SQL 里的 attempts 是旧值，
+     * {@code power(2, attempts + 1)} 正好是递增后的退避秒数。
      */
     public int markFailed(String eventId, String error) {
         var o = OUTBOX_EVENT;
