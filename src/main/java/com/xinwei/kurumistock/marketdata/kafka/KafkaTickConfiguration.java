@@ -70,6 +70,9 @@ public class KafkaTickConfiguration {
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
         config.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, properties.maxPollRecords());
+        // 一批 5000 条对应一个写库事务。数据库慢时单批可能超过默认的 5 分钟，消费者会被踢出组触发 rebalance；
+        // 显式放宽到 10 分钟，给“写库 + 提交 offset”留出余量（重复消费仍由 TickWriter 幂等兜底）。
+        config.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, 600_000);
         return new DefaultKafkaConsumerFactory<>(config, new StringDeserializer(), new StringDeserializer());
     }
 
