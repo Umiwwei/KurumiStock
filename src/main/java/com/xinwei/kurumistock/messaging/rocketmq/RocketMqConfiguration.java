@@ -6,6 +6,8 @@ import com.xinwei.kurumistock.messaging.EventTransport;
 import com.xinwei.kurumistock.messaging.outbox.OutboxPublisher;
 import com.xinwei.kurumistock.messaging.outbox.OutboxRepository;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -27,13 +29,21 @@ import java.util.List;
 @ConditionalOnProperty(name = "app.messaging.rocketmq.enabled", havingValue = "true")
 public class RocketMqConfiguration {
 
+    private static final Logger log = LoggerFactory.getLogger(RocketMqConfiguration.class);
+
     /**
      * @throws IllegalStateException RocketMQ 打开但业务事件落库开关关闭：发布器永远没有事件可发，是配置错误
      */
-    public RocketMqConfiguration(@Value("${app.messaging.events.enabled:false}") boolean eventsEnabled) {
+    public RocketMqConfiguration(@Value("${app.messaging.events.enabled:false}") boolean eventsEnabled,
+                                 @Value("${app.scheduling.enabled:true}") boolean schedulingEnabled) {
         if (!eventsEnabled) {
             throw new IllegalStateException("app.messaging.rocketmq.enabled=true 时必须同时设置 app.messaging.events.enabled=true："
                     + "RocketMQ 发布器只发送 outbox_event 里的事件，落库开关关闭时不会写入任何事件");
+        }
+        if (!schedulingEnabled) {
+            // 发布器靠 @Scheduled 驱动；定时任务整体关闭时事件只会写进 outbox_event，不会自动发出去
+            log.warn("app.messaging.rocketmq.enabled=true 但 app.scheduling.enabled=false：Outbox 发布器不会自动运行，"
+                    + "事件会持续积压在 outbox_event 里，需要手动驱动或恢复定时任务");
         }
     }
 
