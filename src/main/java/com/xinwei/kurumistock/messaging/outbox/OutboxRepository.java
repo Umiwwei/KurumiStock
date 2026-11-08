@@ -63,17 +63,32 @@ public class OutboxRepository {
     /**
      * 抢占一批到期的待发送事件：{@code status = 'pending' AND next_attempt_at <= now()}，
      * 按创建时间、event_id 排序，LIMIT 后加 FOR UPDATE SKIP LOCKED，多个发布器实例不会抢到同一行。
-     * 必须在事务里调用，锁到事务结束。
+     *
+     * <p>抢到的行会把 {@code next_attempt_at} 推到 now() + {@code lease}，作为「已认领」租约：发布器随后在
+     * <b>事务之外</b>投递，其他实例和下一轮在租约内都不会再抢到这些行，避免把 broker 的远程调用放进数据库事务。
+     * 如果进程在标记结果前崩溃，租约到期后会被重新抢到并重发，重复由消费者幂等兜住。
+     *
+     * <p>必须在事务里调用；事务只包住 SELECT 和这次 UPDATE，不包网络调用。
      */
-    public List<OutboxEventRecord> claimBatch(int limit) {
+    public List<OutboxEventRecord> claimBatch(int limit, Duration lease) {
         var o = OUTBOX_EVENT;
-        return dsl.selectFrom(o)
+        List<OutboxEventRecord> batch = dsl.selectFrom(o)
                 .where(o.STATUS.eq(inline("pending")).and(o.NEXT_ATTEMPT_AT.le(NOW)))
                 .orderBy(o.CREATED_AT, o.EVENT_ID)
                 .limit(limit)
                 .forUpdate()
                 .skipLocked()
                 .fetch();
+        if (batch.isEmpty()) {
+            return batch;
+        }
+        List<String> ids = batch.stream().map(OutboxEventRecord::getEventId).toList();
+        dsl.update(o)
+                .set(o.NEXT_ATTEMPT_AT, field("clock_timestamp() + make_interval(secs => {0})",
+                        OffsetDateTime.class, inline(lease.toSeconds())))
+                .where(o.EVENT_ID.in(ids))
+                .execute();
+        return batch;
     }
 
     /** broker 确认后标记已发布；published_at 只在第一次标记时写。 */

@@ -15,10 +15,14 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Outbox 发布器（ADR 0021）：每轮在一个事务里抢占一批到期的 pending 事件，逐条投递。
+ * Outbox 发布器（ADR 0021）：每轮先在短事务里认领一批到期的 pending 事件，把 next_attempt_at 推到租约到期，
+ * 然后在事务之外逐条投递，最后逐条标记结果。
  * <p>
- * 成功（broker 确认）标记 published；失败记录 attempts + 退避时间，下一轮再试。发送成功但标记 published 前崩溃时，
- * 下一轮会重发同一个 eventId，消费者用 consumed_event 保证副作用只生效一次。
+ * 不在数据库事务里做远程调用：broker 超时或抖动时不会长时间占着行锁和连接。<b>租约</b>保证同一批行在租约内
+ * 不会被其他实例或下一轮重复认领；进程崩溃导致租约过期后重发同一个 eventId，消费者用 consumed_event
+ * 保证副作用只生效一次。
+ * <p>
+ * 成功（broker 确认）标记 published；失败记录 attempts + 退避时间，下一轮再试。
  * <p>
  * 不是 {@code @Component}：普通类，测试可以直接 new；由 {@code RocketMqConfiguration} 在
  * {@code app.messaging.rocketmq.enabled=true} 时装配。定时调用由 RocketMqPublishScheduler 负责。
@@ -31,6 +35,11 @@ public class OutboxPublisher {
     private static final String METRIC_FAILED = "messaging.outbox.failed";
     private static final String METRIC_PURGED = "messaging.outbox.purged";
     private static final String METRIC_PENDING = "messaging.outbox.pending";
+    /**
+     * 认领租约：认领后这段时间内其他实例/下一轮不会再抢同一批行。broker 抖动时一批 100 条、每条最多等 5 秒，
+     * 最坏约 8 分钟，所以取 10 分钟；回调标记结果不受租约限制。进程崩溃时行最多晚 10 分钟重试，可以接受。
+     */
+    static final Duration CLAIM_LEASE = Duration.ofMinutes(10);
 
     private final OutboxRepository repository;
     private final EventTransport transport;
@@ -72,8 +81,10 @@ public class OutboxPublisher {
      * @return 这一轮成功投递的条数
      */
     public int publishPending() {
-        Integer published = transactionTemplate.execute(status -> publishClaimed());
-        int count = published == null ? 0 : published;
+        // 短事务只做认领和租约更新；发送在事务外做
+        List<OutboxEventRecord> batch = transactionTemplate.execute(
+                status -> repository.claimBatch(batchSize, CLAIM_LEASE));
+        int count = batch == null ? 0 : publishClaimed(batch);
         int backlog = repository.pendingCount();
         if (count > 0 || backlog > 0) {
             log.info("Outbox 本轮发布 {} 条，剩余待发送 {} 条", count, backlog);
@@ -83,9 +94,8 @@ public class OutboxPublisher {
         return count;
     }
 
-    /** 在调用方的事务里执行：抢批、逐条发送、标记结果。 */
-    private int publishClaimed() {
-        List<OutboxEventRecord> batch = repository.claimBatch(batchSize);
+    /** 事务外逐条投递已认领的行，然后逐条写回结果。 */
+    private int publishClaimed(List<OutboxEventRecord> batch) {
         int published = 0;
         for (OutboxEventRecord row : batch) {
             if (row.getAttempts() >= maxAttempts) {
