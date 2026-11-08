@@ -132,6 +132,55 @@ paths:
           description: OK
       tags:
       - feedback-controller
+  /api/notifications:
+    get:
+      operationId: list_1
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NotificationDto"
+          description: OK
+      tags:
+      - notification-controller
+  /api/notifications/unread-count:
+    get:
+      operationId: unreadCount
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UnreadCount"
+          description: OK
+      tags:
+      - notification-controller
+  /api/notifications/{notificationId}/read:
+    put:
+      operationId: markRead
+      parameters:
+      - in: path
+        name: notificationId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: OK
+      tags:
+      - notification-controller
   /api/orders/execute/{orderId}:
     post:
       operationId: executeMarketOrder
@@ -5476,6 +5525,23 @@ components:
         updateTime:
           type: string
           format: date-time
+    NotificationDto:
+      type: object
+      properties:
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        isRead:
+          type: boolean
+        notificationId:
+          type: integer
+          format: int64
+        title:
+          type: string
+        type:
+          type: string
     OrderItem:
       type: object
       properties:
@@ -6111,6 +6177,12 @@ components:
         userId:
           type: integer
           format: int32
+    UnreadCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int64
     User:
       type: object
       properties:
