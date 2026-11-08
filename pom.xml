@@ -26,6 +26,18 @@
 		<jooq.codegen.password>kurumi</jooq.codegen.password>
 		<jooq.codegen.schema>jooq_codegen</jooq.codegen.schema>
 	</properties>
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<!-- rocketmq-common 依赖 okio 3.4.0，路径比 okhttp 更浅，会把 OTel 导出器用的 OkHttp 5 需要的
+				     3.16.4 顶掉；结果是 otel profile 下 span 导出抛 NoSuchMethodError（okio.Okio.socket）。
+				     这里统一到 OkHttp 5 要求的版本；RocketMQ 只用到 okio 的基础 API，3.16 向后兼容 -->
+				<groupId>com.squareup.okio</groupId>
+				<artifactId>okio-jvm</artifactId>
+				<version>3.16.4</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
 	<dependencies>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
