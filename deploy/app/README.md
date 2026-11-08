@@ -156,7 +156,7 @@ docker compose exec postgres psql -U postgres -d kurumi -c "select count(*) filt
 
 - Kafka 单节点 KRaft，约 512 MB 堆；RocketMQ namesrv + broker，broker 必须把 `JAVA_OPT_EXT` 从默认的 `-Xms8g -Xmx8g` 压到 512 MB 左右，否则会 OOM。
 - broker 的 `broker.conf` 在 `deploy/messaging/broker.conf`，`brokerIP1` 要改成后端实际能访问的地址，端口 10911 不要暴露到公网。
-- 后端起在同一个 compose 网络里时，用 `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`、`ROCKETMQ_NAME_SERVER=rocketmq-namesrv:9876`，并且 broker 的 `brokerIP1` 要用容器名或容器网络 IP。
+- 这份 compose 的 Kafka 只给**宿主机上的后端**用：`KAFKA_ADVERTISED_LISTENERS` 是 `localhost:9092`。如果后端也放进 compose 网络，必须给 broker 再加一个 internal listener（`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS` 加 `INTERNAL://kafka:9094`），否则客户端拿到的是 `localhost:9092`，在容器里指向自己。RocketMQ 同理：`brokerIP1` 要用容器名或容器网络 IP，`ROCKETMQ_NAME_SERVER` 用 `rocketmq-namesrv:9876`。
 - 两套中间件都没有 ACL/TLS，只能在内网或本机验证。
 
 ## MCP 只读适配器（可选）
