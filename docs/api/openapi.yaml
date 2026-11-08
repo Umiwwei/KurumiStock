@@ -202,7 +202,9 @@ paths:
           format: int64
       responses:
         "200":
-          description: OK
+          description: 已标记为已读（重复标记也成功）
+        "404":
+          description: 通知不存在或不属于当前用户
       tags:
       - notification-controller
   /api/orders/execute/{orderId}:

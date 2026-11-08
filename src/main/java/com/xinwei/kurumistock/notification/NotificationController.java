@@ -1,6 +1,8 @@
 package com.xinwei.kurumistock.notification;
 
 import com.xinwei.kurumistock.security.CurrentUser;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -48,6 +50,9 @@ public class NotificationController {
     }
 
     /** 标记已读；不是本人的通知返回 404。 */
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "已标记为已读（重复标记也成功）"),
+            @ApiResponse(responseCode = "404", description = "通知不存在或不属于当前用户")})
     @PutMapping("/{notificationId}/read")
     public ResponseEntity<Void> markRead(@PathVariable long notificationId) {
         if (!notificationService.markRead(notificationId, CurrentUser.id())) {
