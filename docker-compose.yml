@@ -2,6 +2,10 @@
 # 后端默认连 localhost:5432/kurumi（账号 kurumi/kurumi），启动后由 Flyway 自动建表；dev profile 还会装入演示数据。
 #   docker compose up -d
 #   psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "create extension if not exists vector"
+#
+# 消息队列是可选的，只有验证 Kafka / RocketMQ 时才起（ADR 0021）：
+#   docker compose --profile messaging up -d
+# 单节点只用于本地学习/验证，没有高可用；生产按可用性目标另配副本、持久化、权限和监控。
 services:
   postgres:
     # pgvector/pgvector:0.8.7-pg16 = pgvector 0.8.7 + 官方 postgres:16，数据目录、账号和连接方式不变，只是多了 vector 扩展；
@@ -25,5 +29,67 @@ services:
       timeout: 3s
       retries: 10
 
+  # 行情 Tick 流（ADR 0021）：单节点 KRaft，宿主机上的后端连 localhost:9092
+  kafka:
+    image: apache/kafka:4.2.2
+    profiles: ["messaging"]
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+    ports:
+      - 127.0.0.1:9092:9092
+    volumes:
+      - kurumi_kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # 业务事件（ADR 0021）：RocketMQ 单节点 namesrv + broker，宿主机上的后端连 localhost:9876
+  rocketmq-namesrv:
+    image: apache/rocketmq:5.3.2
+    profiles: ["messaging"]
+    restart: unless-stopped
+    command: ["sh", "mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: -Xms256m -Xmx256m -Xmn128m
+    ports:
+      - 127.0.0.1:9876:9876
+    volumes:
+      - kurumi_rocketmq_namesrv:/home/rocketmq/logs
+
+  rocketmq-broker:
+    image: apache/rocketmq:5.3.2
+    profiles: ["messaging"]
+    restart: unless-stopped
+    depends_on:
+      - rocketmq-namesrv
+    # 默认启动参数是 -Xms8g -Xmx8g，本地单机必须压到小堆（见 ADR 0021 的运维成本）
+    command: ["sh", "mqbroker", "-n", "rocketmq-namesrv:9876", "-c", "/home/rocketmq/rocketmq-5.3.2/conf/broker.conf"]
+    environment:
+      JAVA_OPT_EXT: -Xms512m -Xmx512m -Xmn256m
+    ports:
+      - 127.0.0.1:10911:10911
+    volumes:
+      - ./deploy/messaging/broker.conf:/home/rocketmq/rocketmq-5.3.2/conf/broker.conf:ro
+      - kurumi_rocketmq_broker:/home/rocketmq/store
+
 volumes:
   kurumi_pg_data:
+  kurumi_kafka_data:
+  kurumi_rocketmq_namesrv:
+  kurumi_rocketmq_broker:
+

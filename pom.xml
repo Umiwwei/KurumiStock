@@ -17,6 +17,9 @@
 		<java.version>21</java.version>
 		<mybatis-plus.version>3.5.18</mybatis-plus.version>
 		<springdoc.version>3.1.1</springdoc.version>
+		<!-- 业务事件的 RocketMQ 客户端。不用 rocketmq-spring-boot-starter：它绑 Spring Boot 2.7 / Spring 5.3，
+		     和本项目的 Boot 4.1 不兼容（ADR 0021）；服务端镜像用同一个版本 -->
+		<rocketmq.version>5.3.2</rocketmq.version>
 		<!-- jOOQ 代码生成用的库：先把 Flyway 迁移跑进这个 schema，再从它生成代码（见 docs/database.md#jooq） -->
 		<jooq.codegen.url>jdbc:postgresql://localhost:5432/kurumi</jooq.codegen.url>
 		<jooq.codegen.user>kurumi</jooq.codegen.user>
@@ -116,10 +119,29 @@
 			<artifactId>rome</artifactId>
 			<version>1.18.0</version>
 		</dependency>
+		<!-- spring-kafka（不是 spring-boot-starter-kafka）：不引入 Boot 的 Kafka 自动配置，生产者/消费者容器
+		     全部在 app.messaging.kafka.enabled 打开时自己装配，关闭时进程里没有 Kafka 相关的 bean 和连接（ADR 0021）。
+		     版本由 Boot 4.1 的 BOM 管理（spring-kafka 4.1.2 / kafka-clients 4.2.2） -->
+		<dependency>
+			<groupId>org.springframework.kafka</groupId>
+			<artifactId>spring-kafka</artifactId>
+		</dependency>
+		<dependency>
+			<!-- RocketMQ 客户端（经典 remoting，由服务端 namesrv:9876 提供路由）。版本要和 apache/rocketmq 镜像一致 -->
+			<groupId>org.apache.rocketmq</groupId>
+			<artifactId>rocketmq-client</artifactId>
+			<version>${rocketmq.version}</version>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<!-- Kafka 集成测试用内嵌 broker（spring-kafka-test 的 EmbeddedKafkaBroker），不依赖 Docker -->
+			<groupId>org.springframework.kafka</groupId>
+			<artifactId>spring-kafka-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
