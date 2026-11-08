@@ -1,11 +1,14 @@
 package com.xinwei.kurumistock.marketdata.kafka;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.marketdata.Tick;
 import com.xinwei.kurumistock.marketdata.TickReplayer;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedDeque;
@@ -24,6 +27,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@link IllegalStateException}，回放随之停下，不会悄悄丢数据。
  * <p>
  * key 是 symbol，同一个 symbol 落在同一个分区，消费端按分区顺序写库。value 见 {@link TickJsonCodec}。
+ * <p>
+ * 每条消息的 header 里带当前 span 的 W3C {@code traceparent}（没有当前 span 时不写）：publish 模式下回放线程
+ * 上有一个 PRODUCER span，所以同一轮回放的所有 Tick 共用一个 trace，消费端接续它写库、打日志。
  */
 @Slf4j
 public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoCloseable {
@@ -32,6 +38,7 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
     static final int MAX_PENDING_SENDS = 4096;
 
     private final KafkaTemplate<String, String> template;
+    private final TracePropagation tracePropagation;
     private final String topic;
     private final Duration sendTimeout;
     private final Duration shutdownTimeout;
@@ -41,7 +48,7 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
     private final AtomicLong failed = new AtomicLong();
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    public KafkaTickPublisher(KafkaTemplate<String, String> template, String topic,
+    public KafkaTickPublisher(KafkaTemplate<String, String> template, TracePropagation tracePropagation, String topic,
                               Duration sendTimeout, Duration shutdownTimeout) {
         if (topic == null || topic.isBlank()) {
             throw new IllegalArgumentException("app.messaging.kafka.topic 不能为空");
@@ -53,6 +60,7 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
             throw new IllegalArgumentException("app.messaging.kafka.shutdown-timeout 必须为正：" + shutdownTimeout);
         }
         this.template = template;
+        this.tracePropagation = tracePropagation;
         this.topic = topic;
         this.sendTimeout = sendTimeout;
         this.shutdownTimeout = shutdownTimeout;
@@ -68,7 +76,7 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
         }
         CompletableFuture<SendResult<String, String>> future;
         try {
-            future = template.send(topic, tick.symbol(), TickJsonCodec.encode(tick));
+            future = template.send(record(tick));
         } catch (RuntimeException e) {
             throw new IllegalStateException("发送行情到 Kafka 失败：symbol=" + tick.symbol() + "，" + e.getMessage(), e);
         }
@@ -81,6 +89,16 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
                 failed.incrementAndGet();
             }
         });
+    }
+
+    /** 构造一条待发送消息：key 是 symbol，value 是 JSON，当前 span 存在时在 header 里带 traceparent。 */
+    ProducerRecord<String, String> record(Tick tick) {
+        ProducerRecord<String, String> record = new ProducerRecord<>(topic, tick.symbol(), TickJsonCodec.encode(tick));
+        String traceParent = tracePropagation.currentTraceParent();
+        if (traceParent != null) {
+            record.headers().add(TracePropagation.TRACEPARENT, traceParent.getBytes(StandardCharsets.UTF_8));
+        }
+        return record;
     }
 
     /** 等队列里最早的一笔发送完成；失败或超时都让回放停下来。 */

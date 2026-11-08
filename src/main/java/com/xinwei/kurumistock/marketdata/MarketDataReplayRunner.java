@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.marketdata;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.marketdata.kafka.KafkaTickPublisher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,6 +25,9 @@ import java.util.concurrent.TimeUnit;
  * publish 模式下回放线程直接调 {@link KafkaTickPublisher}，不创建 {@link TickIngestor}、不写库；
  * 分区维护和进度日志保留。关闭时先停回放，再关发布器（把未完成的发送收尾）。
  * 没有用 {@code @Scheduled}：应用没有开启 {@code @EnableScheduling}，也不应该为了这里把它打开。
+ * <p>
+ * publish 模式下回放线程上开一个 PRODUCER span：{@link KafkaTickPublisher} 的每条消息都注入它的 traceparent，
+ * 消费端把整批写库接在同一个 trace 上。一次回放只有一个 span，不随 Tick 笔数增长；write 模式不开 span。
  */
 @Slf4j
 @Component
@@ -31,12 +35,15 @@ import java.util.concurrent.TimeUnit;
 public class MarketDataReplayRunner implements SmartLifecycle {
 
     static final String SOURCE = "replay";
+    /** publish 模式回放线程上的 PRODUCER span 名。 */
+    static final String PUBLISH_SPAN_NAME = "market.tick.publish";
 
     private final MarketDataProperties.Replay replay;
     private final MarketDataProperties.Ingest ingest;
     private final TickWriter writer;
     private final TickPartitionMaintenance maintenance;
     private final ObjectProvider<KafkaTickPublisher> publisherProvider;
+    private final TracePropagation tracePropagation;
     private final TickReplayer.Progress progress = new TickReplayer.Progress();
 
     private volatile boolean running;
@@ -53,12 +60,14 @@ public class MarketDataReplayRunner implements SmartLifecycle {
 
     public MarketDataReplayRunner(MarketDataProperties properties, TickWriter writer,
                                   TickPartitionMaintenance maintenance,
-                                  ObjectProvider<KafkaTickPublisher> publisherProvider) {
+                                  ObjectProvider<KafkaTickPublisher> publisherProvider,
+                                  TracePropagation tracePropagation) {
         this.replay = properties.replay();
         this.ingest = properties.ingest();
         this.writer = writer;
         this.maintenance = maintenance;
         this.publisherProvider = publisherProvider;
+        this.tracePropagation = tracePropagation;
     }
 
     @Override
@@ -105,6 +114,20 @@ public class MarketDataReplayRunner implements SmartLifecycle {
     }
 
     private void runReplay() {
+        if (publisher == null) {
+            replay();
+            return;
+        }
+        // publish 模式下整个回放过程都在一个 PRODUCER span 里，publisher 给每条消息注入同一个 traceparent
+        try (TracePropagation.ProducerSpan span = tracePropagation.startProducerSpan(PUBLISH_SPAN_NAME)) {
+            span.tag("marketdata.replay.mode", "publish");
+            span.tag("marketdata.replay.file", String.valueOf(replay.file()));
+            span.tag("marketdata.replay.speed", String.valueOf(replay.speed()));
+            replay();
+        }
+    }
+
+    private void replay() {
         try {
             TickReplayer.systemDefault().replay(replay.file(), replay.speed(), replay.loop(), sink,
                     () -> stopRequested, progress);

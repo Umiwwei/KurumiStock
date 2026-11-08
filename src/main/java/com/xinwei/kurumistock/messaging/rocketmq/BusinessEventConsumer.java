@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.messaging.rocketmq;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.messaging.BusinessEvent;
 import com.xinwei.kurumistock.messaging.BusinessEventHandler;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
@@ -32,14 +33,17 @@ public class BusinessEventConsumer implements SmartLifecycle {
     private final RocketMqProperties properties;
     private final List<BusinessEventHandler> handlers;
     private final JsonMapper json;
+    private final TracePropagation tracePropagation;
     private final DefaultMQPushConsumer consumer;
     private volatile boolean running;
 
-    public BusinessEventConsumer(RocketMqProperties properties, List<BusinessEventHandler> handlers, JsonMapper json) {
+    public BusinessEventConsumer(RocketMqProperties properties, List<BusinessEventHandler> handlers, JsonMapper json,
+                                 TracePropagation tracePropagation) {
         properties.validate();
         this.properties = properties;
         this.handlers = handlers;
         this.json = json;
+        this.tracePropagation = tracePropagation;
         this.consumer = new DefaultMQPushConsumer(properties.consumerGroup());
         this.consumer.setNamesrvAddr(properties.nameServer());
         this.consumer.setConsumeFromWhere(ConsumeFromWhere.CONSUME_FROM_FIRST_OFFSET);
@@ -63,11 +67,22 @@ public class BusinessEventConsumer implements SmartLifecycle {
         }
     }
 
-    private ConsumeConcurrentlyStatus consume(List<MessageExt> messages) {
+    /**
+     * 处理一批消息。每条消息从用户属性里的 traceparent 接续 trace，span/MDC 的作用域只包住这一条的处理，
+     * 处理完立刻恢复（下一条消息可能属于别的 trace）。
+     */
+    ConsumeConcurrentlyStatus consume(List<MessageExt> messages) {
         for (MessageExt message : messages) {
             String eventId = message.getKeys();
-            try {
+            String traceParent = message.getUserProperty(TracePropagation.TRACEPARENT);
+            try (TracePropagation.ConsumerSpan span =
+                         tracePropagation.startConsumerSpan(traceParent, "message.process")) {
+                span.tag("messaging.system", "rocketmq");
+                span.tag("messaging.destination.name", properties.topic());
+                span.tag("messaging.message.id", message.getMsgId());
                 BusinessEvent event = json.readValue(message.getBody(), BusinessEvent.class);
+                span.tag("event.type", event.eventType());
+                span.tag("event.id", event.eventId());
                 boolean handled = false;
                 for (BusinessEventHandler handler : handlers) {
                     if (handler.supports(event.eventType())) {

@@ -104,7 +104,7 @@ public class OutboxPublisher {
                 continue;
             }
             try {
-                transport.publish(event);
+                transport.publish(event, row.getTraceParent());
                 repository.markPublished(row.getEventId());
                 published++;
                 counter(METRIC_PUBLISHED);

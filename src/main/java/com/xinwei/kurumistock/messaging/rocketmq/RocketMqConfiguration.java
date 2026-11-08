@@ -1,5 +1,6 @@
 package com.xinwei.kurumistock.messaging.rocketmq;
 
+import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.messaging.BusinessEventHandler;
 import com.xinwei.kurumistock.messaging.EventTransport;
 import com.xinwei.kurumistock.messaging.outbox.OutboxPublisher;
@@ -65,7 +66,8 @@ public class RocketMqConfiguration {
     @ConditionalOnProperty(name = "app.messaging.rocketmq.consumer-enabled", havingValue = "true",
             matchIfMissing = true)
     public BusinessEventConsumer businessEventConsumer(RocketMqProperties properties,
-                                                       List<BusinessEventHandler> handlers, JsonMapper jsonMapper) {
-        return new BusinessEventConsumer(properties, handlers, jsonMapper);
+                                                       List<BusinessEventHandler> handlers, JsonMapper jsonMapper,
+                                                       TracePropagation tracePropagation) {
+        return new BusinessEventConsumer(properties, handlers, jsonMapper, tracePropagation);
     }
 }
