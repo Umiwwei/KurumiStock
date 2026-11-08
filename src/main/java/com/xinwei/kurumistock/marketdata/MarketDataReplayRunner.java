@@ -176,7 +176,10 @@ public class MarketDataReplayRunner implements SmartLifecycle {
                 }
             }
         } finally {
-            scheduler.shutdownNow();
+            // start() 在创建 scheduler 之前失败时 stop() 也可能被调用，别让 NPE 盖住真正的启动错误
+            if (scheduler != null) {
+                scheduler.shutdownNow();
+            }
             logStats();
         }
     }
