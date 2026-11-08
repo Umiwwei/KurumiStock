@@ -1,0 +1,55 @@
+package com.xinwei.kurumistock.notification;
+
+import com.xinwei.kurumistock.security.CurrentUser;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+/**
+ * 站内通知接口（ADR 0021）。用户只从 JWT 取，路径里没有 userId；标记已读只能标记自己的通知，
+ * 别人的通知和不存在的通知一样返回 404，不暴露是否存在。
+ */
+@RestController
+@RequestMapping("/api/notifications")
+public class NotificationController {
+
+    private static final int DEFAULT_LIMIT = 20;
+    private static final int MAX_LIMIT = 100;
+
+    private final NotificationService notificationService;
+
+    public NotificationController(NotificationService notificationService) {
+        this.notificationService = notificationService;
+    }
+
+    /** 本人最新通知，limit 默认 20、最多 100。 */
+    @GetMapping
+    public List<NotificationDto> list(@RequestParam(defaultValue = "20") int limit) {
+        return notificationService.list(CurrentUser.id(), Math.clamp(limit, 1, MAX_LIMIT));
+    }
+
+    @GetMapping("/unread-count")
+    public UnreadCount unreadCount() {
+        return new UnreadCount(notificationService.unreadCount(CurrentUser.id()));
+    }
+
+    /** 标记已读；不是本人的通知返回 404。 */
+    @PutMapping("/{notificationId}/read")
+    public ResponseEntity<Void> markRead(@PathVariable long notificationId) {
+        if (!notificationService.markRead(notificationId, CurrentUser.id())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "通知不存在");
+        }
+        return ResponseEntity.ok().build();
+    }
+
+    public record UnreadCount(long count) {
+    }
+}
