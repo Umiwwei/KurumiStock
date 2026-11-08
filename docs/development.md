@@ -367,6 +367,7 @@ ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432
   `TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw verify`
 - 每个测试方法都在事务里执行，结束后回滚，不会留下数据。
 - 只跑一个测试类：`./mvnw verify -Dit.test=AccessControlIT`
+- 消息相关的测试不需要中间件：Kafka 用 `spring-kafka-test` 的内嵌 broker，业务事件/通知用 `app.messaging.events.enabled=true` + 假 transport。唯一需要真实 broker 的是 `RocketMqRoundTripIT`，设置 `ROCKETMQ_NAME_SERVER` 才运行（见「消息队列」最后一段）。
 
 前端：
 
