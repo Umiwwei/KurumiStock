@@ -153,6 +153,24 @@ class OutboxPublisherIT extends IntegrationTest {
     }
 
     @Test
+    void exhaustedEventsAreNotClaimedAgain() {
+        insert(event("order:8:filled"));
+        jdbc.update("UPDATE outbox_event SET attempts = 8 WHERE event_id = ?", "order:8:filled");
+        jdbc.update("UPDATE outbox_event SET next_attempt_at = now() - interval '1 second' WHERE event_id = ?",
+                "order:8:filled");
+        RecordingTransport transport = new RecordingTransport();
+
+        assertThat(publisher(transport).publishPending()).isZero();
+        assertThat(transport.attempts).as("达到最大重试次数的事件不再被认领").isZero();
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT attempts, status, next_attempt_at > clock_timestamp() AS future FROM outbox_event "
+                        + "WHERE event_id = ?", "order:8:filled");
+        assertThat(row.get("attempts")).isEqualTo(8);
+        assertThat(row.get("status")).isEqualTo("pending");
+        assertThat(repository.countExhausted(8)).isEqualTo(1);
+    }
+
+    @Test
     void duplicateEventIdIsStoredOnce() {
         insert(event("order:3:filled"));
         int duplicate = repository.insert(event("order:3:filled"), TOPIC,

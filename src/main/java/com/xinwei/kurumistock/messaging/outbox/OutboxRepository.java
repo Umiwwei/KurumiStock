@@ -70,10 +70,12 @@ public class OutboxRepository {
      *
      * <p>必须在事务里调用；事务只包住 SELECT 和这次 UPDATE，不包网络调用。
      */
-    public List<OutboxEventRecord> claimBatch(int limit, Duration lease) {
+    public List<OutboxEventRecord> claimBatch(int limit, Duration lease, int maxAttempts) {
         var o = OUTBOX_EVENT;
         List<OutboxEventRecord> batch = dsl.selectFrom(o)
-                .where(o.STATUS.eq(inline("pending")).and(o.NEXT_ATTEMPT_AT.le(NOW)))
+                .where(o.STATUS.eq(inline("pending"))
+                        .and(o.NEXT_ATTEMPT_AT.le(NOW))
+                        .and(o.ATTEMPTS.lt(maxAttempts)))
                 .orderBy(o.CREATED_AT, o.EVENT_ID)
                 .limit(limit)
                 .forUpdate()
@@ -125,6 +127,12 @@ public class OutboxRepository {
                         .and(o.PUBLISHED_AT.lt(field("clock_timestamp() - make_interval(secs => {0})",
                                 OffsetDateTime.class, inline(retention.toSeconds())))))
                 .execute();
+    }
+
+    /** 已达到最大重试次数、不会再被自动认领的事件数；积压告警用。 */
+    public int countExhausted(int maxAttempts) {
+        var o = OUTBOX_EVENT;
+        return dsl.fetchCount(o, o.STATUS.eq(inline("pending")).and(o.ATTEMPTS.ge(maxAttempts)));
     }
 
     /** 待发送条数，用于日志和指标展示积压。 */

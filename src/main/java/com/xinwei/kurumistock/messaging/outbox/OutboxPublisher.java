@@ -83,11 +83,16 @@ public class OutboxPublisher {
     public int publishPending() {
         // 短事务只做认领和租约更新；发送在事务外做
         List<OutboxEventRecord> batch = transactionTemplate.execute(
-                status -> repository.claimBatch(batchSize, CLAIM_LEASE));
+                status -> repository.claimBatch(batchSize, CLAIM_LEASE, maxAttempts));
         int count = batch == null ? 0 : publishClaimed(batch);
         int backlog = repository.pendingCount();
+        int exhausted = repository.countExhausted(maxAttempts);
+        if (exhausted > 0) {
+            log.error("Outbox 有 {} 条事件已达到最大重试次数 {}，不会再自动投递，需要人工检查 broker 和事件内容",
+                    exhausted, maxAttempts);
+        }
         if (count > 0 || backlog > 0) {
-            log.info("Outbox 本轮发布 {} 条，剩余待发送 {} 条", count, backlog);
+            log.info("Outbox 本轮发布 {} 条，剩余待发送 {} 条（其中已达最大重试 {} 条）", count, backlog, exhausted);
         } else {
             log.debug("Outbox 没有待发送事件");
         }
@@ -98,12 +103,6 @@ public class OutboxPublisher {
     private int publishClaimed(List<OutboxEventRecord> batch) {
         int published = 0;
         for (OutboxEventRecord row : batch) {
-            if (row.getAttempts() >= maxAttempts) {
-                // 表里只有 pending/published 两种状态，不能标成死信；保留行等人工处理，退避已到上限 5 分钟
-                log.error("事件 {} 已失败 {} 次，达到最大重试次数 {}，跳过自动投递，需要人工检查 broker 和事件内容",
-                        row.getEventId(), row.getAttempts(), maxAttempts);
-                continue;
-            }
             BusinessEvent event;
             try {
                 event = json.readValue(row.getPayload().data(), BusinessEvent.class);
