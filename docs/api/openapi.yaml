@@ -143,6 +143,18 @@ paths:
           type: integer
           format: int32
           default: 20
+      - in: query
+        name: before
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - in: query
+        name: unread
+        required: false
+        schema:
+          type: boolean
+          default: false
       responses:
         "200":
           content:
@@ -151,6 +163,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/NotificationDto"
+          description: OK
+      tags:
+      - notification-controller
+  /api/notifications/read-all:
+    post:
+      operationId: markAllRead
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ReadAllResult"
           description: OK
       tags:
       - notification-controller
@@ -5959,6 +5983,12 @@ components:
           format: int32
         username:
           type: string
+    ReadAllResult:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
     RealStock:
       type: object
       properties:

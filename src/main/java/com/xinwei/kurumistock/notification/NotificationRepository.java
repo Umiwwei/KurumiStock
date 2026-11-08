@@ -61,14 +61,36 @@ public class NotificationRepository {
                 .execute();
     }
 
-    /** 本人最新的 limit 条通知，按创建时间倒序。 */
-    public List<UserNotificationRecord> findByUser(int userId, int limit) {
+    /**
+     * 本人最新的 limit 条通知，按 notification_id 倒序（游标分页用 ID，排序稳定）。
+     *
+     * @param before     只取 notification_id 小于它的行，null 表示第一页
+     * @param unreadOnly 只看未读
+     */
+    public List<UserNotificationRecord> findByUser(int userId, int limit, Long before, boolean unreadOnly) {
         var n = USER_NOTIFICATION;
+        var condition = n.USER_ID.eq(userId);
+        if (before != null) {
+            condition = condition.and(n.NOTIFICATION_ID.lt(before));
+        }
+        if (unreadOnly) {
+            condition = condition.and(n.IS_READ.isFalse());
+        }
         return dsl.selectFrom(n)
-                .where(n.USER_ID.eq(userId))
-                .orderBy(n.CREATE_TIME.desc(), n.NOTIFICATION_ID.desc())
+                .where(condition)
+                .orderBy(n.NOTIFICATION_ID.desc())
                 .limit(limit)
                 .fetch();
+    }
+
+    /** 把本人所有未读通知标记为已读；已经读过的行不改 read_time。返回本次标记条数。 */
+    public int markAllRead(int userId) {
+        var n = USER_NOTIFICATION;
+        return dsl.update(n)
+                .set(n.IS_READ, true)
+                .set(n.READ_TIME, DSL.coalesce(n.READ_TIME, NOW))
+                .where(n.USER_ID.eq(userId).and(n.IS_READ.isFalse()))
+                .execute();
     }
 
     public long unreadCount(int userId) {

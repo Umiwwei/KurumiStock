@@ -66,8 +66,12 @@ public class NotificationService {
         }
     }
 
-    public List<NotificationDto> list(int userId, int limit) {
-        return repository.findByUser(userId, limit).stream().map(NotificationDto::of).toList();
+    /**
+     * @param before     游标：上一页最后一条的 notificationId，null 表示第一页
+     * @param unreadOnly 只看未读
+     */
+    public List<NotificationDto> list(int userId, int limit, Long before, boolean unreadOnly) {
+        return repository.findByUser(userId, limit, before, unreadOnly).stream().map(NotificationDto::of).toList();
     }
 
     public long unreadCount(int userId) {
@@ -77,6 +81,11 @@ public class NotificationService {
     /** @return false 表示通知不存在或不属于这个用户，调用方返回 404 */
     public boolean markRead(long notificationId, int userId) {
         return repository.markRead(notificationId, userId) > 0;
+    }
+
+    /** 把本人所有未读通知标记为已读，返回本次标记条数。 */
+    public int markAllRead(int userId) {
+        return repository.markAllRead(userId);
     }
 
     private record NotificationContent(String type, String title, String content) {

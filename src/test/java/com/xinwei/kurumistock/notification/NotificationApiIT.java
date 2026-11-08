@@ -13,6 +13,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -44,6 +45,7 @@ class NotificationApiIT extends IntegrationTest {
         mvc.perform(get("/api/notifications")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/notifications/unread-count")).andExpect(status().isUnauthorized());
         mvc.perform(put("/api/notifications/1/read")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/notifications/read-all")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -108,6 +110,62 @@ class NotificationApiIT extends IntegrationTest {
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
                 "SELECT is_read FROM user_notification WHERE notification_id = ?", Boolean.class,
                 othersNotificationId)).isFalse();
+    }
+
+    @Test
+    void pagesWithBeforeCursorAndUnreadFilter() throws Exception {
+        notifications.insertIfAbsent(userId, "ORDER_FILLED", "成交提醒", "一", "order:30:filled");
+        notifications.insertIfAbsent(userId, "ORDER_FILLED", "成交提醒", "二", "order:31:filled");
+        notifications.insertIfAbsent(userId, "ORDER_CANCELLED", "撤单提醒", "三", "order:32:cancelled");
+
+        // 第一页：最新两条（ID 倒序）
+        String firstPage = mvc.perform(get("/api/notifications?limit=2")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].content").value("三"))
+                .andExpect(jsonPath("$[1].content").value("二"))
+                .andReturn().getResponse().getContentAsString();
+        long cursor = notificationId("order:31:filled");
+
+        // 第二页：before 游标之后只剩一条，且不含游标本身
+        mvc.perform(get("/api/notifications?limit=2&before=" + cursor)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].content").value("一"));
+
+        // 未读筛选：把「三」标记已读后，unread=true 只返回两条
+        long third = notificationId("order:32:cancelled");
+        mvc.perform(put("/api/notifications/" + third + "/read").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/notifications?unread=true").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[?(@.isRead == true)]").isEmpty());
+        org.assertj.core.api.Assertions.assertThat(firstPage).contains("\"content\":\"三\"");
+    }
+
+    @Test
+    void markAllReadOnlyTouchesOwnUnread() throws Exception {
+        int other = data.newUser().getUserId();
+        notifications.insertIfAbsent(userId, "ORDER_FILLED", "成交提醒", "一", "order:40:filled");
+        notifications.insertIfAbsent(userId, "ORDER_FILLED", "成交提醒", "二", "order:41:filled");
+        notifications.insertIfAbsent(other, "ORDER_FILLED", "别人的提醒", "别人的", "order:42:filled");
+
+        mvc.perform(post("/api/notifications/read-all").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(2));
+        mvc.perform(get("/api/notifications/unread-count").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
+        // 别人的仍未读
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                "SELECT is_read FROM user_notification WHERE event_id = ?", Boolean.class, "order:42:filled")).isFalse();
+        // 再调一次没有可标记的
+        mvc.perform(post("/api/notifications/read-all").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(0));
     }
 
     private long notificationId(String eventId) {

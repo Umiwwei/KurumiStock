@@ -4,6 +4,7 @@ import com.xinwei.kurumistock.security.CurrentUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,10 +31,15 @@ public class NotificationController {
         this.notificationService = notificationService;
     }
 
-    /** 本人最新通知，limit 默认 20、最多 100。 */
+    /**
+     * 本人通知，按 notificationId 倒序、limit 默认 20、最多 100。
+     * {@code before} 传上一页最后一条的 notificationId 做游标；{@code unread=true} 只看未读。
+     */
     @GetMapping
-    public List<NotificationDto> list(@RequestParam(defaultValue = "20") int limit) {
-        return notificationService.list(CurrentUser.id(), Math.clamp(limit, 1, MAX_LIMIT));
+    public List<NotificationDto> list(@RequestParam(defaultValue = "20") int limit,
+                                      @RequestParam(required = false) Long before,
+                                      @RequestParam(defaultValue = "false") boolean unread) {
+        return notificationService.list(CurrentUser.id(), Math.clamp(limit, 1, MAX_LIMIT), before, unread);
     }
 
     @GetMapping("/unread-count")
@@ -50,6 +56,15 @@ public class NotificationController {
         return ResponseEntity.ok().build();
     }
 
+    /** 把本人所有未读通知标记为已读，返回本次标记条数。 */
+    @PostMapping("/read-all")
+    public ReadAllResult markAllRead() {
+        return new ReadAllResult(notificationService.markAllRead(CurrentUser.id()));
+    }
+
     public record UnreadCount(long count) {
+    }
+
+    public record ReadAllResult(int count) {
     }
 }
