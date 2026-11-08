@@ -38,10 +38,10 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面，按模块分目录：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`、`news/`、`forum/`、`messages/`、`personal/`（待办、笔记、天气、意见反馈）、`admin/`、`auth/`、`errors/` |
+| `src/views/` | 页面，按模块分目录：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`、`news/`、`forum/`、`messages/`、`notifications/`（通知中心）、`personal/`（待办、笔记、天气、意见反馈）、`admin/`、`auth/`、`errors/` |
 | `src/api/` | 按领域封装的后端接口和类型 |
 | `src/components/ui/` | 全站通用组件：`KcPanel`、`KcStat`、`KcAvatar`、`KcChange`、`KcChart` |
-| `src/composables/` | `useQuotes`：股票名称和最新价的页面级缓存 |
+| `src/composables/` | `useQuotes`：股票名称和最新价的页面级缓存；`useNotificationUnread`：顶栏和通知中心共用的未读数轮询 |
 | `src/core/` | `services/`（`ApiService`、`JwtService`、`ProfileService`、`AgentService`）、`helpers/`（格式化、下载、安全 Markdown）、`data/`（智能助手文案） |
 | `src/stores/` | Pinia：`auth`、`theme` |
 | `src/router/` | 路由 |
