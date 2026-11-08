@@ -1,0 +1,122 @@
+package com.xinwei.kurumistock.marketdata.kafka;
+
+import com.xinwei.kurumistock.marketdata.MarketDataProperties;
+import com.xinwei.kurumistock.marketdata.Tick;
+import com.xinwei.kurumistock.marketdata.TickWriter;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * 消费 Kafka 上的行情 Tick，批量交给 {@link TickWriter} 写库（ADR 0021）。
+ * <p>
+ * 一次 poll 的消息是一个批次，整批在一个数据库事务里写（{@link TickWriter} 内部负责事务），
+ * <b>只有写库返回、事务提交之后才 ack</b>；写库抛异常时不 ack 并向上抛，监听容器会重投，
+ * {@link TickWriter} 按 {@code (symbol, ts, seq)} 幂等，重复投递不会重复入库、也不会让 K 线多算。
+ * 格式错误的消息只记 error 日志并跳过，不挡后面的消息。
+ * <p>
+ * 统计：每批打一条 debug 日志，另外每 {@code app.marketdata.ingest.stats-interval} 打一条 info 日志。
+ */
+@Slf4j
+@Component
+@ConditionalOnProperty(name = {"app.messaging.kafka.enabled", "app.messaging.kafka.consumer-enabled"},
+        havingValue = "true")
+public class KafkaTickConsumer {
+
+    static final String SOURCE = "kafka";
+
+    private final TickWriter writer;
+    private final Duration statsInterval;
+    private final ScheduledExecutorService statsScheduler;
+    private final AtomicLong received = new AtomicLong();
+    private final AtomicLong written = new AtomicLong();
+    private final AtomicLong inserted = new AtomicLong();
+    private final AtomicLong batches = new AtomicLong();
+    private volatile int lastBatchSize;
+    private long lastReceived;
+    private long lastStatsNanos = System.nanoTime();
+
+    public KafkaTickConsumer(TickWriter writer, MarketDataProperties properties) {
+        this.writer = writer;
+        this.statsInterval = properties.ingest().statsInterval();
+        this.statsScheduler = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().name("kafka-tick-stats").daemon().factory());
+    }
+
+    @PostConstruct
+    void startStats() {
+        long intervalMs = Math.max(statsInterval.toMillis(), 1000);
+        lastStatsNanos = System.nanoTime();
+        statsScheduler.scheduleAtFixedRate(this::logPeriodicStats, intervalMs, intervalMs, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void stopStats() {
+        statsScheduler.shutdownNow();
+        logPeriodicStats();
+    }
+
+    @KafkaListener(topics = "${app.messaging.kafka.topic}", groupId = "${app.messaging.kafka.consumer-group}",
+            containerFactory = "kafkaTickListenerContainerFactory")
+    public void onBatch(List<ConsumerRecord<String, String>> records, Acknowledgment acknowledgment) {
+        List<Tick> ticks = new ArrayList<>(records.size());
+        int malformed = 0;
+        for (ConsumerRecord<String, String> record : records) {
+            try {
+                ticks.add(TickJsonCodec.decode(record.value()));
+            } catch (RuntimeException e) {
+                malformed++;
+                log.error("跳过无法解析的 Kafka 行情消息：topic={}，partition={}，offset={}，原因：{}",
+                        record.topic(), record.partition(), record.offset(), e.getMessage());
+            }
+        }
+        // write 返回时事务已经提交，这里才 ack；write 抛异常则不 ack，容器会重投这一批
+        TickWriter.Result result = writer.write(ticks, SOURCE);
+        received.addAndGet(records.size());
+        written.addAndGet(result.received());
+        inserted.addAndGet(result.inserted());
+        long batchNo = batches.incrementAndGet();
+        lastBatchSize = records.size();
+        log.debug("Kafka 行情批次 #{}：收到 {} 条，写入 {} 条（新增 {}，重复 {}），跳过 {} 条",
+                batchNo, records.size(), result.received(), result.inserted(), result.duplicates(), malformed);
+        acknowledgment.acknowledge();
+    }
+
+    public Stats stats() {
+        return new Stats(received.get(), written.get(), inserted.get(), batches.get(), lastBatchSize);
+    }
+
+    /** received：消费到的消息数；written：成功交给写入器且事务已提交的笔数（不含格式错误跳过的）；duplicates：其中已有过的。 */
+    public record Stats(long received, long written, long inserted, long batches, int lastBatchSize) {
+        public long duplicates() {
+            return written - inserted;
+        }
+    }
+
+    private void logPeriodicStats() {
+        long now = System.nanoTime();
+        double seconds = Math.max((now - lastStatsNanos) / 1e9, 1e-3);
+        long totalReceived = received.get();
+        long totalWritten = written.get();
+        long totalInserted = inserted.get();
+        long rate = Math.round((totalReceived - lastReceived) / seconds);
+        lastReceived = totalReceived;
+        lastStatsNanos = now;
+        log.info("Kafka 行情消费：收到 {} 条，写入 {} 条（新增 {}，重复 {}），{} 条/秒，{} 批，最近批大小 {}",
+                totalReceived, totalWritten, totalInserted, totalWritten - totalInserted, rate,
+                batches.get(), lastBatchSize);
+    }
+}
