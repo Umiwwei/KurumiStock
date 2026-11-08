@@ -4,6 +4,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.Duration;
+import java.util.regex.Pattern;
 
 /**
  * {@code app.messaging.rocketmq.*}（ADR 0021），默认值对齐 application.properties「消息」段。
@@ -25,7 +26,7 @@ import java.time.Duration;
 @ConfigurationProperties("app.messaging.rocketmq")
 public record RocketMqProperties(@DefaultValue("false") boolean enabled,
                                  @DefaultValue("localhost:9876") String nameServer,
-                                 @DefaultValue("business.event.v1") String topic,
+                                 @DefaultValue("business_event_v1") String topic,
                                  @DefaultValue("kurumi-business-event-producer") String producerGroup,
                                  @DefaultValue("kurumi-notification-consumer") String consumerGroup,
                                  @DefaultValue("true") boolean consumerEnabled,
@@ -33,4 +34,24 @@ public record RocketMqProperties(@DefaultValue("false") boolean enabled,
                                  @DefaultValue("8") int maxAttempts,
                                  @DefaultValue("1000") long publishDelayMs,
                                  @DefaultValue("7d") Duration publishedRetention) {
+
+    /** RocketMQ 的 topic / group 名只允许这些字符，点号会让客户端在发送时才报错。 */
+    private static final Pattern NAME_PATTERN = Pattern.compile("[%|a-zA-Z0-9_-]+");
+
+    /**
+     * 启动时校验 topic、producer group、consumer group：名字不合法时 RocketMQ 客户端要到发送/订阅时才报错，
+     * 那样事件会在 Outbox 里越积越多。这里提前失败并给出配置项名字。
+     */
+    public void validate() {
+        validateName("app.messaging.rocketmq.topic", topic);
+        validateName("app.messaging.rocketmq.producer-group", producerGroup);
+        validateName("app.messaging.rocketmq.consumer-group", consumerGroup);
+    }
+
+    private static void validateName(String key, String value) {
+        if (value == null || !NAME_PATTERN.matcher(value).matches()) {
+            throw new IllegalStateException(key + " 不合法：" + value
+                    + "（RocketMQ 只允许字母、数字、下划线、连字符、竖线和百分号，不能有点号）");
+        }
+    }
 }

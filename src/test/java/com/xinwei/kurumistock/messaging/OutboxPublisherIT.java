@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class OutboxPublisherIT extends IntegrationTest {
 
-    private static final String TOPIC = "business.event.v1";
+    private static final String TOPIC = "business_event_v1";
     private static final Duration RETENTION = Duration.ofDays(7);
 
     @Autowired OutboxRepository repository;

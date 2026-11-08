@@ -316,16 +316,19 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max
 ./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.messaging.events.enabled=true --app.messaging.rocketmq.enabled=true"
 ```
 
-下单之后事件先落 `outbox_event`，发布器每秒取一批发到 `business.event.v1`，通知消费者写 `user_notification`：
+下单之后事件先落 `outbox_event`，发布器每秒取一批发到 `business_event_v1`，通知消费者写 `user_notification`：
 
 ```bash
 TOKEN=$(curl -s -X POST localhost:8080/login -H 'Content-Type: application/json' \
-  -d '{"email":"demo@kurumi.local","password":"demo123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+  -d '{"email":"demo@kurumi.local","password":"demo123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["api_token"])')
 curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"userId":1,"symbol":"000001","quantity":10,"side":"buy"}'
+  -d '{"userId":2,"symbol":"000001","quantity":10,"side":"buy"}'      # 演示账号 demo 的 user_id 是 2
 curl -s localhost:8080/api/notifications -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8080/api/notifications/unread-count -H "Authorization: Bearer $TOKEN"
 psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select event_type, status, attempts from biz.outbox_event order by created_at desc limit 5"
 ```
+
+通知不是下单返回时就有：发布器每 `publish-delay-ms` 发一轮，新的消费组第一次启动还要几十秒准备 offset（`CONSUME_FROM_FIRST_OFFSET`），等一会儿再查。本地实测：下单后约 30 秒内 `outbox_event` 变成 `published`，随后 `user_notification` 出现一条「成交提醒」。
 
 事件的产生、发布和消费都不影响下单接口本身：通知晚到是预期的（最终一致）。`app.messaging.events.enabled` 可以单独打开，用来验证「事务内写 Outbox + 幂等消费」，此时不需要 broker。
 
@@ -334,8 +337,9 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select event_type, s
 | `app.messaging.events.enabled` | 是否往 `outbox_event` 写事件 | `false` |
 | `app.messaging.rocketmq.enabled` | 是否起发布器和消费者（要求 events 也打开） | `false` |
 | `app.messaging.rocketmq.name-server` | namesrv 地址 | `localhost:9876` |
-| `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与两个 group | `business.event.v1` / … |
-| `app.messaging.rocketmq.publish-delay-ms` | 发布器轮询间隔 | `1000` |
+| `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与两个 group；只能用字母、数字和 `_ - | %`，点号不合法（启动时会校验） | `business_event_v1` / … |
+| `app.messaging.rocketmq.publish-delay-ms` | 发布器轮询间隔（毫秒） | `1000` |
+| `app.messaging.rocketmq.purge-delay-ms` | 清理已发布事件的间隔（毫秒），按 `published-retention` 删 | `3600000` |
 | `app.messaging.rocketmq.max-attempts` | 发送失败最大重试次数（退避 2^attempts 秒，上限 5 分钟） | `8` |
 | `app.messaging.rocketmq.published-retention` | 已发布事件保留多久 | `7d` |
 

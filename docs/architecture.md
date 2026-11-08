@@ -55,7 +55,7 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 两条链路互不转发，触发条件见 [ADR 0021](adr/0021-kafka-and-rocketmq.md)：
 
 - **行情 Tick（Kafka）**：回放/实时源以 `app.marketdata.replay.mode=publish` 只发到 `market.tick.v1`（key 是 `symbol`）；另一个进程消费、批量调用 `TickWriter`，事务提交后才提交 offset。Kafka 消费并发固定为 1，因为 K 线写入要求单写入者（[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。
-- **业务事件（RocketMQ + Outbox）**：下单/成交/撤单在原有事务里往 `outbox_event` 写一行；后台发布器按顺序发到 `business.event.v1`，收到确认才标记已发布；通知消费者用 `consumed_event` 去重后写 `user_notification`。
+- **业务事件（RocketMQ + Outbox）**：下单/成交/撤单在原有事务里往 `outbox_event` 写一行；后台发布器按顺序发到 `business_event_v1`，收到确认才标记已发布；通知消费者用 `consumed_event` 去重后写 `user_notification`。
 
 两套都通过 `app.messaging.*` 开关控制；关闭时进程里没有客户端 bean，也不需要 broker。运行方式和本地验证见 [development.md](development.md#消息队列可选)，表结构见 [database.md](database.md#业务事件与站内通知消息)。
 

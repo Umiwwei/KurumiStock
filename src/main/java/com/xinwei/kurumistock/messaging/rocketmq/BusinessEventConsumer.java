@@ -36,6 +36,7 @@ public class BusinessEventConsumer implements SmartLifecycle {
     private volatile boolean running;
 
     public BusinessEventConsumer(RocketMqProperties properties, List<BusinessEventHandler> handlers, JsonMapper json) {
+        properties.validate();
         this.properties = properties;
         this.handlers = handlers;
         this.json = json;

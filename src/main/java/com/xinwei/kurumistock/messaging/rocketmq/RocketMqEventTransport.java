@@ -32,6 +32,7 @@ public class RocketMqEventTransport implements EventTransport, SmartLifecycle {
     private volatile boolean running;
 
     public RocketMqEventTransport(RocketMqProperties properties, JsonMapper json) {
+        properties.validate();
         this.properties = properties;
         this.json = json;
         this.producer = new DefaultMQProducer(properties.producerGroup());
