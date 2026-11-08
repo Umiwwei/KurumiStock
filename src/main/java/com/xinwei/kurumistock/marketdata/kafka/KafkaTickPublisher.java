@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -44,6 +45,8 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
     private final Duration shutdownTimeout;
     private final ConcurrentLinkedDeque<CompletableFuture<SendResult<String, String>>> pending =
             new ConcurrentLinkedDeque<>();
+    /** 未完成发送的条数。ConcurrentLinkedDeque.size() 是 O(n)，逐笔 Tick 的热点里不能用。 */
+    private final AtomicInteger pendingCount = new AtomicInteger();
     private final AtomicLong sent = new AtomicLong();
     private final AtomicLong failed = new AtomicLong();
     private final AtomicBoolean closed = new AtomicBoolean();
@@ -71,7 +74,7 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
         if (closed.get()) {
             throw new IllegalStateException("KafkaTickPublisher 已关闭，不再接收行情");
         }
-        if (pending.size() >= MAX_PENDING_SENDS) {
+        if (pendingCount.get() >= MAX_PENDING_SENDS) {
             awaitOldest("未完成发送已达 " + MAX_PENDING_SENDS + " 笔");
         }
         CompletableFuture<SendResult<String, String>> future;
@@ -81,8 +84,10 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
             throw new IllegalStateException("发送行情到 Kafka 失败：symbol=" + tick.symbol() + "，" + e.getMessage(), e);
         }
         pending.addLast(future);
+        pendingCount.incrementAndGet();
         future.whenComplete((result, error) -> {
             pending.remove(future); // 完成后立刻出队，pending 只统计还没确认的发送
+            pendingCount.decrementAndGet();
             if (error == null) {
                 sent.incrementAndGet();
             } else {
@@ -159,7 +164,7 @@ public final class KafkaTickPublisher implements TickReplayer.TickSink, AutoClos
     }
 
     public Stats stats() {
-        return new Stats(sent.get(), failed.get(), pending.size());
+        return new Stats(sent.get(), failed.get(), pendingCount.get());
     }
 
     public String topic() {
