@@ -91,6 +91,12 @@ const appRoutes: RouteRecordRaw[] = [
 
   // 个人
   {
+    path: "/notifications",
+    name: "notifications",
+    component: () => import("@/views/notifications/NotificationsPage.vue"),
+    meta: { pageTitle: "通知中心" },
+  },
+  {
     path: "/todos",
     name: "todos",
     component: () => import("@/views/personal/TodosPage.vue"),

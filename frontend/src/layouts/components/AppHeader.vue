@@ -33,6 +33,22 @@
     </form>
 
     <div class="kc-header__actions">
+      <el-badge
+        :value="unread"
+        :max="99"
+        :hidden="unread === 0"
+        class="kc-header__notify"
+        @click="router.push('/notifications')"
+      >
+        <el-button
+          circle
+          text
+          class="kc-header-icon-btn"
+          aria-label="通知中心"
+        >
+          <el-icon :size="18"><Bell /></el-icon>
+        </el-button>
+      </el-badge>
       <ThemeSwitcher />
       <UserMenu />
     </div>
@@ -42,10 +58,17 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowRight, Expand, Fold, Search } from "@element-plus/icons-vue";
+import {
+  ArrowRight,
+  Bell,
+  Expand,
+  Fold,
+  Search,
+} from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import ThemeSwitcher from "@/layouts/components/ThemeSwitcher.vue";
 import UserMenu from "@/layouts/components/UserMenu.vue";
+import { useNotificationUnread } from "@/composables/useNotificationUnread";
 
 defineProps<{ sidebarOpen: boolean }>();
 const emit = defineEmits<{ "toggle-sidebar": [] }>();
@@ -53,6 +76,8 @@ const emit = defineEmits<{ "toggle-sidebar": [] }>();
 const route = useRoute();
 const router = useRouter();
 const code = ref("");
+// 未读数由共享 composable 轮询，通知中心里标记已读后角标会立刻更新
+const { unread } = useNotificationUnread();
 
 const title = computed(() => (route.meta.pageTitle as string) || "");
 // 子页面（帖子详情等）在标题前显示返回上级的链接
@@ -134,6 +159,16 @@ function goQuote() {
 
   &:hover {
     color: var(--kc-brand);
+  }
+}
+
+// 通知角标：外层留一点间距，数字不挤到右侧的主题按钮上
+.kc-header__notify {
+  display: inline-flex;
+  margin-right: 6px;
+
+  :deep(.el-badge__content) {
+    font-size: 11px;
   }
 }
 
