@@ -308,7 +308,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max
 | `app.messaging.kafka.consumer-group` | 写库消费组 | `kurumi-market-writer` |
 | `app.messaging.kafka.max-poll-records` | 一次 poll 最多多少条，一批写一个事务 | `5000` |
 
-消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。消费积压看日志里的批大小和写入条数，或者 `kafka-consumer-groups.sh`。
+消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。格式错误的消息记 error 日志（含 topic/partition/offset 和原始内容前 500 字符）后跳过，没有死信 topic；需要恢复时按日志里的 offset 从 Kafka 重新取。消费积压看日志里的批大小和写入条数，或者 `kafka-consumer-groups.sh`。
 
 ### 业务事件：Outbox + RocketMQ
 

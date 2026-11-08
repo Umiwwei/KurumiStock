@@ -92,8 +92,10 @@ public class KafkaTickConsumer {
                     ticks.add(TickJsonCodec.decode(record.value()));
                 } catch (RuntimeException e) {
                     malformed++;
-                    log.error("跳过无法解析的 Kafka 行情消息：topic={}，partition={}，offset={}，原因：{}",
-                            record.topic(), record.partition(), record.offset(), e.getMessage());
+                    log.error("跳过无法解析的 Kafka 行情消息：topic={}，partition={}，offset={}，原因：{}，"
+                                    + "原始消息（最多 500 字符）：{}",
+                            record.topic(), record.partition(), record.offset(), e.getMessage(),
+                            abbreviate(record.value()));
                 }
             }
             // write 返回时事务已经提交，这里才 ack；write 抛异常则不 ack，容器会重投这一批
@@ -112,6 +114,17 @@ public class KafkaTickConsumer {
                     batchNo, records.size(), result.received(), result.inserted(), result.duplicates(), malformed);
             acknowledgment.acknowledge();
         }
+    }
+
+    /**
+     * 原始消息只截一小段进日志：排障时能按 topic/partition/offset 回捞，又不会把整批数据写进日志。
+     * 坏消息目前只记日志后跳过，没有死信 topic（ADR 0021 的已知取舍）。
+     */
+    private static String abbreviate(String value) {
+        if (value == null) {
+            return "null";
+        }
+        return value.length() <= 500 ? value : value.substring(0, 500) + "…";
     }
 
     /** 批次里第一条带 traceparent header 的记录给出发布端的 trace；一条都没有时返回 null（消费者会开新 trace）。 */
