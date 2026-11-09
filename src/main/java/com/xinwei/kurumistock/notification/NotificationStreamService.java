@@ -20,8 +20,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -32,9 +32,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>同一个用户开多个标签页会各拿一条连接，同一条通知会推给每一条；</li>
  *   <li>一条连接写失败（客户端已经断开）只摘掉这一条，不影响该用户的其它连接，也不影响别的用户；</li>
  *   <li>推送失败只记日志、摘连接，绝不把异常抛给调用方——调用方是 MQ 消费者的事务提交路径；</li>
- *   <li>写 socket 这件事不发生在调用方线程上：按 userId 分片排进有界队列，由专门的写线程去发。
- *       调用方（MQ 消费者线程、心跳线程）只做入队，慢客户端堵住的是它自己那一分片的写线程，
- *       不会把消费者组或心跳一起拖住；</li>
+ *   <li>写 socket 这件事不发生在调用方线程上：每条连接一个有界待写队列，由虚拟线程按顺序把帧写出去。
+ *       调用方（MQ 消费者线程、心跳线程）只做入队；一个读不动的客户端只会卡住它自己那条连接的虚拟线程、
+ *       填满它自己的队列，不会拖住消费者组，也不会拖住别的连接（包括同一个用户的其它标签页）；</li>
  *   <li>多实例部署时各实例只推给连在自己身上的连接，见 ADR 0023 的局限说明。</li>
  * </ul>
  * 帧格式（Spring 的 {@code SseEmitter} 生成，已按字节核对）：
@@ -66,7 +66,7 @@ public class NotificationStreamService {
      * userId -> 这个用户当前活着的连接。用并发集合：订阅/摘除在请求线程、MQ 消费者线程和心跳线程上都会发生。
      * 表里的每个 Set 只在这张 map 的 {@code compute}/{@code computeIfPresent} 里增删，不再单独拿出去改。
      */
-    private final Map<Integer, Set<SseEmitter>> connections = new ConcurrentHashMap<>();
+    private final Map<Integer, Set<Connection>> connections = new ConcurrentHashMap<>();
 
     private final JsonMapper json;
     private final boolean enabled;
@@ -74,12 +74,14 @@ public class NotificationStreamService {
     private final long heartbeatMillis;
     private final int maxConnectionsPerUser;
     private final ScheduledExecutorService heartbeat;
+    /** 每条连接的待写队列长度；队列满就丢弃这一帧（见 {@link #enqueue}）。 */
+    private final int queueCapacity;
     /**
-     * 推送写线程，按 {@code userId} 分片：同一个用户永远落在同一片上，所以同一个用户的通知还是按入队顺序发。
-     * 每个分片是单线程 + 有界队列，队列满就丢弃这次写入并记日志（见 {@link #dispatch}）。
+     * 写帧用的虚拟线程：每条连接同一时刻最多一个在跑（{@link Connection#draining}），保证同一条连接上的帧按入队顺序发、
+     * 不会两个线程同时写一个 emitter；不同连接互不等待。卡在慢 socket 上的只是一个虚拟线程，不占平台线程池。
      */
-    private final ExecutorService[] dispatchers;
-    /** 因为分片队列满而丢弃的写入次数；只看日志很难判断到底丢了多少。 */
+    private final ExecutorService writers;
+    /** 因为连接的待写队列满（或应用正在关停）而丢弃的帧数；只看日志很难判断到底丢了多少。 */
     private final AtomicLong droppedWrites = new AtomicLong();
     /** 已入队 / 已跑完的写入次数，测试用来等异步写入落地。 */
     private final AtomicLong submittedWrites = new AtomicLong();
@@ -90,8 +92,7 @@ public class NotificationStreamService {
             @Value("${app.notification.stream.timeout:30m}") String timeout,
             @Value("${app.notification.stream.heartbeat-ms:20000}") long heartbeatMillis,
             @Value("${app.notification.stream.max-connections-per-user:5}") int maxConnectionsPerUser,
-            @Value("${app.notification.stream.dispatcher-threads:2}") int dispatcherThreads,
-            @Value("${app.notification.stream.queue-capacity:1000}") int queueCapacity,
+            @Value("${app.notification.stream.queue-capacity:100}") int queueCapacity,
             JsonMapper json) {
         this.json = json;
         this.enabled = enabled;
@@ -103,19 +104,10 @@ public class NotificationStreamService {
             thread.setDaemon(true);
             return thread;
         });
-        // 配置写成 0 或负数就当 1 用：这两个值只影响并发度和背压深度，不值得为此让应用起不来。
-        int shards = Math.max(1, dispatcherThreads);
-        int capacity = Math.max(1, queueCapacity);
-        this.dispatchers = new ExecutorService[shards];
-        for (int i = 0; i < shards; i++) {
-            int shard = i;
-            this.dispatchers[i] = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-                    new ArrayBlockingQueue<>(capacity), runnable -> {
-                        Thread thread = new Thread(runnable, "notification-sse-writer-" + shard);
-                        thread.setDaemon(true);
-                        return thread;
-                    }, new ThreadPoolExecutor.AbortPolicy());
-        }
+        // 配置写成 0 或负数就当 1 用：这个值只影响背压深度，不值得为此让应用起不来。
+        this.queueCapacity = Math.max(1, queueCapacity);
+        this.writers = Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("notification-sse-writer-", 0).factory());
     }
 
     @PostConstruct
@@ -129,13 +121,11 @@ public class NotificationStreamService {
     @PreDestroy
     void stopHeartbeat() {
         heartbeat.shutdownNow();
-        for (ExecutorService dispatcher : dispatchers) {
-            dispatcher.shutdownNow();
-        }
-        for (var emitters : connections.values()) {
-            for (SseEmitter emitter : emitters) {
+        writers.shutdownNow();
+        for (var live : connections.values()) {
+            for (Connection connection : live) {
                 try {
-                    emitter.complete();
+                    connection.emitter.complete();
                 } catch (RuntimeException e) {
                     // 关闭应用时连接可能已经断了，忽略
                 }
@@ -168,21 +158,22 @@ public class NotificationStreamService {
         // 注册必须是 map 上的一次原子操作：拆成「先取/建 Set 再 add」两步时，摘除那条连接刚好可以把
         // 还是空的 Set 从表里删掉，接着 add 就把新连接留在一个没人再引用的 Set 里——HTTP 已经返回 200，
         // 但这条连接永远收不到推送，也永远不会被心跳和数据摘除。
+        Connection connection = new Connection(userId, emitter, queueCapacity);
         connections.compute(userId, (key, current) -> {
-            Set<SseEmitter> live = current == null ? ConcurrentHashMap.newKeySet() : current;
+            Set<Connection> live = current == null ? ConcurrentHashMap.newKeySet() : current;
             if (live.size() >= maxConnectionsPerUser) {
                 // 上限也在同一次原子操作里判断：否则并发建连可以一起越过上限。
                 throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                         "站内通知实时推送的连接数已达上限（" + maxConnectionsPerUser + " 条）");
             }
-            live.add(emitter);
+            live.add(connection);
             return live;
         });
         // 清理必须显式挂在这三个回调上：Spring 只在真的收到完成/超时/错误通知时才会调它们，
         // 不能指望 complete() 被调过来兜底（客户端直接断开时走的是 onError/onCompletion）。
-        emitter.onCompletion(() -> discard(userId, emitter));
-        emitter.onTimeout(() -> discard(userId, emitter));
-        emitter.onError(error -> discard(userId, emitter));
+        emitter.onCompletion(() -> discard(connection));
+        emitter.onTimeout(() -> discard(connection));
+        emitter.onError(error -> discard(connection));
         // 从表里读连接数，不用上面那个局部变量：局部变量只能证明「我们往某个 Set 里加过」，
         // 证明不了这条连接现在还在表里。
         log.debug("用户 {} 新建 SSE 连接，现有 {} 条", userId, connectionCount(userId));
@@ -196,7 +187,7 @@ public class NotificationStreamService {
 
     /**
      * 推一条通知给某个用户的所有连接。没有连接、功能关闭、序列化失败都只是跳过，
-     * 真正的写入排进写线程的队列——这个方法在调用方线程上只做入队，不碰 socket：
+     * 真正的写入排进每条连接自己的待写队列——这个方法在调用方线程上只做入队，不碰 socket：
      * 调用方是 MQ 消费者的事务提交回调，一个读不动的客户端不能把消费者组拖住。
      * 入队也不抛异常：这里抛出去会被当成消费失败导致消息重投。
      */
@@ -204,8 +195,8 @@ public class NotificationStreamService {
         if (!enabled || notification == null) {
             return;
         }
-        Set<SseEmitter> emitters = connections.get(userId);
-        if (emitters == null || emitters.isEmpty()) {
+        Set<Connection> live = connections.get(userId);
+        if (live == null || live.isEmpty()) {
             return;
         }
         String payload;
@@ -217,59 +208,83 @@ public class NotificationStreamService {
             log.warn("通知 {} 序列化失败，跳过实时推送：{}", eventId, e.toString());
             return;
         }
-        dispatch(userId, () -> writeToConnections(userId, eventId, payload));
+        for (Connection connection : live) {
+            // 每条连接单独建一个 builder：SseEventBuilderImpl.build() 会复用内部状态，不能跨 send 共享。
+            enqueue(connection, SseEmitter.event().id(eventId).name(EVENT_NAME).data(payload));
+        }
+        log.debug("事件 {} 的通知已排进用户 {} 的 {} 条连接", eventId, userId, live.size());
     }
 
     /**
-     * 把一次写入排到 {@code userId} 对应的写线程上。同一个用户永远落在同一片，所以顺序不变；
-     * 队列满（或应用正在关停）时丢弃这次写入并记一条日志：通知已经落库，前端轮询会兜底，
-     * 丢一条比堵住 MQ 消费者线程强。
+     * 把一帧排进这条连接的待写队列，必要时起一个虚拟线程去写。队列满（客户端读不动）时丢掉这一帧并记一条日志：
+     * 通知已经落库，前端轮询会兜底，丢一帧比让调用方等着强。
+     *
+     * @return 是否入队成功
      */
-    private void dispatch(int userId, Runnable write) {
-        submittedWrites.incrementAndGet();
-        try {
-            dispatchers[Math.floorMod(userId, dispatchers.length)].execute(() -> {
-                try {
-                    write.run();
-                } catch (RuntimeException e) {
-                    // 写入本身已经吞掉了每条连接的异常，这里只是兜底，别让写线程死掉
-                    log.warn("SSE 推送写入异常（用户 {}）：{}", userId, e.toString());
-                } finally {
-                    completedWrites.incrementAndGet();
-                }
-            });
-        } catch (RejectedExecutionException e) {
-            // 队列满或已经关停，都走这条：这次写入丢掉
-            completedWrites.incrementAndGet();
+    private boolean enqueue(Connection connection, SseEmitter.SseEventBuilder frame) {
+        if (connection.closed) {
+            // 连接刚被摘掉、调用方拿到的还是旧快照：没有人在等这一帧，不算丢弃
+            return false;
+        }
+        if (!connection.pending.offer(frame)) {
             droppedWrites.incrementAndGet();
-            log.warn("SSE 推送队列已满或应用正在关停，丢弃这次写入（用户 {}）：通知已经落库，前端轮询会兜底", userId);
+            log.warn("SSE 推送队列已满（客户端读不动），丢弃这一帧（用户 {}）：通知已经落库，前端轮询会兜底",
+                    connection.userId);
+            return false;
+        }
+        submittedWrites.incrementAndGet();
+        schedule(connection);
+        return true;
+    }
+
+    /** 这条连接没有虚拟线程在写就起一个；已经有了就由它顺带写完新入队的帧。 */
+    private void schedule(Connection connection) {
+        if (!connection.draining.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            writers.execute(() -> drain(connection));
+        } catch (RejectedExecutionException e) {
+            // 应用正在关停：队列里剩下的帧都写不出去了
+            connection.draining.set(false);
+            int dropped = connection.clear();
+            droppedWrites.addAndGet(dropped);
+            completedWrites.addAndGet(dropped);
+            log.warn("应用正在关停，丢弃用户 {} 一条连接上待写的 {} 帧", connection.userId, dropped);
         }
     }
 
-    private void writeToConnections(int userId, String eventId, String payload) {
-        // 在写线程上重新取一次连接表：publish 到真正写之间可能已经断开或新连上，
-        // 写一条刚断开的连接只会失败并摘掉它，没有副作用。
-        Set<SseEmitter> emitters = connections.get(userId);
-        if (emitters == null || emitters.isEmpty()) {
-            return;
-        }
-        int sent = 0;
-        for (SseEmitter emitter : emitters) {
-            try {
-                emitter.send(frame(eventId, payload));
-                sent++;
-            } catch (Exception e) {
-                log.debug("用户 {} 的一条 SSE 连接写失败，摘掉它：{}", userId, e.toString());
-                discard(userId, emitter);
+    /**
+     * 把这条连接的待写队列写空。同一条连接同一时刻只有一个 drain 在跑，所以帧按入队顺序写出、不会并发写一个 emitter。
+     * 写失败（客户端已经断开）就摘掉这条连接，剩下的帧直接丢掉。
+     */
+    private void drain(Connection connection) {
+        for (;;) {
+            SseEmitter.SseEventBuilder frame;
+            while ((frame = connection.pending.poll()) != null) {
+                try {
+                    if (!connection.closed) {
+                        connection.emitter.send(frame);
+                    }
+                } catch (Exception e) {
+                    log.debug("用户 {} 的一条 SSE 连接写失败，摘掉它：{}", connection.userId, e.toString());
+                    discard(connection);
+                } finally {
+                    completedWrites.incrementAndGet();
+                }
+            }
+            connection.draining.set(false);
+            // 放下标记之后再看一眼：放下之前刚好有帧入队、而入队方看到标记还在就没起线程，这一帧要由我们接着写
+            if (connection.pending.isEmpty() || !connection.draining.compareAndSet(false, true)) {
+                return;
             }
         }
-        log.debug("事件 {} 的通知已实时推给用户 {} 的 {} 条连接", eventId, userId, sent);
     }
 
     /** 当前挂着的连接数，测试和排查用。 */
     int connectionCount(int userId) {
-        Set<SseEmitter> emitters = connections.get(userId);
-        return emitters == null ? 0 : emitters.size();
+        Set<Connection> live = connections.get(userId);
+        return live == null ? 0 : live.size();
     }
 
     /** 当前挂着的用户数，测试和排查用。 */
@@ -277,7 +292,7 @@ public class NotificationStreamService {
         return connections.size();
     }
 
-    /** 因为队列满/已关停而丢弃的写入次数，测试和排查用。 */
+    /** 因为队列满/已关停而丢弃的帧数，测试和排查用。 */
     long droppedWrites() {
         return droppedWrites.get();
     }
@@ -298,29 +313,14 @@ public class NotificationStreamService {
         return true;
     }
 
-    private static SseEmitter.SseEventBuilder frame(String eventId, String payload) {
-        // 每条连接单独建一个 builder：SseEventBuilderImpl.build() 会复用内部状态，不能跨 send 共享。
-        return SseEmitter.event().id(eventId).name(EVENT_NAME).data(payload);
-    }
-
     private void pingAll() {
-        // 心跳也要排队：一个用户的写线程卡在慢客户端上，不能连带把别人的心跳也卡住。
-        for (int userId : connections.keySet()) {
-            dispatch(userId, () -> ping(userId));
-        }
-    }
-
-    private void ping(int userId) {
-        Set<SseEmitter> emitters = connections.get(userId);
-        if (emitters == null) {
-            return;
-        }
-        for (SseEmitter emitter : emitters) {
-            try {
-                emitter.send(SseEmitter.event().comment(PING_COMMENT));
-            } catch (Exception e) {
-                log.debug("用户 {} 的 SSE 心跳写失败，摘掉这条连接：{}", userId, e.toString());
-                discard(userId, emitter);
+        // 心跳也排进每条连接自己的队列：一条卡住的连接不能连带把别人的心跳也卡住。
+        // 队列里已经有待写的帧就不再加心跳——那些帧写出去本身就能保活，也免得一条卡住的连接被心跳塞满。
+        for (Set<Connection> live : connections.values()) {
+            for (Connection connection : live) {
+                if (connection.pending.isEmpty()) {
+                    enqueue(connection, SseEmitter.event().comment(PING_COMMENT));
+                }
             }
         }
     }
@@ -330,17 +330,46 @@ public class NotificationStreamService {
      * 「摘连接 + Set 空了就删 key」必须在一次 {@code computeIfPresent} 里做完：分成两步时，
      * 中间新注册的连接会跟着被删掉的空 Set 一起从表里消失。
      */
-    private void discard(int userId, SseEmitter emitter) {
-        connections.computeIfPresent(userId, (key, emitters) -> {
-            if (!emitters.remove(emitter)) {
-                return emitters;
+    private void discard(Connection connection) {
+        connection.closed = true;
+        int userId = connection.userId;
+        connections.computeIfPresent(userId, (key, live) -> {
+            if (!live.remove(connection)) {
+                return live;
             }
-            if (emitters.isEmpty()) {
+            if (live.isEmpty()) {
                 log.debug("用户 {} 摘掉最后一条 SSE 连接", userId);
                 return null;
             }
-            log.debug("用户 {} 摘掉一条 SSE 连接，剩余 {} 条", userId, emitters.size());
-            return emitters;
+            log.debug("用户 {} 摘掉一条 SSE 连接，剩余 {} 条", userId, live.size());
+            return live;
         });
+    }
+
+    /** 一条 SSE 连接和它自己的待写队列。 */
+    private static final class Connection {
+
+        private final int userId;
+        private final SseEmitter emitter;
+        private final ArrayBlockingQueue<SseEmitter.SseEventBuilder> pending;
+        /** 有没有虚拟线程正在写这条连接；同一时刻最多一个。 */
+        private final AtomicBoolean draining = new AtomicBoolean();
+        /** 已经摘掉：不再入队，写线程把剩下的帧丢掉。 */
+        private volatile boolean closed;
+
+        private Connection(int userId, SseEmitter emitter, int queueCapacity) {
+            this.userId = userId;
+            this.emitter = emitter;
+            this.pending = new ArrayBlockingQueue<>(queueCapacity);
+        }
+
+        /** 清空待写队列，返回清掉的帧数。 */
+        private int clear() {
+            int cleared = 0;
+            while (pending.poll() != null) {
+                cleared++;
+            }
+            return cleared;
+        }
     }
 }

@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * {@link NotificationStreamService} 的连接表行为：多标签页注册、坏连接隔离、开关关闭，
- * 以及写入排进写线程之后的背压和用户间隔离。
+ * 以及写入排进每条连接自己的队列之后的背压和连接间隔离。
  * 帧的真实字节和客户端断连后的清理在 {@link NotificationStreamIT} 里用真容器验。
  */
 class NotificationStreamServiceTest {
@@ -169,15 +169,15 @@ class NotificationStreamServiceTest {
 
     /**
      * 写入必须离开调用方线程：调用方是 MQ 消费者的事务提交回调，一个读不动的客户端
-     * 不能把消费者线程（以及别的用户的推送）拖住。这里用一条卡在闸门上的连接验三件事：
-     * 发布立刻返回、别的用户照常收到、同一用户队列满了只丢这一条并记数。
+     * 不能把消费者线程拖住，也不能拖住别的连接——别的用户的，以及同一个用户别的标签页的。
+     * 这里用一条卡在闸门上的连接验：发布立刻返回、别的连接照常收到、卡住的连接队列满了只丢它自己的帧并记数。
      */
     @Test
-    void aStuckClientBlocksNeitherTheCallerNorOtherUsers() throws Exception {
-        SlowEmitterService service = new SlowEmitterService(true, 2, 1);
+    void aStuckClientBlocksNeitherTheCallerNorOtherConnections() throws Exception {
+        SlowEmitterService service = new SlowEmitterService(true, 1);
         services.add(service);
         SlowEmitter stuck = (SlowEmitter) service.subscribe(7);
-        SlowEmitter healthy = (SlowEmitter) service.subscribe(8); // 7 和 8 落在不同分片上
+        SlowEmitter otherUser = (SlowEmitter) service.subscribe(8);
         stuck.block();
 
         long startedAt = System.nanoTime();
@@ -186,20 +186,29 @@ class NotificationStreamServiceTest {
         assertThat(elapsedMillis).as("发布不能等慢客户端写完").isLessThan(500);
         assertThat(stuck.awaitBlocked(2_000)).as("写线程确实卡在这条连接上").isTrue();
 
-        // 写线程卡着，队列容量只有 1：第二条占住队列，第三条只能丢
+        // 第一帧卡在 socket 上，队列容量只有 1：第二帧占住队列，第三、四帧只能丢
         service.publish(7, "order:slow2:filled", DTO);
         service.publish(7, "order:slow3:filled", DTO);
         assertThatCode(() -> service.publish(7, "order:slow4:filled", DTO)).doesNotThrowAnyException();
         assertThat(service.droppedWrites()).as("队列满时丢弃并记数，而不是无限排队或抛给调用方").isEqualTo(2);
 
         service.publish(8, "order:fast:filled", DTO);
-        assertThat(healthy.awaitFrameContaining("order:fast:filled", 2_000))
+        assertThat(otherUser.awaitFrameContaining("order:fast:filled", 2_000))
                 .as("卡住一个用户不能拖住别的用户").isTrue();
+
+        // 同一个用户新开一个标签页：卡住的那条不能连累它
+        SlowEmitter sibling = (SlowEmitter) service.subscribe(7);
+        service.publish(7, "order:sibling:filled", DTO);
+        assertThat(sibling.awaitFrameContaining("order:sibling:filled", 2_000))
+                .as("卡住一条连接不能拖住同一用户的其它连接").isTrue();
+        assertThat(service.droppedWrites()).as("这一帧在卡住的那条上照样丢，只丢那一条的").isEqualTo(3);
 
         stuck.release();
         assertThat(stuck.awaitFrameContaining("order:slow:filled", 5_000)).as("放行后卡住的那条照常送达").isTrue();
+        assertThat(stuck.awaitFrameContaining("order:slow2:filled", 5_000)).as("排在队列里的那帧也送达").isTrue();
         assertThat(service.awaitWritesCompleted(5_000)).isTrue();
-        assertThat(service.connectionCount(7)).as("慢连接恢复后依然是活的").isEqualTo(1);
+        assertThat(stuck.contains("order:slow3:filled")).as("丢掉的帧不会补发").isFalse();
+        assertThat(service.connectionCount(7)).as("慢连接恢复后依然是活的").isEqualTo(2);
         assertThat(service.connectionCount(8)).isEqualTo(1);
     }
 
@@ -239,7 +248,7 @@ class NotificationStreamServiceTest {
     private NotificationStreamService service(boolean enabled, long heartbeatMillis, int maxConnectionsPerUser,
                                               int queueCapacity) {
         NotificationStreamService service = new NotificationStreamService(enabled, "30m", heartbeatMillis,
-                maxConnectionsPerUser, 2, queueCapacity, JsonMapper.builder().build());
+                maxConnectionsPerUser, queueCapacity, JsonMapper.builder().build());
         service.startHeartbeat();
         services.add(service);
         return service;
@@ -316,8 +325,8 @@ class NotificationStreamServiceTest {
     /** 用会卡住的连接替换默认 emitter；只为测背压和用户之间的隔离，不进生产。 */
     private static final class SlowEmitterService extends NotificationStreamService {
 
-        private SlowEmitterService(boolean enabled, int dispatcherThreads, int queueCapacity) {
-            super(enabled, "30m", 0, 5, dispatcherThreads, queueCapacity, JsonMapper.builder().build());
+        private SlowEmitterService(boolean enabled, int queueCapacity) {
+            super(enabled, "30m", 0, 5, queueCapacity, JsonMapper.builder().build());
         }
 
         @Override
