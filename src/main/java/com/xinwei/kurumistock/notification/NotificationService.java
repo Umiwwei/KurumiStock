@@ -1,11 +1,14 @@
 package com.xinwei.kurumistock.notification;
 
+import com.xinwei.kurumistock.jooq.tables.records.UserNotificationRecord;
 import com.xinwei.kurumistock.messaging.BusinessEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -19,6 +22,9 @@ import java.util.Map;
  * 直接返回；通知表本身还有 (user_id, event_id) 唯一键兜底。两者和业务写入在同一个事务里。
  * <p>
  * 只处理通知有关的事件：OrderFilled（成交提醒）、OrderCancelled（撤单提醒）。
+ * <p>
+ * 通知真正落库（事务提交）之后才通过 {@link NotificationStreamService} 实时推给在线的前端（ADR 0023）：
+ * 事务回滚不会有推送；重复投递因为唯一键冲突拿不到新行，也不会推第二次。
  */
 @Service
 public class NotificationService {
@@ -29,12 +35,15 @@ public class NotificationService {
     static final String TYPE_ORDER_CANCELLED = "ORDER_CANCELLED";
 
     private final NotificationRepository repository;
+    private final NotificationStreamService stream;
     private final String consumerGroup;
 
     public NotificationService(NotificationRepository repository,
+                               NotificationStreamService stream,
                                @Value("${app.messaging.rocketmq.consumer-group:kurumi-notification-consumer}")
                                String consumerGroup) {
         this.repository = repository;
+        this.stream = stream;
         this.consumerGroup = consumerGroup;
     }
 
@@ -61,10 +70,41 @@ public class NotificationService {
             log.debug("事件 {} 已由消费组 {} 消费过，跳过", event.eventId(), consumerGroup);
             return;
         }
-        int inserted = repository.insertIfAbsent(userId, content.type(), content.title(), content.content(),
-                event.eventId());
-        if (inserted == 0) {
-            log.debug("用户 {} 已经有事件 {} 的通知，跳过", userId, event.eventId());
+        UserNotificationRecord created = repository.insertIfAbsent(userId, content.type(), content.title(),
+                content.content(), event.eventId());
+        if (created == null) {
+            log.debug("用户 {} 已经有事件 {} 的通知，跳过（也不重复推送）", userId, event.eventId());
+            return;
+        }
+        publishAfterCommit(userId, event.eventId(), NotificationDto.of(created));
+    }
+
+    /**
+     * 通知已经写进本事务，但还没提交：等提交成功（afterCommit）再推给 SSE 连接。
+     * <p>
+     * 推送的载荷就是刚插进去的那一行（notification_id、create_time 都是数据库给的），
+     * 前端拿到推送直接渲染，也不会和轮询接口的结果打架。没有活动事务（比如手工调用）时直接推。
+     * <p>
+     * 推送失败绝不能抛出：afterCommit 里的异常会从 commit() 冒到 MQ 消费端，消息会被当成消费失败重投。
+     */
+    private void publishAfterCommit(int userId, String eventId, NotificationDto notification) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    push(userId, eventId, notification);
+                }
+            });
+            return;
+        }
+        push(userId, eventId, notification);
+    }
+
+    private void push(int userId, String eventId, NotificationDto notification) {
+        try {
+            stream.publish(userId, eventId, notification);
+        } catch (RuntimeException e) {
+            log.warn("事件 {} 的实时推送失败（不影响通知落库和消费）：{}", eventId, e.toString());
         }
     }
 

@@ -7,7 +7,7 @@
         tone="warning"
         :value="unread"
         :loading="loading && !items.length"
-        hint="角标每 60 秒自动刷新"
+        hint="新通知实时推送，断线时每 60 秒兜底刷新"
       />
       <KcStat
         label="已加载"
@@ -83,7 +83,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Component } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  type Component,
+} from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
   Bell,
@@ -102,7 +109,10 @@ import {
   markRead,
   type NotificationDto,
 } from "@/api/notifications";
-import { useNotificationUnread } from "@/composables/useNotificationUnread";
+import {
+  onNotificationPushed,
+  useNotificationUnread,
+} from "@/composables/useNotificationUnread";
 import { formatDateTime } from "@/core/helpers/format";
 
 const LIMIT = 20;
@@ -121,6 +131,9 @@ const hasMore = ref(false);
 
 // 顶栏角标和页面共用同一份未读数；标记已读后 refresh() 让角标立刻更新
 const { unread, refresh: refreshUnread } = useNotificationUnread();
+
+/** 取消实时推送订阅；页面卸载时调用 */
+let unsubscribePush: (() => void) | undefined;
 
 /** 「全部」不传 unread 参数，「未读」传 true */
 const unreadParam = computed(() =>
@@ -232,7 +245,25 @@ async function markAll() {
 }
 
 onMounted(() => {
+  // 实时推送（ADR 0023）：新通知直接插到列表最前面，不用等下一次刷新；
+  // 长连接由 useNotificationUnread() 统一维护（全页面一条），这里只订阅。
+  unsubscribePush = onNotificationPushed((notification) => {
+    if (filter.value === "unread" && notification.isRead) return;
+    // 手动刷新可能已经把它取回来了，按 notificationId 去重
+    if (
+      items.value.some(
+        (item) => item.notificationId === notification.notificationId
+      )
+    ) {
+      return;
+    }
+    items.value = [notification, ...items.value];
+  });
   void loadFirstPage();
+});
+
+onBeforeUnmount(() => {
+  unsubscribePush?.();
 });
 
 // 切换筛选重新从第一页取
