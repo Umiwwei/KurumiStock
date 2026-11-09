@@ -387,6 +387,10 @@ curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKE
 | `app.notification.stream.timeout` | 一条连接最长活多久，到点由服务端关掉、前端自动重连 | `30m` |
 | `app.notification.stream.heartbeat-ms` | 心跳注释帧间隔（毫秒），用来穿透中间代理的空闲回收 | `20000` |
 | `app.notification.stream.max-connections-per-user` | 每个用户最多同时挂几条连接，超出的建连返回 429；上限判断和注册在同一次原子操作里，并发建连也越不过去 | `5` |
+| `app.notification.stream.dispatcher-threads` | 推送写入的线程分片数，每个分片一个写线程；按 `userId` 固定分片，同一个用户的通知顺序不变 | `2` |
+| `app.notification.stream.queue-capacity` | 每个分片的待写队列长度；队列满就丢弃这次推送并记一条 WARN，不阻塞调用方 | `1000` |
+
+推送写入不在调用方线程上做：调用方是 MQ 消费者的事务提交回调，一个读不动的客户端不能把消费者组拖住。每次推送按 `userId` 分片排进写线程（同一用户永远同一片，顺序不变），写线程里才真的往每条 socket 上写帧、写失败就摘掉那条连接。队列满时丢弃这次推送：通知已经落库，前端轮询会兜底，丢一条推送比堵住消费者线程强；丢弃次数在日志里是 WARN「SSE 推送队列已满或应用正在关停」。
 
 多实例部署时各实例只推给连在自己身上的连接（连接表在进程内存里），其它实例的通知要等前端轮询兜底；滚动重启同理。要跨实例推送得引入 Redis pub/sub 或 MQ 广播，本次不做。
 
