@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.service;
 import com.xinwei.kurumistock.mapper.PendingOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeRecordMapper;
+import com.xinwei.kurumistock.messaging.BusinessEventRecorder;
 import com.xinwei.kurumistock.model.PendingOrder;
 import com.xinwei.kurumistock.model.Side;
 import lombok.extern.slf4j.Slf4j;
@@ -44,6 +45,10 @@ public class PendingOrderService {
     @Autowired
     private TradeRecordMapper tradeRecordMapper;
 
+    /** 业务事件记录器：和成交/撤单在同一个事务里写 outbox_event（ADR 0021）。 */
+    @Autowired
+    private BusinessEventRecorder businessEventRecorder;
+
     /** 校验参数后写入挂单；状态、创建时间由服务端决定。参数不合法时 400。 */
     @Transactional
     public void createPendingOrder(PendingOrder pendingOrder) {
@@ -75,6 +80,7 @@ public class PendingOrderService {
                 return false;
             }
             cancelLinked(pendingOrderId);
+            recordCancelled(pendingOrderId);
             return true;
         });
         if (!Boolean.TRUE.equals(cancelled)) {
@@ -91,6 +97,7 @@ public class PendingOrderService {
     public void deletePendingOrder(Integer pendingOrderId, Integer ownerId) {
         if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 1) {
             cancelLinked(pendingOrderId);
+            recordCancelled(pendingOrderId);
         }
         pendingOrderMapper.deletePendingOrder(pendingOrderId, ownerId);
     }
@@ -173,6 +180,9 @@ public class PendingOrderService {
         // 下单时写的订单和成交记录改成实际成交价（ADR 0009：成交记录、持仓、余额用同一个价格）
         tradeOrderMapper.markFilled(order.getPendingOrderId(), price);
         tradeRecordMapper.markFilled(order.getPendingOrderId(), price, SettlementService.amount(price, order.getQuantity()), filledAt);
+        // 和成交在同一个（嵌套）事务里记事件，撮合失败回滚时事件一起消失
+        businessEventRecorder.recordOrderFilled(null, order.getPendingOrderId(), order.getUserId(),
+                order.getStockNumber(), order.getSide(), "limit", order.getQuantity(), price);
         log.info("挂单 {} 成交：用户 {} {} {} {} @ {}（限价 {}，{}）", order.getPendingOrderId(), order.getUserId(),
                 side, order.getStockNumber(), order.getQuantity(), price, order.getLimitPrice(), quote.get().source());
         return true;
@@ -181,6 +191,16 @@ public class PendingOrderService {
     private void cancelLinked(Integer pendingOrderId) {
         tradeOrderMapper.markCancelled(pendingOrderId);
         tradeRecordMapper.markCancelled(pendingOrderId);
+    }
+
+    /** 撤单成功后在同一个事务里记 OrderCancelled；挂单没有关联订单（直接创建的挂单）时记录器会自己跳过。 */
+    private void recordCancelled(Integer pendingOrderId) {
+        PendingOrder pending = pendingOrderMapper.findPendingOrderById(pendingOrderId);
+        if (pending == null) {
+            return;
+        }
+        businessEventRecorder.recordOrderCancelled(null, pendingOrderId, pending.getUserId(),
+                pending.getStockNumber(), pending.getSide(), "limit", pending.getQuantity(), pending.getLimitPrice());
     }
 
     private static boolean isValidQuantity(BigDecimal quantity) {

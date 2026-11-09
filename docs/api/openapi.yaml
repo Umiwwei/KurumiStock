@@ -132,6 +132,81 @@ paths:
           description: OK
       tags:
       - feedback-controller
+  /api/notifications:
+    get:
+      operationId: list_1
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 20
+      - in: query
+        name: before
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - in: query
+        name: unread
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NotificationDto"
+          description: OK
+      tags:
+      - notification-controller
+  /api/notifications/read-all:
+    post:
+      operationId: markAllRead
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ReadAllResult"
+          description: OK
+      tags:
+      - notification-controller
+  /api/notifications/unread-count:
+    get:
+      operationId: unreadCount
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/UnreadCount"
+          description: OK
+      tags:
+      - notification-controller
+  /api/notifications/{notificationId}/read:
+    put:
+      operationId: markRead
+      parameters:
+      - in: path
+        name: notificationId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: 已标记为已读（重复标记也成功）
+        "404":
+          description: 通知不存在或不属于当前用户
+      tags:
+      - notification-controller
   /api/orders/execute/{orderId}:
     post:
       operationId: executeMarketOrder
@@ -5476,6 +5551,23 @@ components:
         updateTime:
           type: string
           format: date-time
+    NotificationDto:
+      type: object
+      properties:
+        content:
+          type: string
+        createTime:
+          type: string
+          format: date-time
+        isRead:
+          type: boolean
+        notificationId:
+          type: integer
+          format: int64
+        title:
+          type: string
+        type:
+          type: string
     OrderItem:
       type: object
       properties:
@@ -5893,6 +5985,12 @@ components:
           format: int32
         username:
           type: string
+    ReadAllResult:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int32
     RealStock:
       type: object
       properties:
@@ -6111,6 +6209,12 @@ components:
         userId:
           type: integer
           format: int32
+    UnreadCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          format: int64
     User:
       type: object
       properties:

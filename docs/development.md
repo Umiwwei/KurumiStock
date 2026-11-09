@@ -62,7 +62,13 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `AGENT_SERVICE_TOKEN` | Agent 内部接口的服务令牌，至少 32 字节；Agent 服务配同一个值。不配时内部接口拒绝所有请求 | dev 下有一个不安全的固定值 |
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
 | `MARKETDATA_ZONE` | 行情读接口把 UTC 时间换算成本地时间（不带时区）用的时区 | `Asia/Shanghai` |
-| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟）。测试里固定关闭 | `true` |
+| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟、Outbox 发布器）。测试里固定关闭 | `true` |
+| `MARKETDATA_REPLAY_MODE` | 回放写哪里：`write` 直接写库，`publish` 只发 Kafka | `write` |
+| `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event`（不需要 broker，可单独测试） | `false` |
+| `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | 行情 Kafka 总开关与 broker 地址 | `false` / `localhost:9092` |
+| `KAFKA_PRODUCER_ENABLED` / `KAFKA_CONSUMER_ENABLED` | 本实例只发 / 只收（两个都 `true` 时同进程收发，只用于学习演示） | `true` / `true` |
+| `ROCKETMQ_ENABLED` / `ROCKETMQ_NAME_SERVER` | 业务事件 RocketMQ 总开关与 namesrv 地址 | `false` / `localhost:9876` |
+| `ROCKETMQ_CONSUMER_ENABLED` | 本实例是否启动通知消费者 | `true` |
 | `MANAGEMENT_SERVER_PORT` | 健康探针端口，绑定 `127.0.0.1`；本地需要时设置为独立端口，例如 `8081`。多套服务并行运行时各用一个端口 | `-1`（关闭监听），部署 Compose 设为 `8081` |
 
 开启管理端口后，`GET /actuator/health/readiness` 在应用完成启动且数据库可连接时返回 HTTP 200，
@@ -90,6 +96,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `app.marketdata.replay.enabled` | 是否回放 | `false` |
 | `app.marketdata.replay.file` | 规范化逐笔文件，`.csv` 或 `.csv.gz` | 无，开启时必填 |
 | `app.marketdata.replay.speed` | 倍速。大于 0 时时间平移到「现在」，按原始节奏（乘以倍速）播放；`0` 表示不等待、保留原始时间，用于导入历史数据或测吞吐 | `1.0` |
+| `app.marketdata.replay.mode` | `write` 直接批量写库；`publish` 只发到 Kafka 的 `market.tick.v1`，需要同时打开 `app.messaging.kafka.enabled`（[ADR 0021](adr/0021-kafka-and-rocketmq.md)） | `write` |
 | `app.marketdata.replay.loop` | 播完从头再来，每轮时间顺延 | `false` |
 | `app.marketdata.ingest.batch-size` | 每批最多写多少笔 | `5000` |
 | `app.marketdata.ingest.flush-interval` | 一批最多攒多久 | `200ms` |
@@ -258,6 +265,94 @@ uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / 
 - 验证：`uv run pytest tests/test_mcp_adapter.py`（92 条只读与越权用例必须 100% 通过；升级 `mcp` SDK 前要重跑）；
   安全要求见 [security.md](security.md#mcp-只读适配器)。
 
+## 消息队列（可选）
+
+行情 Tick 走 Kafka、交易后的业务事件走 RocketMQ（[ADR 0021](adr/0021-kafka-and-rocketmq.md)）。两套默认都关闭，关闭时进程里没有客户端 bean、也不需要 broker；下面全部是可选的本地验证步骤。
+
+### 起中间件
+
+```bash
+docker compose --profile messaging up -d          # Kafka 127.0.0.1:9092、RocketMQ namesrv 127.0.0.1:9876 / broker 10911
+docker compose --profile messaging ps             # 看状态
+```
+
+单节点只用于本地验证，没有高可用；RocketMQ 的 store 不挂卷（镜像里没有该目录，挂空卷会变成 root 所有导致 broker 起不来），`docker compose down` 后消息数据丢弃。Kafka 的 topic 数据放在 `kurumi_kafka_data` 卷里。
+
+### 行情 Tick：Kafka
+
+回放可以直接写库（默认），也可以只发 Kafka、由另一个实例消费写库。两个进程分别用同一个 jar 起：
+
+```bash
+# 终端 1：写库实例（Web + 消费）
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.messaging.kafka.enabled=true --app.messaging.kafka.consumer-enabled=true --app.messaging.kafka.producer-enabled=false"
+
+# 终端 2：发布实例（用另一个端口，不跑定时任务，只回放并发布；回放播完进程会空闲，Ctrl+C 结束）
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--server.port=18081 --app.scheduling.enabled=false --app.messaging.kafka.enabled=true --app.messaging.kafka.producer-enabled=true --app.messaging.kafka.consumer-enabled=false --app.marketdata.replay.enabled=true --app.marketdata.replay.mode=publish --app.marketdata.replay.file=/data/ticks-2026-10-27.csv.gz --app.marketdata.replay.speed=1"
+```
+
+发布实例必须占一个端口（不能用 `--spring.main.web-application-type=none`：`SecurityConfig` 依赖 Web 安全链，非 Web 模式起不来）。
+
+验证：写库实例的日志里出现消费统计，`market_tick`、`latest_quote`、K 线照常更新（和直写模式结果一致）。
+
+```bash
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max(ts) from biz.market_tick"
+```
+
+单进程同时收发（`producer-enabled` 和 `consumer-enabled` 都打开 + `mode=publish`）只是学习演示：发布和消费在同一个 JVM 里，没有解耦收益，见 ADR 0021。
+
+| 配置 | 说明 | 默认值 |
+|---|---|---|
+| `app.messaging.kafka.enabled` | 总开关；关闭时不创建任何 Kafka bean | `false` |
+| `app.messaging.kafka.bootstrap-servers` | broker 地址 | `localhost:9092` |
+| `app.messaging.kafka.topic` | 行情 topic，消息以 `symbol` 为 key | `market.tick.v1` |
+| `app.messaging.kafka.consumer-group` | 写库消费组 | `kurumi-market-writer` |
+| `app.messaging.kafka.max-poll-records` | 一次 poll 最多多少条，一批写一个事务 | `5000` |
+
+消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。格式错误的消息记 error 日志（含 topic/partition/offset 和原始内容前 500 字符）后跳过，没有死信 topic；需要恢复时按日志里的 offset 从 Kafka 重新取。消费积压看日志里的批大小和写入条数，或者 `kafka-consumer-groups.sh`。
+
+### 业务事件：Outbox + RocketMQ
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.messaging.events.enabled=true --app.messaging.rocketmq.enabled=true"
+```
+
+下单之后事件先落 `outbox_event`，发布器每秒取一批发到 `business_event_v1`，通知消费者写 `user_notification`：
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8080/login -H 'Content-Type: application/json' \
+  -d '{"email":"demo@kurumi.local","password":"demo123"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["api_token"])')
+curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"userId":2,"symbol":"000001","quantity":10,"side":"buy"}'      # 演示账号 demo 的 user_id 是 2
+curl -s localhost:8080/api/notifications -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8080/api/notifications/unread-count -H "Authorization: Bearer $TOKEN"
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select event_type, status, attempts from biz.outbox_event order by created_at desc limit 5"
+```
+
+通知不是下单返回时就有：发布器每 `publish-delay-ms` 发一轮，新的消费组第一次启动还要几十秒准备 offset（`CONSUME_FROM_FIRST_OFFSET`），等一会儿再查。本地实测：下单后约 30 秒内 `outbox_event` 变成 `published`，随后 `user_notification` 出现一条「成交提醒」。
+
+事件的产生、发布和消费都不影响下单接口本身：通知晚到是预期的（最终一致）。`app.messaging.events.enabled` 可以单独打开，用来验证「事务内写 Outbox + 幂等消费」，此时不需要 broker。
+
+| 配置 | 说明 | 默认值 |
+|---|---|---|
+| `app.messaging.events.enabled` | 是否往 `outbox_event` 写事件 | `false` |
+| `app.messaging.rocketmq.enabled` | 是否起发布器和消费者（要求 events 也打开） | `false` |
+| `app.messaging.rocketmq.name-server` | namesrv 地址 | `localhost:9876` |
+| `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与两个 group；只能用字母、数字和 `_ - | %`，点号不合法（启动时会校验） | `business_event_v1` / … |
+| `app.messaging.rocketmq.publish-delay-ms` | 发布器轮询间隔（毫秒） | `1000` |
+| `app.messaging.rocketmq.purge-delay-ms` | 清理已发布事件的间隔（毫秒），按 `published-retention` 删 | `3600000` |
+| `app.messaging.rocketmq.max-attempts` | 发送失败最大重试次数（退避 2^attempts 秒，上限 5 分钟） | `8` |
+| `app.messaging.rocketmq.published-retention` | 已发布事件保留多久 | `7d` |
+
+### 测试里的消息
+
+- Kafka 集成测试用 `spring-kafka-test` 的内嵌 broker（`EmbeddedKafkaBroker`），不需要 Docker，也不连本地 Kafka。
+- 业务事件/通知的测试用 `app.messaging.events.enabled=true` + 假 transport，不需要 RocketMQ。
+- 唯一需要真实 broker 的是 `RocketMqRoundTripIT`，它由环境变量 `ROCKETMQ_NAME_SERVER` 守卫，默认跳过：
+
+```bash
+ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw -B verify -Dit.test=RocketMqRoundTripIT -DfailIfNoTests=false
+```
+
 ## 测试
 
 ```bash
@@ -272,6 +367,7 @@ uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / 
   `TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw verify`
 - 每个测试方法都在事务里执行，结束后回滚，不会留下数据。
 - 只跑一个测试类：`./mvnw verify -Dit.test=AccessControlIT`
+- 消息相关的测试不需要中间件：Kafka 用 `spring-kafka-test` 的内嵌 broker，业务事件/通知用 `app.messaging.events.enabled=true` + 假 transport。唯一需要真实 broker 的是 `RocketMqRoundTripIT`，设置 `ROCKETMQ_NAME_SERVER` 才运行（见「消息队列」最后一段）。
 
 前端：
 
@@ -334,6 +430,21 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 | Java | `TraceContextFilter` | 每个请求结束时一行；部署时 `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` 输出 JSON，本地是文本 |
 
 三个服务的 JSON 日志里字段都叫 `trace_id`。MCP、定时入库和 Java 的定时任务不经过这条链路：MCP 和入库调 Java 时由 Java 生成 ID，定时任务的日志没有 ID。
+
+消息消费（Kafka 写库、RocketMQ 通知）是例外：它们按消息里的 `traceparent` 接续发布端的 Trace，日志里的 `trace_id` 就是下单请求/回放那一轮的 ID（[ADR 0022](adr/0022-message-trace-propagation.md)）。消息里没有上下文时（历史 Outbox 行、定时撮合产生的事件）才会新开一个 trace。
+
+## 消息链路的 Trace
+
+消息传递 W3C `traceparent`，设计见 [ADR 0022](adr/0022-message-trace-propagation.md)。
+
+| 链路 | 生产端 span | 消费端 span | 上下文在哪 |
+|---|---|---|---|
+| 业务事件（RocketMQ） | 无（沿用下单请求的 span） | `message.process`，每条事件一个 | `outbox_event.trace_parent`，发布时写进 RocketMQ 用户属性 `traceparent` |
+| 行情（Kafka） | `market.tick.publish`，每次回放一个 | `market.tick.write`，每批消息一个 | Kafka record header `traceparent` |
+
+- span 数量有上界：一次回放、一批消费、一条业务事件各一个，不按 Tick 逐笔建。
+- 消费端把消息里的 trace id 写进日志 MDC（`trace_id`），所以 `grep` 订单请求的 `X-Trace-Id` 能找到对应的通知消费日志。
+- 本地看效果：起 `docker run --rm -d --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/all-in-one:latest`，再按「Trace 和指标」里的方式用 `dev,otel` profile 起后端，在 `http://localhost:16686` 按 Trace ID 查。Jaeger 只收 trace，指标导出会一直报连接错误，只验证 trace 时加 `--management.otlp.metrics.export.enabled=false`。一次下单应该能看到 server span → `message.process` → 通知/Outbox 相关 span；一次回放能看到 `market.tick.publish` → `market.tick.write`。
 
 ## Trace 和指标（OpenTelemetry）
 

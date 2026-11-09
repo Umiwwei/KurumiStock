@@ -1,0 +1,97 @@
+package com.xinwei.kurumistock.marketdata.kafka;
+
+import com.xinwei.kurumistock.config.TracePropagation;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.core.ProducerFactory;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.FixedBackOff;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Kafka 行情流的装配（ADR 0021）。
+ * <p>
+ * 依赖里只有 spring-kafka，没有 spring-boot-starter-kafka，所以 Boot 的 Kafka 自动配置不生效：
+ * 生产者、消费者和监听容器都在这里按 {@code app.messaging.kafka.*} 自己建。
+ * {@code app.messaging.kafka.enabled=false} 时整个配置类不生效，进程里没有 Kafka 客户端 bean，也不会连 broker。
+ */
+@Configuration
+@EnableKafka
+@EnableConfigurationProperties(KafkaTickProperties.class)
+@ConditionalOnProperty(name = "app.messaging.kafka.enabled", havingValue = "true")
+public class KafkaTickConfiguration {
+
+    /** 行情 JSON 用 String 序列化，key 是 symbol。acks=all 保证不丢，加上很小的 linger 攒批。 */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
+    ProducerFactory<String, String> kafkaTickProducerFactory(KafkaTickProperties properties) {
+        Map<String, Object> config = new HashMap<>();
+        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+        config.put(ProducerConfig.ACKS_CONFIG, "all");
+        config.put(ProducerConfig.LINGER_MS_CONFIG, 5);
+        return new DefaultKafkaProducerFactory<>(config, new StringSerializer(), new StringSerializer());
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
+    KafkaTemplate<String, String> kafkaTickTemplate(ProducerFactory<String, String> producerFactory) {
+        return new KafkaTemplate<>(producerFactory);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
+    KafkaTickPublisher kafkaTickPublisher(KafkaTemplate<String, String> kafkaTickTemplate,
+                                          KafkaTickProperties properties, TracePropagation tracePropagation) {
+        return new KafkaTickPublisher(kafkaTickTemplate, tracePropagation, properties.topic(),
+                properties.sendTimeout(), properties.shutdownTimeout());
+    }
+
+    /** 一次 poll 一个批次交给 TickWriter 写一个事务；earliest + 手动提交，写库成功之后才 ack。 */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.consumer-enabled", havingValue = "true", matchIfMissing = true)
+    ConsumerFactory<String, String> kafkaTickConsumerFactory(KafkaTickProperties properties) {
+        Map<String, Object> config = new HashMap<>();
+        config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+        config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        config.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
+        config.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, properties.maxPollRecords());
+        // 一批 5000 条对应一个写库事务。数据库慢时单批可能超过默认的 5 分钟，消费者会被踢出组触发 rebalance；
+        // 显式放宽到 10 分钟，给“写库 + 提交 offset”留出余量（重复消费仍由 TickWriter 幂等兜底）。
+        config.put(ConsumerConfig.MAX_POLL_INTERVAL_MS_CONFIG, 600_000);
+        return new DefaultKafkaConsumerFactory<>(config, new StringDeserializer(), new StringDeserializer());
+    }
+
+    /**
+     * 批量监听容器。concurrency=1：一个进程只有一个消费线程，和 {@link com.xinwei.kurumistock.marketdata.TickWriter}
+     * 假设「只有一个写入者」一致，也保证同一分区内的成交按顺序写库。
+     */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.consumer-enabled", havingValue = "true", matchIfMissing = true)
+    ConcurrentKafkaListenerContainerFactory<String, String> kafkaTickListenerContainerFactory(
+            ConsumerFactory<String, String> kafkaTickConsumerFactory) {
+        ConcurrentKafkaListenerContainerFactory<String, String> factory = new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(kafkaTickConsumerFactory);
+        factory.setBatchListener(true);
+        factory.setConcurrency(1);
+        factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
+        // 写库失败时不 ack、也不跳过：一直重投，数据库恢复后按 (symbol, ts, seq) 幂等补齐
+        factory.setCommonErrorHandler(new DefaultErrorHandler(
+                new FixedBackOff(1000L, FixedBackOff.UNLIMITED_ATTEMPTS)));
+        return factory;
+    }
+}

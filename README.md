@@ -1,9 +1,10 @@
 # KurumiStock
 
-模拟炒股平台：行情查询、模拟交易（市价单 / 限价单）、自选与持仓、财经新闻与 RSS、论坛、好友聊天、客服反馈，以及微信小程序入口。正在接入智能助手（Agent），取代原来散落在前端的 AI 调用。
+模拟炒股平台：行情查询、模拟交易（市价单 / 限价单）、自选与持仓、站内通知（成交/撤单提醒）、财经新闻与 RSS、论坛、好友聊天、客服反馈，以及微信小程序入口。正在接入智能助手（Agent），取代原来散落在前端的 AI 调用。
 
 - 后端：Java 21、Spring Boot 4.1、Spring Security（JWT）、MyBatis-Plus（新代码用 jOOQ）、PostgreSQL 16 + Flyway
 - 前端：Vue 3、Vite、Pinia、Element Plus
+- 消息（可选，[ADR 0021](docs/adr/0021-kafka-and-rocketmq.md)）：Kafka 承载行情 Tick 流，RocketMQ + PostgreSQL Outbox 承载交易后的业务事件；默认关闭
 - Agent：Python 3.12、FastAPI、LangGraph、Langfuse（P0 已完成评测框架，服务本身从 P1 开始）
 
 ## 快速开始
@@ -15,6 +16,14 @@ docker compose up -d                  # PostgreSQL
 ./mvnw spring-boot:run                # 后端 http://localhost:8080（自动建表、装入演示数据）
 cd frontend && npm ci && npm run dev  # 前端 http://localhost:5173
 ```
+
+消息队列是可选的，只有验证 Kafka / RocketMQ 时才需要：
+
+```bash
+docker compose --profile messaging up -d   # 单节点 Kafka:9092、RocketMQ:9876
+```
+
+运行方式和配置见 [docs/development.md](docs/development.md#消息队列可选)。
 
 演示账号：`demo@kurumi.local / demo123`（普通用户），`admin@kurumi.local / admin123`（管理员）。
 
@@ -46,6 +55,7 @@ agent/               智能助手：evals/ 评测框架（P1 起加入 app/ 服�
 docs/                文档
 db/                  演示数据生成脚本
 deploy/app/          单机部署栈（docker compose：后端 + Agent(RAG) + 前端 + 定时新闻入库 + MCP）
+deploy/messaging/    RocketMQ 单节点 broker 配置（docker-compose.yml 的 messaging profile）
 deploy/langfuse/     自托管 Langfuse
 docker-compose.yml   本地 PostgreSQL
 ```

@@ -2,6 +2,7 @@ package com.xinwei.kurumistock.service;
 
 import com.xinwei.kurumistock.mapper.TradeOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeRecordMapper;
+import com.xinwei.kurumistock.messaging.BusinessEventRecorder;
 import com.xinwei.kurumistock.model.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,10 @@ public class TradeOrderService {
 
     @Autowired
     private SettlementService settlementService;
+
+    /** 业务事件记录器：和下单/成交在同一个事务里写 outbox_event（ADR 0021）。 */
+    @Autowired
+    private BusinessEventRecorder businessEventRecorder;
 
     /** 结算被拒绝。对交易页还是 422 加原因；待确认操作按 {@link #result()} 记错误码。 */
     public static class OrderRejectedException extends ResponseStatusException {
@@ -112,6 +117,10 @@ public class TradeOrderService {
         tradeRecord.setStatus("EXECUTED");
 
         tradeRecordService.createTradeRecord(tradeRecord);
+
+        // 市价单立即成交，只记成交事件；不记 OrderPlaced，避免消费者看到一张不存在的中间态订单
+        businessEventRecorder.recordOrderFilled(order.getOrderId(), null, userId, symbol,
+                side == Side.BUY ? "buy" : "sell", "market", quantity, price);
         log.info("市价单成交：用户 {} {} {} {} @ {}（{}）", userId, side, symbol, quantity, price, quote.source());
         return tradeRecord;
     }
@@ -174,6 +183,9 @@ public class TradeOrderService {
             throw new IllegalStateException("限价单关联挂单失败：订单 " + order.getOrderId()
                     + "、成交记录 " + tradeRecord.getTradeId() + "、挂单 " + pendingOrder.getPendingOrderId());
         }
+        // 三张表和关联都写好了才记下单事件：消费者看到 OrderPlaced 时订单确实存在
+        businessEventRecorder.recordOrderPlaced(order.getOrderId(), pendingOrder.getPendingOrderId(), userId, symbol,
+                side == Side.BUY ? "buy" : "sell", "limit", quantity, limitPrice);
         return pendingOrder.getPendingOrderId();
     }
 

@@ -171,11 +171,12 @@ MCP 客户端，安全要求：
 - [ ] 要经 MCP 对外暴露？只加只读工具（`tools.yaml` 的 `kind: read`），不写业务逻辑；在 `tests/test_mcp_adapter.py`
       补越权用例，参考「MCP 只读适配器」。
 - [ ] 返回的是 RAG 资料或外部内容？按「RAG 检索资料」当数据注入，不执行其中的指令。
+- [ ] 是消息消费者写的表？消费者不是用户，不能顺带放宽接口权限；对外读取仍按上面的规则（`/api/notifications` 只返回本人通知）。
 - [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
 
 ## 日志与请求关联
 
-- **`traceparent` 不可信**：这个头来自浏览器。Agent 和 Java 只认完全符合 W3C 格式的值，否则生成新的，原值不写日志、不转发；nginx 同样只记录合法的 Trace ID。Trace ID 只用来关联日志，不做任何鉴权判断。
+- **`traceparent` 不可信**：HTTP 头来自浏览器，消息头/用户属性里的值也来自生产者，都可能被伪造。Agent 和 Java 只认完全符合 W3C 格式的值，否则生成新的，原值不写日志、不转发；nginx 同样只记录合法的 Trace ID。Trace ID 只用来关联日志，不做任何鉴权判断。
 - **不记查询参数和请求头**：nginx 记 `$uri`（不是 `$request_uri`），Java 记 `getRequestURI()`，Agent 的访问日志去掉查询串。Agent 只放开自己和 uvicorn 的日志，第三方库固定 WARNING 以上，因为 httpx 的 INFO 日志带完整 URL 和查询参数。
 - **路径可能带资源 ID**（用户 ID、股票代码），属于已有的访问日志内容。JWT 和服务令牌不进日志。
 - **Trace 里的内容**（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 5 条）：模型输入输出和工具参数写进 span，工具结果去掉，记忆换成占位符，超长截断；令牌不进 span。工具参数包括模拟盘的下单参数（[P4 计划](agent/p4-write-plan.md)）。`AGENT_TRACE_CONTENT=false` 可以关掉内容，只留结构和用量。
@@ -198,4 +199,5 @@ MCP 客户端，安全要求：
 | 问题 | 影响 | 计划 |
 |---|---|---|
 | 前端交易记录页对普通用户仍显示「删除」按钮（`TradeRecordManagementWidget.vue`） | 点击后报 403，记录不受影响 | 前端重写时去掉这个按钮或只对管理员显示 |
+| 消息 broker 只有本地单节点，没有 ACL/TLS | 只要能连上 broker 就能收发消息，事件体里有 userId、股票代码和价格数量 | 只绑回环地址、不暴露公网；生产接真实 broker 时配 ACL/TLS 和网络隔离（[ADR 0021](adr/0021-kafka-and-rocketmq.md)） |
 | 前端对普通用户仍显示共享内容的管理操作：RSS 源新增 / 编辑 / 停用、手动抓取、天气删除 | 点击后报 403，数据不受影响 | 前端重写时按角色隐藏这些入口 |

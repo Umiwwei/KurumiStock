@@ -1,5 +1,6 @@
 import type { Component } from "vue";
 import {
+  Bell,
   ChatDotRound,
   ChatLineSquare,
   Collection,
@@ -65,6 +66,7 @@ export const menu: MenuSection[] = [
   {
     heading: "个人",
     entries: [
+      { title: "通知中心", icon: Bell, route: "/notifications" },
       { title: "待办", icon: Finished, route: "/todos" },
       { title: "笔记", icon: Notebook, route: "/notes" },
       { title: "天气", icon: PartlyCloudy, route: "/weather" },

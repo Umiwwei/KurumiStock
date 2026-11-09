@@ -85,7 +85,7 @@ DB_PASSWORD=kurumi
 
 - 分区由 `market_tick_ensure_partition(date)` 创建，写入时缺哪天建哪天；`market_tick_drop_partitions_before(date)` 删除旧分区。不要手工 `CREATE TABLE … PARTITION OF`。
 - 实测 200 万笔约占 300 MB（含主键索引），约 150 字节/笔。按 A 股全市场每天 2400 万笔算，大约每天 3.6 GB，默认保留 7 天。
-- 只有 `MarketDataReplayRunner` 写这些表，没有对外的写接口。逐笔先用 JDBC `COPY` 写进临时表（ADR 0008），再用一条带 CTE 的 SQL 写入 `market_tick` 并合并进两张 K 线表（ADR 0010）。
+- 写这些表的只有两处：回放直写模式下的 `MarketDataReplayRunner`，和打开 Kafka 后**消费并写库**的 `KafkaTickConsumer`（两者都只调用同一个 `TickWriter`，[ADR 0021](adr/0021-kafka-and-rocketmq.md)）。没有对外的写接口。逐笔先用 JDBC `COPY` 写进临时表（ADR 0008），再用一条带 CTE 的 SQL 写入 `market_tick` 并合并进两张 K 线表（ADR 0010）。
 - K 线只累加真正新写入的成交，去重靠 `market_tick` 的主键，所以**在逐笔保留期内**重放、重试不会重复计数。分区过期被删掉以后，再用 `speed=0` 导入同一批原始时间的数据，这些成交会被当成新的再累加一次；导入历史数据要像 ADR 0008 说的那样把保留天数设成 0。`speed>0` 的回放每次都把时间平移到「现在」，不受影响。开盘、收盘按 `(ts, seq)` 取最早、最晚的那笔，乱序到达也一样。`volume`、`turnover` 是不限精度的 `NUMERIC`，VWAP = `turnover / volume`。
 - 不要手工往 `market_tick` 插数据或删数据：K 线不会跟着变。
 
@@ -106,6 +106,21 @@ ts,symbol,seq,price,size,side
 | `side` | 主动方：`B` 买、`S` 卖，未知时留空 |
 
 第一行必须是表头；文件名以 `.gz` 结尾时按 gzip 读取。格式错误时回放会停止，日志里带文件名和行号。
+
+## 业务事件与站内通知（消息）
+
+交易完成后的业务事件走 PostgreSQL Outbox + RocketMQ，设计见 [ADR 0021](adr/0021-kafka-and-rocketmq.md)。三张表都在 `biz` schema。
+
+| 表 | 内容 | 注意 |
+|---|---|---|
+| `outbox_event` | 待发布/已发布的业务事件，主键 `event_id` | 和下单、成交、撤单在**同一个事务**里写入；`event_id` 确定性生成（`order:{orderId}:placed|filled|cancelled`），重复写被主键挡住。`payload` 是 JSONB，存发给 RocketMQ 的完整事件体；`trace_parent`（可空）存记录事件时的 W3C 上下文，发布器写进 RocketMQ 用户属性，消费端据此接续 trace（[ADR 0022](adr/0022-message-trace-propagation.md)） |
+| `consumed_event` | 每个消费组已处理过的事件，主键 `(consumer_group, event_id)` | 消费者在自己的事务里先 `INSERT … ON CONFLICT DO NOTHING`，插不进去就是重复投递，直接返回消费成功 |
+| `user_notification` | 站内通知，`(user_id, event_id)` 唯一 | 只由通知消费者写，读接口是 `/api/notifications` |
+
+- 发布器每轮先在短事务里取 `status = 'pending'` 且 `next_attempt_at <= now()` 的行（`ORDER BY created_at, event_id`，`FOR UPDATE SKIP LOCKED`），把 `next_attempt_at` 推到租约到期作为「已认领」，提交后**在事务外**逐条发送，避免把 broker 的远程调用放进数据库事务；发送成功后写 `published` 和 `published_at`；失败写 `attempts + 1` 和 `last_error`，第 n 次失败后等 `2^n` 秒再试（上限 5 分钟）。
+- 发送成功但标记之前进程崩溃，下次会重发同一个 `event_id`：消费端的 `consumed_event` 和 `user_notification` 的唯一键保证只生效一次。
+- 已发布的行按 `app.messaging.rocketmq.published-retention`（默认 7 天）由发布器顺手删掉；`pending` 行不会被清理，积压要靠指标和日志看。
+- 事件体是跨进程契约：字段只增不改，`schemaVersion` 随事件发出去。不要往 `outbox_event` 手工插业务事件来「补数据」——事件应该由业务事务产生。
 
 ## 规划中的表（P1 起）
 

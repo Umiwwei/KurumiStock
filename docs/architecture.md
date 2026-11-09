@@ -10,6 +10,8 @@ KurumiStock 是一个模拟炒股平台：Vue 前端 + Spring Boot 后端 + Post
    │  HTTP + JSON，Authorization: Bearer <JWT>
    ▼
 Spring Boot 后端（src/，:8080）── PostgreSQL 16（schema: biz，Flyway 管理）
+   │  ▲
+   │  └─ 可选（ADR 0021）：Kafka（行情 Tick 流）、RocketMQ（业务事件，经 Outbox 发布）
    ▲
    │  类型化内部 HTTP API（/internal/agent/v1/*，X-Service-Token + 用户 JWT）
 Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
@@ -24,6 +26,7 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座代码完成（e2e 待验证） |
 | Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 MVP 规划中（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)） |
 | 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
+| 消息（可选） | `src/.../marketdata/kafka/`、`src/.../messaging/` | Kafka（spring-kafka）、RocketMQ（rocketmq-client）、PostgreSQL Outbox | 默认关闭，[ADR 0021](adr/0021-kafka-and-rocketmq.md) |
 
 ## 后端分层
 
@@ -41,8 +44,22 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | `config` | MyBatis-Plus、OpenAPI 等配置 | |
 | `provider` | 动态 SQL 拼装（MyBatis `@SelectProvider`） | |
 | `marketdata` | 行情写入：逐笔回放、批量写 `market_tick` 和 `latest_quote`、分区维护 | 默认关闭，见 [ADR 0008](adr/0008-market-data-replay-and-tick-store.md) 和 [development.md](development.md#行情回放) |
+| `marketdata.kafka` | 行情 Tick 的 Kafka 发布/消费：回放可以只发不收，另一个实例消费并调用 `TickWriter` | 默认关闭，见 [ADR 0021](adr/0021-kafka-and-rocketmq.md) |
+| `messaging` | 业务事件：事件模型、Outbox 仓储与发布器、RocketMQ 生产者/消费者 | 新代码只用 jOOQ；默认关闭 |
+| `notification` | 站内通知：消费 `OrderFilled` / `OrderCancelled` 写 `user_notification`，对外 `/api/notifications` | 只由消息消费者写，不参与业务事务 |
 
 接口清单不手写，由代码生成在 [api/openapi.yaml](api/openapi.yaml) 和 [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml)（[ADR 0006](adr/0006-openapi-generated-from-code.md)）。
+
+## 消息（可选，默认关闭）
+
+两条链路互不转发，触发条件见 [ADR 0021](adr/0021-kafka-and-rocketmq.md)：
+
+- **行情 Tick（Kafka）**：回放/实时源以 `app.marketdata.replay.mode=publish` 只发到 `market.tick.v1`（key 是 `symbol`）；另一个进程消费、批量调用 `TickWriter`，事务提交后才提交 offset。Kafka 消费并发固定为 1，因为 K 线写入要求单写入者（[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。
+- **业务事件（RocketMQ + Outbox）**：下单/成交/撤单在原有事务里往 `outbox_event` 写一行；后台发布器按顺序发到 `business_event_v1`，收到确认才标记已发布；通知消费者用 `consumed_event` 去重后写 `user_notification`。
+
+两套都通过 `app.messaging.*` 开关控制；关闭时进程里没有客户端 bean，也不需要 broker。运行方式和本地验证见 [development.md](development.md#消息队列可选)，表结构见 [database.md](database.md#业务事件与站内通知消息)。
+
+消息链路会传 W3C `traceparent`（[ADR 0022](adr/0022-message-trace-propagation.md)）：业务事件的父上下文在下单事务里存进 `outbox_event.trace_parent`，由发布器写进 RocketMQ 用户属性；Kafka 行情在 record header 里带 `traceparent`。消费端开 CONSUMER span 并沿用消息里的 `trace_id` 记日志，所以一次下单的 Trace 能查到通知写库，一轮回放能查到写库批次。
 
 ## 一次请求怎么走
 
@@ -77,8 +94,8 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 
 | 目录 | 内容 |
 |---|---|
-| `src/views/` | 页面：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`（智能助手）、`news/`、`forum/`、`messages/`（私信）、`personal/`（待办、笔记、天气、意见反馈）、`admin/`（用户与权限、反馈处理、资讯源）、`auth/`、`errors/` |
-| `src/api/` | 按领域封装的后端接口：`trading`、`community`、`personal`、`admin` |
+| `src/views/` | 页面：`dashboard/`、`trade/`（行情交易、持仓与订单、自选股、历史行情）、`assistant/`（智能助手）、`news/`、`forum/`、`messages/`（私信）、`notifications/`（通知中心）、`personal/`（待办、笔记、天气、意见反馈）、`admin/`（用户与权限、反馈处理、资讯源）、`auth/`、`errors/` |
+| `src/api/` | 按领域封装的后端接口：`trading`、`community`、`personal`、`admin`、`notifications` |
 | `src/components/ui/` | 通用组件：`KcPanel`（内容卡片）、`KcStat`（指标卡）、`KcAvatar`、`KcChange`（红涨绿跌）、`KcChart`（套好主题的 ApexCharts） |
 | `src/core/services/` | `ApiService`（全局 axios 拦截器，自动带令牌、处理过期）、`JwtService`、`ProfileService`（公开资料）、`AgentService`（智能助手） |
 | `src/stores/` | Pinia：`auth`（登录状态）、`theme`（浅色 / 深色 / 跟随系统） |
@@ -91,3 +108,4 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 
 - **本地开发**：`docker compose up -d` 起 PostgreSQL，`./mvnw spring-boot:run` 起后端，`npm run dev` 起前端。见 [development.md](development.md)。
 - **生产**：尚未定型。前端构建产物（`frontend/dist`）应由 Nginx 等静态服务器托管，后端只提供 API；不要再把构建产物拷进 `src/main/resources/static`。
+- **消息队列（可选）**：本地用 `docker compose --profile messaging up -d` 起单节点 Kafka 与 RocketMQ；生产部署默认不包含它们，要用时按可用性目标另配副本、持久化、权限和监控（单节点没有高可用）。
