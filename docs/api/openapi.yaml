@@ -194,6 +194,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/SseEmitter"
           description: 没有有效的 JWT
+        "429":
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/SseEmitter"
+          description: 这个用户的实时推送连接数已达上限
         "503":
           content:
             text/event-stream:

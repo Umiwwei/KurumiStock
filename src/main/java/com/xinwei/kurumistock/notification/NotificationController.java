@@ -64,13 +64,15 @@ public class NotificationController {
      * 建连先发注释行 {@code : connected}，之后每 20 秒发 {@code : ping} 保活。
      * <p>
      * 推送只在通知落库提交之后发生，所以这里不会出现「读到还没提交的通知」。
-     * {@code app.notification.stream.enabled=false} 时返回 503（明确失败，不是一条空流）。
+     * {@code app.notification.stream.enabled=false} 时返回 503（明确失败，不是一条空流）；
+     * 同一个用户已挂满 {@code app.notification.stream.max-connections-per-user} 条连接时返回 429。
      */
     @Operation(operationId = "streamNotifications",
             summary = "订阅本站内通知的实时推送（SSE 长连接，只能收到 JWT 里那个用户的通知）")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "text/event-stream：连上就一直开着，直到客户端断开或超时"),
             @ApiResponse(responseCode = "401", description = "没有有效的 JWT"),
+            @ApiResponse(responseCode = "429", description = "这个用户的实时推送连接数已达上限"),
             @ApiResponse(responseCode = "503", description = "实时推送已关闭（app.notification.stream.enabled=false）")})
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream() {

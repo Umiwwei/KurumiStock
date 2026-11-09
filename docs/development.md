@@ -385,6 +385,7 @@ curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKE
 | `app.notification.stream.enabled` | 实时推送开关；关掉时订阅端点返回 503（明确失败，不是一条空流） | `true` |
 | `app.notification.stream.timeout` | 一条连接最长活多久，到点由服务端关掉、前端自动重连 | `30m` |
 | `app.notification.stream.heartbeat-ms` | 心跳注释帧间隔（毫秒），用来穿透中间代理的空闲回收 | `20000` |
+| `app.notification.stream.max-connections-per-user` | 每个用户最多同时挂几条连接，超出的建连返回 429；上限判断和注册在同一次原子操作里，并发建连也越不过去 | `5` |
 
 多实例部署时各实例只推给连在自己身上的连接（连接表在进程内存里），其它实例的通知要等前端轮询兜底；滚动重启同理。要跨实例推送得引入 Redis pub/sub 或 MQ 广播，本次不做。
 

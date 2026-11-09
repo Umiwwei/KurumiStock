@@ -34,6 +34,6 @@
 
 - 好处：毒丸消息不再静默消失；一直被闲置的 `OrderPlaced` 终于有消费者，消费组扇出、按组幂等、独立偏移都成了可运行、可测试的事实；通知延迟从「一个轮询间隔」降到接近实时。
 - 代价：多一个 topic 和一个消费组要运维。死信 topic **不自动创建**（客户端不负责运维），本地要先建，见 [development.md](../development.md#消息队列可选)；死信里只有行情数据、不含任何用户信息，但仍要监控积压并定期清理。
-- SSE 连接是**有状态**的：推送只能到达「持有该连接的那个进程」。单机部署没问题，多实例要么粘性会话、要么加广播（Redis pub/sub 之类），这一点写在 [security.md](../security.md) 和 [development.md](../development.md) 里，不是现在要解决的问题。连接有 30 分钟上限，到点由前端自动重连；重连不做断线补发（前端会带上 `Last-Event-ID`，但服务端没有重放实现），断线窗口里产生的通知由保留的轮询兜底补上——推送是「更快」，不是「唯一通道」。反代要按路径关掉响应缓冲（`deploy/app/nginx.conf` 给 `/backend/api/notifications/stream` 单独配了 `proxy_buffering off`），否则帧会被攒在缓冲里，推送退化成一跳一跳的批量。
+- SSE 连接是**有状态**的：推送只能到达「持有该连接的那个进程」。单机部署没问题，多实例要么粘性会话、要么加广播（Redis pub/sub 之类），这一点写在 [security.md](../security.md) 和 [development.md](../development.md) 里，不是现在要解决的问题。连接有 30 分钟上限，到点由前端自动重连；重连不做断线补发（前端会带上 `Last-Event-ID`，但服务端没有重放实现），断线窗口里产生的通知由保留的轮询兜底补上——推送是「更快」，不是「唯一通道」。反代要按路径关掉响应缓冲（`deploy/app/nginx.conf` 给 `/backend/api/notifications/stream` 单独配了 `proxy_buffering off`），否则帧会被攒在缓冲里，推送退化成一跳一跳的批量。每个用户的连接数有上限（`app.notification.stream.max-connections-per-user`，默认 5），超出的建连请求返回 429：连接表是进程内存，一个不关连接也不重试的客户端不能把服务端吃光。
 - 不变的边界：两套 MQ 仍然默认关闭（`app.messaging.*`），关掉后端到端行为不变——通知晚到或不到，不影响下单、成交和持仓。
 - 后续可做：死信积压、统计组消费积压、SSE 在线连接数都值得做成指标并配告警；死信目前只进不出，需要一个人工或脚本的回灌流程。

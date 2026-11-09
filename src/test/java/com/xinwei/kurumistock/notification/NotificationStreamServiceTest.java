@@ -118,9 +118,10 @@ class NotificationStreamServiceTest {
      */
     @Test
     void concurrentSubscribeAndDiscardNeverLoseAConnection() throws Exception {
-        NotificationStreamService service = service(true, 0);
         int threads = 8;
         int rounds = 400;
+        // 上限放宽到线程数的两倍：这个测试只盯注册竞态，不要让 429 混进来（上限在另一个测试里验）
+        NotificationStreamService service = service(true, 0, threads * 2);
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<?>> jobs = new ArrayList<>();
@@ -152,9 +153,37 @@ class NotificationStreamServiceTest {
         assertThat(service.subscribers()).as("没有连接的用户不能留在表里").isZero();
     }
 
+    /** 超过每用户上限的连接要明确拒绝（429），而不是挂一条收不到推送的空流。 */
+    @Test
+    void connectionsBeyondThePerUserLimitAreRejected() {
+        NotificationStreamService service = service(true, 0, 2);
+        SseEmitter first = service.subscribe(9);
+        service.subscribe(9);
+
+        assertThatThrownBy(() -> service.subscribe(9))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("2 条")
+                .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(service.connectionCount(9)).as("被拒绝的连接不能占住位置").isEqualTo(2);
+
+        // 别的用户不受影响，超出上限的用户腾出位置后还能再连
+        service.subscribe(10);
+        first.complete();
+        service.publish(9, "order:limit:filled", DTO);
+        assertThat(service.connectionCount(9)).as("摘掉一条后重新有余量").isEqualTo(1);
+        service.subscribe(9);
+        assertThat(service.connectionCount(9)).isEqualTo(2);
+        assertThat(service.connectionCount(10)).isEqualTo(1);
+    }
+
     private NotificationStreamService service(boolean enabled, long heartbeatMillis) {
+        return service(enabled, heartbeatMillis, 5);
+    }
+
+    private NotificationStreamService service(boolean enabled, long heartbeatMillis, int maxConnectionsPerUser) {
         NotificationStreamService service = new NotificationStreamService(enabled, "30m", heartbeatMillis,
-                JsonMapper.builder().build());
+                maxConnectionsPerUser, JsonMapper.builder().build());
         service.startHeartbeat();
         services.add(service);
         return service;

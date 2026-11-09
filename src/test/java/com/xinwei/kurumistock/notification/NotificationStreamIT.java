@@ -129,6 +129,38 @@ class NotificationStreamIT extends IntegrationTest {
         assertThat(streamService.connectionCount(userId)).as("断开后连接不能留在内存里").isZero();
     }
 
+    /**
+     * 每个用户的连接数有上限（默认 5）：第 6 条要明确失败，而不是挂一条收不到任何东西的空流。
+     * 这里走真实端口，验的是「服务端抛出的 429 真的变成了 HTTP 状态码」这件事。
+     */
+    @Test
+    void connectionsBeyondThePerUserLimitAreRejected() throws Exception {
+        int limit = 5;
+        SseClient[] clients = new SseClient[limit];
+        try {
+            for (int i = 0; i < limit; i++) {
+                clients[i] = open();
+                assertThat(clients[i].statusCode()).as("第 %d 条连接在上限内", i + 1).isEqualTo(200);
+                assertThat(clients[i].nextLine()).isEqualTo(": connected");
+            }
+            assertThat(streamService.connectionCount(userId)).isEqualTo(limit);
+
+            HttpResponse<String> rejected = client.send(request(token).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertThat(rejected.statusCode()).as("超出上限要 429").isEqualTo(429);
+            assertThat(rejected.headers().firstValue("content-type").orElse(""))
+                    .as("被拒绝的请求不能返回事件流").doesNotContain("text/event-stream");
+            assertThat(streamService.connectionCount(userId)).as("被拒绝的连接不能占住位置").isEqualTo(limit);
+        } finally {
+            for (SseClient client : clients) {
+                if (client != null) {
+                    client.close();
+                }
+            }
+        }
+    }
+
     private SseClient open() throws Exception {
         HttpResponse<InputStream> response = client.send(request(token).GET().build(),
                 HttpResponse.BodyHandlers.ofInputStream());

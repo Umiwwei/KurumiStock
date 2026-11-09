@@ -64,17 +64,20 @@ public class NotificationStreamService {
     private final boolean enabled;
     private final long timeoutMillis;
     private final long heartbeatMillis;
+    private final int maxConnectionsPerUser;
     private final ScheduledExecutorService heartbeat;
 
     public NotificationStreamService(
             @Value("${app.notification.stream.enabled:true}") boolean enabled,
             @Value("${app.notification.stream.timeout:30m}") String timeout,
             @Value("${app.notification.stream.heartbeat-ms:20000}") long heartbeatMillis,
+            @Value("${app.notification.stream.max-connections-per-user:5}") int maxConnectionsPerUser,
             JsonMapper json) {
         this.json = json;
         this.enabled = enabled;
         this.timeoutMillis = DurationStyle.detectAndParse(timeout).toMillis();
         this.heartbeatMillis = heartbeatMillis;
+        this.maxConnectionsPerUser = maxConnectionsPerUser;
         this.heartbeat = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "notification-sse-heartbeat");
             thread.setDaemon(true);
@@ -107,8 +110,11 @@ public class NotificationStreamService {
 
     /**
      * 新建一条 SSE 连接，并把它挂到该用户名下。
+     * 每个用户的连接数上限是 {@code app.notification.stream.max-connections-per-user}，超过就拒绝，
+     * 免得一个客户端（或一个刷不出来的页面）把服务端线程和内存吃光。
      *
-     * @throws ResponseStatusException 503：{@code app.notification.stream.enabled=false}，明确失败而不是返回空流
+     * @throws ResponseStatusException 503：{@code app.notification.stream.enabled=false}，明确失败而不是返回空流；
+     *                                 429：这个用户已经挂了上限条连接
      */
     public SseEmitter subscribe(int userId) {
         if (!enabled) {
@@ -120,6 +126,11 @@ public class NotificationStreamService {
         // 但这条连接永远收不到推送，也永远不会被心跳和数据摘除。
         connections.compute(userId, (key, current) -> {
             Set<SseEmitter> live = current == null ? ConcurrentHashMap.newKeySet() : current;
+            if (live.size() >= maxConnectionsPerUser) {
+                // 上限也在同一次原子操作里判断：否则并发建连可以一起越过上限。
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "站内通知实时推送的连接数已达上限（" + maxConnectionsPerUser + " 条）");
+            }
             live.add(emitter);
             return live;
         });
