@@ -49,7 +49,11 @@ public class KafkaTickConsumer {
     static final String SOURCE = "kafka";
     /** 一批消息一个 span：消费、写库、ack 在同一个 trace 下。 */
     static final String SPAN_NAME = "market.tick.write";
-    /** 死信转发成功一条就 +1；没有 MeterRegistry 时不统计（ObjectProvider 允许 actuator 缺失）。 */
+    /**
+     * 每成功转发一条就 +1，含整批重投时对同一条毒丸的重复转发：它计的是「往死信 topic 里写了多少次」，
+     * 所以可能大于 {@link Stats#deadLettered()}（那个只统计已提交批次里的毒丸）。没有 MeterRegistry 时
+     * 不统计（ObjectProvider 允许 actuator 缺失）。
+     */
     static final String METRIC_DEAD_LETTER_PUBLISHED = "messaging.kafka.dead_letter.published";
 
     private final TickWriter writer;
@@ -100,7 +104,9 @@ public class KafkaTickConsumer {
         try (TracePropagation.ConsumerSpan span =
                      tracePropagation.startConsumerSpan(traceParent, SPAN_NAME)) {
             List<Tick> ticks = new ArrayList<>(records.size());
-            int malformed = 0;
+            // 死信关闭时只记日志跳过的条数；打开死信时坏消息走下面那条路，不落进这个计数
+            int skipped = 0;
+            // 本次尝试真正转发到死信 topic 的条数（可能因为重投对同一条毒丸重复转发）
             int forwarded = 0;
             for (ConsumerRecord<String, String> record : records) {
                 try {
@@ -108,7 +114,7 @@ public class KafkaTickConsumer {
                 } catch (RuntimeException e) {
                     if (deadLetterPublisher == null) {
                         // 死信关闭：保持旧行为，只记日志跳过，坏消息不挡后面的消息
-                        malformed++;
+                        skipped++;
                         log.error("跳过无法解析的 Kafka 行情消息：topic={}，partition={}，offset={}，原因：{}，"
                                         + "原始消息（最多 500 字符）：{}",
                                 record.topic(), record.partition(), record.offset(), e.getMessage(),
@@ -140,8 +146,9 @@ public class KafkaTickConsumer {
             span.tag("market.tick.inserted", result.inserted());
             span.tag("market.tick.duplicates", result.duplicates());
             span.tag("market.tick.dead_letter", forwarded);
-            log.debug("Kafka 行情批次 #{}：收到 {} 条，写入 {} 条（新增 {}，重复 {}），跳过 {} 条，死信 {} 条",
-                    batchNo, records.size(), result.received(), result.inserted(), result.duplicates(), malformed,
+            log.debug("Kafka 行情批次 #{}：收到 {} 条，写入 {} 条（新增 {}，重复 {}），只记日志跳过 {} 条，"
+                            + "转发死信 {} 条（含重投的重复转发）",
+                    batchNo, records.size(), result.received(), result.inserted(), result.duplicates(), skipped,
                     forwarded);
             acknowledgment.acknowledge();
         }
@@ -178,8 +185,12 @@ public class KafkaTickConsumer {
     }
 
     /**
-     * received：消费到的消息数；written：成功交给写入器且事务已提交的笔数（不含跳过/进死信的）；
-     * duplicates：其中已有过的；deadLettered：已转发到死信 topic 且 broker 已确认的条数。
+     * received：消费到的消息数（只统计已提交的批次）；written：成功交给写入器且事务已提交的笔数
+     * （不含跳过/进死信的）；duplicates：其中已有过的；deadLettered：已提交的批次里转发到死信 topic 的条数。
+     * <p>
+     * 整批重投时同一条毒丸会被重新转发一次，但 {@code deadLettered} 只在那批最终提交后累加一次，
+     * 所以它计的是「处理掉多少毒丸」；「往死信 topic 里实际写了多少次」看 Micrometer 的
+     * {@value #METRIC_DEAD_LETTER_PUBLISHED}（转发一次记一次，可能大于 {@code deadLettered}）。
      */
     public record Stats(long received, long written, long inserted, long batches, int lastBatchSize,
                         long deadLettered) {

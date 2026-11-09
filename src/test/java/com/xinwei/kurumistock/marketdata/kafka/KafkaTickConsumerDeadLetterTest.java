@@ -133,6 +133,28 @@ class KafkaTickConsumerDeadLetterTest {
         assertThat(registry.get(KafkaTickConsumer.METRIC_DEAD_LETTER_PUBLISHED).counter().count()).isEqualTo(1.0);
     }
 
+    /**
+     * 库炸了之后整批重投，毒丸会被重新转发一次：指标（转发尝试）和 {@code Stats.deadLettered}
+     * （已提交批次里的毒丸）本来就是两个口径，这里把它们的差值钉住，别让人以为少转发了。
+     */
+    @Test
+    void forwardedDeadLetterOfAFailedBatchCountsInTheMetricButNotInTheStats() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        TickWriter writer = mock(TickWriter.class);
+        when(writer.write(any(), anyString())).thenThrow(new IllegalStateException("db down"));
+        KafkaTickConsumer consumer = consumer(writer, publisher(acknowledgedTemplate()), registry);
+
+        assertThatThrownBy(() -> consumer.onBatch(List.of(record(POISON, 6L)), mock(Acknowledgment.class)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("db down");
+
+        assertThat(registry.get(KafkaTickConsumer.METRIC_DEAD_LETTER_PUBLISHED).counter().count())
+                .as("转发尝试发生在写库之前，写库失败也不影响它")
+                .isEqualTo(1.0);
+        assertThat(consumer.stats().deadLettered()).as("没提交的批次不算处理掉毒丸").isZero();
+        assertThat(consumer.stats().received()).isZero();
+    }
+
     private static KafkaTickConsumer consumer(TickWriter writer, KafkaTickDeadLetterPublisher deadLetterPublisher,
                                               io.micrometer.core.instrument.MeterRegistry meterRegistry) {
         return new KafkaTickConsumer(writer, properties(), noTracing(),

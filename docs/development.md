@@ -325,7 +325,7 @@ docker compose exec kafka kafka-console-consumer.sh --bootstrap-server localhost
   --topic market.tick.v1.dlq --from-beginning --property print.headers=true --property print.key=true
 ```
 
-消费积压看日志里的批大小、写入条数和死信条数，或者 `kafka-consumer-groups.sh`；转发成功一次指标 `messaging.kafka.dead_letter.published` 加一。
+消费积压看日志里的批大小、写入条数和死信条数，或者 `kafka-consumer-groups.sh`。两个死信口径别弄混：指标 `messaging.kafka.dead_letter.published` 计的是**转发尝试**（重投时同一条毒丸会再记一次），消费者日志里那句「转发死信」和周期统计里的「死信」计的是**已提交批次里的毒丸条数**——写库失败整批重投时，指标会大于后者。
 
 ### 业务事件：Outbox + RocketMQ
 
