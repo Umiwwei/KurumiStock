@@ -786,4 +786,26 @@ class AccessControlIT extends IntegrationTest {
         mvc.perform(as(aliceToken, get("/profiles/999999999"))).andExpect(status().isNotFound());
         mvc.perform(get("/profiles/" + bob)).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void newStatsAndStreamEndpointsOnlyServeTheTokenOwner() throws Exception {
+        // 两个新接口都不带 userId：没令牌直接 401
+        mvc.perform(get("/api/stats/me/trade-daily")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/notifications/stream")).andExpect(status().isUnauthorized());
+
+        // 统计读的是 JWT 里的用户：给 bob 造一行别人的行，alice 看不到
+        String uniqueSymbol = "ZZAC01";
+        jdbc.update("INSERT INTO user_trade_stat (user_id, stat_date, symbol, placed_count)"
+                + " VALUES (?, CURRENT_DATE, ?, 3)"
+                + " ON CONFLICT (user_id, stat_date, symbol) DO NOTHING", bob, uniqueSymbol);
+
+        String aliceBody = mvc.perform(as(aliceToken, get("/api/stats/me/trade-daily")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(aliceBody).doesNotContain(uniqueSymbol);
+
+        mvc.perform(as(bobToken, get("/api/stats/me/trade-daily")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.symbol == '" + uniqueSymbol + "')].placedCount").value(hasItem(3)));
+    }
 }
