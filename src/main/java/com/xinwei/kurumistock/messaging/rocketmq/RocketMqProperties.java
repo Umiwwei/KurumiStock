@@ -65,6 +65,13 @@ public record RocketMqProperties(@DefaultValue("false") boolean enabled,
         if (statsConsumerEnabled) {
             validateName("app.messaging.rocketmq.stats-consumer-group", statsConsumerGroup);
             requireText("app.messaging.rocketmq.stats-subscription", statsSubscription);
+            // 两个组必须是两个 RocketMQ 消费组：组名一样时两个消费者会共用一个 offset 和一份
+            // consumed_event 账本，先跑到的 handler 把事件标成已消费，另一个 handler 从此再也看不到它，
+            // 表现是统计或通知静默少掉。这种误配在启动阶段就能发现，不要等业务数据对不上。
+            if (consumerGroup.equals(statsConsumerGroup)) {
+                throw new IllegalStateException("app.messaging.rocketmq.stats-consumer-group 不能和 "
+                        + "app.messaging.rocketmq.consumer-group 相同：" + statsConsumerGroup);
+            }
         }
         requirePositive("app.messaging.rocketmq.publisher-batch-size", publisherBatchSize);
         requirePositive("app.messaging.rocketmq.max-attempts", maxAttempts);

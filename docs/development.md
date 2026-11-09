@@ -360,7 +360,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select user_id, stat
 | `app.messaging.rocketmq.name-server` | namesrv 地址 | `localhost:9876` |
 | `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与发布组、通知消费组；只能用字母、数字和 `_ - | %`，点号不合法（启动时会校验） | `business_event_v1` / … |
 | `app.messaging.rocketmq.stats-consumer-enabled` | 第二个消费组（个人交易统计）是否启动；关掉后统计组处理器永远不会被调用 | `true` |
-| `app.messaging.rocketmq.stats-consumer-group` / `stats-subscription` | 统计组的组名与订阅表达式，和通知组各记各的 offset 与 `consumed_event` 账本 | `kurumi-stats-consumer` / `OrderPlaced \|\| OrderFilled \|\| OrderCancelled` |
+| `app.messaging.rocketmq.stats-consumer-group` / `stats-subscription` | 统计组的组名与订阅表达式，和通知组各记各的 offset 与 `consumed_event` 账本；组名**不能**和 `consumer-group` 相同，否则启动就失败 | `kurumi-stats-consumer` / `OrderPlaced \|\| OrderFilled \|\| OrderCancelled` |
 | `app.messaging.rocketmq.publish-delay-ms` | 发布器轮询间隔（毫秒） | `1000` |
 | `app.messaging.rocketmq.purge-delay-ms` | 清理已发布事件的间隔（毫秒），按 `published-retention` 删 | `3600000` |
 | `app.messaging.rocketmq.max-attempts` | 发送失败最大重试次数（退避 2^attempts 秒，上限 5 分钟） | `8` |

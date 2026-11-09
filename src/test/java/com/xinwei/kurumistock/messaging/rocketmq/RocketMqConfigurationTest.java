@@ -73,6 +73,40 @@ class RocketMqConfigurationTest {
                 100, 8, 1000L, Duration.ofDays(7));
     }
 
+    @Test
+    void twoDistinctConsumerGroupsValidate() {
+        assertThatCode(properties(true, true)::validate).doesNotThrowAnyException();
+    }
+
+    /**
+     * 两个消费者用同一个组名时，它们会共用一个 offset 和一份 {@code consumed_event} 账本，
+     * 先跑到的 handler 把事件标成已消费，另一个 handler 从此看不到它——统计或通知静默少掉。
+     * 启动时必须直接失败并指出两个配置项。
+     */
+    @Test
+    void statsConsumerSharingTheNotificationGroupFailsFast() {
+        RocketMqProperties shared = new RocketMqProperties(false, "localhost:9876", "business_event_v1",
+                "kurumi-test-producer", NOTIFICATION_GROUP, "OrderFilled || OrderCancelled", true, true,
+                NOTIFICATION_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
+                100, 8, 1000L, Duration.ofDays(7));
+
+        assertThatThrownBy(shared::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.messaging.rocketmq.stats-consumer-group")
+                .hasMessageContaining("app.messaging.rocketmq.consumer-group");
+    }
+
+    /** 关掉统计消费者时它的组名不会被使用，配成同一个值不该拦启动。 */
+    @Test
+    void sharedGroupNameIsToleratedWhileTheStatsConsumerIsOff() {
+        RocketMqProperties sharedButOff = new RocketMqProperties(false, "localhost:9876", "business_event_v1",
+                "kurumi-test-producer", NOTIFICATION_GROUP, "OrderFilled || OrderCancelled", true, false,
+                NOTIFICATION_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
+                100, 8, 1000L, Duration.ofDays(7));
+
+        assertThatCode(sharedButOff::validate).doesNotThrowAnyException();
+    }
+
     private static BusinessEventHandler handler(String consumerGroup) {
         return new BusinessEventHandler() {
             @Override
