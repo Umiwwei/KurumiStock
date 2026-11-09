@@ -24,6 +24,11 @@ let timer: number | undefined;
 let requestSeq = 0;
 /** SSE 的取消句柄；没有连接时为 undefined */
 let streamAbort: AbortController | undefined;
+/**
+ * 被服务端以 401 拒掉的那个令牌。401 之后长连接不再自己重连（拿同一个令牌重试没有意义），
+ * 但令牌换了（重新登录、续期）就该重新连上，否则要等页面刷新才恢复实时推送。
+ */
+let rejectedToken: string | null = null;
 /** 实时推送的订阅者；全页面共用一条长连接，不按订阅者各开一条 */
 const listeners = new Set<NotificationListener>();
 
@@ -54,13 +59,16 @@ function handlePushed(notification: NotificationDto) {
 }
 
 function startStream() {
-  if (streamAbort || !JwtService.getToken()) return;
+  const token = JwtService.getToken();
+  if (streamAbort || !token || token === rejectedToken) return;
   const controller = new AbortController();
   streamAbort = controller;
   void streamNotifications(
     {
       onNotification: handlePushed,
       onError: (error) => {
+        // 记下被拒的令牌：refresh() 发现令牌换了再重连
+        if (error.kind === "unauthorized") rejectedToken = token;
         // 推送不可用不影响功能（轮询兜底），只在开发时留个日志方便排查
         if (import.meta.env.DEV) {
           console.debug(
@@ -90,6 +98,9 @@ async function refresh(): Promise<void> {
     count.value = 0;
     return;
   }
+  // 长连接因为 401 停了、而现在令牌已经换了：顺着轮询把它重新连上。
+  // 只看令牌变没变，不看 503（服务端关了推送）——那种情况重连只会一直打服务端
+  if (consumers > 0 && rejectedToken !== null) startStream();
   try {
     const value = await fetchUnreadCount();
     if (seq === requestSeq) count.value = value;
