@@ -5,6 +5,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -29,6 +30,9 @@ import java.util.Map;
  * 依赖里只有 spring-kafka，没有 spring-boot-starter-kafka，所以 Boot 的 Kafka 自动配置不生效：
  * 生产者、消费者和监听容器都在这里按 {@code app.messaging.kafka.*} 自己建。
  * {@code app.messaging.kafka.enabled=false} 时整个配置类不生效，进程里没有 Kafka 客户端 bean，也不会连 broker。
+ * <p>
+ * 死信生产者（{@code dead-letter-enabled}）是额外一套、且不依赖 {@code producer-enabled}：
+ * 只消费不发布的写库实例也要能写死信 topic（ADR 0023）。
  */
 @Configuration
 @EnableKafka
@@ -49,16 +53,50 @@ public class KafkaTickConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
-    KafkaTemplate<String, String> kafkaTickTemplate(ProducerFactory<String, String> producerFactory) {
+    KafkaTemplate<String, String> kafkaTickTemplate(
+            @Qualifier("kafkaTickProducerFactory") ProducerFactory<String, String> producerFactory) {
         return new KafkaTemplate<>(producerFactory);
     }
 
     @Bean
     @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
-    KafkaTickPublisher kafkaTickPublisher(KafkaTemplate<String, String> kafkaTickTemplate,
-                                          KafkaTickProperties properties, TracePropagation tracePropagation) {
+    KafkaTickPublisher kafkaTickPublisher(
+            @Qualifier("kafkaTickTemplate") KafkaTemplate<String, String> kafkaTickTemplate,
+            KafkaTickProperties properties, TracePropagation tracePropagation) {
         return new KafkaTickPublisher(kafkaTickTemplate, tracePropagation, properties.topic(),
                 properties.sendTimeout(), properties.shutdownTimeout());
+    }
+
+    /**
+     * 死信生产者：和发布端各一套，写库实例即使 {@code producer-enabled=false} 也能写死信（ADR 0023）。
+     * acks=all 且不 linger：一条毒丸必须等 broker 确认，确认不了就让整批重投。
+     */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.dead-letter-enabled", havingValue = "true",
+            matchIfMissing = true)
+    ProducerFactory<String, String> kafkaTickDeadLetterProducerFactory(KafkaTickProperties properties) {
+        Map<String, Object> config = new HashMap<>();
+        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+        config.put(ProducerConfig.ACKS_CONFIG, "all");
+        config.put(ProducerConfig.LINGER_MS_CONFIG, 0);
+        return new DefaultKafkaProducerFactory<>(config, new StringSerializer(), new StringSerializer());
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.dead-letter-enabled", havingValue = "true",
+            matchIfMissing = true)
+    KafkaTemplate<String, String> kafkaTickDeadLetterTemplate(
+            @Qualifier("kafkaTickDeadLetterProducerFactory") ProducerFactory<String, String> producerFactory) {
+        return new KafkaTemplate<>(producerFactory);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.dead-letter-enabled", havingValue = "true",
+            matchIfMissing = true)
+    KafkaTickDeadLetterPublisher kafkaTickDeadLetterPublisher(
+            @Qualifier("kafkaTickDeadLetterTemplate") KafkaTemplate<String, String> template,
+            KafkaTickProperties properties) {
+        return new KafkaTickDeadLetterPublisher(template, properties.deadLetterTopic(), properties.sendTimeout());
     }
 
     /** 一次 poll 一个批次交给 TickWriter 写一个事务；earliest + 手动提交，写库成功之后才 ack。 */

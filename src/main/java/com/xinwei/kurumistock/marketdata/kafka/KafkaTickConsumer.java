@@ -4,11 +4,13 @@ import com.xinwei.kurumistock.config.TracePropagation;
 import com.xinwei.kurumistock.marketdata.MarketDataProperties;
 import com.xinwei.kurumistock.marketdata.Tick;
 import com.xinwei.kurumistock.marketdata.TickWriter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
@@ -29,7 +31,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * 一次 poll 的消息是一个批次，整批在一个数据库事务里写（{@link TickWriter} 内部负责事务），
  * <b>只有写库返回、事务提交之后才 ack</b>；写库抛异常时不 ack 并向上抛，监听容器会重投，
  * {@link TickWriter} 按 {@code (symbol, ts, seq)} 幂等，重复投递不会重复入库、也不会让 K 线多算。
- * 格式错误的消息只记 error 日志并跳过，不挡后面的消息。
+ * 解析/校验失败的消息（毒丸）不再静默丢弃：逐条转发到死信 topic（{@link KafkaTickDeadLetterPublisher}，ADR 0023），
+ * 每条都在写库事务之外单独等待 broker 确认，转发失败时整批抛出、不 ack，宁可重投也不丢；转发成功才随批次一起 commit。
+ * {@code app.messaging.kafka.dead-letter-enabled=false} 时退回旧行为：只记 error 日志并跳过。
  * <p>
  * 统计：每批打一条 debug 日志，另外每 {@code app.marketdata.ingest.stats-interval} 打一条 info 日志。
  * <p>
@@ -45,22 +49,32 @@ public class KafkaTickConsumer {
     static final String SOURCE = "kafka";
     /** 一批消息一个 span：消费、写库、ack 在同一个 trace 下。 */
     static final String SPAN_NAME = "market.tick.write";
+    /** 死信转发成功一条就 +1；没有 MeterRegistry 时不统计（ObjectProvider 允许 actuator 缺失）。 */
+    static final String METRIC_DEAD_LETTER_PUBLISHED = "messaging.kafka.dead_letter.published";
 
     private final TickWriter writer;
     private final TracePropagation tracePropagation;
+    /** 死信发布器；{@code app.messaging.kafka.dead-letter-enabled=false} 时 bean 不存在，这里取到 null。 */
+    private final KafkaTickDeadLetterPublisher deadLetterPublisher;
+    private final MeterRegistry meterRegistry;
     private final Duration statsInterval;
     private final ScheduledExecutorService statsScheduler;
     private final AtomicLong received = new AtomicLong();
     private final AtomicLong written = new AtomicLong();
     private final AtomicLong inserted = new AtomicLong();
     private final AtomicLong batches = new AtomicLong();
+    private final AtomicLong deadLettered = new AtomicLong();
     private volatile int lastBatchSize;
     private long lastReceived;
     private long lastStatsNanos = System.nanoTime();
 
-    public KafkaTickConsumer(TickWriter writer, MarketDataProperties properties, TracePropagation tracePropagation) {
+    public KafkaTickConsumer(TickWriter writer, MarketDataProperties properties, TracePropagation tracePropagation,
+                             ObjectProvider<KafkaTickDeadLetterPublisher> deadLetterPublisher,
+                             ObjectProvider<MeterRegistry> meterRegistry) {
         this.writer = writer;
         this.tracePropagation = tracePropagation;
+        this.deadLetterPublisher = deadLetterPublisher.getIfAvailable();
+        this.meterRegistry = meterRegistry.getIfAvailable();
         this.statsInterval = properties.ingest().statsInterval();
         this.statsScheduler = Executors.newSingleThreadScheduledExecutor(
                 Thread.ofPlatform().name("kafka-tick-stats").daemon().factory());
@@ -87,15 +101,29 @@ public class KafkaTickConsumer {
                      tracePropagation.startConsumerSpan(traceParent, SPAN_NAME)) {
             List<Tick> ticks = new ArrayList<>(records.size());
             int malformed = 0;
+            int forwarded = 0;
             for (ConsumerRecord<String, String> record : records) {
                 try {
                     ticks.add(TickJsonCodec.decode(record.value()));
                 } catch (RuntimeException e) {
-                    malformed++;
-                    log.error("跳过无法解析的 Kafka 行情消息：topic={}，partition={}，offset={}，原因：{}，"
-                                    + "原始消息（最多 500 字符）：{}",
-                            record.topic(), record.partition(), record.offset(), e.getMessage(),
-                            abbreviate(record.value()));
+                    if (deadLetterPublisher == null) {
+                        // 死信关闭：保持旧行为，只记日志跳过，坏消息不挡后面的消息
+                        malformed++;
+                        log.error("跳过无法解析的 Kafka 行情消息：topic={}，partition={}，offset={}，原因：{}，"
+                                        + "原始消息（最多 500 字符）：{}",
+                                record.topic(), record.partition(), record.offset(), e.getMessage(),
+                                abbreviate(record.value()));
+                        continue;
+                    }
+                    // 逐条转发、在写库事务之外，并等 broker 确认；这里抛异常 => 整批不 ack，容器重投
+                    deadLetterPublisher.publish(record, e);
+                    forwarded++;
+                    if (meterRegistry != null) {
+                        meterRegistry.counter(METRIC_DEAD_LETTER_PUBLISHED).increment();
+                    }
+                    log.error("Kafka 行情消息无法解析，已转发到死信 topic {}：topic={}，partition={}，offset={}，原因：{}",
+                            deadLetterPublisher.topic(), record.topic(), record.partition(), record.offset(),
+                            e.getMessage());
                 }
             }
             // write 返回时事务已经提交，这里才 ack；write 抛异常则不 ack，容器会重投这一批
@@ -103,6 +131,7 @@ public class KafkaTickConsumer {
             received.addAndGet(records.size());
             written.addAndGet(result.received());
             inserted.addAndGet(result.inserted());
+            deadLettered.addAndGet(forwarded);
             long batchNo = batches.incrementAndGet();
             lastBatchSize = records.size();
             span.tag("messaging.system", SOURCE);
@@ -110,15 +139,17 @@ public class KafkaTickConsumer {
             span.tag("messaging.batch.message_count", records.size());
             span.tag("market.tick.inserted", result.inserted());
             span.tag("market.tick.duplicates", result.duplicates());
-            log.debug("Kafka 行情批次 #{}：收到 {} 条，写入 {} 条（新增 {}，重复 {}），跳过 {} 条",
-                    batchNo, records.size(), result.received(), result.inserted(), result.duplicates(), malformed);
+            span.tag("market.tick.dead_letter", forwarded);
+            log.debug("Kafka 行情批次 #{}：收到 {} 条，写入 {} 条（新增 {}，重复 {}），跳过 {} 条，死信 {} 条",
+                    batchNo, records.size(), result.received(), result.inserted(), result.duplicates(), malformed,
+                    forwarded);
             acknowledgment.acknowledge();
         }
     }
 
     /**
      * 原始消息只截一小段进日志：排障时能按 topic/partition/offset 回捞，又不会把整批数据写进日志。
-     * 坏消息目前只记日志后跳过，没有死信 topic（ADR 0021 的已知取舍）。
+     * 打开死信（ADR 0023）时坏消息会整条进死信 topic，这里的日志只是本地留痕。
      */
     private static String abbreviate(String value) {
         if (value == null) {
@@ -143,11 +174,15 @@ public class KafkaTickConsumer {
     }
 
     public Stats stats() {
-        return new Stats(received.get(), written.get(), inserted.get(), batches.get(), lastBatchSize);
+        return new Stats(received.get(), written.get(), inserted.get(), batches.get(), lastBatchSize, deadLettered.get());
     }
 
-    /** received：消费到的消息数；written：成功交给写入器且事务已提交的笔数（不含格式错误跳过的）；duplicates：其中已有过的。 */
-    public record Stats(long received, long written, long inserted, long batches, int lastBatchSize) {
+    /**
+     * received：消费到的消息数；written：成功交给写入器且事务已提交的笔数（不含跳过/进死信的）；
+     * duplicates：其中已有过的；deadLettered：已转发到死信 topic 且 broker 已确认的条数。
+     */
+    public record Stats(long received, long written, long inserted, long batches, int lastBatchSize,
+                        long deadLettered) {
         public long duplicates() {
             return written - inserted;
         }
@@ -162,8 +197,8 @@ public class KafkaTickConsumer {
         long rate = Math.round((totalReceived - lastReceived) / seconds);
         lastReceived = totalReceived;
         lastStatsNanos = now;
-        log.info("Kafka 行情消费：收到 {} 条，写入 {} 条（新增 {}，重复 {}），{} 条/秒，{} 批，最近批大小 {}",
-                totalReceived, totalWritten, totalInserted, totalWritten - totalInserted, rate,
+        log.info("Kafka 行情消费：收到 {} 条，写入 {} 条（新增 {}，重复 {}），死信 {} 条，{} 条/秒，{} 批，最近批大小 {}",
+                totalReceived, totalWritten, totalInserted, totalWritten - totalInserted, deadLettered.get(), rate,
                 batches.get(), lastBatchSize);
     }
 }
