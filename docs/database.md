@@ -123,6 +123,7 @@ ts,symbol,seq,price,size,side
 - `business_event_v1` 上现在有两个消费组（[ADR 0023](adr/0023-mq-closed-loop.md)）：通知组 `kurumi-notification-consumer`（只订阅 `OrderFilled` / `OrderCancelled`）和统计组 `kurumi-stats-consumer`（订阅 `OrderPlaced` / `OrderFilled` / `OrderCancelled`）。`consumed_event` 的主键以消费组打头，所以两个组各记各的账本、各自去重互不影响；同一个事件被两个组各处理一次是设计如此，处理器必须声明自己属于哪个组。
 - 统计组第一次启动按 `CONSUME_FROM_FIRST_OFFSET` 从 broker 上**还保留着的**最早消息开始消费（RocketMQ 默认保留 72 小时），更早的事件不会进统计；这张表**不做历史回填**，累积值由消费进度决定。
 - `user_trade_stat` 是消息驱动的派生数据，**不是对账口径**：Outbox 重试次数用完、不再自动发送的事件（`countExhausted` 那部分）永远不会计入；消费积压时数字滞后。准确的成交明细以 `trade_records` 为准。不提供从业务表重建的脚本：`trade_orders` 只有 `create_time`、没有撤单时间，市价单也不经过 `pending_orders`，重建出来的撤单日期本身就不准，还要和 `consumed_event` 账本对齐，得不偿失。
+- `consumed_event` 按 `app.messaging.rocketmq.consumed-retention`（默认 7 天，下限 1 天）由消费端定期删掉：去重只需要覆盖同一事件还可能被再投递的窗口，broker 默认只保留 72 小时的消息。按 `consumed_at` 删、这一列没有索引——表的大小被保留期限住，每小时扫一遍的代价很小，不值得为它改表结构。
 - 已发布的行按 `app.messaging.rocketmq.published-retention`（默认 7 天）由发布器顺手删掉；`pending` 行不会被清理，积压要靠指标和日志看。
 - 事件体是跨进程契约：字段只增不改，`schemaVersion` 随事件发出去。不要往 `outbox_event` 手工插业务事件来「补数据」——事件应该由业务事务产生。
 

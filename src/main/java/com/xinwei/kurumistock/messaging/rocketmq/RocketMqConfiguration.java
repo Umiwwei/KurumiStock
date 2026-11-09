@@ -6,6 +6,7 @@ import com.xinwei.kurumistock.messaging.EventTransport;
 import com.xinwei.kurumistock.messaging.outbox.OutboxPublisher;
 import com.xinwei.kurumistock.messaging.outbox.OutboxRepository;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.jooq.DSLContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -105,6 +106,14 @@ public class RocketMqConfiguration {
                                                             TracePropagation tracePropagation) {
         return new BusinessEventConsumer(properties, properties.statsConsumerGroup(), properties.statsSubscription(),
                 handlers, jsonMapper, tracePropagation);
+    }
+
+    /** 定期清理过期的 consumed_event 去重记录；只有消费的实例才写这张表，也只有它们来清。 */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.rocketmq.consumer-enabled", havingValue = "true",
+            matchIfMissing = true)
+    public ConsumedEventPurger consumedEventPurger(DSLContext dsl, RocketMqProperties properties) {
+        return new ConsumedEventPurger(dsl, properties.consumedRetention());
     }
 
     /**

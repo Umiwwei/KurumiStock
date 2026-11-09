@@ -26,6 +26,8 @@ import java.util.regex.Pattern;
  * @param maxAttempts        发送失败的最大自动重试次数；超过后只记错误日志，等人工处理
  * @param publishDelayMs     发布器两轮之间的间隔（毫秒），也作为 @Scheduled 的 fixedDelay
  * @param publishedRetention 已发布事件保留多久（排障用），过期由发布器顺手清理
+ * @param consumedRetention  consumed_event 去重记录保留多久；必须比「同一事件还可能被再投递」的窗口长
+ *                           （broker 消息保留期默认 72 小时），过期由 {@link ConsumedEventPurger} 清理
  */
 @ConfigurationProperties("app.messaging.rocketmq")
 public record RocketMqProperties(@DefaultValue("false") boolean enabled,
@@ -41,12 +43,16 @@ public record RocketMqProperties(@DefaultValue("false") boolean enabled,
                                  @DefaultValue("100") int publisherBatchSize,
                                  @DefaultValue("8") int maxAttempts,
                                  @DefaultValue("1000") long publishDelayMs,
-                                 @DefaultValue("7d") Duration publishedRetention) {
+                                 @DefaultValue("7d") Duration publishedRetention,
+                                 @DefaultValue("7d") Duration consumedRetention) {
 
     /** 默认通知消费组，也是 {@code app.messaging.rocketmq.consumer-group} 的默认值。 */
     public static final String DEFAULT_CONSUMER_GROUP = "kurumi-notification-consumer";
     /** 默认统计消费组（第二个消费组），也是 {@code app.messaging.rocketmq.stats-consumer-group} 的默认值。 */
     public static final String DEFAULT_STATS_CONSUMER_GROUP = "kurumi-stats-consumer";
+
+    /** consumed_event 保留期的下限，见 {@link #validate()}。 */
+    static final Duration MIN_CONSUMED_RETENTION = Duration.ofDays(1);
 
     /** RocketMQ 的 topic / group 名只允许这些字符，点号会让客户端在发送时才报错。 */
     private static final Pattern NAME_PATTERN = Pattern.compile("[%|a-zA-Z0-9_-]+");
@@ -78,6 +84,12 @@ public record RocketMqProperties(@DefaultValue("false") boolean enabled,
         requirePositive("app.messaging.rocketmq.publish-delay-ms", publishDelayMs);
         if (publishedRetention == null || publishedRetention.isNegative()) {
             throw new IllegalStateException("app.messaging.rocketmq.published-retention 不能为负：" + publishedRetention);
+        }
+        // 去重记录删早了，broker 再投一次同一个事件就会被当成新事件，通知重复、统计多算；
+        // 小于一天基本就是写错了单位，直接拒绝
+        if (consumedRetention == null || consumedRetention.compareTo(MIN_CONSUMED_RETENTION) < 0) {
+            throw new IllegalStateException("app.messaging.rocketmq.consumed-retention 不能小于 "
+                    + MIN_CONSUMED_RETENTION + "：" + consumedRetention);
         }
     }
 

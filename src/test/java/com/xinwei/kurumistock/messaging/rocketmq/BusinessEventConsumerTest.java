@@ -120,7 +120,7 @@ class BusinessEventConsumerTest {
         return new RocketMqProperties(false, "localhost:9876", "business_event_v1", "kurumi-test-producer",
                 RocketMqProperties.DEFAULT_CONSUMER_GROUP, "OrderFilled || OrderCancelled", true, true,
                 RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
-                100, 8, 1000L, Duration.ofDays(7));
+                100, 8, 1000L, Duration.ofDays(7), Duration.ofDays(7));
     }
 
     private MessageExt message(BusinessEvent event, String traceParent) {

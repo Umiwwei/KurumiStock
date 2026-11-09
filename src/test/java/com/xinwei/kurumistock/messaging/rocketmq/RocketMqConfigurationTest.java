@@ -70,7 +70,7 @@ class RocketMqConfigurationTest {
         return new RocketMqProperties(false, "localhost:9876", "business_event_v1", "kurumi-test-producer",
                 NOTIFICATION_GROUP, "OrderFilled || OrderCancelled", consumerEnabled, statsConsumerEnabled,
                 STATS_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
-                100, 8, 1000L, Duration.ofDays(7));
+                100, 8, 1000L, Duration.ofDays(7), Duration.ofDays(7));
     }
 
     @Test
@@ -88,7 +88,7 @@ class RocketMqConfigurationTest {
         RocketMqProperties shared = new RocketMqProperties(false, "localhost:9876", "business_event_v1",
                 "kurumi-test-producer", NOTIFICATION_GROUP, "OrderFilled || OrderCancelled", true, true,
                 NOTIFICATION_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
-                100, 8, 1000L, Duration.ofDays(7));
+                100, 8, 1000L, Duration.ofDays(7), Duration.ofDays(7));
 
         assertThatThrownBy(shared::validate)
                 .isInstanceOf(IllegalStateException.class)
@@ -102,9 +102,22 @@ class RocketMqConfigurationTest {
         RocketMqProperties sharedButOff = new RocketMqProperties(false, "localhost:9876", "business_event_v1",
                 "kurumi-test-producer", NOTIFICATION_GROUP, "OrderFilled || OrderCancelled", true, false,
                 NOTIFICATION_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
-                100, 8, 1000L, Duration.ofDays(7));
+                100, 8, 1000L, Duration.ofDays(7), Duration.ofDays(7));
 
         assertThatCode(sharedButOff::validate).doesNotThrowAnyException();
+    }
+
+    /** 去重记录删早了，重投的同一事件会被当成新事件：保留期小于一天直接拒绝。 */
+    @Test
+    void consumedRetentionShorterThanADayFailsFast() {
+        RocketMqProperties tooShort = new RocketMqProperties(false, "localhost:9876", "business_event_v1",
+                "kurumi-test-producer", NOTIFICATION_GROUP, "OrderFilled || OrderCancelled", true, true,
+                STATS_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
+                100, 8, 1000L, Duration.ofDays(7), Duration.ofHours(12));
+
+        assertThatThrownBy(tooShort::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("app.messaging.rocketmq.consumed-retention");
     }
 
     private static BusinessEventHandler handler(String consumerGroup) {
