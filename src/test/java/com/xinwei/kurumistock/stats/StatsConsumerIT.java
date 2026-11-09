@@ -6,6 +6,7 @@ import com.xinwei.kurumistock.service.PendingOrderService;
 import com.xinwei.kurumistock.service.TradeOrderService;
 import com.xinwei.kurumistock.support.IntegrationTest;
 import com.xinwei.kurumistock.support.TestData;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,10 +66,13 @@ class StatsConsumerIT extends IntegrationTest {
     @Value("${app.messaging.rocketmq.stats-consumer-group}") String statsConsumerGroup;
     @Value("${app.messaging.rocketmq.consumer-group}") String notificationConsumerGroup;
 
+    /** 测试方法里新建的用户；{@link #cleanUp()} 按它清行。 */
+    private int userId;
+
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void bothConsumerGroupsProcessTheSameEvents() throws Exception {
-        int userId = data.newUser().getUserId();
+        userId = data.newUser().getUserId();
         data.asset(userId, "10000.00");
         data.quote(STOCK, "12.34");
 
@@ -108,6 +112,23 @@ class StatsConsumerIT extends IntegrationTest {
         // 两个组各记各的 consumed_event 账本：统计组 3 条，通知组 2 条
         assertThat(ledgerCount(statsConsumerGroup)).isEqualTo(3);
         assertThat(ledgerCount(notificationConsumerGroup)).isEqualTo(2);
+    }
+
+    /**
+     * 清掉这条测试自己写进消息侧四张表的行。topic 和两个组名每次都随机生成，所以不清也不会影响
+     * 后续断言，但留下的行会让下一次排障看到对不上号的统计和历史事件，顺手删掉。
+     * 用户、订单、成交这些行其它 IT 也不清，这里不替它们做主。
+     */
+    @AfterEach
+    void cleanUp() {
+        if (userId == 0) {
+            return;
+        }
+        jdbc.update("DELETE FROM consumed_event WHERE consumer_group IN (?, ?)",
+                statsConsumerGroup, notificationConsumerGroup);
+        jdbc.update("DELETE FROM user_notification WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM user_trade_stat WHERE user_id = ?", userId);
+        jdbc.update("DELETE FROM outbox_event WHERE topic = ?", TOPIC);
     }
 
     private int publishedCount() {
