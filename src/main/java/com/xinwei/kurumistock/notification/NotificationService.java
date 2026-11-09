@@ -48,6 +48,11 @@ public class NotificationService {
     }
 
     /** 消费一条事件：已经消费过（或用户已收到同一事件的通知）就跳过。 */
+    /** 这个服务记 consumed_event 用的消费组名；对应 handler 的 {@code consumerGroup()} 也取这个值。 */
+    public String consumerGroup() {
+        return consumerGroup;
+    }
+
     @Transactional
     public void handle(BusinessEvent event) {
         if (event == null || event.eventId() == null || event.eventType() == null) {
