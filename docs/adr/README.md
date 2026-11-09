@@ -26,5 +26,6 @@
 | [0020](0020-remove-langfuse-use-opentelemetry.md) | 去掉 Langfuse，追踪、指标和日志统一走 OpenTelemetry | 已接受 |
 | [0021](0021-kafka-and-rocketmq.md) | 行情走 Kafka，交易后的业务事件走 RocketMQ + Outbox，两套都默认关闭 | 已接受 |
 | [0022](0022-message-trace-propagation.md) | 消息链路传 W3C traceparent：Kafka header + Outbox 持久化父上下文 | 已接受 |
+| [0023](0023-mq-closed-loop.md) | MQ 闭环：Kafka 毒丸消息进死信 topic、第二个消费组消费 OrderPlaced 做统计、通知改 SSE 推送 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
