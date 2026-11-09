@@ -160,7 +160,7 @@ docker compose exec postgres psql -U postgres -d kurumi -c "select count(*) filt
 - broker 的 `broker.conf` 在 `deploy/messaging/broker.conf`，`brokerIP1` 要改成后端实际能访问的地址，端口 10911 不要暴露到公网。
 - 这份 compose 的 Kafka 只给**宿主机上的后端**用：`KAFKA_ADVERTISED_LISTENERS` 是 `localhost:9092`。如果后端也放进 compose 网络，必须给 broker 再加一个 internal listener（`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS` 加 `INTERNAL://kafka:9094`），否则客户端拿到的是 `localhost:9092`，在容器里指向自己。RocketMQ 同理：`brokerIP1` 要用容器名或容器网络 IP，`ROCKETMQ_NAME_SERVER` 用 `rocketmq-namesrv:9876`。
 - 两套中间件都没有 ACL/TLS，只能在内网或本机验证。
-- 行情毒丸消息的死信 topic `market.tick.v1.dlq` **不会自动创建**（[ADR 0023](../../docs/adr/0023-mq-closed-loop.md)），broker 起来之后、后端连上之前先建好。没有这个 topic 时转发失败，整批行情会一直重投，写库进度停住。
+- 行情毒丸消息的死信 topic `market.tick.v1.dlq` **不会自动创建**（[ADR 0023](../../docs/adr/0023-mq-closed-loop.md)），broker 起来之后、后端连上之前先建好。没有这个 topic 时转发失败，整批行情会一直重投，写库进度停住；所以写库实例启动时会先查一次，broker 明确回答没有这个 topic 就直接启动失败（broker 还没起来、连不上时只记 WARN 继续启动）。
 
 ## MCP 只读适配器（可选）
 

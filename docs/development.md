@@ -309,7 +309,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max
 | `app.messaging.kafka.max-poll-records` | 一次 poll 最多多少条，一批写一个事务 | `5000` |
 | `app.messaging.kafka.send-timeout` | 一笔发送的等待上界；同一个值也会设成生产者的 `max.block.ms`（默认 60 秒，比它长，会盖掉这个上界） | `30s` |
 | `app.messaging.kafka.dead-letter-enabled` | 解析不了的消息是否转发到死信 topic；关掉就回到「记日志后跳过」 | `true` |
-| `app.messaging.kafka.dead-letter-topic` | 死信 topic，**不自动创建**，跑之前先建（见下） | `market.tick.v1.dlq` |
+| `app.messaging.kafka.dead-letter-topic` | 死信 topic，**不自动创建**，跑之前先建（见下）；写库实例启动时会查一次，broker 明确说没有就启动失败，连不上只告警 | `market.tick.v1.dlq` |
 
 消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。写库失败只是不 ack、整批重投，**不会**被当成毒丸。
 

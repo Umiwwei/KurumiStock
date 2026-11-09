@@ -1,6 +1,8 @@
 package com.xinwei.kurumistock.marketdata.kafka;
 
 import com.xinwei.kurumistock.config.TracePropagation;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -21,6 +23,7 @@ import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -107,6 +110,29 @@ public class KafkaTickConfiguration {
             @Qualifier("kafkaTickDeadLetterTemplate") KafkaTemplate<String, String> template,
             KafkaTickProperties properties) {
         return new KafkaTickDeadLetterPublisher(template, properties.deadLetterTopic(), properties.sendTimeout());
+    }
+
+    /** 启动时查死信 topic 最多等多久；和 send-timeout 取小，别让一个连不上的 broker 拖慢启动。 */
+    private static final Duration DEAD_LETTER_TOPIC_CHECK_TIMEOUT = Duration.ofSeconds(10);
+
+    /**
+     * 写库实例启动时确认死信 topic 已经建好，没建就启动失败（见 {@link KafkaTickDeadLetterTopicCheck}）。
+     * 只在既消费又开了死信时检查：只发布的实例不写死信。
+     */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.consumer-enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.messaging.kafka.dead-letter-enabled", havingValue = "true",
+            matchIfMissing = true)
+    KafkaTickDeadLetterTopicCheck kafkaTickDeadLetterTopicCheck(KafkaTickProperties properties) {
+        Duration timeout = properties.sendTimeout().compareTo(DEAD_LETTER_TOPIC_CHECK_TIMEOUT) < 0
+                ? properties.sendTimeout() : DEAD_LETTER_TOPIC_CHECK_TIMEOUT;
+        return new KafkaTickDeadLetterTopicCheck(() -> {
+            Map<String, Object> config = new HashMap<>();
+            config.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
+            config.put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, (int) timeout.toMillis());
+            config.put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, (int) timeout.toMillis());
+            return Admin.create(config);
+        }, properties.deadLetterTopic(), timeout);
     }
 
     /** 一次 poll 一个批次交给 TickWriter 写一个事务；earliest + 手动提交，写库成功之后才 ack。 */
