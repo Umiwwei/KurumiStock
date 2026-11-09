@@ -307,6 +307,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max
 | `app.messaging.kafka.topic` | 行情 topic，消息以 `symbol` 为 key | `market.tick.v1` |
 | `app.messaging.kafka.consumer-group` | 写库消费组 | `kurumi-market-writer` |
 | `app.messaging.kafka.max-poll-records` | 一次 poll 最多多少条，一批写一个事务 | `5000` |
+| `app.messaging.kafka.send-timeout` | 一笔发送的等待上界；同一个值也会设成生产者的 `max.block.ms`（默认 60 秒，比它长，会盖掉这个上界） | `30s` |
 | `app.messaging.kafka.dead-letter-enabled` | 解析不了的消息是否转发到死信 topic；关掉就回到「记日志后跳过」 | `true` |
 | `app.messaging.kafka.dead-letter-topic` | 死信 topic，**不自动创建**，跑之前先建（见下） | `market.tick.v1.dlq` |
 

@@ -18,7 +18,7 @@ import java.time.Duration;
  * @param producerEnabled  是否装配发布端；回放发布模式需要
  * @param consumerEnabled  是否装配消费端；写库实例需要
  * @param maxPollRecords   一次 poll 最多取多少条，一批写一个事务
- * @param sendTimeout      单笔发送等待的上界，也是发布器等待未完成发送的上界
+ * @param sendTimeout      单笔发送等待的上界：生产者的 max.block.ms 和发布器等确认的超时都用它
  * @param shutdownTimeout  关闭发布器时等待剩余发送完成的上界
  * @param deadLetterEnabled 解析不了的行情消息（毒丸）是否转发到死信 topic 后再提交 offset；
  *                          {@code false} 时退回旧行为：只记 error 日志并跳过

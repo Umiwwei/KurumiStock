@@ -40,15 +40,28 @@ import java.util.Map;
 @ConditionalOnProperty(name = "app.messaging.kafka.enabled", havingValue = "true")
 public class KafkaTickConfiguration {
 
-    /** 行情 JSON 用 String 序列化，key 是 symbol。acks=all 保证不丢，加上很小的 linger 攒批。 */
-    @Bean
-    @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
-    ProducerFactory<String, String> kafkaTickProducerFactory(KafkaTickProperties properties) {
+    /**
+     * 两个生产者的公共配置：String 序列化（key 是 symbol），acks=all 保证不丢。
+     * <p>
+     * {@code max.block.ms} 必须跟着 {@code send-timeout} 走：{@code send()} 在拉元数据、或者缓冲区满的时候
+     * 会先阻塞一段，默认 {@code max.block.ms} 是 60 秒，比默认的 {@code send-timeout}（30 秒）还长，
+     * 不设的话「send-timeout 就是一笔发送的等待上界」这句话不成立。
+     */
+    private static Map<String, Object> producerConfig(KafkaTickProperties properties, int lingerMs) {
         Map<String, Object> config = new HashMap<>();
         config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
         config.put(ProducerConfig.ACKS_CONFIG, "all");
-        config.put(ProducerConfig.LINGER_MS_CONFIG, 5);
-        return new DefaultKafkaProducerFactory<>(config, new StringSerializer(), new StringSerializer());
+        config.put(ProducerConfig.LINGER_MS_CONFIG, lingerMs);
+        config.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, properties.sendTimeout().toMillis());
+        return config;
+    }
+
+    /** 发布端：很小的 linger 用来攒批。 */
+    @Bean
+    @ConditionalOnProperty(name = "app.messaging.kafka.producer-enabled", havingValue = "true", matchIfMissing = true)
+    ProducerFactory<String, String> kafkaTickProducerFactory(KafkaTickProperties properties) {
+        return new DefaultKafkaProducerFactory<>(producerConfig(properties, 5),
+                new StringSerializer(), new StringSerializer());
     }
 
     @Bean
@@ -75,11 +88,8 @@ public class KafkaTickConfiguration {
     @ConditionalOnProperty(name = "app.messaging.kafka.dead-letter-enabled", havingValue = "true",
             matchIfMissing = true)
     ProducerFactory<String, String> kafkaTickDeadLetterProducerFactory(KafkaTickProperties properties) {
-        Map<String, Object> config = new HashMap<>();
-        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, properties.bootstrapServers());
-        config.put(ProducerConfig.ACKS_CONFIG, "all");
-        config.put(ProducerConfig.LINGER_MS_CONFIG, 0);
-        return new DefaultKafkaProducerFactory<>(config, new StringSerializer(), new StringSerializer());
+        return new DefaultKafkaProducerFactory<>(producerConfig(properties, 0),
+                new StringSerializer(), new StringSerializer());
     }
 
     @Bean

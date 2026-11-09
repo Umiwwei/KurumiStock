@@ -1,9 +1,16 @@
 package com.xinwei.kurumistock.marketdata.kafka;
 
+import com.xinwei.kurumistock.config.TracePropagation;
+import com.xinwei.kurumistock.config.TracePropagationTestSupport;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContext;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -50,5 +57,32 @@ class KafkaTickDeadLetterConfigurationTest {
                 .withUserConfiguration(KafkaTickConfiguration.class)
                 .withPropertyValues("app.messaging.kafka.enabled=false")
                 .run(context -> assertThat(context).doesNotHaveBean(KafkaTickDeadLetterPublisher.class));
+    }
+
+    /**
+     * {@code send-timeout} 要同时管住发送前的阻塞：{@code send()} 在拉元数据、缓冲区满时会先等，
+     * 默认的 `max.block.ms`（60 秒）比默认的 `send-timeout`（30 秒）还长，不设就等于上限失效。
+     */
+    @Test
+    void sendTimeoutAlsoBoundsTheBlockingPartOfSend() {
+        runner.withPropertyValues("app.messaging.kafka.send-timeout=7s").run(context ->
+                assertThat(producerConfig(context, "kafkaTickDeadLetterProducerFactory"))
+                        .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 7_000L));
+
+        new ApplicationContextRunner()
+                .withUserConfiguration(KafkaTickConfiguration.class)
+                .withBean(TracePropagation.class, TracePropagationTestSupport::newTracePropagation)
+                .withPropertyValues("app.messaging.kafka.enabled=true",
+                        "app.messaging.kafka.consumer-enabled=false",
+                        "app.messaging.kafka.send-timeout=7s")
+                .run(context -> assertThat(producerConfig(context, "kafkaTickProducerFactory"))
+                        .containsEntry(ProducerConfig.MAX_BLOCK_MS_CONFIG, 7_000L));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> producerConfig(ApplicationContext context, String beanName) {
+        DefaultKafkaProducerFactory<String, String> factory =
+                (DefaultKafkaProducerFactory<String, String>) context.getBean(beanName);
+        return factory.getConfigurationProperties();
     }
 }
