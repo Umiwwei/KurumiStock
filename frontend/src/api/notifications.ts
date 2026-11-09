@@ -240,7 +240,9 @@ async function openNotificationStream(
 /**
  * 订阅实时推送，断线自动指数退避重连，直到 signal 中止。
  * 不会抛异常：失败都走 onError（轮询兜底照旧，所以这里不打扰用户）。
- * 401 说明令牌失效，重连没有意义，报一次错就结束。
+ * 两种情况重连没有意义，报一次错就结束：401 是令牌失效；503 是服务端关了实时推送
+ * （`app.notification.stream.enabled=false`），重试只会一直打服务端，等页面下次加载或
+ * 后端重新打开再试——这期间 60 秒轮询照常兜底。
  */
 export async function streamNotifications(
   handlers: NotificationStreamHandlers,
@@ -274,7 +276,8 @@ export async function streamNotifications(
           ? error
           : new NotificationStreamError("network", String(error));
       handlers.onError?.(failure);
-      if (failure.kind === "unauthorized") return;
+      // 401：令牌失效；503：服务端关了实时推送。重连都没有意义，直接收工
+      if (failure.kind === "unauthorized" || failure.kind === "disabled") return;
     }
     if (signal?.aborted) return;
     await sleep(delay, signal);
