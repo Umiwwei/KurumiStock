@@ -10,6 +10,11 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -103,6 +108,48 @@ class NotificationStreamServiceTest {
         Thread.sleep(150);
 
         assertThat(service.connectionCount(7)).as("心跳发不出去才摘连接，能发就不能摘").isEqualTo(1);
+    }
+
+    /**
+     * 注册和摘除都只在这张表上做一次原子操作，所以并发下不会丢连接。
+     * 老写法（先 {@code computeIfAbsent} 取 Set、再 {@code add}；摘除时先 {@code get}、再
+     * {@code remove}、「空了就删 key」）中间有窗口：新连接会留在已经从表里删掉的 Set 里，
+     * HTTP 返回 200 却永远收不到推送。断言放在每轮 {@code subscribe} 之后，把这个症状直接测出来。
+     */
+    @Test
+    void concurrentSubscribeAndDiscardNeverLoseAConnection() throws Exception {
+        NotificationStreamService service = service(true, 0);
+        int threads = 8;
+        int rounds = 400;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> jobs = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            jobs.add(pool.submit(() -> {
+                start.await();
+                for (int round = 0; round < rounds; round++) {
+                    SseEmitter emitter = service.subscribe(7);
+                    assertThat(service.connectionCount(7))
+                            .as("第 %d 轮：subscribe 返回后这条连接必须已经在表里", round).isPositive();
+                    emitter.complete(); // 模拟这条连接断掉，随后的 publish 会把它摘掉
+                    service.publish(7, "order:race:filled", DTO);
+                }
+                return null;
+            }));
+        }
+        start.countDown();
+        for (Future<?> job : jobs) {
+            job.get(30, TimeUnit.SECONDS);
+        }
+        pool.shutdownNow();
+
+        SseEmitter last = service.subscribe(7);
+        assertThat(service.connectionCount(7)).as("并发结束后新连接照样注册得上").isEqualTo(1);
+        assertThat(service.subscribers()).isEqualTo(1);
+        last.complete();
+        service.publish(7, "order:race:end", DTO);
+        assertThat(service.connectionCount(7)).as("并发留下的连接都要能被正常摘干净").isZero();
+        assertThat(service.subscribers()).as("没有连接的用户不能留在表里").isZero();
     }
 
     private NotificationStreamService service(boolean enabled, long heartbeatMillis) {

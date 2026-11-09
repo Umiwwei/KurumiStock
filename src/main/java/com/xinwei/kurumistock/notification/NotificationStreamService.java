@@ -54,7 +54,10 @@ public class NotificationStreamService {
     /** 心跳注释行，语义上就是 {@code : ping}；同样由 {@code comment()} 加前缀冒号。 */
     static final String PING_COMMENT = " ping";
 
-    /** userId -> 这个用户当前活着的连接。用并发集合：订阅/摘除在请求线程和心跳线程上都会发生。 */
+    /**
+     * userId -> 这个用户当前活着的连接。用并发集合：订阅/摘除在请求线程、MQ 消费者线程和心跳线程上都会发生。
+     * 表里的每个 Set 只在这张 map 的 {@code compute}/{@code computeIfPresent} 里增删，不再单独拿出去改。
+     */
     private final Map<Integer, Set<SseEmitter>> connections = new ConcurrentHashMap<>();
 
     private final JsonMapper json;
@@ -112,8 +115,14 @@ public class NotificationStreamService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "站内通知实时推送已关闭");
         }
         SseEmitter emitter = new SseEmitter(timeoutMillis);
-        Set<SseEmitter> emitters = connections.computeIfAbsent(userId, key -> ConcurrentHashMap.newKeySet());
-        emitters.add(emitter);
+        // 注册必须是 map 上的一次原子操作：拆成「先取/建 Set 再 add」两步时，摘除那条连接刚好可以把
+        // 还是空的 Set 从表里删掉，接着 add 就把新连接留在一个没人再引用的 Set 里——HTTP 已经返回 200，
+        // 但这条连接永远收不到推送，也永远不会被心跳和数据摘除。
+        connections.compute(userId, (key, current) -> {
+            Set<SseEmitter> live = current == null ? ConcurrentHashMap.newKeySet() : current;
+            live.add(emitter);
+            return live;
+        });
         // 清理必须显式挂在这三个回调上：Spring 只在真的收到完成/超时/错误通知时才会调它们，
         // 不能指望 complete() 被调过来兜底（客户端直接断开时走的是 onError/onCompletion）。
         emitter.onCompletion(() -> discard(userId, emitter));
@@ -126,7 +135,9 @@ public class NotificationStreamService {
             log.warn("用户 {} 建立 SSE 连接失败：{}", userId, e.toString());
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "站内通知推送连接建立失败");
         }
-        log.debug("用户 {} 新建 SSE 连接，现有 {} 条", userId, emitters.size());
+        // 从表里读连接数，不用上面那个局部变量：局部变量只能证明「我们往某个 Set 里加过」，
+        // 证明不了这条连接现在还在表里。
+        log.debug("用户 {} 新建 SSE 连接，现有 {} 条", userId, connectionCount(userId));
         return emitter;
     }
 
@@ -193,15 +204,22 @@ public class NotificationStreamService {
         }
     }
 
-    /** 摘掉一条连接，幂等：连接已经摘掉（或用户已经没有连接）时什么都不做。 */
+    /**
+     * 摘掉一条连接，幂等：连接已经摘掉（或用户已经没有连接）时什么都不做。
+     * 「摘连接 + Set 空了就删 key」必须在一次 {@code computeIfPresent} 里做完：分成两步时，
+     * 中间新注册的连接会跟着被删掉的空 Set 一起从表里消失。
+     */
     private void discard(int userId, SseEmitter emitter) {
-        Set<SseEmitter> emitters = connections.get(userId);
-        if (emitters == null || !emitters.remove(emitter)) {
-            return;
-        }
-        if (emitters.isEmpty()) {
-            connections.remove(userId, emitters);
-        }
-        log.debug("用户 {} 摘掉一条 SSE 连接，剩余 {} 条", userId, emitters.size());
+        connections.computeIfPresent(userId, (key, emitters) -> {
+            if (!emitters.remove(emitter)) {
+                return emitters;
+            }
+            if (emitters.isEmpty()) {
+                log.debug("用户 {} 摘掉最后一条 SSE 连接", userId);
+                return null;
+            }
+            log.debug("用户 {} 摘掉一条 SSE 连接，剩余 {} 条", userId, emitters.size());
+            return emitters;
+        });
     }
 }
