@@ -392,6 +392,7 @@ paths:
       - pending-order-controller
   /api/stats/me/trade-daily:
     get:
+      description: 由业务事件异步累加的统计，不是对账口径：只包含统计消费者实际消费到的事件，统计功能上线前已过 broker 保留期的事件、发送失败被放弃的事件不计入，消费积压时数字会滞后。准确的成交明细以成交记录为准。
       operationId: get_my_trade_daily
       parameters:
       - in: query
