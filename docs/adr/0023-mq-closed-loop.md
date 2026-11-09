@@ -17,7 +17,7 @@
 
 我们决定补齐这三处，仍然是两条独立链路、仍然默认关闭：
 
-1. **Kafka 毒丸消息进死信 topic**。解析/校验失败的单条记录先转发到 `market.tick.v1.dlq`（value 是原始字符串，key 沿用，headers 带 `x-original-topic/partition/offset`、`x-error-class`、`x-error-message`、`x-failed-at`，原记录有 `traceparent` 就带上）；**broker 确认后才提交这一批 offset**，转发失败就不 ack、整批重投。写库失败**不算**毒丸：不写死信、不 ack，行为与以前完全一致。
+1. **Kafka 毒丸消息进死信 topic**。解析/校验失败的单条记录先转发到 `market.tick.v1.dlq`（value 是原始字符串，key 沿用，headers 带 `x-original-topic/partition/offset`、`x-error-class`、`x-error-message`、`x-failed-at`，原记录有 `traceparent` 就带上）；**broker 确认后才提交这一批 offset**，转发失败就不 ack、整批重投。顺序是**先写库、再转发死信、最后 ack**：写库幂等、死信不幂等，反过来的话数据库故障期间每次重投都会把同一条毒丸再发一遍。写库失败**不算**毒丸：不写死信、不 ack，行为与以前完全一致。
 2. **第二个消费组做统计**。给 `business_event_v1` 加 `kurumi-stats-consumer` 组，订阅 `OrderPlaced || OrderFilled || OrderCancelled`，把下单/成交/撤单按 `(user_id, stat_date, symbol)` upsert 进 `user_trade_stat`；去重仍用 `consumed_event`，只是组名换成统计组。对外只提供读自己的 `/api/stats/me/trade-daily`。消费者只运行「自己组」的 handler（`BusinessEventHandler#consumerGroup()`），避免一个 handler 被另一个组的消费者顺带执行、把副作用写进错误的去重账本。
 3. **通知改 SSE 推送**。新增 `GET /api/notifications/stream`（JWT 鉴权，用户从令牌取）；通知在**消费者事务提交之后**（`afterCommit`）才推给该用户的在线连接；前端用 fetch + `ReadableStream` 订阅（原生 `EventSource` 带不了 `Authorization` 头），断线按退避重连，**轮询保留为兜底**。
 

@@ -313,7 +313,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max
 
 消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。写库失败只是不 ack、整批重投，**不会**被当成毒丸。
 
-解析不了的消息（毒丸）不再静默丢弃（[ADR 0023](adr/0023-mq-closed-loop.md)）：消费者把它原样（key 和字符串 payload 都不加工）转发到死信 topic，并带上定位用的 header `x-original-topic`、`x-original-partition`、`x-original-offset`、`x-error-class`、`x-error-message`、`x-failed-at`（ISO-8601），原记录有 `traceparent` 就一并带上。**broker 确认后才提交这一批的 offset**；转发失败则整批不 ack、由监听容器重投——宁可重复也不丢，代价是同一批重投时毒丸会在死信里再出现一次（死信不去重，需要回放时按 header 里的 offset 从原 topic 取）。
+解析不了的消息（毒丸）不再静默丢弃（[ADR 0023](adr/0023-mq-closed-loop.md)）：消费者把它原样（key 和字符串 payload 都不加工）转发到死信 topic，并带上定位用的 header `x-original-topic`、`x-original-partition`、`x-original-offset`、`x-error-class`、`x-error-message`、`x-failed-at`（ISO-8601），原记录有 `traceparent` 就一并带上。**broker 确认后才提交这一批的 offset**；顺序是先写库、再转发死信、最后 ack，所以数据库故障期间的重投不会碰死信；只有死信本身转发失败时整批不 ack、由监听容器重投——宁可重复也不丢，代价是这次重投时已经转发过的毒丸会在死信里再出现一次（死信不去重，需要回放时按 header 里的 offset 从原 topic 取）。
 
 ```bash
 # 死信 topic 不自动创建：Kafka 客户端不负责运维，先手工建

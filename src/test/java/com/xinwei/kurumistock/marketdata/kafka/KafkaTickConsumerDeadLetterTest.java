@@ -84,8 +84,10 @@ class KafkaTickConsumerDeadLetterTest {
                 .hasMessageContaining("转发死信失败");
 
         verify(acknowledgment, never()).acknowledge();
-        verify(writer, never()).write(any(), anyString());
+        // 写库在转发之前、而且已经提交了：重投时按 (symbol, ts, seq) 幂等，不会重复入库
+        verify(writer).write(any(), eq(KafkaTickConsumer.SOURCE));
         assertThat(consumer.stats().deadLettered()).isZero();
+        assertThat(consumer.stats().received()).as("没 ack 的批次不计数").isZero();
     }
 
     @Test
@@ -134,25 +136,70 @@ class KafkaTickConsumerDeadLetterTest {
     }
 
     /**
-     * 库炸了之后整批重投，毒丸会被重新转发一次：指标（转发尝试）和 {@code Stats.deadLettered}
+     * 库炸了之后整批重投：转发在写库之后，所以库没恢复之前一条死信都不发。
+     * 先转发再写库的话，容器每秒重投一次，同一条毒丸每次都会再进一次死信。
+     */
+    @Test
+    void writerFailureDoesNotForwardThePoisonPillOnEveryRetry() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        KafkaTemplate<String, String> template = acknowledgedTemplate();
+        TickWriter writer = mock(TickWriter.class);
+        when(writer.write(any(), anyString()))
+                .thenThrow(new IllegalStateException("db down"))
+                .thenThrow(new IllegalStateException("db down"))
+                .thenThrow(new IllegalStateException("db down"))
+                .thenReturn(new TickWriter.Result(1, 1));
+        Acknowledgment acknowledgment = mock(Acknowledgment.class);
+        KafkaTickConsumer consumer = consumer(writer, publisher(template), registry);
+        List<ConsumerRecord<String, String>> batch = List.of(record(tick("AAPL", 1L), 5L), record(POISON, 6L));
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            assertThatThrownBy(() -> consumer.onBatch(batch, acknowledgment))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("db down");
+        }
+        verifyNoInteractions(template);
+        verify(acknowledgment, never()).acknowledge();
+
+        // 库恢复之后的那次重投：写库、转发一次、ack
+        consumer.onBatch(batch, acknowledgment);
+
+        verify(template).send(any(ProducerRecord.class));
+        verify(acknowledgment).acknowledge();
+        assertThat(registry.get(KafkaTickConsumer.METRIC_DEAD_LETTER_PUBLISHED).counter().count())
+                .as("三次失败的重投都没有转发，只有最后提交的那次转发了一次")
+                .isEqualTo(1.0);
+        assertThat(consumer.stats().deadLettered()).isEqualTo(1);
+    }
+
+    /**
+     * 死信本身转发失败时整批重投，同一条毒丸会被重新转发：指标（转发尝试）和 {@code Stats.deadLettered}
      * （已提交批次里的毒丸）本来就是两个口径，这里把它们的差值钉住，别让人以为少转发了。
      */
     @Test
-    void forwardedDeadLetterOfAFailedBatchCountsInTheMetricButNotInTheStats() {
+    void reforwardAfterADeadLetterFailureCountsInTheMetricOnlyOnceCommitted() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
-        TickWriter writer = mock(TickWriter.class);
-        when(writer.write(any(), anyString())).thenThrow(new IllegalStateException("db down"));
-        KafkaTickConsumer consumer = consumer(writer, publisher(acknowledgedTemplate()), registry);
+        @SuppressWarnings("unchecked")
+        KafkaTemplate<String, String> template = mock(KafkaTemplate.class);
+        when(template.send(any(ProducerRecord.class)))
+                .thenReturn(CompletableFuture.completedFuture(null))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("dlq broker down")))
+                .thenReturn(CompletableFuture.completedFuture(null))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        KafkaTickConsumer consumer = consumer(writerReturning(0, 0), publisher(template), registry);
+        List<ConsumerRecord<String, String>> batch = List.of(record(POISON, 6L), record(POISON, 7L));
 
-        assertThatThrownBy(() -> consumer.onBatch(List.of(record(POISON, 6L)), mock(Acknowledgment.class)))
+        assertThatThrownBy(() -> consumer.onBatch(batch, mock(Acknowledgment.class)))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("db down");
+                .hasMessageContaining("转发死信失败");
+        assertThat(consumer.stats().deadLettered()).as("没提交的批次不算处理掉毒丸").isZero();
+
+        // 重投：offset 6 又被转发一次（第一次已经成功过），offset 7 这次成功
+        consumer.onBatch(batch, mock(Acknowledgment.class));
 
         assertThat(registry.get(KafkaTickConsumer.METRIC_DEAD_LETTER_PUBLISHED).counter().count())
-                .as("转发尝试发生在写库之前，写库失败也不影响它")
-                .isEqualTo(1.0);
-        assertThat(consumer.stats().deadLettered()).as("没提交的批次不算处理掉毒丸").isZero();
-        assertThat(consumer.stats().received()).isZero();
+                .as("第一次成功的那条 + 重投的两条").isEqualTo(3.0);
+        assertThat(consumer.stats().deadLettered()).isEqualTo(2);
     }
 
     private static KafkaTickConsumer consumer(TickWriter writer, KafkaTickDeadLetterPublisher deadLetterPublisher,

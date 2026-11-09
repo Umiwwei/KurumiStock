@@ -33,6 +33,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * {@link TickWriter} 按 {@code (symbol, ts, seq)} 幂等，重复投递不会重复入库、也不会让 K 线多算。
  * 解析/校验失败的消息（毒丸）不再静默丢弃：逐条转发到死信 topic（{@link KafkaTickDeadLetterPublisher}，ADR 0023），
  * 每条都在写库事务之外单独等待 broker 确认，转发失败时整批抛出、不 ack，宁可重投也不丢；转发成功才随批次一起 commit。
+ * <p>
+ * 顺序是<b>先写库、再转发死信、最后 ack</b>：写库按 {@code (symbol, ts, seq)} 幂等，重做没有副作用；
+ * 死信没有幂等，转发一次就多一条。反过来（先转发再写库）的话，数据库故障期间容器每秒重投一次，
+ * 同一条毒丸每次都会再进一次死信，库挂一小时就是几千条重复。现在只有「死信本身转发失败」才会让
+ * 已转发过的毒丸在重投时再发一遍。
  * {@code app.messaging.kafka.dead-letter-enabled=false} 时退回旧行为：只记 error 日志并跳过。
  * <p>
  * 统计：每批打一条 debug 日志，另外每 {@code app.marketdata.ingest.stats-interval} 打一条 info 日志。
@@ -51,8 +56,8 @@ public class KafkaTickConsumer {
     static final String SPAN_NAME = "market.tick.write";
     /**
      * 每成功转发一条就 +1，含整批重投时对同一条毒丸的重复转发：它计的是「往死信 topic 里写了多少次」，
-     * 所以可能大于 {@link Stats#deadLettered()}（那个只统计已提交批次里的毒丸）。没有 MeterRegistry 时
-     * 不统计（ObjectProvider 允许 actuator 缺失）。
+     * 所以可能大于 {@link Stats#deadLettered()}（那个只统计已提交批次里的毒丸）。转发在写库之后，
+     * 只有死信本身转发失败导致的重投才会让两者不等。没有 MeterRegistry 时不统计（ObjectProvider 允许 actuator 缺失）。
      */
     static final String METRIC_DEAD_LETTER_PUBLISHED = "messaging.kafka.dead_letter.published";
 
@@ -104,10 +109,10 @@ public class KafkaTickConsumer {
         try (TracePropagation.ConsumerSpan span =
                      tracePropagation.startConsumerSpan(traceParent, SPAN_NAME)) {
             List<Tick> ticks = new ArrayList<>(records.size());
-            // 死信关闭时只记日志跳过的条数；打开死信时坏消息走下面那条路，不落进这个计数
+            // 解析失败的记录先攒着，等写库提交之后再转发（顺序的理由见类注释）
+            List<PoisonPill> poisonPills = new ArrayList<>();
+            // 死信关闭时只记日志跳过的条数；打开死信时坏消息走 poisonPills，不落进这个计数
             int skipped = 0;
-            // 本次尝试真正转发到死信 topic 的条数（可能因为重投对同一条毒丸重复转发）
-            int forwarded = 0;
             for (ConsumerRecord<String, String> record : records) {
                 try {
                     ticks.add(TickJsonCodec.decode(record.value()));
@@ -121,19 +126,23 @@ public class KafkaTickConsumer {
                                 abbreviate(record.value()));
                         continue;
                     }
-                    // 逐条转发、在写库事务之外，并等 broker 确认；这里抛异常 => 整批不 ack，容器重投
-                    deadLetterPublisher.publish(record, e);
-                    forwarded++;
-                    if (meterRegistry != null) {
-                        meterRegistry.counter(METRIC_DEAD_LETTER_PUBLISHED).increment();
-                    }
-                    log.error("Kafka 行情消息无法解析，已转发到死信 topic {}：topic={}，partition={}，offset={}，原因：{}",
-                            deadLetterPublisher.topic(), record.topic(), record.partition(), record.offset(),
-                            e.getMessage());
+                    poisonPills.add(new PoisonPill(record, e));
                 }
             }
-            // write 返回时事务已经提交，这里才 ack；write 抛异常则不 ack，容器会重投这一批
+            // write 返回时事务已经提交；write 抛异常则不 ack、也不转发死信，容器会重投这一批
             TickWriter.Result result = writer.write(ticks, SOURCE);
+            // 逐条转发、在写库事务之外，并等 broker 确认；这里抛异常 => 整批不 ack，容器重投（写库幂等）
+            int forwarded = 0;
+            for (PoisonPill pill : poisonPills) {
+                deadLetterPublisher.publish(pill.record(), pill.error());
+                forwarded++;
+                if (meterRegistry != null) {
+                    meterRegistry.counter(METRIC_DEAD_LETTER_PUBLISHED).increment();
+                }
+                log.error("Kafka 行情消息无法解析，已转发到死信 topic {}：topic={}，partition={}，offset={}，原因：{}",
+                        deadLetterPublisher.topic(), pill.record().topic(), pill.record().partition(),
+                        pill.record().offset(), pill.error().getMessage());
+            }
             received.addAndGet(records.size());
             written.addAndGet(result.received());
             inserted.addAndGet(result.inserted());
@@ -152,6 +161,10 @@ public class KafkaTickConsumer {
                     forwarded);
             acknowledgment.acknowledge();
         }
+    }
+
+    /** 一条解析失败、等写库提交后再转发死信的记录。 */
+    private record PoisonPill(ConsumerRecord<String, String> record, RuntimeException error) {
     }
 
     /**
