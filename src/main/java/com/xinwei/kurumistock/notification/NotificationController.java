@@ -64,6 +64,8 @@ public class NotificationController {
      * 建连先发注释行 {@code : connected}，之后每 20 秒发 {@code : ping} 保活。
      * <p>
      * 推送只在通知落库提交之后发生，所以这里不会出现「读到还没提交的通知」。
+     * 鉴权只在建连时做一次，所以连接最多活到令牌过期为止（和配置的超时取小）：到点服务端关掉，
+     * 前端重连时用的是当时的令牌，过期了就是 401。
      * {@code app.notification.stream.enabled=false} 时返回 503（明确失败，不是一条空流）；
      * 同一个用户已挂满 {@code app.notification.stream.max-connections-per-user} 条连接时返回 429。
      */
@@ -76,7 +78,7 @@ public class NotificationController {
             @ApiResponse(responseCode = "503", description = "实时推送已关闭（app.notification.stream.enabled=false）")})
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream() {
-        return streamService.subscribe(CurrentUser.id());
+        return streamService.subscribe(CurrentUser.id(), CurrentUser.tokenExpiresAtOrNull());
     }
 
     /** 标记已读；不是本人的通知返回 404。 */

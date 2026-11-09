@@ -8,6 +8,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -212,6 +214,24 @@ class NotificationStreamServiceTest {
         assertThat(service.connectionCount(8)).isEqualTo(1);
     }
 
+    /** 鉴权只在建连时做一次：连接最多活到令牌过期，和配置的超时取小。 */
+    @Test
+    void connectionNeverOutlivesTheTokenItWasOpenedWith() {
+        NotificationStreamService service = service(true, 0);
+
+        SseEmitter soon = service.subscribe(7, Instant.now().plusSeconds(60));
+        SseEmitter later = service.subscribe(7, Instant.now().plus(Duration.ofHours(12)));
+        SseEmitter expired = service.subscribe(7, Instant.now().minusSeconds(5));
+        SseEmitter unknown = service.subscribe(7, null);
+
+        assertThat(soon.getTimeout()).as("令牌一分钟后过期，连接也只能活一分钟")
+                .isBetween(55_000L, 60_000L);
+        assertThat(later.getTimeout()).as("令牌比配置活得久，按配置的 30 分钟").isEqualTo(30 * 60_000L);
+        assertThat(expired.getTimeout()).as("已过期也给一个很短的下限，不能是 0（0 等于容器默认超时）")
+                .isEqualTo(NotificationStreamService.MIN_TIMEOUT_MILLIS);
+        assertThat(unknown.getTimeout()).isEqualTo(30 * 60_000L);
+    }
+
     /** 超过每用户上限的连接要明确拒绝（429），而不是挂一条收不到推送的空流。 */
     @Test
     void connectionsBeyondThePerUserLimitAreRejected() throws Exception {
@@ -330,7 +350,7 @@ class NotificationStreamServiceTest {
         }
 
         @Override
-        SseEmitter newEmitter() {
+        SseEmitter newEmitter(long timeoutMillis) {
             return new SlowEmitter();
         }
     }

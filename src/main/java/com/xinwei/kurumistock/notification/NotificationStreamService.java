@@ -12,6 +12,8 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -61,6 +63,8 @@ public class NotificationStreamService {
     static final String CONNECTED_COMMENT = " connected";
     /** 心跳注释行，语义上就是 {@code : ping}；同样由 {@code comment()} 加前缀冒号。 */
     static final String PING_COMMENT = " ping";
+    /** 按令牌剩余寿命截短超时时的下限，见 {@link #connectionTimeoutMillis}。 */
+    static final long MIN_TIMEOUT_MILLIS = 1_000;
 
     /**
      * userId -> 这个用户当前活着的连接。用并发集合：订阅/摘除在请求线程、MQ 消费者线程和心跳线程上都会发生。
@@ -143,10 +147,20 @@ public class NotificationStreamService {
      *                                 429：这个用户已经挂了上限条连接
      */
     public SseEmitter subscribe(int userId) {
+        return subscribe(userId, null);
+    }
+
+    /**
+     * 同 {@link #subscribe(int)}，但连接最多活到 {@code tokenExpiresAt}：鉴权只在建连时做一次，
+     * 令牌过期之后这条连接不能继续推。到点由 SseEmitter 超时关掉，前端带着新令牌重连。
+     *
+     * @param tokenExpiresAt 建连所用令牌的过期时间；{@code null} 表示不限制，只按配置的超时
+     */
+    public SseEmitter subscribe(int userId, Instant tokenExpiresAt) {
         if (!enabled) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "站内通知实时推送已关闭");
         }
-        SseEmitter emitter = newEmitter();
+        SseEmitter emitter = newEmitter(connectionTimeoutMillis(tokenExpiresAt));
         // 握手写在这里、而且要在入表之前写完：入表之后写线程随时可能往这条连接上写，
         // 两个线程同时写同一个 emitter 会把帧切碎。先写完握手再入表，写线程就只会往后排。
         try {
@@ -181,8 +195,20 @@ public class NotificationStreamService {
     }
 
     /** 建连用的 emitter；单独留一个方法是为了让测试能塞一条会卡住的连接进来（见 ADR 0023）。 */
-    SseEmitter newEmitter() {
+    SseEmitter newEmitter(long timeoutMillis) {
         return new SseEmitter(timeoutMillis);
+    }
+
+    /**
+     * 配置的超时和令牌剩余寿命取小。令牌已经过期（时钟误差、请求刚好卡在边界上）时也给一个很短的下限，
+     * 而不是 0——SseEmitter 的 0 表示「用容器默认超时」，反而活得更久。
+     */
+    long connectionTimeoutMillis(Instant tokenExpiresAt) {
+        if (tokenExpiresAt == null) {
+            return timeoutMillis;
+        }
+        long remaining = Duration.between(Instant.now(), tokenExpiresAt).toMillis();
+        return Math.max(MIN_TIMEOUT_MILLIS, Math.min(timeoutMillis, remaining));
     }
 
     /**
