@@ -71,7 +71,9 @@ class KafkaTickFlowIT {
     @Autowired Tracer tracer;
 
     private static EmbeddedKafkaBroker startBroker() {
-        EmbeddedKafkaBroker broker = new EmbeddedKafkaKraftBroker(1, 1, TOPIC);
+        EmbeddedKafkaBroker broker = new EmbeddedKafkaKraftBroker(1, 1, TOPIC,
+                // 死信默认打开，写库实例启动时会确认死信 topic 存在（KafkaTickDeadLetterTopicCheck）
+                "market.tick.v1.dlq");
         broker.afterPropertiesSet();
         return broker;
     }

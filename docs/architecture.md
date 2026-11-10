@@ -47,6 +47,7 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | `marketdata.kafka` | 行情 Tick 的 Kafka 发布/消费：回放可以只发不收，另一个实例消费并调用 `TickWriter` | 默认关闭，见 [ADR 0021](adr/0021-kafka-and-rocketmq.md) |
 | `messaging` | 业务事件：事件模型、Outbox 仓储与发布器、RocketMQ 生产者/消费者 | 新代码只用 jOOQ；默认关闭 |
 | `notification` | 站内通知：消费 `OrderFilled` / `OrderCancelled` 写 `user_notification`，对外 `/api/notifications` | 只由消息消费者写，不参与业务事务 |
+| `stats` | 个人每日交易统计：第二个消费组消费 `OrderPlaced` / `OrderFilled` / `OrderCancelled` 写 `user_trade_stat`，对外 `/api/stats/me/trade-daily` | 只由消息消费者写，不参与业务事务（[ADR 0023](adr/0023-mq-closed-loop.md)） |
 
 接口清单不手写，由代码生成在 [api/openapi.yaml](api/openapi.yaml) 和 [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml)（[ADR 0006](adr/0006-openapi-generated-from-code.md)）。
 
@@ -54,12 +55,12 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 
 两条链路互不转发，触发条件见 [ADR 0021](adr/0021-kafka-and-rocketmq.md)：
 
-- **行情 Tick（Kafka）**：回放/实时源以 `app.marketdata.replay.mode=publish` 只发到 `market.tick.v1`（key 是 `symbol`）；另一个进程消费、批量调用 `TickWriter`，事务提交后才提交 offset。Kafka 消费并发固定为 1，因为 K 线写入要求单写入者（[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。
-- **业务事件（RocketMQ + Outbox）**：下单/成交/撤单在原有事务里往 `outbox_event` 写一行；后台发布器按顺序发到 `business_event_v1`，收到确认才标记已发布；通知消费者用 `consumed_event` 去重后写 `user_notification`。
+- **行情 Tick（Kafka）**：回放/实时源以 `app.marketdata.replay.mode=publish` 只发到 `market.tick.v1`（key 是 `symbol`）；另一个进程消费、批量调用 `TickWriter`，事务提交后才提交 offset。Kafka 消费并发固定为 1，因为 K 线写入要求单写入者（[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。解析不了的消息是毒丸消息：转发到死信 topic `market.tick.v1.dlq`（原始 key/value + `x-original-*` 头），转发成功后这一批才提交 offset，转发失败则整批重投；写库失败**不是**毒丸消息，不 ack 也不进死信（[ADR 0023](adr/0023-mq-closed-loop.md)）。
+- **业务事件（RocketMQ + Outbox）**：下单/成交/撤单在原有事务里往 `outbox_event` 写一行；后台发布器按顺序发到 `business_event_v1`，收到确认才标记已发布。两个消费组各订阅一部分事件、各自用 `consumed_event` 去重：通知组写 `user_notification`，统计组把它聚合成 `user_trade_stat`（[ADR 0023](adr/0023-mq-closed-loop.md)）。
 
-两套都通过 `app.messaging.*` 开关控制；关闭时进程里没有客户端 bean，也不需要 broker。运行方式和本地验证见 [development.md](development.md#消息队列可选)，表结构见 [database.md](database.md#业务事件与站内通知消息)。
+两套都通过 `app.messaging.*` 开关控制（死信转发 `app.messaging.kafka.dead-letter-*`、第二个消费组 `app.messaging.rocketmq.stats-consumer-*`）；关闭时进程里没有客户端 bean，也不需要 broker。运行方式和本地验证见 [development.md](development.md#消息队列可选)，表结构见 [database.md](database.md#业务事件与站内通知消息)。
 
-消息链路会传 W3C `traceparent`（[ADR 0022](adr/0022-message-trace-propagation.md)）：业务事件的父上下文在下单事务里存进 `outbox_event.trace_parent`，由发布器写进 RocketMQ 用户属性；Kafka 行情在 record header 里带 `traceparent`。消费端开 CONSUMER span 并沿用消息里的 `trace_id` 记日志，所以一次下单的 Trace 能查到通知写库，一轮回放能查到写库批次。
+消息链路会传 W3C `traceparent`（[ADR 0022](adr/0022-message-trace-propagation.md)）：业务事件的父上下文在下单事务里存进 `outbox_event.trace_parent`，由发布器写进 RocketMQ 用户属性；Kafka 行情在 record header 里带 `traceparent`，转发死信时一并带上。消费端开 CONSUMER span 并沿用消息里的 `trace_id` 记日志，所以一次下单的 Trace 能查到通知和统计写库，一轮回放能查到写库批次。
 
 ## 一次请求怎么走
 

@@ -178,6 +178,25 @@ paths:
           description: OK
       tags:
       - notification-controller
+  /api/notifications/stream:
+    get:
+      operationId: streamNotifications
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: text/event-stream：连上就一直开着，直到客户端断开或超时
+        "401":
+          description: 没有有效的 JWT
+        "429":
+          description: 这个用户的实时推送连接数已达上限
+        "503":
+          description: 实时推送已关闭（app.notification.stream.enabled=false）
+      summary: 订阅本站内通知的实时推送（SSE 长连接，只能收到 JWT 里那个用户的通知）
+      tags:
+      - notification-controller
   /api/notifications/unread-count:
     get:
       operationId: unreadCount
@@ -359,6 +378,37 @@ paths:
           description: OK
       tags:
       - pending-order-controller
+  /api/stats/me/trade-daily:
+    get:
+      description: 由业务事件异步累加的统计，不是对账口径：只包含统计消费者实际消费到的事件，统计功能上线前已过 broker 保留期的事件、发送失败被放弃的事件不计入，消费积压时数字会滞后。准确的成交明细以成交记录为准。
+      operationId: get_my_trade_daily
+      parameters:
+      - in: query
+        name: from
+        required: false
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        required: false
+        schema:
+          type: string
+          format: date
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TradeStatDto"
+          description: 本人每日交易统计，按日期倒序
+        "401":
+          description: 未登录
+      summary: 我的每日交易统计：下单/成交/撤单笔数和成交量、成交额，默认最近 7 天
+      tags:
+      - trade-stat-controller
   /api/stock_info/{stockNumber}:
     get:
       operationId: getStockName
@@ -6209,6 +6259,27 @@ components:
         userId:
           type: integer
           format: int32
+    TradeStatDto:
+      type: object
+      properties:
+        cancelledCount:
+          type: integer
+          format: int32
+        filledAmount:
+          type: number
+        filledCount:
+          type: integer
+          format: int32
+        filledQuantity:
+          type: number
+        placedCount:
+          type: integer
+          format: int32
+        statDate:
+          type: string
+          format: date
+        symbol:
+          type: string
     UnreadCount:
       type: object
       properties:

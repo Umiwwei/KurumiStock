@@ -14,6 +14,15 @@ public class NotificationEventHandler implements BusinessEventHandler {
         this.notificationService = notificationService;
     }
 
+    /**
+     * 通知组的 handler，只会被通知组的消费者执行（ADR 0021）。组名取 {@link NotificationService} 记账用的那个，
+     * 只在一处读配置：handler 声明的组和写进 consumed_event 的组不能各读各的、读出两个值。
+     */
+    @Override
+    public String consumerGroup() {
+        return notificationService.consumerGroup();
+    }
+
     @Override
     public boolean supports(String eventType) {
         return BusinessEvent.ORDER_FILLED.equals(eventType) || BusinessEvent.ORDER_CANCELLED.equals(eventType);

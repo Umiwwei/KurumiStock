@@ -307,8 +307,25 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select count(*), max
 | `app.messaging.kafka.topic` | 行情 topic，消息以 `symbol` 为 key | `market.tick.v1` |
 | `app.messaging.kafka.consumer-group` | 写库消费组 | `kurumi-market-writer` |
 | `app.messaging.kafka.max-poll-records` | 一次 poll 最多多少条，一批写一个事务 | `5000` |
+| `app.messaging.kafka.send-timeout` | 一笔发送的等待上界；同一个值也会设成生产者的 `max.block.ms`（默认 60 秒，比它长，会盖掉这个上界） | `30s` |
+| `app.messaging.kafka.dead-letter-enabled` | 解析不了的消息是否转发到死信 topic；关掉就回到「记日志后跳过」 | `true` |
+| `app.messaging.kafka.dead-letter-topic` | 死信 topic，**不自动创建**，跑之前先建（见下）；写库实例启动时会查一次，broker 明确说没有就启动失败，连不上只告警 | `market.tick.v1.dlq` |
 
-消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。格式错误的消息记 error 日志（含 topic/partition/offset 和原始内容前 500 字符）后跳过，没有死信 topic；需要恢复时按日志里的 offset 从 Kafka 重新取。消费积压看日志里的批大小和写入条数，或者 `kafka-consumer-groups.sh`。
+消费语义：先写库、事务提交成功后才提交 offset；重复投递由 `market_tick` 主键和 K 线合并逻辑去重。消费并发固定为 1（K 线写入要求单写入者，[ADR 0010](adr/0010-incremental-bars-in-tick-write.md)）。写库失败只是不 ack、整批重投，**不会**被当成毒丸。
+
+解析不了的消息（毒丸）不再静默丢弃（[ADR 0023](adr/0023-mq-closed-loop.md)）：消费者把它原样（key 和字符串 payload 都不加工）转发到死信 topic，并带上定位用的 header `x-original-topic`、`x-original-partition`、`x-original-offset`、`x-error-class`、`x-error-message`、`x-failed-at`（ISO-8601），原记录有 `traceparent` 就一并带上。**broker 确认后才提交这一批的 offset**；顺序是先写库、再转发死信、最后 ack，所以数据库故障期间的重投不会碰死信；只有死信本身转发失败时整批不 ack、由监听容器重投——宁可重复也不丢，代价是这次重投时已经转发过的毒丸会在死信里再出现一次（死信不去重，需要回放时按 header 里的 offset 从原 topic 取）。
+
+```bash
+# 死信 topic 不自动创建：Kafka 客户端不负责运维，先手工建
+docker compose exec kafka kafka-topics.sh --bootstrap-server localhost:9092 \
+  --create --topic market.tick.v1.dlq --partitions 1 --replication-factor 1
+
+# 看死信：print.headers=true 才能看到原始 topic/partition/offset
+docker compose exec kafka kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic market.tick.v1.dlq --from-beginning --property print.headers=true --property print.key=true
+```
+
+消费积压看日志里的批大小、写入条数和死信条数，或者 `kafka-consumer-groups.sh`。两个死信口径别弄混：指标 `messaging.kafka.dead_letter.published` 计的是**转发尝试**（重投时同一条毒丸会再记一次），消费者日志里那句「转发死信」和周期统计里的「死信」计的是**已提交批次里的毒丸条数**——写库失败整批重投时，指标会大于后者。
 
 ### 业务事件：Outbox + RocketMQ
 
@@ -325,10 +342,14 @@ curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKE
   -d '{"userId":2,"symbol":"000001","quantity":10,"side":"buy"}'      # 演示账号 demo 的 user_id 是 2
 curl -s localhost:8080/api/notifications -H "Authorization: Bearer $TOKEN"
 curl -s localhost:8080/api/notifications/unread-count -H "Authorization: Bearer $TOKEN"
+curl -s "localhost:8080/api/stats/me/trade-daily" -H "Authorization: Bearer $TOKEN"   # 第二个消费组写的个人每日统计
 psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select event_type, status, attempts from biz.outbox_event order by created_at desc limit 5"
+psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select user_id, stat_date, symbol, placed_count, filled_count, cancelled_count from biz.user_trade_stat order by stat_date desc, symbol limit 10"
 ```
 
 通知不是下单返回时就有：发布器每 `publish-delay-ms` 发一轮，新的消费组第一次启动还要几十秒准备 offset（`CONSUME_FROM_FIRST_OFFSET`），等一会儿再查。本地实测：下单后约 30 秒内 `outbox_event` 变成 `published`，随后 `user_notification` 出现一条「成交提醒」。
+
+统计组（`kurumi-stats-consumer`）订阅 `OrderPlaced || OrderFilled || OrderCancelled`，和通知组各自维护 offset 与 `consumed_event` 账本。它第一次启动同样从最早的消息开始消费，所以 `outbox_event` 里还留着的历史事件会被重新投递并累加进 `user_trade_stat`——首启就能看到历史统计，这是预期行为，不是重复计数。市价单只发 `OrderFilled`，所以它的 `placed_count` 是 0。
 
 事件的产生、发布和消费都不影响下单接口本身：通知晚到是预期的（最终一致）。`app.messaging.events.enabled` 可以单独打开，用来验证「事务内写 Outbox + 幂等消费」，此时不需要 broker。
 
@@ -337,20 +358,51 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select event_type, s
 | `app.messaging.events.enabled` | 是否往 `outbox_event` 写事件 | `false` |
 | `app.messaging.rocketmq.enabled` | 是否起发布器和消费者（要求 events 也打开） | `false` |
 | `app.messaging.rocketmq.name-server` | namesrv 地址 | `localhost:9876` |
-| `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与两个 group；只能用字母、数字和 `_ - | %`，点号不合法（启动时会校验） | `business_event_v1` / … |
+| `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与发布组、通知消费组；只能用字母、数字和 `_ - | %`，点号不合法（启动时会校验） | `business_event_v1` / … |
+| `app.messaging.rocketmq.stats-consumer-enabled` | 第二个消费组（个人交易统计）是否启动；关掉后统计组处理器永远不会被调用 | `true` |
+| `app.messaging.rocketmq.stats-consumer-group` / `stats-subscription` | 统计组的组名与订阅表达式，和通知组各记各的 offset 与 `consumed_event` 账本；组名**不能**和 `consumer-group` 相同，否则启动就失败 | `kurumi-stats-consumer` / `OrderPlaced \|\| OrderFilled \|\| OrderCancelled` |
 | `app.messaging.rocketmq.publish-delay-ms` | 发布器轮询间隔（毫秒） | `1000` |
-| `app.messaging.rocketmq.purge-delay-ms` | 清理已发布事件的间隔（毫秒），按 `published-retention` 删 | `3600000` |
+| `app.messaging.rocketmq.purge-delay-ms` | 清理间隔（毫秒）：发布端按 `published-retention` 删已发布事件，消费端按 `consumed-retention` 删去重记录 | `3600000` |
 | `app.messaging.rocketmq.max-attempts` | 发送失败最大重试次数（退避 2^attempts 秒，上限 5 分钟） | `8` |
 | `app.messaging.rocketmq.published-retention` | 已发布事件保留多久 | `7d` |
+| `app.messaging.rocketmq.consumed-retention` | `consumed_event` 去重记录保留多久；要比同一事件还可能被再投递的窗口长（broker 默认保留消息 72 小时），小于 1 天启动失败 | `7d` |
+
+### 站内通知：SSE 推送
+
+通知不再只靠前端轮询：`GET /api/notifications/stream` 是一条 SSE 长连接，通知落库提交后立刻推给**同一个用户**打开的所有连接（[ADR 0023](adr/0023-mq-closed-loop.md)）。用户只从 JWT 取，路径和查询参数里都没有 userId；连接表在进程内存里。
+
+```bash
+# 命令行直接看流：-N 关掉 curl 的缓冲，否则要等缓冲区满才输出
+curl -N localhost:8080/api/notifications/stream -H "Authorization: Bearer $TOKEN"
+
+# 另开一个终端下单，上面这个流里会出现一条 event:notification
+curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"userId":2,"symbol":"000001","quantity":10,"side":"buy"}'
+```
+
+帧格式：建连先发注释行 `: connected`，之后每 `heartbeat-ms` 发 `: ping` 保活，通知帧是 `id:<eventId>` + `event:notification` + `data:<NotificationDto 的 JSON>` + 空行。前端用 `fetch` + `ReadableStream` 订阅（原生 `EventSource` 带不了 `Authorization` 头），断线退避重连（1s 起、封顶 30s）；401（令牌失效）和 503（服务端关掉了实时推送）不按退避重连——拿同一个令牌、对关掉的功能重试没有意义，只会一直打服务端；401 之后令牌一换（重新登录、续期），下一轮轮询就把长连接重新连上。收到推送时角标不在本地 +1，而是重拉一次未读数，避免和刚返回的轮询结果重复计数。退避期间和长连接不可用时，60 秒轮询照旧兜底，所以关掉这个功能不会丢通知。
+
+| 配置 | 说明 | 默认值 |
+|---|---|---|
+| `app.notification.stream.enabled` | 实时推送开关；关掉时订阅端点返回 503（明确失败，不是一条空流） | `true` |
+| `app.notification.stream.timeout` | 一条连接最长活多久，到点由服务端关掉、前端自动重连 | `30m` |
+| `app.notification.stream.heartbeat-ms` | 心跳注释帧间隔（毫秒），用来穿透中间代理的空闲回收 | `20000` |
+| `app.notification.stream.max-connections-per-user` | 每个用户最多同时挂几条连接，超出的建连返回 429；上限判断和注册在同一次原子操作里，并发建连也越不过去。`timeout` 和它配成 0 或负数时启动失败 | `5` |
+| `app.notification.stream.queue-capacity` | 每条连接的待写队列长度；队列满就丢弃这一帧并记一条 WARN，不阻塞调用方 | `100` |
+
+推送写入不在调用方线程上做：调用方是 MQ 消费者的事务提交回调，一个读不动的客户端不能把消费者组拖住。每条连接有自己的待写队列，由一个虚拟线程按入队顺序把帧写进 socket（同一条连接同一时刻只有一个线程在写，顺序不变），写失败就摘掉那条连接。一个读不动的客户端只卡住它自己那条连接的虚拟线程、填满它自己的队列，别的用户、同一个用户的其它标签页都照常收。队列满时丢弃这一帧：通知已经落库，前端轮询会兜底，丢一帧比堵住消费者线程强；丢弃在日志里是 WARN「SSE 推送队列已满（客户端读不动）」。心跳只在队列为空时才加，卡住的连接不会被心跳塞满。
+
+多实例部署时各实例只推给连在自己身上的连接（连接表在进程内存里），其它实例的通知要等前端轮询兜底；滚动重启同理。要跨实例推送得引入 Redis pub/sub 或 MQ 广播，本次不做。
 
 ### 测试里的消息
 
 - Kafka 集成测试用 `spring-kafka-test` 的内嵌 broker（`EmbeddedKafkaBroker`），不需要 Docker，也不连本地 Kafka。
-- 业务事件/通知的测试用 `app.messaging.events.enabled=true` + 假 transport，不需要 RocketMQ。
-- 唯一需要真实 broker 的是 `RocketMqRoundTripIT`，它由环境变量 `ROCKETMQ_NAME_SERVER` 守卫，默认跳过：
+- 业务事件/通知的测试用 `app.messaging.events.enabled=true` + 假 transport，不需要 RocketMQ；统计组也一样（`StatsConsumerIT` 才要真 broker）。
+- SSE 的测试用 MockMvc 和内存连接表，不需要 broker，也不开真的网络端口。
+- 需要真实 broker 的两个集成测试都由环境变量守卫，默认跳过：
 
 ```bash
-ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw -B verify -Dit.test=RocketMqRoundTripIT -DfailIfNoTests=false
+ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw -B verify -Dit.test='RocketMqRoundTripIT,StatsConsumerIT' -DfailIfNoTests=false
 ```
 
 ## 测试
@@ -367,7 +419,7 @@ ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432
   `TEST_DB_URL=jdbc:postgresql://localhost:5432/kurumi_test ./mvnw verify`
 - 每个测试方法都在事务里执行，结束后回滚，不会留下数据。
 - 只跑一个测试类：`./mvnw verify -Dit.test=AccessControlIT`
-- 消息相关的测试不需要中间件：Kafka 用 `spring-kafka-test` 的内嵌 broker，业务事件/通知用 `app.messaging.events.enabled=true` + 假 transport。唯一需要真实 broker 的是 `RocketMqRoundTripIT`，设置 `ROCKETMQ_NAME_SERVER` 才运行（见「消息队列」最后一段）。
+- 消息相关的测试不需要中间件：Kafka 用 `spring-kafka-test` 的内嵌 broker，业务事件/通知/统计用 `app.messaging.events.enabled=true` + 假 transport，SSE 用 MockMvc。需要真实 broker 的是 `RocketMqRoundTripIT` 和 `StatsConsumerIT`，设置 `ROCKETMQ_NAME_SERVER` 才运行（见「消息队列」最后一段）。
 
 前端：
 

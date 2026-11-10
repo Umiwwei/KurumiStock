@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 业务事件消费端的 trace 接续：不连 broker，直接构造 {@link BusinessEventConsumer}，喂一条 {@link MessageExt}，
@@ -75,8 +76,45 @@ class BusinessEventConsumerTest {
         assertThat(MDC.get("trace_id")).isNull();
     }
 
+    @Test
+    void handlerOfAnotherConsumerGroupIsNotInvoked() throws Exception {
+        AtomicReference<BusinessEvent> notificationHandler = new AtomicReference<>();
+        AtomicReference<BusinessEvent> statsHandler = new AtomicReference<>();
+        BusinessEventConsumer consumer = new BusinessEventConsumer(properties(),
+                RocketMqProperties.DEFAULT_CONSUMER_GROUP, "OrderFilled",
+                List.of(handler(RocketMqProperties.DEFAULT_CONSUMER_GROUP, notificationHandler::set),
+                        handler(RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP, statsHandler::set)),
+                JSON, tracePropagation);
+
+        ConsumeConcurrentlyStatus status = consumer.consume(List.of(message(event(), TRACE_PARENT)));
+
+        assertThat(status).isEqualTo(ConsumeConcurrentlyStatus.CONSUME_SUCCESS);
+        assertThat(notificationHandler.get()).as("本组 handler 执行").isNotNull();
+        assertThat(statsHandler.get()).as("别的消费组的 handler 不能执行：否则会用错组名写 consumed_event 账本").isNull();
+    }
+
+    @Test
+    void consumerGroupWithoutAnyHandlerFailsFast() {
+        assertThatThrownBy(() -> new BusinessEventConsumer(properties(),
+                RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP, "OrderPlaced",
+                List.of(handler(RocketMqProperties.DEFAULT_CONSUMER_GROUP, event -> { })), JSON, tracePropagation))
+                .as("没有本组处理器的消费者会把事件静默确认掉，必须启动失败")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP);
+    }
+
     private BusinessEventConsumer consumer(java.util.function.Consumer<BusinessEvent> onEvent) {
-        BusinessEventHandler handler = new BusinessEventHandler() {
+        return new BusinessEventConsumer(properties(), RocketMqProperties.DEFAULT_CONSUMER_GROUP, "OrderFilled",
+                List.of(handler(RocketMqProperties.DEFAULT_CONSUMER_GROUP, onEvent)), JSON, tracePropagation);
+    }
+
+    private static BusinessEventHandler handler(String consumerGroup, java.util.function.Consumer<BusinessEvent> onEvent) {
+        return new BusinessEventHandler() {
+            @Override
+            public String consumerGroup() {
+                return consumerGroup;
+            }
+
             @Override
             public boolean supports(String eventType) {
                 return BusinessEvent.ORDER_FILLED.equals(eventType);
@@ -87,9 +125,13 @@ class BusinessEventConsumerTest {
                 onEvent.accept(event);
             }
         };
-        RocketMqProperties properties = new RocketMqProperties(false, "localhost:9876", "business_event_v1",
-                "kurumi-test-producer", "kurumi-test-consumer", true, 100, 8, 1000L, Duration.ofDays(7));
-        return new BusinessEventConsumer(properties, List.of(handler), JSON, tracePropagation);
+    }
+
+    private static RocketMqProperties properties() {
+        return new RocketMqProperties(false, "localhost:9876", "business_event_v1", "kurumi-test-producer",
+                RocketMqProperties.DEFAULT_CONSUMER_GROUP, "OrderFilled || OrderCancelled", true, true,
+                RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP, "OrderPlaced || OrderFilled || OrderCancelled",
+                100, 8, 1000L, Duration.ofDays(7), Duration.ofDays(7));
     }
 
     private MessageExt message(BusinessEvent event, String traceParent) {

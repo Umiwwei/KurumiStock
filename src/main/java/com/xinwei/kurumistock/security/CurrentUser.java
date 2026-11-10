@@ -6,6 +6,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.function.Function;
 
 /** 从当前请求的 JWT 中读取用户身份。 */
@@ -19,6 +20,15 @@ public final class CurrentUser {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth instanceof JwtAuthenticationToken jwt) {
             return Integer.valueOf(jwt.getToken().getSubject());
+        }
+        return null;
+    }
+
+    /** 当前请求所带 JWT 的过期时间；未登录或令牌没有 exp 时返回 null。 */
+    public static Instant tokenExpiresAtOrNull() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwt) {
+            return jwt.getToken().getExpiresAt();
         }
         return null;
     }

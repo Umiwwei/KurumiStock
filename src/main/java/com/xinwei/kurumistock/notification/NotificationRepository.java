@@ -45,11 +45,14 @@ public class NotificationRepository {
     }
 
     /**
-     * 写一条通知；唯一键 (user_id, event_id) 冲突时 DO NOTHING。
+     * 写一条通知；唯一键 (user_id, event_id) 冲突时 DO NOTHING，不覆盖已有行
+     * （所以重复投递既不会多一行、也不会重复推送给前端，ADR 0023）。
      *
-     * @return 1 表示新写入，0 表示这个用户已经有同一事件的通知
+     * @return 真正插进去的那一行（带数据库生成的 notification_id、create_time）；
+     *         这个用户已经有同一事件的通知时返回 null
      */
-    public int insertIfAbsent(int userId, String type, String title, String content, String eventId) {
+    public UserNotificationRecord insertIfAbsent(
+            int userId, String type, String title, String content, String eventId) {
         var n = USER_NOTIFICATION;
         return dsl.insertInto(n)
                 .set(n.USER_ID, userId)
@@ -58,7 +61,8 @@ public class NotificationRepository {
                 .set(n.CONTENT, content)
                 .set(n.EVENT_ID, eventId)
                 .onConflict(n.USER_ID, n.EVENT_ID).doNothing()
-                .execute();
+                .returning()
+                .fetchOne();
     }
 
     /**
