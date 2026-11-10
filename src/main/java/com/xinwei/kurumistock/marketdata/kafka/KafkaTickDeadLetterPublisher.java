@@ -56,7 +56,7 @@ public final class KafkaTickDeadLetterPublisher {
     /**
      * @param template    死信专用模板，必须由 {@code KafkaTickConfiguration} 里那套独立的 producer 装配
      * @param topic       死信 topic 名
-     * @param sendTimeout 单条死信等待 broker 确认的上界，超时按发送失败处理
+     * @param sendTimeout 单条死信从发送到 broker 确认的总上界（含 send() 本身的阻塞），超时按发送失败处理
      */
     public KafkaTickDeadLetterPublisher(KafkaTemplate<String, String> template, String topic, Duration sendTimeout) {
         if (topic == null || topic.isBlank()) {
@@ -80,9 +80,13 @@ public final class KafkaTickDeadLetterPublisher {
     public void publish(ConsumerRecord<String, String> record, RuntimeException error) {
         ProducerRecord<String, String> dead = new ProducerRecord<>(topic, null, record.key(), record.value(),
                 headers(record, error));
+        // sendTimeout 是这一条死信的总上界：send() 自己可能先阻塞到 max.block.ms（也设成了 sendTimeout），
+        // 等确认只能用剩下的时间，否则最坏要等两倍
+        long deadline = System.nanoTime() + sendTimeout.toNanos();
         try {
+            var future = template.send(dead);
             // 回调线程完成不算确认，必须拿到 future 的结果，否则 offset 会在 broker 真正落盘前提交
-            template.send(dead).get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            future.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             failed.incrementAndGet();
             Thread.currentThread().interrupt();

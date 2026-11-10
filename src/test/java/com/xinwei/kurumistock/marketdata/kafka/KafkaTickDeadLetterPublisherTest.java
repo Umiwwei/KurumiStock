@@ -106,6 +106,27 @@ class KafkaTickDeadLetterPublisherTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void timeBlockedInsideSendCountsAgainstTheSameTimeout() {
+        // send() 先阻塞（拉元数据、缓冲区满时受 max.block.ms 约束），之后等确认只能用剩下的时间
+        KafkaTemplate<String, String> template = mock(KafkaTemplate.class);
+        when(template.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
+            Thread.sleep(300);
+            return new CompletableFuture<>();
+        });
+        KafkaTickDeadLetterPublisher publisher = publisher(template, Duration.ofMillis(400));
+
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> publisher.publish(record("坏消息", null), new IllegalArgumentException("坏消息")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("等待上界");
+        long elapsedMillis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+        assertThat(elapsedMillis).as("总等待不超过一个 sendTimeout（留一点调度余量），而不是 send 阻塞 + 再等一整个 sendTimeout")
+                .isLessThan(650);
+    }
+
+    @Test
     void refusesAnEmptyTopicOrANonPositiveTimeout() {
         KafkaTemplate<String, String> template = acknowledgedTemplate();
 
