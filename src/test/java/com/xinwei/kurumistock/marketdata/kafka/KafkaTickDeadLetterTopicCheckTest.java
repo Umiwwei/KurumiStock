@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.marketdata.kafka;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.DescribeTopicsResult;
 import org.apache.kafka.clients.admin.TopicDescription;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
@@ -56,6 +57,23 @@ class KafkaTickDeadLetterTopicCheckTest {
     @Test
     void neverAnsweringBrokerOnlyWarnsAfterTheTimeout() {
         Admin admin = adminAnswering(new KafkaFutureImpl<>());
+
+        assertThatCode(() -> check().check(admin)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void adminThatCannotBeCreatedOnlyWarns() {
+        KafkaTickDeadLetterTopicCheck check = new KafkaTickDeadLetterTopicCheck(() -> {
+            throw new KafkaException("Failed to create new KafkaAdminClient");
+        }, TOPIC, Duration.ofMillis(50));
+
+        assertThatCode(check::afterSingletonsInstantiated).doesNotThrowAnyException();
+    }
+
+    @Test
+    void describeTopicsThrowingSynchronouslyOnlyWarns() {
+        Admin admin = mock(Admin.class);
+        when(admin.describeTopics(anyCollection())).thenThrow(new KafkaException("client closed"));
 
         assertThatCode(() -> check().check(admin)).doesNotThrowAnyException();
     }
