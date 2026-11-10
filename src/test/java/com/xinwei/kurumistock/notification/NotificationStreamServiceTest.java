@@ -257,6 +257,20 @@ class NotificationStreamServiceTest {
         assertThat(service.connectionCount(10)).isEqualTo(1);
     }
 
+    @Test
+    void refusesANonPositiveTimeoutOrConnectionLimit() {
+        JsonMapper json = JsonMapper.builder().build();
+        assertThatThrownBy(() -> new NotificationStreamService(true, "0s", 0, 5, DEFAULT_QUEUE_CAPACITY, json))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("app.notification.stream.timeout");
+        assertThatThrownBy(() -> new NotificationStreamService(true, "-1m", 0, 5, DEFAULT_QUEUE_CAPACITY, json))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("app.notification.stream.timeout");
+        assertThatThrownBy(() -> new NotificationStreamService(true, "30m", 0, 0, DEFAULT_QUEUE_CAPACITY, json))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("max-connections-per-user");
+    }
+
     private NotificationStreamService service(boolean enabled, long heartbeatMillis) {
         return service(enabled, heartbeatMillis, 5);
     }

@@ -387,7 +387,7 @@ curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKE
 | `app.notification.stream.enabled` | 实时推送开关；关掉时订阅端点返回 503（明确失败，不是一条空流） | `true` |
 | `app.notification.stream.timeout` | 一条连接最长活多久，到点由服务端关掉、前端自动重连 | `30m` |
 | `app.notification.stream.heartbeat-ms` | 心跳注释帧间隔（毫秒），用来穿透中间代理的空闲回收 | `20000` |
-| `app.notification.stream.max-connections-per-user` | 每个用户最多同时挂几条连接，超出的建连返回 429；上限判断和注册在同一次原子操作里，并发建连也越不过去 | `5` |
+| `app.notification.stream.max-connections-per-user` | 每个用户最多同时挂几条连接，超出的建连返回 429；上限判断和注册在同一次原子操作里，并发建连也越不过去。`timeout` 和它配成 0 或负数时启动失败 | `5` |
 | `app.notification.stream.queue-capacity` | 每条连接的待写队列长度；队列满就丢弃这一帧并记一条 WARN，不阻塞调用方 | `100` |
 
 推送写入不在调用方线程上做：调用方是 MQ 消费者的事务提交回调，一个读不动的客户端不能把消费者组拖住。每条连接有自己的待写队列，由一个虚拟线程按入队顺序把帧写进 socket（同一条连接同一时刻只有一个线程在写，顺序不变），写失败就摘掉那条连接。一个读不动的客户端只卡住它自己那条连接的虚拟线程、填满它自己的队列，别的用户、同一个用户的其它标签页都照常收。队列满时丢弃这一帧：通知已经落库，前端轮询会兜底，丢一帧比堵住消费者线程强；丢弃在日志里是 WARN「SSE 推送队列已满（客户端读不动）」。心跳只在队列为空时才加，卡住的连接不会被心跳塞满。

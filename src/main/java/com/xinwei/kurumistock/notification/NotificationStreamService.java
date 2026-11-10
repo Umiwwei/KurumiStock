@@ -101,6 +101,14 @@ public class NotificationStreamService {
         this.json = json;
         this.enabled = enabled;
         this.timeoutMillis = DurationStyle.detectAndParse(timeout).toMillis();
+        // 这两个写错了不会在启动时露出来，而是运行期才表现成「连接一秒就断」或「所有人都 429」，所以直接拒绝
+        if (timeoutMillis <= 0) {
+            throw new IllegalArgumentException("app.notification.stream.timeout 必须是正的时长：" + timeout);
+        }
+        if (maxConnectionsPerUser < 1) {
+            throw new IllegalArgumentException("app.notification.stream.max-connections-per-user 至少为 1："
+                    + maxConnectionsPerUser + "；不需要实时推送时设置 app.notification.stream.enabled=false");
+        }
         this.heartbeatMillis = heartbeatMillis;
         this.maxConnectionsPerUser = maxConnectionsPerUser;
         this.heartbeat = Executors.newSingleThreadScheduledExecutor(runnable -> {
