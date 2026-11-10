@@ -7,7 +7,7 @@ import {
 import JwtService from "@/core/services/JwtService";
 
 // 通知未读数：顶栏角标和通知中心页面共用同一份模块级状态。
-// 实时推送（ADR 0023）：页面挂载时开一条 SSE 长连接，收到推送立刻更新角标并通知页面；
+// 实时推送（ADR 0023）：页面挂载时开一条 SSE 长连接，收到推送立刻重拉未读数并通知页面；
 // 60 秒轮询保留，作为断线、推送关闭（503）时的兜底。
 // 未登录或接口失败时静默处理（角标按 0 显示），不弹错误提示。
 // 页面标记已读后调用 refresh()，角标立刻更新，不用等下一轮轮询。
@@ -46,9 +46,10 @@ export function onNotificationPushed(
 }
 
 function handlePushed(notification: NotificationDto) {
-  // 推来的都是刚插入的通知，必然未读，直接 +1 不用再打接口；
-  // 后端 (user_id, event_id) 唯一键保证了同一条不会推两次
-  if (!notification.isRead) count.value += 1;
+  // 推送只当「有新通知」的信号，未读数重新拉一次，不在本地 +1：通知在事务提交后才推，
+  // 提交和推送之间返回的轮询结果已经数过这一条，再 +1 就会多算。refresh() 递增请求序号，
+  // 也让推送前发出、还在飞的轮询结果作废
+  void refresh();
   for (const listener of [...listeners]) {
     try {
       listener(notification);

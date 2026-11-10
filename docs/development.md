@@ -380,7 +380,7 @@ curl -s -X POST localhost:8080/api/orders/market -H "Authorization: Bearer $TOKE
   -d '{"userId":2,"symbol":"000001","quantity":10,"side":"buy"}'
 ```
 
-帧格式：建连先发注释行 `: connected`，之后每 `heartbeat-ms` 发 `: ping` 保活，通知帧是 `id:<eventId>` + `event:notification` + `data:<NotificationDto 的 JSON>` + 空行。前端用 `fetch` + `ReadableStream` 订阅（原生 `EventSource` 带不了 `Authorization` 头），断线退避重连（1s 起、封顶 30s）；401（令牌失效）和 503（服务端关掉了实时推送）不重连，报一次错就停，等页面下次加载再说——这两种情况重试没有意义，只会一直打服务端。退避期间和长连接不可用时，60 秒轮询照旧兜底，所以关掉这个功能不会丢通知。
+帧格式：建连先发注释行 `: connected`，之后每 `heartbeat-ms` 发 `: ping` 保活，通知帧是 `id:<eventId>` + `event:notification` + `data:<NotificationDto 的 JSON>` + 空行。前端用 `fetch` + `ReadableStream` 订阅（原生 `EventSource` 带不了 `Authorization` 头），断线退避重连（1s 起、封顶 30s）；401（令牌失效）和 503（服务端关掉了实时推送）不按退避重连——拿同一个令牌、对关掉的功能重试没有意义，只会一直打服务端；401 之后令牌一换（重新登录、续期），下一轮轮询就把长连接重新连上。收到推送时角标不在本地 +1，而是重拉一次未读数，避免和刚返回的轮询结果重复计数。退避期间和长连接不可用时，60 秒轮询照旧兜底，所以关掉这个功能不会丢通知。
 
 | 配置 | 说明 | 默认值 |
 |---|---|---|
