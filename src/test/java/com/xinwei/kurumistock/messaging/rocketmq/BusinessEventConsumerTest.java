@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 业务事件消费端的 trace 接续：不连 broker，直接构造 {@link BusinessEventConsumer}，喂一条 {@link MessageExt}，
@@ -90,6 +91,16 @@ class BusinessEventConsumerTest {
         assertThat(status).isEqualTo(ConsumeConcurrentlyStatus.CONSUME_SUCCESS);
         assertThat(notificationHandler.get()).as("本组 handler 执行").isNotNull();
         assertThat(statsHandler.get()).as("别的消费组的 handler 不能执行：否则会用错组名写 consumed_event 账本").isNull();
+    }
+
+    @Test
+    void consumerGroupWithoutAnyHandlerFailsFast() {
+        assertThatThrownBy(() -> new BusinessEventConsumer(properties(),
+                RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP, "OrderPlaced",
+                List.of(handler(RocketMqProperties.DEFAULT_CONSUMER_GROUP, event -> { })), JSON, tracePropagation))
+                .as("没有本组处理器的消费者会把事件静默确认掉，必须启动失败")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(RocketMqProperties.DEFAULT_STATS_CONSUMER_GROUP);
     }
 
     private BusinessEventConsumer consumer(java.util.function.Consumer<BusinessEvent> onEvent) {

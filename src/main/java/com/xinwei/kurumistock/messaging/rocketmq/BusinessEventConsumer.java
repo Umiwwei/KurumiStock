@@ -58,14 +58,17 @@ public class BusinessEventConsumer implements SmartLifecycle {
         this.consumerGroup = consumerGroup;
         this.subscription = subscription;
         this.handlers = handlers.stream().filter(handler -> consumerGroup.equals(handler.consumerGroup())).toList();
+        if (this.handlers.isEmpty()) {
+            // 没有处理器的消费组照样会订阅、照样提交偏移：事件被静默吃掉，以后也重放不回来。
+            // 不想要这个组就关掉它（consumer-enabled / stats-consumer-enabled），而不是让它空转
+            throw new IllegalStateException("消费组 " + consumerGroup + " 没有登记任何处理器，启动它只会把事件"
+                    + "静默确认掉。检查处理器的 consumerGroup() 是否和配置的组名一致，或者关掉这个消费组");
+        }
         this.json = json;
         this.tracePropagation = tracePropagation;
         this.consumer = new DefaultMQPushConsumer(consumerGroup);
         this.consumer.setNamesrvAddr(properties.nameServer());
         this.consumer.setConsumeFromWhere(ConsumeFromWhere.CONSUME_FROM_FIRST_OFFSET);
-        if (this.handlers.isEmpty()) {
-            log.info("消费组 {} 没有登记任何处理器，收到的事件都会被跳过", consumerGroup);
-        }
     }
 
     @Override
