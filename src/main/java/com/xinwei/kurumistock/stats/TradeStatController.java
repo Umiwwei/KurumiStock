@@ -2,6 +2,7 @@ package com.xinwei.kurumistock.stats;
 
 import com.xinwei.kurumistock.security.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -42,7 +43,7 @@ public class TradeStatController {
                     + "准确的成交明细以成交记录为准。")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "本人每日交易统计，按日期倒序"),
-            @ApiResponse(responseCode = "401", description = "未登录")})
+            @ApiResponse(responseCode = "401", description = "未登录", content = @Content)})
     @GetMapping("/trade-daily")
     public List<TradeStatDto> tradeDaily(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

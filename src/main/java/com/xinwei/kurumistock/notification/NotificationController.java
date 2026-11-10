@@ -2,6 +2,8 @@ package com.xinwei.kurumistock.notification;
 
 import com.xinwei.kurumistock.security.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import org.springframework.http.HttpStatus;
@@ -72,10 +74,15 @@ public class NotificationController {
     @Operation(operationId = "streamNotifications",
             summary = "订阅本站内通知的实时推送（SSE 长连接，只能收到 JWT 里那个用户的通知）")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "text/event-stream：连上就一直开着，直到客户端断开或超时"),
-            @ApiResponse(responseCode = "401", description = "没有有效的 JWT"),
-            @ApiResponse(responseCode = "429", description = "这个用户的实时推送连接数已达上限"),
-            @ApiResponse(responseCode = "503", description = "实时推送已关闭（app.notification.stream.enabled=false）")})
+            // 显式写 content：不写的话 springdoc 会把 SseEmitter 这个内部类当成每个状态码的响应体，
+            // 错误响应也被标成 text/event-stream，生成的客户端会按 SSE 去解析错误
+            @ApiResponse(responseCode = "200", description = "text/event-stream：连上就一直开着，直到客户端断开或超时",
+                    content = @Content(mediaType = MediaType.TEXT_EVENT_STREAM_VALUE,
+                            schema = @Schema(type = "string"))),
+            @ApiResponse(responseCode = "401", description = "没有有效的 JWT", content = @Content),
+            @ApiResponse(responseCode = "429", description = "这个用户的实时推送连接数已达上限", content = @Content),
+            @ApiResponse(responseCode = "503", description = "实时推送已关闭（app.notification.stream.enabled=false）",
+                    content = @Content)})
     @GetMapping(path = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream() {
         return streamService.subscribe(CurrentUser.id(), CurrentUser.tokenExpiresAtOrNull());

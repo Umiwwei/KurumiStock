@@ -186,25 +186,13 @@ paths:
           content:
             text/event-stream:
               schema:
-                $ref: "#/components/schemas/SseEmitter"
+                type: string
           description: text/event-stream：连上就一直开着，直到客户端断开或超时
         "401":
-          content:
-            text/event-stream:
-              schema:
-                $ref: "#/components/schemas/SseEmitter"
           description: 没有有效的 JWT
         "429":
-          content:
-            text/event-stream:
-              schema:
-                $ref: "#/components/schemas/SseEmitter"
           description: 这个用户的实时推送连接数已达上限
         "503":
-          content:
-            text/event-stream:
-              schema:
-                $ref: "#/components/schemas/SseEmitter"
           description: 实时推送已关闭（app.notification.stream.enabled=false）
       summary: 订阅本站内通知的实时推送（SSE 长连接，只能收到 JWT 里那个用户的通知）
       tags:
@@ -417,12 +405,6 @@ paths:
                   $ref: "#/components/schemas/TradeStatDto"
           description: 本人每日交易统计，按日期倒序
         "401":
-          content:
-            '*/*':
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/TradeStatDto"
           description: 未登录
       summary: 我的每日交易统计：下单/成交/撤单笔数和成交量、成交额，默认最近 7 天
       tags:
@@ -6183,12 +6165,6 @@ components:
           format: date-time
         url:
           type: string
-    SseEmitter:
-      type: object
-      properties:
-        timeout:
-          type: integer
-          format: int64
     StockDataHistory:
       type: object
       properties:
