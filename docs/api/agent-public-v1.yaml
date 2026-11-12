@@ -128,7 +128,7 @@ paths:
       summary: 清空一个会话
       description: |
         先取消这个会话里还在运行的任务；开了长期记忆时还会等本人尚未做完的记忆抽取（有上限）；然后删除会话历史。
-        只能清空自己的会话；会话不存在也返回 204（幂等）。
+        只能清空自己的会话；会话不存在也返回 204（幂等）。这个会话的任务记录一并删除，之后查它们（`/v1/tasks/{taskId}*`）是 404 `task_not_found`。
       parameters:
       - $ref: "#/components/parameters/Traceparent"
       - $ref: "#/components/parameters/ConversationId"
