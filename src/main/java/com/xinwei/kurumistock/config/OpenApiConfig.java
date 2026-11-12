@@ -197,7 +197,8 @@ public class OpenApiConfig {
 
         Schema<Object> problem = new ObjectSchema()
                 .description(table.toString().stripTrailing())
-                .addProperty("type", new StringSchema().description("urn:kurumistock:api:<code>"))
+                .addProperty("type", new StringSchema().description("urn:kurumistock:api:<code>；"
+                        + "待确认操作（/api/v1/pending-actions）的错误是 urn:kurumistock:agent:<code>"))
                 .addProperty("title", new StringSchema().description("这类错误的简短说明"))
                 .addProperty("status", new IntegerSchema().description("HTTP 状态码"))
                 .addProperty("detail", new StringSchema().description("这一次错误的说明，给人看，不要拿来做判断"))

@@ -7864,7 +7864,8 @@ components:
           description: 这类错误的简短说明
         type:
           type: string
-          description: urn:kurumistock:api:<code>
+          description: urn:kurumistock:api:<code>；待确认操作（/api/v1/pending-actions）的错误是
+            urn:kurumistock:agent:<code>
       required:
       - code
       - detail
