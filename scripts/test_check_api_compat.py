@@ -320,6 +320,14 @@ class CompareTest(unittest.TestCase):
         inline = doc({"/a": get_op(ok_response(merged))})
         self.assertClean(via_allof, inline)
 
+    def test_allof_flattening_does_not_mutate_the_document(self):
+        parent = {"type": "object", "properties": {"own": {"type": "string"}},
+                  "allOf": [{"type": "object", "properties": {"extra": {"type": "string"}}}]}
+        d = doc({"/a": get_op(ok_response(parent))})
+        snapshot = copy.deepcopy(d)
+        self.compare(d, d)
+        self.assertEqual(d, snapshot)
+
     def test_oneof_branch_removed_in_request_and_added_in_response(self):
         a, b = obj({"a": {"type": "string"}}), obj({"b": {"type": "string"}})
         two = doc({"/a": post_op({"oneOf": [a, b]}, responses=ok_response({"oneOf": [a, b]}))})

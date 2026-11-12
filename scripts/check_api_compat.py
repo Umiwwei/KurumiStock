@@ -136,9 +136,10 @@ def _flatten_allof(doc: dict, s: dict) -> dict:
         m = _flatten_allof(doc, _as_schema(m))
         for k, v in m.items():
             if k == "properties":
-                props = merged.setdefault("properties", {})
+                props = dict(merged.get("properties") or {})  # 复制一份，不改动原文档
                 for name, sub in v.items():
                     props[name] = {"allOf": [props[name], sub]} if name in props else sub
+                merged["properties"] = props
             elif k == "required":
                 merged["required"] = list(dict.fromkeys([*merged.get("required", []), *v]))
             else:
