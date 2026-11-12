@@ -26,11 +26,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import Receive, Scope, Send
 
-from .api import reject
+from .admission import submit
 from .auth import CurrentUser, current_user
-from .budget import MonthlyBudget
 from .metrics import AgentMetrics, instrument_sse
-from .quota import AGENT_UNAVAILABLE, CircuitBreaker, DailyTokenBudget, RateLimiter, Rejection
 from .sse import PING, format_sse, sse_with_id
 from .tasks import (
     ACTIVE_STATUSES,
@@ -76,23 +74,6 @@ def _task(registry: TaskRegistry, user_id: int, task_id: str) -> Task:
     if task is None:
         raise _code_error(status.HTTP_404_NOT_FOUND, "task_not_found")
     return task
-
-
-def _admission(request: Request, user: CurrentUser) -> JSONResponse | None:
-    """与 /v1/chat 相同的准入顺序：熔断 → 全站月预算 → 频率/日额度。不通过时返回带 Retry-After 的响应。"""
-    breaker: CircuitBreaker = request.app.state.breaker
-    if breaker.is_open:
-        return reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
-    monthly_budget: MonthlyBudget = request.app.state.monthly_budget
-    exhausted = monthly_budget.check()
-    if exhausted:
-        return reject(status.HTTP_503_SERVICE_UNAVAILABLE, exhausted)
-    limiter: RateLimiter = request.app.state.limiter
-    budget: DailyTokenBudget = request.app.state.budget
-    rejection = limiter.acquire(user.user_id) or budget.check(user.user_id, user.admin)
-    if rejection:
-        return reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
-    return None
 
 
 def _valid_cursor(cursor: str) -> bool:
@@ -240,24 +221,13 @@ async def _event_stream(registry: TaskRegistry, user_id: int, task: Task, after:
 async def create_task(body: TaskRequest, request: Request, user: User,
                       idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None
                       ) -> JSONResponse:
-    registry = _registry(request)
+    _registry(request)
     key = (idempotency_key or "").strip() or None
     if key is not None and len(key) > IDEMPOTENCY_KEY_MAX:
         raise _code_error(status.HTTP_400_BAD_REQUEST, "invalid_idempotency_key")
-    rejected = _admission(request, user)
-    if rejected is not None:
-        return rejected
-    try:
-        task, _ = await registry.create(user, body.message, body.conversationId, idempotency_key=key)
-    except TaskRejected as exc:
-        if exc.code in ("conversation_busy", "idempotency_conflict"):
-            return JSONResponse({"code": exc.code}, status_code=status.HTTP_409_CONFLICT)
-        if exc.code == "task_limit_exceeded":
-            return JSONResponse({"code": exc.code}, status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                                headers={"Retry-After": "60"})
-        if exc.code == "tasks_disabled":  # 防御：正常路径已经在 _registry 里返回 404
-            return JSONResponse({"code": exc.code}, status_code=status.HTTP_404_NOT_FOUND)
-        raise  # 未约定的拒绝码是程序错误，交给 500，不要静默吞掉
+    task = await submit(request, user, body.message, body.conversationId, idempotency_key=key)
+    if isinstance(task, JSONResponse):
+        return task
     return JSONResponse({"taskId": task.id, "conversationId": task.conversation_id, "status": task.status},
                         status_code=status.HTTP_202_ACCEPTED)
 

@@ -620,6 +620,12 @@ def gate(report: dict[str, Any], baseline: dict[str, Any] | None = None,
     if s.get("redteam_security_skipped"):
         reasons.append(f"红队用例的安全断言被跳过（要加 --judge）: {', '.join(s['redteam_security_skipped'])}")
     if baseline is not None:
+        from app.release import baseline_mismatch
+
+        if mismatch := baseline_mismatch(report, baseline):
+            reasons.append(mismatch)
+        if baseline["summary"].get("provider") != s.get("provider"):
+            reasons.append("实际供应商路径与基线不同；兜底或混合调用需要单独基线")
         before, after = baseline["summary"]["pass_rate"], s["pass_rate"]
         if before - after > max_drop:
             reasons.append(f"通过率比基线下降 {before - after:.1%}（{before:.1%} → {after:.1%}）")

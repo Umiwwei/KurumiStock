@@ -67,7 +67,8 @@ async def test_memory_keeps_only_conversation_text_not_tool_results(make_service
     assert [(m.role, m.content) for m in stored] == [("user", "我的平安银行浮盈多少？"), ("assistant", "浮盈 700 元。")]
     await collect(service, "谢谢", cid)
     second_call_messages = service.model.calls[-1][0]
-    assert [m["role"] for m in second_call_messages] == ["system", "user", "assistant", "user"]
+    assert [m["role"] for m in second_call_messages] == ["system", "system", "user", "assistant", "user"]
+    assert "get_positions" in second_call_messages[1]["content"]
     assert "10.5" not in json.dumps(second_call_messages, ensure_ascii=False)
 
 

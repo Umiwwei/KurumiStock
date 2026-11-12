@@ -43,7 +43,7 @@ class AgentApiIT extends IntegrationTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         alice = data.newUser().getUserId();
-        aliceToken = tokenService.issue(alice, "alice", false);
+        aliceToken = data.delegate(tokenService.issue(alice, "alice", false));
 
         data.stockInfo("000001", "平安银行", "深圳证券交易所");
         data.stockInfo("600519", "贵州茅台", "上海证券交易所");

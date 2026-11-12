@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping(path = AgentApi.PREFIX, produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Agent：账户", description = "当前登录用户自己的数据")
+@AgentContentSource("business")
 public class AgentPortfolioController {
 
     private final PortfolioService portfolio;

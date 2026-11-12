@@ -11,10 +11,12 @@ import sys
 import uvicorn
 from pydantic import ValidationError
 
+from app.auth import assert_runtime_environment
+
 from .config import McpSettings
 from .server import create_app
 
-CONFIG_HINT = "需要配置 JWT_SECRET、AGENT_SERVICE_TOKEN、KURUMI_API_URL（见 docs/development.md 的「Agent 服务」）"
+CONFIG_HINT = "需要配置 AGENT_SERVICE_TOKEN、KURUMI_API_URL；只接收 Java 签发的 MCP 委托凭据"
 
 
 def describe_config_error(error: ValidationError) -> str:
@@ -28,10 +30,14 @@ def describe_config_error(error: ValidationError) -> str:
 
 def main() -> None:
     try:
+        assert_runtime_environment()
         settings = McpSettings()
     except ValidationError as error:
         print(f"MCP 适配器配置错误：{describe_config_error(error)}", file=sys.stderr)
         print(CONFIG_HINT, file=sys.stderr)
+        raise SystemExit(2) from None
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
         raise SystemExit(2) from None
     uvicorn.run(create_app(settings), host=settings.mcp_host, port=settings.mcp_port, log_level="info")
 

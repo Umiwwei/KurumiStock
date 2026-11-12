@@ -52,9 +52,28 @@ def test_token_is_not_in_repr_and_not_compared(settings):
 
 def test_short_secrets_are_rejected():
     with pytest.raises(ValidationError):
-        Settings(AGENT_SERVICE_TOKEN=TEST_SERVICE_TOKEN, JWT_SECRET="short")
-    with pytest.raises(ValidationError):
         Settings(AGENT_SERVICE_TOKEN="short", JWT_SECRET=TEST_JWT_SECRET)
+
+
+@pytest.mark.parametrize("changes", [
+    {"aud": ["kurumistock-agent", "ordinary-api"]},
+    {"aud": ["kurumistock-mcp", "kurumistock-internal"]},
+    {"scope": "agent:propose"},
+    {"scope": "agent:read admin:all"},
+    {"token_use": "login"},
+    {"expires_in": 601},
+])
+def test_delegation_boundaries(settings, changes):
+    with pytest.raises(InvalidToken):
+        verify_token(make_token(**changes), settings)
+
+
+def test_agent_has_no_login_signing_secret(settings):
+    assert "jwt_secret" not in type(settings).model_fields
+    login = jwt.encode({"iss": "kurumistock", "sub": "1001", "exp": 9999999999},
+                       TEST_JWT_SECRET, algorithm="HS256")
+    with pytest.raises(InvalidToken):
+        verify_token(login, settings)
 
 
 def test_settings_repr_hides_secrets(settings):

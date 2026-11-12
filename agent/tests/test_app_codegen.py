@@ -57,7 +57,8 @@ def _contract(tmp_path, spec):
 def _spec(**override):
     spec = {
         "info": {"version": "v1"},
-        "paths": {"/x": {"get": {"operationId": "get_x", "responses": {"200": {"content": {"application/json": {
+        "paths": {"/x": {"get": {"operationId": "get_x", "x-agent-content-source": "business",
+                                  "responses": {"200": {"content": {"application/json": {
             "schema": {"$ref": "#/components/schemas/X"}}}}}}}},
         "components": {"schemas": {"X": {"type": "object", "properties": {"a": {"type": "string"}}}}},
     }

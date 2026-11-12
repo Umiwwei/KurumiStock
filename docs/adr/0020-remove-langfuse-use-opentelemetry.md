@@ -1,6 +1,6 @@
 # 0020. 去掉 Langfuse，追踪、指标和日志统一走 OpenTelemetry
 
-- 状态：已接受
+- 状态：已接受；本轮变更见 [ADR 0024](0024-agent-runtime-event-log-and-delegation.md)（提议中）
 - 日期：2026-11-04
 
 ## 背景

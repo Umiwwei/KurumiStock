@@ -7,7 +7,8 @@
 检索语料 = **帮助文档 + 新闻**（p2-rag-plan §4.4、D7/T7）：同一编码器、同一条查询检索指令，分别调
 ``app.rag.search.search(corpus="help")`` 与 ``search(corpus="news")``，各自用配置里按语料标定的拒答阈值
 （``rag_min_score_help`` / ``rag_min_score_news``）。**注意 ``search()`` 的 ``corpus`` 参数只负责选默认
-拒答阈值，并不过滤语料**：它检索的是同一张 ``rag.chunk`` 表，所以语料隔离在这里按块 ID 前缀做——
+拒答阈值，并不过滤语料**：它检索的是同一张 ``rag.chunk`` 表。本装配器显式传 source_prefix，
+在 SQL 限定 docs/help/ 或 news:，并再次按块 ID 前缀过滤——
 帮助文档路丢弃 ``news:`` 开头的命中，新闻路只保留 ``news:`` 开头的命中。为避免过滤后候选不足，每路检索
 ``k`` 取 ``RAG_TOP_K`` 的 4 倍（至少 ``RAG_TOP_K``、封顶 ``MAX_TOP_K``），合并（按余弦分数降序、按 id
 去重）后截断到 ``RAG_TOP_K``。
@@ -135,6 +136,7 @@ def build_retriever(settings: Settings) -> Callable[[str], list[SearchHit]]:
                     encoder=active_encoder,
                     db_url=db_url,
                     corpus=corpus,
+                    source_prefix="docs/help/" if corpus == "help" else "news:",
                 )
             except Exception as exc:  # noqa: BLE001 — 单路失败只降级这一路，不能影响另一路
                 # 只记异常类型，不把异常消息（可能带连接串）写进日志；runner 侧仍会看到成功返回

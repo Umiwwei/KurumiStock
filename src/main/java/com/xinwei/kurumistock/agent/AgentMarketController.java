@@ -24,6 +24,7 @@ import java.time.LocalDate;
 @RestController
 @RequestMapping(path = AgentApi.PREFIX + "/stocks", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Agent：行情")
+@AgentContentSource("market")
 public class AgentMarketController {
 
     private final MarketService market;

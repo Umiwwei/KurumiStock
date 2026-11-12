@@ -89,6 +89,20 @@ class AccessControlIT extends IntegrationTest {
     }
 
     @Test
+    void agentDelegationCannotTradeConfirmOrMintAnotherDelegation() throws Exception {
+        String delegated = data.delegate(aliceToken);
+        mvc.perform(json(delegated, post("/api/orders/market"),
+                        "{\"stockNumber\":\"000001\",\"side\":\"buy\",\"quantity\":100}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(json(delegated, post("/api/v1/pending-actions/" + java.util.UUID.randomUUID() + "/confirm"),
+                        "{\"argsHash\":\"" + "a".repeat(64) + "\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(as(delegated, post("/api/v1/agent/delegations"))).andExpect(status().isUnauthorized());
+        mvc.perform(json(aliceToken, post("/api/v1/agent/delegations"), "{\"userId\":" + bob + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.expiresAt").isNumber());
+    }
+
+    @Test
     void healthProbesAreUnavailableThroughBusinessApi() throws Exception {
         for (String path : List.of("/actuator/health/readiness", "/actuator/health/liveness")) {
             mvc.perform(get(path)).andExpect(status().isNotFound());

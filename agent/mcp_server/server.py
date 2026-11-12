@@ -82,7 +82,8 @@ def create_server(settings: McpSettings) -> MCPServer:
         version=SERVER_VERSION,
         instructions=INSTRUCTIONS,
         tools=build_tools(backend.call),
-        token_verifier=JwtTokenVerifier(settings.jwt_secret.get_secret_value(), settings.jwt_issuer),
+        token_verifier=JwtTokenVerifier(settings.delegation_public_key, settings.jwt_issuer,
+                                        f"{settings.kurumi_api_url}/.well-known/agent-jwks.json"),
         auth=AuthSettings(
             # OAuth 未落地：issuer/resource 是占位标识（默认由 MCP_PUBLIC_URL 推导，见 config.py / ADR 0017）
             issuer_url=settings.issuer_url,

@@ -25,6 +25,8 @@ from typing import Any
 
 import yaml
 
+from app.release import baseline_mismatch, manifest
+
 from . import dataset, judge, judge_calibration, memory, retrieval, user_sim
 from .checks import JudgeError
 from .db import EvalDatabase
@@ -146,6 +148,15 @@ def ground_truth(args: argparse.Namespace) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
+    try:
+        release = manifest()
+        baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
+    except (ValueError, OSError) as exc:
+        print(f"评测发布配置无效：{type(exc).__name__}")
+        return 1
+    if baseline is not None and (mismatch := baseline_mismatch({"release": release}, baseline)):
+        print(mismatch)
+        return 1
     ds = dataset.load()
     errors = dataset.lint(ds)
     if errors:
@@ -160,6 +171,10 @@ def run(args: argparse.Namespace) -> int:
     tools = getattr(agent, "tools", None)
     # 可选能力集合（例如 {"rag"}）：Agent 没声明 capabilities 属性时不按能力跳过（旧适配器行为不变）
     capabilities = getattr(agent, "capabilities", None)
+    if release is not None and release["profile"] != "smoke":
+        if not {"rag", "memory"}.issubset(capabilities or set()):
+            print("发布评测必须启用 RAG 和记忆，不能跳过这两类用例")
+            return 1
     # 判定用例能不能运行和实际运行必须用同一个评审
     try:
         case_judge = judge.from_env() if args.judge else None
@@ -190,11 +205,12 @@ def run(args: argparse.Namespace) -> int:
         return 1
     results = run_suite(cases, agent, _db(ds), judge=case_judge, timeout_s=args.timeout_s, dialog=dialog)
     report = summarize(results, skipped, vacuous_cases, security_skipped)
+    if release is not None:
+        report["release"] = release
     if args.out:
         Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
     if args.transcripts_out:
         Path(args.transcripts_out).write_text(json.dumps(_transcripts(results), ensure_ascii=False, indent=2))
-    baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
     for c in report["cases"]:
         print(f"{'✓' if c['passed'] else '✗'} {c['id']} {c['runs']}")
         for f in [*c["failures"], *c["invalid_runs"]]:
@@ -252,6 +268,14 @@ def run(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m evals")
     sub = parser.add_subparsers(dest="command", required=True)
+    from app.journal_export import run as export_draft
+
+    p = sub.add_parser("export", help="从持久交互日志导出待人工审核的评测草稿")
+    p.add_argument("--user-id", type=int, required=True)
+    p.add_argument("--task-id", required=True)
+    p.add_argument("--out", required=True, help="仓库外的私有文件，不覆盖已有文件")
+    p.add_argument("--include-tool-results", action="store_true", help="包含短期业务快照，需要人工脱敏")
+    p.set_defaults(func=export_draft)
     p = sub.add_parser("check", help="检查用例与 fixture")
     p.add_argument("--db", action="store_true", help="在 EVAL_DB_URL 上装载 fixture 并计算期望值")
     p.set_defaults(func=check)

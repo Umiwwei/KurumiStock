@@ -35,7 +35,7 @@ def test_task_limits_come_from_settings(settings):
 
     task_settings = Settings(
         AGENT_SERVICE_TOKEN=settings.agent_service_token.get_secret_value(),
-        JWT_SECRET=settings.jwt_secret.get_secret_value(),
+        AGENT_DELEGATION_PUBLIC_KEY=settings.delegation_public_key,
         KURUMI_API_URL="http://kurumi.test",
         AGENT_STATE_DIR=str(settings.state_dir),
         AGENT_MAX_TOOL_CALLS="3",
@@ -58,7 +58,7 @@ def test_task_limits_have_p1_defaults(settings):
     from app.config import Settings
 
     default = Settings(AGENT_SERVICE_TOKEN=settings.agent_service_token.get_secret_value(),
-                       JWT_SECRET=settings.jwt_secret.get_secret_value())
+                       AGENT_DELEGATION_PUBLIC_KEY=settings.delegation_public_key)
     assert (default.max_tool_calls, default.model_max_tokens, default.task_max_output_tokens,
             default.task_max_tokens, default.task_wall_clock_s, default.tool_result_max_chars) == \
         (8, 4096, None, None, None, None)

@@ -69,12 +69,23 @@ public class OpenApiConfig {
         return GroupedOpenApi.builder()
                 .group(AGENT_INTERNAL_GROUP)
                 .pathsToMatch(AgentApi.PREFIX + "/**")
+                .addOperationCustomizer((operation, handler) -> {
+                    var source = handler.getMethodAnnotation(com.xinwei.kurumistock.agent.AgentContentSource.class);
+                    if (source == null) {
+                        source = handler.getBeanType().getAnnotation(com.xinwei.kurumistock.agent.AgentContentSource.class);
+                    }
+                    if (source == null) {
+                        throw new IllegalStateException("Agent 接口必须声明内容来源：" + handler.getMethod().getName());
+                    }
+                    operation.addExtension("x-agent-content-source", source.value());
+                    return operation;
+                })
                 .addOpenApiCustomizer(openApi -> openApi
                         .info(new Info()
                                 .title("KurumiStock Agent 内部接口")
                                 .version("v1")
                                 .description("只给 Python Agent 服务调用，不对外暴露。每个请求都要同时带服务令牌（"
-                                        + AgentApi.SERVICE_TOKEN_HEADER + "）和用户的 JWT；用户只从 JWT 取，接口没有 userId 参数。"
+                                        + AgentApi.SERVICE_TOKEN_HEADER + "）和受限 RSA 委托；校验受众与 scope，用户只从 sub 取，接口没有 userId 参数。"
                                         + "错误一律是 RFC 9457 Problem Details，code 字段是机器可读的错误码。"
                                         + "operationId 就是 Agent 的工具名。不兼容的变更只能走 v2。"))
                         .components(new Components()

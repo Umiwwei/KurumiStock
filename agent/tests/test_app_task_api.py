@@ -35,6 +35,23 @@ def auth(user_id: int = USER_ID, **kwargs) -> dict[str, str]:
     return {"Authorization": f"Bearer {make_token(user_id, **kwargs)}"}
 
 
+def test_compat_chat_uses_the_task_state_machine(app_factory):
+    with TestClient(app_factory(FakeModel(reply("回答")))) as client:
+        response = client.post("/v1/chat", json={"message": "问题"}, headers=auth())
+        assert response.status_code == 200
+        tasks, _ = client.app.state.tasks.list(USER_ID)
+        assert len(tasks) == 1 and tasks[0].status == "completed" and tasks[0].answer == "回答"
+
+
+def test_active_task_also_blocks_compat_chat(app_factory):
+    with TestClient(app_factory(SlowDeltaModel(["回答"], delay=0.5))) as client:
+        conversation = "a" * 32
+        first = client.post("/v1/tasks", json={"message": "长任务", "conversationId": conversation}, headers=auth())
+        assert first.status_code == 202
+        second = client.post("/v1/chat", json={"message": "另一个问题", "conversationId": conversation}, headers=auth())
+        assert second.status_code == 409 and second.json()["code"] == "conversation_busy"
+
+
 @pytest.fixture
 def app_factory(tmp_path):
     def make(model, *, quota=None, monthly_budget=None, **settings_overrides):

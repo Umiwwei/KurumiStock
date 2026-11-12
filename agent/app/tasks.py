@@ -1,8 +1,7 @@
-"""M2 进程内后台任务注册表（docs/agent/long-horizon-plan.md §5/§6 M2、ADR 0013）。
+"""共享任务注册表（ADR 0024）。
 
-任务与 HTTP 生命周期解耦：每个任务一个 asyncio worker，事件按 seq 存在进程内存里；客户端断开后任务继续
-执行，进程存活期内可以用 `after` 游标重连回放。**不落库、不引入 checkpointer、不改表结构**；进程重启后
-所有任务都没有了（MVP 明确不跨重启恢复），优雅关闭时把 running/queued 标成 interrupted。
+任务与 HTTP 生命周期解耦；正式服务通过 TurnJournal 持久记录事件，内存仅是投影和订阅缓存。
+重启后可以回放，未完成任务明确中断，不自动恢复执行。显式构造的测试应用仍可使用进程内后端。
 
 身份：任务运行期间在内存里持有本次请求的 CurrentUser（JWT 在 CurrentUser 里 repr=False），**不落盘、
 不写日志、不进 snapshot/summary**。任务 deadline 不得超过 JWT 剩余有效期：到点后不再发起新的模型/工具
@@ -35,7 +34,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .auth import CurrentUser
+from .context_policy import tool_source
 from .graph.turn import CANCELLED
+from .journal import TurnJournal, recording
 from .runner import TurnRunner
 
 log = logging.getLogger(__name__)
@@ -153,7 +154,7 @@ class _IdempotencyEntry:
 
 
 class TaskRegistry:
-    """进程内任务注册表。一个进程一份，跟着 app 生命周期创建/关闭。
+    """worker 与订阅注册表；正式服务的历史和投影来自持久事件。
 
     ``clock`` 是单调时钟（保留期、幂等 TTL），``wall_clock`` 是 epoch 秒（createdAt 等对外时间戳），
     两个都只在测试里注入。
@@ -162,7 +163,7 @@ class TaskRegistry:
     def __init__(self, runner: TurnRunner, *, enabled: bool = False, concurrency: int = 4,
                  max_per_user: int = 2, retention_s: float = 3600.0, event_max: int = 5000,
                  sse_max_per_user: int = 5, clock: Callable[[], float] = time.monotonic,
-                 wall_clock: Callable[[], float] = time.time):
+                 wall_clock: Callable[[], float] = time.time, journal: TurnJournal | None = None):
         self._runner = runner
         self._enabled = enabled
         self._concurrency = concurrency
@@ -177,6 +178,33 @@ class TaskRegistry:
         self._streams: dict[int, int] = {}
         # 限制同时执行的 worker 数；排队期间任务状态保持 queued
         self._semaphore = asyncio.Semaphore(concurrency)
+        self._journal = journal
+        if journal is not None:
+            for user_id, snapshot in journal.snapshots(active_only=True):
+                task = self._restore(user_id, snapshot)
+                if task.status in ACTIVE_STATUSES:
+                    # 不能重放已发送给模型/Java 的调用；重启只保留可回放记录。
+                    terminal = journal.last_terminal(user_id, task.id)
+                    if terminal and terminal["type"] == "done":
+                        self._finish(task, "completed")
+                    elif terminal:
+                        code = terminal.get("code", INTERNAL)
+                        self._finish(task, "cancelled" if code == CANCELLED else "failed", code)
+                    else:
+                        self._append_event(task, {"type": "error", "code": INTERRUPTED})
+                        self._finish(task, "interrupted", INTERRUPTED)
+
+    def _restore(self, user_id: int, snapshot: dict) -> Task:
+        task = Task(id=snapshot["taskId"], user_id=user_id, conversation_id=snapshot["conversationId"], message="",
+                    status=snapshot["status"], answer=snapshot["answer"], stop=snapshot["stop"],
+                    error_code=snapshot["errorCode"], usage=snapshot["usage"], tool_calls=snapshot["toolCalls"],
+                    last_event_seq=snapshot["lastEventSeq"], created_at=snapshot["createdAt"],
+                    started_at=snapshot["startedAt"], finished_at=snapshot["finishedAt"],
+                    cancel_requested=snapshot["cancelRequested"])
+        if task.status in TERMINAL_STATUSES:
+            task._finished_tick = self._clock()
+        self._tasks[task.id] = task
+        return task
 
     @property
     def enabled(self) -> bool:
@@ -185,11 +213,18 @@ class TaskRegistry:
     # ---- 创建与查询 ----
 
     async def create(self, user: CurrentUser, text: str, conversation_id: str | None, *,
-                     idempotency_key: str | None = None) -> tuple[Task, bool]:
+                     idempotency_key: str | None = None, internal: bool = False) -> tuple[Task, bool]:
         """创建并启动一个任务，返回 (task, created)。幂等重放时 created=False。"""
-        if not self._enabled:
+        if not self._enabled and not internal:
             raise TaskRejected("tasks_disabled")
         self._purge_expired()
+        if self._journal is not None and idempotency_key is not None:
+            try:
+                old = self._journal.existing(user.user_id, idempotency_key, text, conversation_id)
+            except ValueError as exc:
+                raise TaskRejected(str(exc)) from None
+            if old is not None:
+                return self._tasks.get(old["taskId"]) or self._restore(user.user_id, old), False
         # 幂等重放要在配额/会话校验之前：请求重试不应因为第一次已经占了配额而被拒
         if idempotency_key is not None:
             entry = self._idempotency.get((user.user_id, idempotency_key))
@@ -208,6 +243,13 @@ class TaskRegistry:
             raise TaskRejected("task_limit_exceeded")
         task = Task(id=uuid.uuid4().hex, user_id=user.user_id, conversation_id=cid, message=text,
                     created_at=self._wall_clock(), idempotency_key=idempotency_key, _user=user)
+        if self._journal is not None:
+            try:
+                existing = self._journal.create(task, conversation_id, self._max_per_user)
+            except ValueError as exc:
+                raise TaskRejected(str(exc)) from None
+            if existing is not None:
+                return self._tasks.get(existing["taskId"]) or self._restore(user.user_id, existing), False
         self._tasks[task.id] = task
         self._trim_tasks()
         if idempotency_key is not None:
@@ -220,6 +262,12 @@ class TaskRegistry:
         """按所有权取任务；不存在或别人的都返回 None（HTTP 层映射 404）。"""
         self._purge_expired()
         task = self._tasks.get(task_id)
+        if self._journal is not None:
+            snapshot = self._journal.snapshot(user_id, task_id)
+            if snapshot is None:
+                return None
+            if task is None:
+                task = self._restore(user_id, snapshot)
         return task if task is not None and task.user_id == user_id else None
 
     def list(self, user_id: int, *, status: str | None = None, limit: int = 20,
@@ -227,6 +275,12 @@ class TaskRegistry:
         """按创建时间倒序列出任务，返回 (本页任务, 下一页游标)。游标非法时从头开始。"""
         self._purge_expired()
         limit = max(1, min(int(limit), 100))
+        if self._journal is not None:
+            snapshots = self._journal.page(user_id, status, limit + 1, self._parse_cursor(cursor))
+            page = [self._tasks.get(s["taskId"]) or self._restore(user_id, s) for s in snapshots[:limit]]
+            self._trim_tasks()
+            next_cursor = (f"{page[-1].created_at}:{page[-1].id}" if len(snapshots) > limit and page else None)
+            return page, next_cursor
         items = [task for task in self._tasks.values()
                  if task.user_id == user_id and (status is None or task.status == status)]
         items.sort(key=lambda task: (task.created_at, task.id), reverse=True)
@@ -287,10 +341,44 @@ class TaskRegistry:
 
     def replay(self, task: Task, after: int) -> list[dict[str, Any]]:
         """seq > after 的已存事件（升序）。after 小于最老可用 seq 时从最老可用的开始。"""
+        if self._journal is not None:
+            return [event for event in self._journal.events(task.user_id, task.id, wire=True) if event["seq"] > after]
         for index, event in enumerate(task.events):
             if event["seq"] > after:
                 return task.events[index:]
         return []
+
+    async def stream(self, task: Task):
+        """兼容 /v1/chat 的订阅，断开连接只退订，任务继续执行。"""
+        queue = self.subscribe(task)
+        last = 0
+        try:
+            for event in self.replay(task, 0):
+                last = event["seq"]
+                yield event
+            if task.status in TERMINAL_STATUSES:
+                return
+            while (event := await queue.get()) is not None:
+                if event["seq"] <= last:
+                    continue
+                last = event["seq"]
+                yield event
+                if event["type"] in ("done", "error"):
+                    return
+        finally:
+            self.unsubscribe(task, queue)
+
+    async def cancel_conversation(self, user_id: int, conversation_id: str) -> None:
+        tasks = [task for task in self._tasks.values()
+                 if task.user_id == user_id and task.conversation_id == conversation_id]
+        for task in tasks:
+            if task.status in ACTIVE_STATUSES:
+                await self.cancel(user_id, task.id)
+        workers = [task._worker for task in tasks if task._worker is not None]
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
+        for task in tasks:
+            self._drop_task(task.id)
 
     def subscribe(self, task: Task) -> asyncio.Queue:
         """订阅实时事件。已终态时队列里立刻有一个 None 哨兵。"""
@@ -339,8 +427,11 @@ class TaskRegistry:
                     return
                 task.status = "running"
                 task.started_at = self._wall_clock()
+                if self._journal is not None:
+                    self._journal.append(task.id, "task.started", {"started_at": task.started_at}, source="system")
                 self._append_event(task, self._progress_event(task))
-                await self._drive(task)
+                with recording(self._journal, task.id):
+                    await self._drive(task)
         except asyncio.CancelledError:
             # 硬取消（cancel()/shutdown）：补一条终态事件再收尾。这是有意吞掉取消异常：worker 的
             # 结束状态由任务终态表达，shutdown 的等待不应因此抛 CancelledError。
@@ -364,7 +455,8 @@ class TaskRegistry:
             # （不用可注入的 self._clock：那个只服务于保留期，混用会让注入时钟的测试误判身份过期）
             auth_deadline = time.monotonic() + (user.expires_at - time.time())
         stream = self._runner.run(user, task.message, task.conversation_id,
-                                  is_cancelled=task._cancel_event.is_set, auth_deadline=auth_deadline)
+                                  is_cancelled=task._cancel_event.is_set, auth_deadline=auth_deadline,
+                                  allow_writes=True)
         terminal: tuple[TaskStatus, str | None] | None = None
         try:
             async for event in stream:
@@ -417,6 +509,19 @@ class TaskRegistry:
             # 只丢最老的已存事件，seq 连续性和 last_event_seq 都不变
             del task.events[:overflow]
         self._apply_event(task, stored)
+        if self._journal is not None:
+            kind = event.get("type")
+            source = (tool_source(event["name"]) if kind in ("tool_call", "tool_result") else
+                      "assistant" if kind in ("delta", "done") else "system")
+            try:
+                self._journal.append(task.id, "stream.event", stored, source=source, snapshot=task.snapshot())
+            except Exception:
+                # 存储失效时不能继续对外宣称任务可回放；同时保证订阅者收到终态，不永久等待。
+                task.status, task.error_code, task._user = "failed", "storage_unavailable", None
+                for queue in task._subscribers:
+                    queue.put_nowait({"seq": task.last_event_seq, "type": "error", "code": "storage_unavailable"})
+                    queue.put_nowait(None)
+                raise
         for queue in task._subscribers:
             queue.put_nowait(stored)
         return stored
@@ -464,8 +569,16 @@ class TaskRegistry:
         task.finished_at = self._wall_clock()
         task._finished_tick = self._clock()
         task._user = None
-        for queue in task._subscribers:
-            queue.put_nowait(None)
+        try:
+            if self._journal is not None:
+                self._journal.append(task.id, "task.finished", {"status": status, "error": error_code,
+                                                                "finished_at": task.finished_at},
+                                     source="system", snapshot=task.snapshot())
+        finally:
+            if self._journal is not None:
+                task.events.clear()  # 终态回放读数据库，不把十四天的增量事件堆在 API 内存里。
+            for queue in task._subscribers:
+                queue.put_nowait(None)
 
     def _finish_cancelled(self, task: Task) -> None:
         """取消收尾：补一条 error(cancelled) 终态事件，再写 cancelled。"""

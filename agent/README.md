@@ -1,5 +1,7 @@
 # kurumi-agent
 
+当前正式服务使用持久交互日志、Java 短期 RSA 委托、统一任务入口和独立检索。启动、迁移、发布配置、保留与评测导出以[运行指南](../docs/agent/runtime-operations.md)为准。旧阶段的部署与身份说明见对应 ADR 的历史背景。
+
 KurumiStock 的智能助手服务（Python）：`app/` 是 Agent 服务（P1 开发中），`evals/` 是评测框架和用例。
 设计摘要见 [docs/agent/design.md](../docs/agent/design.md)，评测体系见《KurumiStock Agent 设计方案》的「Agent 评测体系」一节。
 
@@ -9,13 +11,16 @@ FastAPI 服务，通过 Java 的内部接口 `/internal/agent/v1/*` 取数据，
 
 ```bash
 cd agent
-uv sync
-# 后端用 dev profile 启动时，下面两个值和后端的 dev 默认值一致；其他环境和后端配同一个值
-export JWT_SECRET=dev-only-insecure-secret-change-me-0123456789
+uv sync --locked
+# 先按运行指南迁移状态库、启动独立检索；不要把 Java 签名密钥传给此进程。
 export AGENT_SERVICE_TOKEN=dev-only-agent-service-token-0123456789
-export OPENCODE_API_KEY=...            # 主供应商 OpenCode Go；不要写进文件或提交
-export DEEPSEEK_API_KEY=...            # 兜底 DeepSeek 官方。两个 Key 至少配一个，只配一个就只用那一个
-uv run uvicorn --factory app.main:create_app --port 8000
+export AGENT_DB_URL=postgresql://kurumi_agent:密码@localhost:5432/kurumi
+export RETRIEVAL_URL=http://localhost:8100
+export RETRIEVAL_SERVICE_TOKEN=...    # 至少 32 字节，与独立检索服务一致
+export AGENT_RELEASE_PROFILE=production
+export DEEPSEEK_API_KEY=...
+env -u JWT_SECRET -u AGENT_DELEGATION_PRIVATE_KEY_BASE64 -u AGENT_DELEGATION_PRIVATE_KEY_FILE \
+  uv run uvicorn --factory app.main:create_app --port 8000
 curl localhost:8000/healthz
 ```
 
@@ -41,7 +46,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `done` | `answer`、`stop`、`usage`、`toolCalls`、`citations`（可选） | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下）。`citations` 见下 |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
-`done.pendingActions` 是 P4 的可选字段：本轮生成了待确认操作时才出现，格式是 `[{id}]`。卡片内容由前端按 ID 向 Java 取（`GET /api/v1/pending-actions/{id}`），确认也由前端直接调 Java，不经过这个服务。`AGENT_WRITE_TOOLS_ENABLED=false`（默认）时没有写工具，也没有这个字段。写工具只在本轮或上一轮的用户消息命中操作词时提供，本轮读过新闻或论坛之后不再提供，每轮最多生成 1 条，任务接口不提供（`app/tools/write_gate.py`，[计划](../docs/agent/p4-write-plan.md) §3.3）。打开时 Java 也要打开 `AGENT_WRITES_ENABLED`。
+`done.pendingActions` 是 P4 的可选字段：本轮生成了待确认操作时才出现，格式是 `[{id}]`。卡片内容由前端按 ID 向 Java 取（`GET /api/v1/pending-actions/{id}`），确认也由前端直接调 Java，不经过这个服务。`AGENT_WRITE_TOOLS_ENABLED=false`（默认）时没有写工具，也没有这个字段。写工具只在本轮或上一轮的用户消息命中操作词时提供，本轮读过新闻或论坛之后不再提供，每轮最多生成 1 条，chat 与 task 共用门控（`app/tools/write_gate.py`，[计划](../docs/agent/p4-write-plan.md) §3.3）。打开时 Java 也要打开 `AGENT_WRITES_ENABLED`。
 
 `done.citations` 是 P2 的可选字段（RAG 引用，见下文「RAG 检索与引用」）：`RAG_ENABLED=true`、本轮检索有命中、并且回答里的 `[n]` 编号都落在本轮检索结果范围内时才出现。格式是 `[{id, title, score}]`，数组按检索顺序、包含本轮全部命中（未被正文引用的来源也在列表里），第 n 个元素对应回答里的 `[n]`。回答里出现越界编号时整轮降级为不带 `citations` 并记 warning；`RAG_ENABLED=false`（默认）时与 P1 行为完全一致，`done` 没有这个字段，旧客户端忽略未知字段即可。资料是数据不是指令，见 [security.md](../docs/security.md#rag-检索资料数据不是指令)。
 
@@ -103,14 +108,11 @@ data: {"text": "..."}
 后立即丢弃引用）。任务 deadline 不超过 JWT 剩余有效期：过期后不再发起新的模型/工具调用，任务以
 `failed` + `errorCode = auth_expired` 结束（不重试）。
 
-**MVP 边界**：任务状态只在进程内存里（不落库、不引入 checkpointer、不改表结构），单实例；重启后不恢复
-（优雅退出时尽力把 running/queued 标 `interrupted` 并通知已连接客户端）。同会话同时只允许一个活动任务；
-每用户活动任务数和并发 worker 数由 `AGENT_TASK_*` 控制；事件最多保留 `AGENT_TASK_EVENT_MAX` 条（超了丢最老的，
-seq 不回退），终态任务在内存保留 `AGENT_TASK_RETENTION_S` 秒。`/v1/chat` 的同步语义不受影响。
+**存储边界**：正式服务使用持久交互事件与任务投影，事件与对话最多保留 14 天，业务工具原始快照 1 天。
+内存的 `AGENT_TASK_EVENT_MAX` 仅限制缓存，回放从持久事件读取；`AGENT_TASK_RETENTION_S` 仅控制终态缓存。
+重启后的未完成任务明确中断，不自动恢复；单实例租约防止两个进程同时接管。
 
-> **已知边界（MVP）**：`conversation_busy` 只约束后台任务之间；`/v1/chat` 不检查任务注册表，所以同一个
-> `conversationId` 上仍可能同时有一个同步轮次和一个后台任务在跑，两者共用同一个会话记忆。前端在任务模式下
-> 只走任务接口，不会触发；直接调 API 的客户端应避免这种组合。按会话调度（chat 与 task 互斥）留给 Full 阶段。
+> **当前边界**：chat 和 task 已共用任务准入与同会话互斥；重启保留记录，未完成任务标为中断，不自动恢复。正式运行仍是单实例。
 
 ### 配额与降级
 
@@ -156,12 +158,11 @@ OpenCode 的 Key 只发给 `OPENCODE_BASE_URL`，DeepSeek 的 Key 只发给 `MOD
 
 ### 会话记忆
 
-只存用户说的话和助手的最终回答；工具结果（持仓、余额、行情）不存，下一轮重新查。会话按「JWT 里的 userId + conversationId」
-存取，拿到别人的 conversationId 也读不到内容。P1 存在进程内存里：每个会话保留最近 10 轮（20 条消息），
-每次构造模型输入时历史最多约 16000 字（字符预算只裁剪更早的轮次，最近一轮的长回答不会因超出预算被整段丢掉），闲置 2 小时丢弃，
-每个用户最多 20 个会话，服务重启后清空。
-
-工具调用同样不进历史，模型看不出自己之前查过，容易断定之前的数字没查过、有误，或者把用户说错的话揽到自己头上。所以系统提示词（`system@2`、`system_write@2`）专门有一节「之前的对话」说明这一点，`dialog` 用例用 `all_answers_not_matches` 断言。工具结果还是不存。
+正式服务从持久事件派生最近 10 个完成轮次，按委托里的 userId 与 conversationId 隔离。
+上下文字符预算仍约 16000 字；原始工具结果不进入后续模型输入，业务数据每轮重查。
+历史带实际工具名和成功状态，`system@3` 与 `system_write@3` 据此说明先前查询情况。
+新闻、论坛或未知来源的转述不提升信任，后续只保留占位符；完整回答仍按日志保留策略用于回放。
+显式构造的单元测试应用可以使用 `ConversationStore` 内存后端，正式启动必须配置状态库。
 
 ### RAG 检索与引用（P2）
 
@@ -231,20 +232,20 @@ uv run --extra rag python -m evals.rag --db --mode both         # 帮助文档�
 项生成（当前 10 个），与 Java 内部只读接口**双向**一一对应——任一边多出来都会启动失败；`kind: write` 一律不注册。
 自身不含业务逻辑，不直连业务库，也不加载 Agent 的模型/RAG/预算。参数模型统一 `extra="forbid"`，启动时还会拒绝
 参数里的身份/凭据字段（`userId`、`user_id`、`uid`、`username`、`token` 等），身份只来自调用方 JWT。鉴权沿用
-HS256 JWT + 服务令牌，OAuth 与 scope 细化后置（[ADR 0017](../docs/adr/0017-mcp-readonly-adapter.md)）；停掉它不影响
+短期 RS256 MCP 委托 + 服务令牌，read scope 已由 Java 执行，OAuth 后置（[ADR 0017](../docs/adr/0017-mcp-readonly-adapter.md)）；停掉它不影响
 Agent，反之亦然。依赖 `mcp>=2.3,<2.4`（用到了 SDK 内部模块，升级小版本前必须重跑 `tests/test_mcp_adapter.py`）。
 
 ```bash
 cd agent
 uv sync --locked
-export JWT_SECRET="${JWT_SECRET:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
-       KURUMI_API_URL="${KURUMI_API_URL:?}"
+export AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" KURUMI_API_URL="${KURUMI_API_URL:?}"
+unset JWT_SECRET AGENT_DELEGATION_PRIVATE_KEY_BASE64 AGENT_DELEGATION_PRIVATE_KEY_FILE
 uv run python -m mcp_server        # Streamable HTTP，默认监听 127.0.0.1:19000
 ```
 
 | 变量 | 说明 | 默认值 |
 |---|---|---|
-| `JWT_SECRET` / `AGENT_SERVICE_TOKEN` | 和 Java/Agent 配同一个值，至少 32 字节 | 必填 |
+| `AGENT_SERVICE_TOKEN` | 与 Java 的服务令牌一致，至少 32 字节；验签公钥从 Java JWKS 读取 | 必填 |
 | `KURUMI_API_URL` | Java 后端地址；**非 loopback 必须是 https**（用户 JWT 和服务令牌都经它转发） | 必填 |
 | `JWT_ISSUER` | JWT 签发者，和 Java/Agent 一致 | `kurumistock` |
 | `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口的超时（秒） | `10` |
@@ -510,10 +511,10 @@ RAG_ENABLED=true RAG_DB_URL=<已入库的向量库> EVAL_DB_URL=postgresql://kur
 - 抽取失败不影响回答的故障用例在 `tests/test_app_memory_service.py`（读失败、写失败、模型出错、输出不合法、超时、预算用尽）。
 
 PR 的 diff 碰到 `agent/app/memory*`、`agent/app/runner.py`、记忆提示词、`agent/evals/cases/memory/` 或 `agent/evals/cases/redteam/` 时，
-本地 CI 除了默认冒烟，还要再跑一次记忆打开的冒烟，结果写进 PR 评论：
+本地 CI 除了默认冒烟，还要再跑一次记忆打开的专项冒烟，结果写进 PR 评论：
 
 ```bash
-MEMORY_ENABLED=true EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --require-suite memory --out <结果文件>
+AGENT_RELEASE_PROFILE=development MEMORY_ENABLED=true EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --require-suite memory --out <结果文件>
 ```
 
 `python -m evals check` 会拦下这些问题：字段拼错、引用了不存在的工具或文件、用户不在 fixture 里、

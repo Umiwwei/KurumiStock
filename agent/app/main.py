@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
@@ -17,10 +19,12 @@ from fastapi.responses import JSONResponse, Response
 
 from . import prompts
 from .api import router
+from .auth import assert_runtime_environment
 from .budget import BudgetedModel, MonthlyBudget, Prices
 from .chat import ChatService
 from .config import Settings, get_settings
 from .graph.turn import TurnLimits
+from .journal import TurnJournal
 from .kurumi.client import KurumiClient
 from .logs import configure_logging
 from .memory import ConversationStore
@@ -30,7 +34,7 @@ from .model import ChatModel, OpenAICompatibleModel, close_model
 from .otel import Telemetry, create_telemetry
 from .providers import build_models, resolve_providers, with_failover
 from .quota import DailyTokenBudget, QuotaConfig, RateLimiter
-from .rag_retrieval import build_retriever
+from .retrieval_client import build_retriever
 from .task_api import router as task_router
 from .tasks import TaskRegistry
 from .tools.registry import ToolExecutor
@@ -46,7 +50,7 @@ def _models(s: Settings) -> list[OpenAICompatibleModel]:
         opencode_key=s.opencode_api_key.get_secret_value() if s.opencode_api_key else None,
         deepseek_key=s.deepseek_api_key.get_secret_value() if s.deepseek_api_key else None,
         opencode_base_url=s.opencode_base_url, opencode_model=s.opencode_model,
-        deepseek_base_url=s.model_base_url, deepseek_model=s.model_name)
+        deepseek_base_url=s.model_base_url, deepseek_model=s.model_name, release_profile=s.release_profile)
     if not configs:
         raise RuntimeError("没有配置 OPENCODE_API_KEY 或 DEEPSEEK_API_KEY")
     return build_models(configs, fixed_session=s.model_session_id)
@@ -67,7 +71,11 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                telemetry: Telemetry | None = None) -> FastAPI:
     """transport、model、tracer、quota、monthly_budget 只给测试用：替换网络请求、模型、追踪、配额和预算。"""
     # 创建应用时就读配置：缺少必填项时直接启动失败；认证依赖读 app.state.settings，不依赖 lifespan 是否执行
+    if settings is None:
+        assert_runtime_environment()
     s = settings or get_settings()
+    if settings is None and s.agent_db_url is None:
+        raise ValueError("Agent 服务必须配置 AGENT_DB_URL；进程内存储只用于显式构造的测试应用")
     # 只在真实启动（uvicorn --factory，不传 settings）时配置；测试传 settings，不动全局日志
     if settings is None:
         configure_logging(s.log_format, s.log_level)
@@ -108,10 +116,13 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             # 抽取和对话用同一个计费模型，花费计入月度预算
             memories = (MemoryService(kurumi, budgeted, prompts.load("memory_extract"), s.memory_extract_timeout_s)
                         if s.memory_enabled else None)
+            if s.release_profile in ("production", "candidate-go") and s.agent_db_url is None:
+                raise ValueError("发布配置必须配置 AGENT_DB_URL，不能以进程内历史代替持久日志")
+            journal = TurnJournal(s.agent_db_url.get_secret_value()) if s.agent_db_url is not None else None
             app.state.chat = ChatService(
                 model=budgeted,
                 tools=ToolExecutor(kurumi),
-                memory=ConversationStore(),
+                memory=journal or ConversationStore(),
                 prompt=prompt,
                 tracer=tracer or observability.tracer or create_tracer(
                     s.langfuse_public_key,
@@ -142,14 +153,29 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 retention_s=s.task_retention_s,
                 event_max=s.task_event_max,
                 sse_max_per_user=s.task_sse_max_per_user,
+                journal=journal,
             )
+            async def clean_journal() -> None:
+                while True:
+                    await asyncio.sleep(60)
+                    try:
+                        journal.purge()
+                    except Exception:
+                        logging.getLogger(__name__).warning("交互日志过期清理失败，将重试")
+
+            cleaner = asyncio.create_task(clean_journal()) if journal is not None else None
             try:
                 yield
             finally:
                 # 先让后台任务收尾（running → interrupted 并通知订阅者），再关模型客户端
                 await app.state.tasks.shutdown()
+                if cleaner is not None:
+                    cleaner.cancel()
+                    await asyncio.gather(cleaner, return_exceptions=True)
                 if memories is not None:
                     await memories.aclose()
+                if journal is not None:
+                    journal.close()
                 for chat_model in chat_models:
                     await close_model(chat_model)
                 observability.shutdown()

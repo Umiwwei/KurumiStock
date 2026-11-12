@@ -80,7 +80,7 @@ public class PendingActionController {
         return actions.reject(CurrentUser.id(), id);
     }
 
-    /** 纵深防御（D3）：Agent 服务手里有用户 JWT，它的代码路径上没有这组接口，以后误调也要失败。卡片只给前端用，查看也拦。 */
+    /** 纵深防御：委托 JWT 本身就不能通过普通安全链；服务令牌误带到卡片接口也明确拒绝。 */
     private static void rejectServiceCalls(HttpServletRequest http) {
         if (http.getHeader(AgentApi.SERVICE_TOKEN_HEADER) != null) {
             throw new AgentApiException(AgentError.FORBIDDEN, "这组接口只给前端用");

@@ -59,7 +59,7 @@ class AgentApiSecurityIT extends IntegrationTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         alice = data.newUser().getUserId();
         bob = data.newUser().getUserId();
-        aliceToken = tokenService.issue(alice, "alice", false);
+        aliceToken = data.delegate(tokenService.issue(alice, "alice", false));
         jdbc.update("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) VALUES (?, '000001', 100, 10, 'open')", alice);
         jdbc.update("INSERT INTO user_positions (user_id, symbol, quantity, entry_price, status) VALUES (?, '600519', 10, 1600, 'open')", bob);
     }
@@ -126,7 +126,7 @@ class AgentApiSecurityIT extends IntegrationTest {
 
     @Test
     void adminTokenStillOnlySeesOwnData() throws Exception {
-        String adminToken = tokenService.issue(data.newUser().getUserId(), "admin", true);
+        String adminToken = data.delegate(tokenService.issue(data.newUser().getUserId(), "admin", true));
         mvc.perform(withUser(withService(positions("")), adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items", hasSize(0)));

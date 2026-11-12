@@ -42,6 +42,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?在 .env 里设置 POSTGRES_PASSWORD}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?在 .env 里设置 APP_DB_PASSWORD}
       RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:?在 .env 里设置 RAG_DB_PASSWORD}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD:?在 .env 里设置 AGENT_DB_PASSWORD}
+      AGENT_MIGRATION_DB_PASSWORD: ${AGENT_MIGRATION_DB_PASSWORD:?在 .env 里设置 AGENT_MIGRATION_DB_PASSWORD}
+      AGENT_AUDIT_DB_PASSWORD: ${AGENT_AUDIT_DB_PASSWORD:-}
       TZ: Asia/Shanghai
       PGTZ: Asia/Shanghai
     volumes:
@@ -73,6 +76,7 @@ services:
       DB_USERNAME: kurumi
       DB_PASSWORD: ${APP_DB_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
+      AGENT_DELEGATION_PRIVATE_KEY_BASE64: ${AGENT_DELEGATION_PRIVATE_KEY_BASE64:?生成 Java 委托私钥}
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN}
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
       SCHEDULING_ENABLED: "true"
@@ -133,35 +137,79 @@ services:
     command: ["psql", "-h", "postgres", "-U", "postgres", "-d", "kurumi", "-v", "ON_ERROR_STOP=1", "-f", "/seed/rag_grants.sql"]
     restart: "no"
 
-  agent:
+  runtime-init:
+    logging: *default-logging
+    image: kurumistock/agent:local
+    build: *agent-build
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AGENT_MIGRATION_DB_URL: postgresql://kurumi_agent_migrator:${AGENT_MIGRATION_DB_PASSWORD}@postgres:5432/kurumi
+    command: ["python", "-m", "app.journal_migrate"]
+    restart: "no"
+
+  runtime-grants:
+    logging: *default-logging
+    image: pgvector/pgvector:0.8.7-pg16
+    depends_on:
+      runtime-init:
+        condition: service_completed_successfully
+    environment:
+      PGPASSWORD: ${AGENT_MIGRATION_DB_PASSWORD}
+    volumes:
+      - ./seed:/seed:ro
+    command: ["psql", "-h", "postgres", "-U", "kurumi_agent_migrator", "-d", "kurumi", "-v", "ON_ERROR_STOP=1", "-f", "/seed/runtime_grants.sql"]
+    restart: "no"
+
+  retrieval:
     logging: *default-logging
     image: kurumistock/agent:local
     restart: unless-stopped
     depends_on:
       rag-grants:
         condition: service_completed_successfully
+    environment:
+      <<: *rag-env
+      AGENT_RELEASE_PROFILE: ${AGENT_RELEASE_PROFILE:-production}
+      RETRIEVAL_SERVICE_TOKEN: ${RETRIEVAL_SERVICE_TOKEN:?在 .env 里设置 RETRIEVAL_SERVICE_TOKEN}
+    volumes:
+      - models:/models
+    command: ["uvicorn", "--factory", "app.retrieval_service:create_app", "--host", "0.0.0.0", "--port", "8100"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  agent:
+    logging: *default-logging
+    image: kurumistock/agent:local
+    restart: unless-stopped
+    depends_on:
+      runtime-grants:
+        condition: service_completed_successfully
+      retrieval:
+        condition: service_healthy
       backend:
         condition: service_healthy
     environment:
-      <<: [*rag-env, *backend-client-env]
-      JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
+      <<: *backend-client-env
+      AGENT_RELEASE_PROFILE: ${AGENT_RELEASE_PROFILE:-production}
+      AGENT_DB_URL: postgresql://kurumi_agent:${AGENT_DB_PASSWORD}@postgres:5432/kurumi
+      RETRIEVAL_URL: http://retrieval:8100
+      RETRIEVAL_SERVICE_TOKEN: ${RETRIEVAL_SERVICE_TOKEN}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       # 留空就不采集
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       AGENT_TRACE_CONTENT: ${AGENT_TRACE_CONTENT:-true}
-      RAG_ENABLED: "true"
-      RAG_NEWS_MAX_AGE_DAYS: ${RAG_NEWS_MAX_AGE_DAYS:-30}
-      # 长期记忆（P3）。用户确认过说明才会记；改成 false 就不抽取、不注入，已有记忆保留
-      MEMORY_ENABLED: ${MEMORY_ENABLED:-true}
       # 两个 Key 至少配一个，都没配时 Agent 启动失败。OPENCODE_API_KEY 留空就只走 DeepSeek
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      MODEL_NAME: ${MODEL_NAME:-deepseek-flash}
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
       AGENT_MONTHLY_BUDGET_CNY: ${AGENT_MONTHLY_BUDGET_CNY:-100}
     volumes:
-      - models:/models
       # 月度预算记录（budget.json）跨重启保留；单实例部署（计数在进程内，多实例要换共享存储）
       - agent_state:/state
     healthcheck:
@@ -215,7 +263,6 @@ services:
     environment:
       <<: *backend-client-env
       TZ: Asia/Shanghai
-      JWT_SECRET: ${JWT_SECRET:?在 .env 里设置 JWT_SECRET}
       MCP_HOST: 0.0.0.0
       MCP_PORT: "19000"
       MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-http://127.0.0.1:19000}

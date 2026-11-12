@@ -557,6 +557,11 @@ class LiveAgent:
             http.close()
             raise TurnFailed("运行已被中止")
         try:
+            delegated = http.post(f"{self.kurumi_url}/api/v1/agent/delegations",
+                                  headers={"Authorization": f"Bearer {token}"})
+            if delegated.status_code != 200:
+                raise TurnFailed("Java 未能签发评测用 Agent 委托凭据")
+            token = delegated.json()["token"]
             self._wait_for_backend(http, token)
         except BaseException:
             self._clear_client(http)
