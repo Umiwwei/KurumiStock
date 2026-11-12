@@ -34,15 +34,17 @@ public class InProcessEventTransport implements EventTransport {
     public void publish(BusinessEvent event, String traceParent) throws Exception {
         Exception failure = null;
         for (BusinessEventHandler handler : handlers) {
-            if (!handler.supports(event.eventType())) {
-                continue;
-            }
-            try (var span = tracePropagation.startConsumerSpan(traceParent, "message.process")) {
-                span.tag("messaging.system", "inprocess");
-                span.tag("messaging.consumer.group", handler.consumerGroup());
-                span.tag("event.type", event.eventType());
-                span.tag("event.id", event.eventId());
-                handler.handle(event);
+            try {
+                if (!handler.supports(event.eventType())) {
+                    continue;
+                }
+                try (var span = tracePropagation.startConsumerSpan(traceParent, "message.process")) {
+                    span.tag("messaging.system", "inprocess");
+                    span.tag("messaging.consumer.group", handler.consumerGroup());
+                    span.tag("event.type", event.eventType());
+                    span.tag("event.id", event.eventId());
+                    handler.handle(event);
+                }
             } catch (Exception e) {
                 if (failure == null) {
                     failure = e;

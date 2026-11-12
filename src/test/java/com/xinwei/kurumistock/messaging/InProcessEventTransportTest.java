@@ -2,6 +2,8 @@ package com.xinwei.kurumistock.messaging;
 
 import com.xinwei.kurumistock.config.TracePropagationTestSupport;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -15,13 +17,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class InProcessEventTransportTest {
-    @Test
-    void failedConsumerDoesNotPreventTheOtherGroupFromRunning() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedConsumerDoesNotPreventTheOtherGroupFromRunning(boolean supportsFails) throws Exception {
         BusinessEvent event = new BusinessEvent("order:1:filled", BusinessEvent.ORDER_FILLED, "order", "1",
                 Instant.now(), 1, Map.of());
         BusinessEventHandler notification = handler("notification");
         BusinessEventHandler stats = handler("stats");
-        doThrow(new IllegalStateException("通知失败")).when(notification).handle(event);
+        if (supportsFails) {
+            when(notification.supports(event.eventType())).thenThrow(new IllegalStateException("通知失败"));
+        } else {
+            doThrow(new IllegalStateException("通知失败")).when(notification).handle(event);
+        }
         var transport = transport(List.of(notification, stats));
         try {
             assertThatThrownBy(() -> transport.publish(event,
