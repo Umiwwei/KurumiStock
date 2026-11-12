@@ -18,6 +18,7 @@
 
 - [ ] 本地检查通过：后端 `./mvnw verify`、前端构建与质量基线、Agent 评测框架（GitHub Actions 暂停使用；只改文档的 PR 不用跑）
 - [ ] 改了接口：重新生成 `docs/api/` 下的契约（`OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT`）
+- [ ] 新增接口：按 [接口设计规范](docs/api-style.md) 设计，先提交契约再写实现（[ADR 0028](docs/adr/0028-api-first-conventions.md) 被接受后生效，此前作参考）
 - [ ] 新增或修改了接口：过一遍 [安全检查清单](docs/security.md#新增接口检查清单)，并在 `AccessControlIT` 里补用例
 - [ ] 改了表结构：新增 Flyway 迁移，没有修改已合并的迁移（见 [database.md](docs/database.md#写迁移)）
 - [ ] 改了 Mapper：有对应的集成测试

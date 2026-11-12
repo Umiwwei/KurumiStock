@@ -109,12 +109,12 @@ Agent/MCP 不再持有用户登录 JWT；受限委托不能调用 `/api/orders/m
 对外 MCP 适配器（`agent/mcp_server/`，[ADR 0017](adr/0017-mcp-readonly-adapter.md)）把内部只读接口暴露给外部
 MCP 客户端，安全要求：
 
-- **只读 + 双向一一对应**：工具集合 = `agent/evals/tools.yaml` 里 `kind: read` 的项（P2 收尾时 10 个），
+- **只读 + 双向一一对应**：工具集合 = `agent/evals/tools.yaml` 里 `kind: read` 的项（P2 收尾时 10 个，P4 加入 `get_open_orders` 后现为 11 个），
   `kind: write` 一律不注册；工具与契约 `OPERATIONS` **双向**校验，任一边多出来都启动失败。MCP 层不加业务逻辑、
   不直连业务库、不读 `rag`。新增只读工具要同步契约与 `tools.yaml`，并在 `tests/test_mcp_adapter.py` 补越权用例。
 - **身份只来自 JWT**：MCP 层统一给工具参数模型钉 `extra="forbid"`，启动时还检查所有只读工具的参数 Schema，
   出现 `userId`/`user_id`/`uid`/`username`/`token`/`jwt`/`authorization`/`serviceToken` 等身份或凭据字段直接失败；
-  参数里伪造/多传字段返回 `isError` 且不向 Java 发请求（10 个工具参数化覆盖）。
+  参数里伪造/多传字段返回 `isError` 且不向 Java 发请求（`test_mcp_adapter.py` 按 `tools.yaml` 里的全部只读工具参数化，现为 11 个）。
 - **双鉴权**：MCP 校验 RS256 委托的发行方、MCP 与内部 API 精确受众、用途、read scope，以及最多十分钟的寿命；
   公钥从 Java JWKS 读取，MCP 不接收任何签名密钥。转发同一委托和服务令牌给 Java，再按受众、scope 与归属执行策略。
   登录 JWT 和聊天专用委托均不能作为 MCP 凭据。会话建立后每个请求仍验签，跨用户 session 复用返回 404。
@@ -174,6 +174,7 @@ MCP 客户端，安全要求：
 - [ ] 是消息消费者写的表？消费者不是用户，不能顺带放宽接口权限；对外读取仍按上面的规则（`/api/notifications` 只返回本人通知，`/api/stats/me/trade-daily` 只返回 JWT 里那个用户的统计，路径和参数里都没有 userId）。
 - [ ] 是长连接或推送接口？仍要 JWT（`/api/notifications/stream` 没有加进 `SecurityConfig` 的放行名单），推送按连接建立时 JWT 里的用户过滤，不信任客户端传来的人是谁；超时要设上界，见「实时推送」。
 - [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
+- [ ] 接口的路径、错误体、分页、幂等声明等设计问题，过 [api-style.md 的检查清单](api-style.md#新增接口检查清单)（这里只管安全，不重复）。
 
 ## 实时推送与死信
 
