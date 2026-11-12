@@ -85,7 +85,13 @@ public class ApiProblemHandler {
             return respond(rejection(r.result()), r.getStatusCode().value(), r.getReason(), null);
         }
         if (e instanceof ResponseStatusException r) {
-            return respond(ApiError.forStatus(r.getStatusCode()), r.getStatusCode().value(), r.getReason(), r.getHeaders());
+            ApiError error = ApiError.forStatus(r.getStatusCode());
+            int status = r.getStatusCode().value();
+            if (status >= 500) {
+                log.warn("{} {} 返回 {}：{}", request.getMethod(), request.getRequestURI(), status, r.getReason());
+            }
+            // 500 的 reason 可能是内部说明，不外露；503 这类「暂不可用」的 reason 是写给客户端看的固定文本，保留
+            return respond(error, status, error == ApiError.INTERNAL ? null : r.getReason(), r.getHeaders());
         }
         if (e instanceof MethodArgumentNotValidException m) {
             return invalid(fieldErrors(m.getBindingResult()));
@@ -162,9 +168,6 @@ public class ApiProblemHandler {
     }
 
     private static ResponseEntity<ProblemDetail> respond(ApiError error, int status, String detail, HttpHeaders headers) {
-        if (status >= 500 && error != ApiError.INTERNAL) {
-            log.warn("返回 {}（{}）：{}", status, error.code(), detail);
-        }
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
         if (headers != null) {
             builder.headers(headers);

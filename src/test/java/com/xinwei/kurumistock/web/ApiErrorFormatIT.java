@@ -7,6 +7,8 @@ import com.xinwei.kurumistock.support.TestData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
@@ -14,7 +16,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -34,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 同时确认 /api/** 以外的路径、Agent 内部接口和待确认操作的格式没变。
  */
 @TestPropertySource(properties = "app.trading.quote-max-age=30s")
+@Import(ApiErrorFormatIT.FailingController.class)
 class ApiErrorFormatIT extends IntegrationTest {
 
     private static final String SECRET = "secret-body-marker";
@@ -54,6 +60,20 @@ class ApiErrorFormatIT extends IntegrationTest {
         alice = data.newUser().getUserId();
         bob = data.newUser().getUserId();
         aliceToken = tokenService.issue(alice, "alice", false);
+    }
+
+    /** 只在这个测试里注册的控制器：抛带 reason 的 ResponseStatusException。 */
+    @RestController
+    static class FailingController {
+        @GetMapping("/api/test-failures/500")
+        String internal() {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "secret-internal-reason");
+        }
+
+        @GetMapping("/api/test-failures/503")
+        String unavailable() {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "功能已关闭");
+        }
     }
 
     private MockHttpServletRequestBuilder as(String token, MockHttpServletRequestBuilder request) {
@@ -198,6 +218,16 @@ class ApiErrorFormatIT extends IntegrationTest {
             }
         }
         problem(last, 429, "too_many_requests").andExpect(header().string("Retry-After", "60"));
+    }
+
+    @Test
+    void reasonOfA500ResponseStatusExceptionIsNotExposed() throws Exception {
+        problem(mvc.perform(as(aliceToken, get("/api/test-failures/500"))), 500, "internal")
+                .andExpect(jsonPath("$.detail").value("服务内部错误"))
+                .andExpect(result -> assertThat(result.getResponse().getContentAsString()).doesNotContain("secret-internal-reason"));
+        // 503 的 reason 是写给客户端看的固定文本，保留
+        problem(mvc.perform(as(aliceToken, get("/api/test-failures/503"))), 503, "service_unavailable")
+                .andExpect(jsonPath("$.detail").value("功能已关闭"));
     }
 
     /** 放在最后：SQL 出错后测试事务已中止。 */
