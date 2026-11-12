@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 /**
  * 下单接口（{@code POST /api/orders/market}、{@code /limit}）的响应：落库后的订单（{@code trade_orders} 一行）。
@@ -42,6 +43,6 @@ public record OrderResponse(
     }
 
     private static String lower(Enum<?> value) {
-        return value.name().toLowerCase();
+        return value.name().toLowerCase(Locale.ROOT);
     }
 }

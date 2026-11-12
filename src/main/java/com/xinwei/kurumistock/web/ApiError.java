@@ -3,6 +3,8 @@ package com.xinwei.kurumistock.web;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
+import java.util.Locale;
+
 /**
  * {@code /api/**} 的错误码。响应体是 RFC 9457 Problem Details（{@code application/problem+json}），
  * {@code code} 是稳定的机器可读错误码，客户端按它分支；{@code detail} 是给人看的说明，不要拿来做判断。
@@ -53,7 +55,7 @@ public enum ApiError {
 
     /** 小写下划线形式，例如 insufficient_balance。 */
     public String code() {
-        return name().toLowerCase();
+        return name().toLowerCase(Locale.ROOT);
     }
 
     /**
