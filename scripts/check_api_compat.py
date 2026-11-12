@@ -386,17 +386,16 @@ def _param_schema(p: dict) -> Any:
     return {}
 
 
-def _norm_security(sec: Any) -> frozenset | None:
-    if sec is None:
-        return None
-    return frozenset(frozenset((name, tuple(sorted(scopes or []))) for name, scopes in req.items()) for req in sec)
+def _norm_security(sec: Any) -> frozenset:
+    """安全要求归一化成「备选方案的集合」。没写、`[]`、`[{}]` 都是不需要认证，归一化成同一个值。"""
+    result = frozenset(frozenset((name, tuple(sorted(scopes or []))) for name, scopes in req.items())
+                       for req in (sec or []))
+    return frozenset() if result == frozenset({frozenset()}) else result
 
 
-def _fmt_security(sec: frozenset | None) -> str:
-    if sec is None:
-        return "(未声明)"
+def _fmt_security(sec: frozenset) -> str:
     if not sec:
-        return "[]（无需认证）"
+        return "无需认证"
     alts = []
     for req in sorted(sec, key=lambda r: sorted(map(str, r))):
         alts.append("{}" if not req else " + ".join(f"{n}{list(s) if s else ''}" for n, s in sorted(req)))
@@ -528,7 +527,6 @@ class ContractDiff:
 
     @staticmethod
     def _direction(b, h) -> str:
-        b, h = b or frozenset(), h or frozenset()
         if _is_open(h) and not _is_open(b):
             return "放宽：原来要认证，现在可以匿名访问"
         if _is_open(b) and not _is_open(h):

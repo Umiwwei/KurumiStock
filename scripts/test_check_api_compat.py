@@ -390,6 +390,19 @@ class CompareTest(unittest.TestCase):
         found = self.compare(relaxed, base)
         self.assertIn("收紧", found[0].message)
 
+    def test_no_security_and_empty_security_are_the_same(self):
+        # 没写 security、`security: []`、`security: [{}]` 在 OpenAPI 里都是不需要认证
+        bare = doc({"/a": get_op()}, schemes=self.BEARER)
+        for variant in ([], [{}]):
+            with self.subTest(op=variant):
+                self.assertClean(bare, doc({"/a": get_op(security=variant)}, schemes=self.BEARER))
+                self.assertClean(doc({"/a": get_op(security=variant)}, schemes=self.BEARER), bare)
+            with self.subTest(global_=variant):
+                self.assertClean(bare, doc({"/a": get_op()}, security=variant, schemes=self.BEARER))
+        # 可选认证（bearer 或匿名）和纯匿名不同
+        optional = doc({"/a": get_op(security=[{"bearerAuth": []}, {}])}, schemes=self.BEARER)
+        self.assertRules(bare, optional, "security-operation-changed")
+
     def test_operation_inheriting_global_in_both_is_not_reported_twice(self):
         base = doc({"/a": get_op()}, security=[{"bearerAuth": []}], schemes=self.BEARER)
         head = doc({"/a": get_op()}, security=[{"bearerAuth": ["x"]}], schemes=self.BEARER)
