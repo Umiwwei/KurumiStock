@@ -159,7 +159,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 while True:
                     await asyncio.sleep(60)
                     try:
-                        journal.purge()
+                        await journal.acall("purge")
                     except Exception:
                         logging.getLogger(__name__).warning("交互日志过期清理失败，将重试")
 
@@ -175,7 +175,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 if memories is not None:
                     await memories.aclose()
                 if journal is not None:
-                    journal.close()
+                    await journal.aclose()
                 for chat_model in chat_models:
                     await close_model(chat_model)
                 observability.shutdown()

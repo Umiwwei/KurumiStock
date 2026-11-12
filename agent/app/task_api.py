@@ -69,8 +69,8 @@ def _registry(request: Request) -> TaskRegistry:
     return registry
 
 
-def _task(registry: TaskRegistry, user_id: int, task_id: str) -> Task:
-    task = registry.get(user_id, task_id)
+async def _task(registry: TaskRegistry, user_id: int, task_id: str) -> Task:
+    task = await registry.aget(user_id, task_id)
     if task is None:
         raise _code_error(status.HTTP_404_NOT_FOUND, "task_not_found")
     return task
@@ -93,7 +93,7 @@ def _cursor_of(task: Task) -> str:
     return f"{task.created_at}:{task.id}"
 
 
-def _active_page(registry: TaskRegistry, user_id: int, limit: int,
+async def _active_page(registry: TaskRegistry, user_id: int, limit: int,
                  cursor: str | None) -> tuple[list[Task], str | None]:
     """默认/active 列表：注册表只支持单状态过滤，这里按全局创建时间顺序翻页并过滤出 queued/running。
 
@@ -102,7 +102,7 @@ def _active_page(registry: TaskRegistry, user_id: int, limit: int,
     collected: list[Task] = []
     current = cursor
     while True:
-        page, next_cursor = registry.list(user_id, status=None, limit=100, cursor=current)
+        page, next_cursor = await registry.alist(user_id, status=None, limit=100, cursor=current)
         collected.extend(task for task in page if task.status in ACTIVE_STATUSES)
         if len(collected) > limit:
             return collected[:limit], _cursor_of(collected[limit - 1])
@@ -172,7 +172,7 @@ async def _event_stream(registry: TaskRegistry, user_id: int, task: Task, after:
                         heartbeat_s: float, started: dict[str, bool], metrics: AgentMetrics) -> AsyncIterator[str]:
     """先发 snapshot，再回放 seq > after 的已存事件，最后接实时；终态事件发出后关闭。
 
-    snapshot 边界、subscribe、replay 三步在同一个事件循环 tick 内完成（中间没有 await），所以
+    先取 snapshot 边界并 subscribe，再异步读取 replay。
     boundary 之后的事件一定进订阅队列、boundary 之前的一定在回放里；再用 last_sent 去重，
     重放与实时之间不丢不重。
 
@@ -183,9 +183,10 @@ async def _event_stream(registry: TaskRegistry, user_id: int, task: Task, after:
     queue: asyncio.Queue | None = None
     try:
         boundary = task.last_event_seq
+        snapshot = _snapshot_payload(task, boundary)
         queue = registry.subscribe(task)
-        history = registry.replay(task, after)
-        yield format_sse("snapshot", _snapshot_payload(task, boundary))
+        history = await registry.areplay(task, after)
+        yield format_sse("snapshot", snapshot)
         last_sent = after
         for event in history:
             if event["seq"] <= last_sent:
@@ -241,11 +242,11 @@ async def list_tasks(request: Request, user: User,
     if cursor is not None and not _valid_cursor(cursor):
         raise _code_error(status.HTTP_400_BAD_REQUEST, "invalid_cursor")
     if task_status is None or task_status == "active":
-        items, next_cursor = _active_page(registry, user.user_id, limit, cursor)
+        items, next_cursor = await _active_page(registry, user.user_id, limit, cursor)
     elif task_status == "all":
-        items, next_cursor = registry.list(user.user_id, status=None, limit=limit, cursor=cursor)
+        items, next_cursor = await registry.alist(user.user_id, status=None, limit=limit, cursor=cursor)
     elif task_status in TASK_STATUSES:
-        items, next_cursor = registry.list(user.user_id, status=task_status, limit=limit, cursor=cursor)
+        items, next_cursor = await registry.alist(user.user_id, status=task_status, limit=limit, cursor=cursor)
     else:
         raise _code_error(status.HTTP_400_BAD_REQUEST, "invalid_status")
     return {"items": [task.summary() for task in items], "nextCursor": next_cursor}
@@ -253,7 +254,7 @@ async def list_tasks(request: Request, user: User,
 
 @router.get("/tasks/{task_id}")
 async def get_task(task_id: str, request: Request, user: User) -> dict[str, Any]:
-    return _task(_registry(request), user.user_id, task_id).snapshot()
+    return (await _task(_registry(request), user.user_id, task_id)).snapshot()
 
 
 @router.get("/tasks/{task_id}/events", response_model=None)
@@ -262,7 +263,7 @@ async def task_events(task_id: str, request: Request, user: User,
                       last_event_id: Annotated[str | None, Header(alias="Last-Event-ID")] = None
                       ) -> StreamingResponse | JSONResponse:
     registry = _registry(request)
-    task = _task(registry, user.user_id, task_id)
+    task = await _task(registry, user.user_id, task_id)
     # 每用户并发的事件流上限；超了在建立流之前返回 429
     try:
         registry.open_stream(user.user_id)

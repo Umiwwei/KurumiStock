@@ -95,7 +95,10 @@ async def delete_conversation(conversation_id: Annotated[str, Path(pattern=CONVE
     if service.memories is not None:
         # 先等这个用户还在后台做的记忆抽取（有上限），清空之后不会再有来自之前几轮的写入
         await service.memories.wait_idle(user.user_id)
-    service.memory.delete(user.user_id, conversation_id)
+    if hasattr(service.memory, "acall"):
+        await service.memory.acall("delete", user.user_id, conversation_id)
+    else:
+        service.memory.delete(user.user_id, conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

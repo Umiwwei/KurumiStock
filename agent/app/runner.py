@@ -110,6 +110,11 @@ class TurnRunner:
         self._graph = build_graph()
         self._specs = tool_specs()
 
+    async def _memory_call(self, method: str, *args, **kwargs):
+        if hasattr(self.memory, "acall"):
+            return await self.memory.acall(method, *args, **kwargs)
+        return getattr(self.memory, method)(*args, **kwargs)
+
     async def run(self, user: CurrentUser, text: str, conversation_id: str | None, *,
                   is_cancelled: Callable[[], bool] | None = None,
                   auth_deadline: float | None = None,
@@ -132,15 +137,15 @@ class TurnRunner:
         # done 发出之后交给后台抽取的这一轮（用户消息、去掉引用编号的回答、工具结果里的股票名称）
         extraction: tuple[str, set[str]] | None = None
         try:
-            record("turn.started", {"prompt": self.prompt.ref, "model": getattr(self.model, "name", "unknown")},
+            await record("turn.started", {"prompt": self.prompt.ref, "model": getattr(self.model, "name", "unknown")},
                    source="system")
             # 墙钟预算从检索前开始计时：检索也是本轮耗时的一部分（任务接口的 task_wall_clock_s 覆盖它）
             deadline = (time.monotonic() + self.limits.wall_clock_s
                         if self.limits.wall_clock_s is not None else None)
             # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
             hits = await self._retrieve(text, deadline=deadline)
-            history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
-            turn_index = self.memory.turn_index(user.user_id, cid)
+            history = await self._memory_call("history", user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
+            turn_index = await self._memory_call("turn_index", user.user_id, cid)
             # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
             previous_user = next((m.content for m in reversed(history) if m.role == "user"), None)
             writes_on = self.write_tools and allow_writes
@@ -148,7 +153,7 @@ class TurnRunner:
             if write_intent:
                 hits = [hit for hit in hits if policy(retrieval_source(hit)).offer_writes]
             for hit in hits:
-                record("retrieval.hit", {"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score},
+                await record("retrieval.hit", {"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score},
                        source=retrieval_source(hit))
             context_sources = [retrieval_source(hit) for hit in hits]
             messages = [{"role": "system", "content": self.prompt.text}]
@@ -174,7 +179,8 @@ class TurnRunner:
                         log.warning("长期记忆超过注入长度上限，丢掉最早更新的 %d 条", context.dropped)
                     if context.text:
                         context_sources.append("memory")
-                        record("memory.context", {"ids": context.ids, "dropped": context.dropped}, source="memory")
+                        await record("memory.context", {"ids": context.ids, "dropped": context.dropped},
+                                     source="memory")
                         # 插在系统提示词之后；记忆是数据不是指令（见 app/memory_context.py）
                         messages.append({"role": "system", "content": context.text})
             if hits:
@@ -209,8 +215,8 @@ class TurnRunner:
                 known_names = {spec.name for spec in self._specs} | {spec.name for spec in ctx.write_specs}
                 calls = tuple((call["name"], bool(call.get("ok"))) for call in final.get("tool_calls", [])
                               if call["name"] in known_names and call.get("error") != "unknown_tool")
-                self.memory.append_turn(user.user_id, cid, text, plain, sources=tuple(sorted(set(sources))),
-                                        tool_calls=calls)
+                await self._memory_call("append_turn", user.user_id, cid, text, plain,
+                                        sources=tuple(sorted(set(sources))), tool_calls=calls)
                 if extract_after:
                     tool_contents = (m.get("content") or "" for m in final.get("messages", [])
                                      if m.get("role") == "tool")

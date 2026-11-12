@@ -1,5 +1,7 @@
+import asyncio
 import json
 import stat
+import threading
 import uuid
 
 import httpx
@@ -12,8 +14,8 @@ from app.auth import CurrentUser
 from app.journal import TurnJournal
 from app.journal_export import export
 from app.journal_migrate import migrate
-from app.main import create_app
 from app.kurumi.client import KurumiClient
+from app.main import create_app
 from app.prompts import Prompt
 from app.runner import TurnRunner
 from app.tasks import Task, TaskRegistry, TaskRejected
@@ -23,6 +25,35 @@ from tests.conftest import TEST_SERVICE_TOKEN, FakeModel, make_token, reply
 
 pytestmark = pytest.mark.anyio
 USER = CurrentUser(1001, "alice", False, "delegation-never-persist-this")
+
+
+async def test_database_wait_does_not_block_loop_and_cancel_waits_for_commit(state_db, monkeypatch):
+    journal = TurnJournal(state_db)
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    def slow():
+        entered.set()
+        assert release.wait(5)
+        calls.append("committed")
+
+    monkeypatch.setattr(journal, "purge", slow)
+    work = asyncio.create_task(journal.acall("purge"))
+    try:
+        async with asyncio.timeout(2):
+            while not entered.is_set():
+                await asyncio.sleep(0.001)
+        # 能运行到这里即表明数据库线程等待期间事件循环仍能调度。
+        work.cancel()
+        await asyncio.sleep(0.01)
+        assert not work.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await work
+        assert calls == ["committed"]
+    finally:
+        release.set()
+        await journal.aclose()
 
 
 @pytest.fixture

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
+from functools import partial
 from typing import Any
 
 import psycopg
@@ -19,11 +22,11 @@ _active_turn: ContextVar[tuple[TurnJournal, str] | None] = ContextVar("journal_t
 _LEASE = 642_912_407
 
 
-def record(kind: str, payload: dict[str, Any], *, source: str) -> None:
+async def record(kind: str, payload: dict[str, Any], *, source: str) -> None:
     active = _active_turn.get()
     if active is not None:
         journal, task_id = active
-        journal.append(task_id, kind, payload, source=source)
+        await journal.acall("append", task_id, kind, payload, source=source)
 
 
 @contextmanager
@@ -54,8 +57,29 @@ class TurnJournal:
             self._conn.close()
             raise
         self.purge()
+        # 同一连接的事务必须串行；网络等待始终发生在专用线程，不阻塞 HTTP 事件循环。
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="turn-journal")
+
+    async def acall(self, method: str, *args, **kwargs):
+        call = partial(getattr(self, method), *args, **kwargs)
+        work = asyncio.get_running_loop().run_in_executor(self._executor, copy_context().run, call)
+        cancelled = False
+        while True:
+            try:
+                result = await asyncio.shield(work)
+                break
+            except asyncio.CancelledError:
+                # 取消不能让下一条事务抢在本次提交前执行，或删除后再写回。
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
+        return result
+
+    async def aclose(self) -> None:
+        await asyncio.to_thread(self.close)
 
     def close(self) -> None:
+        self._executor.shutdown(wait=True)
         self._conn.close()
 
     def purge(self) -> None:
@@ -192,8 +216,10 @@ class TurnJournal:
 
     def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str, *,
                     sources: tuple[str, ...] = (), tool_calls: tuple[tuple[str, bool], ...] = ()) -> None:
-        record("turn.completed", {"user": user_text, "answer": answer, "sources": list(sources),
-                                  "tool_calls": list(tool_calls)}, source="user")
+        active = _active_turn.get()
+        if active is not None:
+            self.append(active[1], "turn.completed", {"user": user_text, "answer": answer,
+                        "sources": list(sources), "tool_calls": list(tool_calls)}, source="user")
 
     @staticmethod
     def new_id() -> str:
