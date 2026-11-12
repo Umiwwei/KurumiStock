@@ -69,11 +69,13 @@ paths:
           headers:
             Cache-Control:
               description: 固定 `no-cache`
+              required: true
               schema:
                 type: string
                 const: no-cache
             X-Accel-Buffering:
               description: 固定 `no`，让 nginx 不缓冲事件流
+              required: true
               schema:
                 type: string
                 const: "no"
@@ -413,11 +415,13 @@ paths:
           headers:
             Cache-Control:
               description: 固定 `no-cache`
+              required: true
               schema:
                 type: string
                 const: no-cache
             X-Accel-Buffering:
               description: 固定 `no`
+              required: true
               schema:
                 type: string
                 const: "no"
