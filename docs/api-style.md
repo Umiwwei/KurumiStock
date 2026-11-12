@@ -123,7 +123,7 @@ Content-Type: application/problem+json
 | `Idempotency-Key` 可选 | 重试有副作用、但没有资金影响的新建类接口 |
 | 不适用，写明原因 | 本身幂等，如 `PUT` 设置角色、`DELETE` 已经不存在的东西返回 204 |
 
-格式和语义沿用内部接口：1–64 位字母、数字、`-`、`_`；同键同体重放返回第一次的结果；同键异体返回 409 `idempotency_key_reused`；记录保留 24 小时；缺键（必填时）返回 400 `invalid_argument`（内部接口现在的行为）。参考实现是 `MemoryService.write`。
+格式和语义沿用内部接口：1–64 位字母、数字、`-`、`_`；同键同体重放返回第一次的结果；同键异体返回 409 `idempotency_key_reused`；记录保留 24 小时；缺键（必填时）返回 400 `invalid_argument`（内部接口现在的行为）。键按用户隔离；交易类的幂等记录要和交易数据在同一个数据库事务里写入，不能放进程内存。`MemoryService.write` 只是格式和冲突语义的参照，存储方式要为交易重新设计。
 
 ```text
 ❌  POST /api/orders/market          无幂等键，网络超时重试可能下两次单
