@@ -16,7 +16,13 @@ try {
   process.exit(1);
 }
 
-const expected = await generate();
+let expected;
+try {
+  expected = await generate();
+} catch (e) {
+  console.error(`✗ 读取或解析 docs/api/openapi.yaml 失败：${e.message ?? e}`);
+  process.exit(1);
+}
 if (committed === expected) {
   console.log("✓ src/api/generated/openapi.d.ts 与 docs/api/openapi.yaml 一致");
 } else {
