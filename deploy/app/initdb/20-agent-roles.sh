@@ -12,6 +12,8 @@ SELECT 'CREATE ROLE kurumi_agent_audit NOLOGIN'
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='kurumi_agent_audit') \gexec
 SELECT format('ALTER ROLE kurumi_agent_audit LOGIN PASSWORD %L', :'audit_pw')
 WHERE :'audit_pw' <> '' \gexec
+SELECT 'ALTER ROLE kurumi_agent_audit NOLOGIN PASSWORD NULL'
+WHERE :'audit_pw' = '' \gexec
 GRANT CONNECT ON DATABASE kurumi TO kurumi_agent, kurumi_agent_migrator;
 CREATE SCHEMA IF NOT EXISTS agent_runtime AUTHORIZATION kurumi_agent_migrator;
 SQL
