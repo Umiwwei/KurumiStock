@@ -555,7 +555,7 @@ def test_chat_responses_match_contract(settings):
         assert ex.check(CHAT, chat_send(c)).status_code == 200
         ex.check(CHAT, chat_send(c, headers={}))
         ex.check(CHAT, chat_send(c, {"message": ""}))
-    with make_client(settings, model=SlowDeltaModel(["慢"], 0.5), task_max_per_user=1) as c:
+    with make_client(settings, model=SlowDeltaModel(["慢"] * 30, 0.2), task_max_per_user=1) as c:
         conversation = "a" * 32
         assert task_send(c, {"message": "长任务", "conversationId": conversation}).status_code == 202
         busy = ex.check(CHAT, chat_send(c, {"message": "同一会话", "conversationId": conversation}))
@@ -586,7 +586,7 @@ def test_create_task_responses_match_contract(settings):
         first = task_send(c, headers={**auth(), "Idempotency-Key": "key-1"})
         conflict = ex.check(CREATE_TASK, task_send(c, {"message": "换了内容"}, {**auth(), "Idempotency-Key": "key-1"}))
         assert first.status_code == 202 and conflict.json() == {"code": "idempotency_conflict"}
-    with make_client(settings, model=SlowDeltaModel(["慢"], 0.5), task_max_per_user=1) as c:
+    with make_client(settings, model=SlowDeltaModel(["慢"] * 30, 0.2), task_max_per_user=1) as c:
         conversation = "b" * 32
         assert task_send(c, {"message": "长任务", "conversationId": conversation}).status_code == 202
         busy = ex.check(CREATE_TASK, task_send(c, {"message": "同一会话", "conversationId": conversation}))
