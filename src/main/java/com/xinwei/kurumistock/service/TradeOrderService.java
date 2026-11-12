@@ -4,6 +4,8 @@ import com.xinwei.kurumistock.mapper.TradeOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeRecordMapper;
 import com.xinwei.kurumistock.messaging.BusinessEventRecorder;
 import com.xinwei.kurumistock.model.*;
+import com.xinwei.kurumistock.web.ApiError;
+import com.xinwei.kurumistock.web.ApiException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -72,7 +74,7 @@ public class TradeOrderService {
     public TradeRecord handleMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side) {
         SettlementService.requireValidOrder(symbol, quantity);
         QuoteService.Quote quote = quoteService.latest(symbol)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "暂无 " + symbol + " 的行情，不能按市价成交"));
+                .orElseThrow(() -> new ApiException(ApiError.QUOTE_UNAVAILABLE, "这只股票暂无行情，不能按市价成交"));
         return fillMarketOrder(userId, symbol, quantity, side, quote, null);
     }
 
@@ -89,7 +91,7 @@ public class TradeOrderService {
         SettlementService.requireValidOrder(symbol, quantity);
         // 放在这里而不是 handleMarketOrder：助手确认的市价单也走这个方法
         if (!quoteService.isFresh(quote)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, symbol + " 的行情已过期，不能按市价成交");
+            throw new ApiException(ApiError.QUOTE_STALE, "行情已过期，不能按市价成交");
         }
         BigDecimal price = quote.price();
 
