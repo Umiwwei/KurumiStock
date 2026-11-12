@@ -12,7 +12,10 @@
             marketOpen ? "交易中" : "休市"
           }}</el-tag>
         </div>
-        <span class="kc-faint">{{ code }} · {{ quoteTimeText }}</span>
+        <span class="kc-faint"
+          >{{ code }} · {{ quoteTimeText }} ·
+          {{ quoteStream.statusText() }}</span
+        >
       </div>
 
       <div class="quote__price">
@@ -290,14 +293,7 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
-  ref,
-  watch,
-} from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Refresh, Search, Star, StarFilled } from "@element-plus/icons-vue";
@@ -305,6 +301,8 @@ import KcPanel from "@/components/ui/KcPanel.vue";
 import KcChart from "@/components/ui/KcChart.vue";
 import KcChange from "@/components/ui/KcChange.vue";
 import JwtService from "@/core/services/JwtService";
+import { useQuoteStream } from "@/composables/useQuoteStream";
+import type { QuoteUpdate } from "@/api/quote-stream.mjs";
 import { useThemeStore } from "@/stores/theme";
 import {
   addWatch,
@@ -337,7 +335,6 @@ import {
 } from "@/core/helpers/format";
 
 const DEFAULT_CODE = "000001";
-const REFRESH_MS = 60_000;
 
 const route = useRoute();
 const theme = useThemeStore();
@@ -388,7 +385,9 @@ const prevClose = computed(() => {
   const prev = isToday ? list[list.length - 2] : last;
   return prev ? Number(prev.closePrice) : null;
 });
+const liveQuote = ref<QuoteUpdate | null>(null);
 const lastPrice = computed(() => {
+  if (liveQuote.value) return Number(liveQuote.value.price);
   const t = ticks.value[ticks.value.length - 1];
   if (t) return Number(t.newPrice);
   return lastBar.value ? Number(lastBar.value.closePrice) : null;
@@ -408,7 +407,9 @@ const changeClass = computed(() =>
 );
 const quoteTimeText = computed(() => {
   const t =
-    ticks.value[ticks.value.length - 1]?.getTime ?? lastBar.value?.getTime;
+    liveQuote.value?.ts ??
+    ticks.value[ticks.value.length - 1]?.getTime ??
+    lastBar.value?.getTime;
   return t ? `更新于 ${formatDateTime(t)}` : "暂无行情";
 });
 
@@ -778,12 +779,34 @@ async function guess(direction: "up" | "down") {
 
 // ---------- 生命周期 ----------
 
-let timer = 0;
+const quoteStream = useQuoteStream(
+  computed(() => [code.value]),
+  (quote) => {
+    if (quote.symbol !== code.value) return;
+    liveQuote.value = quote;
+    const point = {
+      stockNumber: quote.symbol,
+      getTime: quote.ts,
+      newPrice: Number(quote.price),
+    };
+    const last = ticks.value[ticks.value.length - 1];
+    // 展示最近的报价样本，初始历史仍来自原分时读接口；不把 SSE 称为逐笔全量数据。
+    if (!last || Date.parse(last.getTime) <= Date.parse(quote.ts)) {
+      if (last?.getTime === quote.ts)
+        ticks.value[ticks.value.length - 1] = point;
+      else ticks.value.push(point);
+      if (ticks.value.length > 5000) ticks.value.shift();
+    }
+    intradayIsToday.value = true;
+    marketOpen.value = isTradingHours();
+  }
+);
 
 watch(
   code,
   () => {
     info.value = null;
+    liveQuote.value = null;
     bars.value = [];
     ticks.value = [];
     loadMarket();
@@ -792,13 +815,7 @@ watch(
   { immediate: true }
 );
 
-onMounted(() => {
-  loadAccount();
-  timer = window.setInterval(() => {
-    if (isTradingHours() && !document.hidden) loadIntraday();
-  }, REFRESH_MS);
-});
-onBeforeUnmount(() => window.clearInterval(timer));
+onMounted(loadAccount);
 </script>
 
 <style scoped lang="scss">

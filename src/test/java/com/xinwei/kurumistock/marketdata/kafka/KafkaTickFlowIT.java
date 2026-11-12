@@ -69,6 +69,7 @@ class KafkaTickFlowIT {
     @Autowired KafkaTickConsumer consumer;
     @Autowired JdbcTemplate jdbc;
     @Autowired Tracer tracer;
+    @Autowired org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
 
     private static EmbeddedKafkaBroker startBroker() {
         EmbeddedKafkaBroker broker = new EmbeddedKafkaKraftBroker(1, 1, TOPIC,
@@ -105,6 +106,7 @@ class KafkaTickFlowIT {
         registry.add("app.messaging.kafka.bootstrap-servers", BROKER::getBrokersAsString);
         registry.add("app.messaging.kafka.topic", () -> TOPIC);
         registry.add("app.messaging.kafka.consumer-group", () -> GROUP);
+        registry.add("app.messaging.kafka.quote-consumer-group", () -> GROUP + "-quotes");
         registry.add("app.messaging.kafka.producer-enabled", () -> "true");
         registry.add("app.messaging.kafka.consumer-enabled", () -> "true");
     }
@@ -179,6 +181,51 @@ class KafkaTickFlowIT {
         String traceParent = readTraceParentOfSeq(tick.seq());
         assertThat(traceParent).as("消息 header 里应该有发布端注入的 traceparent").isNotNull();
         assertThat(traceParent).startsWith("00-" + traceId + "-");
+    }
+
+    @Test
+    void quoteAndWriterGroupsCommitOffsetsIndependently() throws Exception {
+        var writer = listeners.getListenerContainers().stream()
+                .filter(container -> GROUP.equals(container.getGroupId())).findFirst().orElseThrow();
+        var quotes = listeners.getListenerContainer("marketQuotes");
+        await("两组分区分配", Duration.ofSeconds(30), () -> writer.getAssignedPartitions() != null
+                && !writer.getAssignedPartitions().isEmpty() && quotes.getAssignedPartitions() != null
+                && !quotes.getAssignedPartitions().isEmpty());
+        try (var admin = org.apache.kafka.clients.admin.Admin.create(Map.of("bootstrap.servers", BROKER.getBrokersAsString()))) {
+            long end = admin.listOffsets(Map.of(new org.apache.kafka.common.TopicPartition(TOPIC, 0),
+                    org.apache.kafka.clients.admin.OffsetSpec.latest())).all().get().values().iterator().next().offset();
+            await("两组追平旧数据", Duration.ofSeconds(30), () -> offset(admin, GROUP) >= end
+                    && offset(admin, GROUP + "-quotes") >= end);
+            writer.pause();
+            await("写库组暂停", Duration.ofSeconds(15), writer::isContainerPaused);
+            long beforeWriter = offset(admin, GROUP);
+            publisher.accept(tick(T0.plusSeconds(10), 100, "10.01", "1", "B"));
+            await("报价组单独提交", Duration.ofSeconds(30), () -> offset(admin, GROUP + "-quotes") > end);
+            assertThat(offset(admin, GROUP)).isEqualTo(beforeWriter);
+            assertThat(tickCount()).isZero();
+            writer.resume();
+            await("写库组恢复", Duration.ofSeconds(30), () -> tickCount() == 1 && offset(admin, GROUP) > beforeWriter);
+            quotes.pause();
+            await("报价组暂停", Duration.ofSeconds(15), quotes::isContainerPaused);
+            long beforeQuotes = offset(admin, GROUP + "-quotes");
+            publisher.accept(tick(T0.plusSeconds(11), 101, "10.02", "1", "S"));
+            await("写库组单独提交", Duration.ofSeconds(30), () -> tickCount() == 2
+                    && offset(admin, GROUP) > beforeQuotes);
+            assertThat(offset(admin, GROUP + "-quotes")).isEqualTo(beforeQuotes);
+            quotes.resume();
+            await("报价组恢复", Duration.ofSeconds(30), () -> offset(admin, GROUP + "-quotes") > beforeQuotes);
+        } finally {
+            writer.resume();
+            quotes.resume();
+        }
+    }
+
+    private static long offset(org.apache.kafka.clients.admin.Admin admin, String group) {
+        try {
+            return admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get()
+                    .entrySet().stream().filter(entry -> entry.getKey().topic().equals(TOPIC))
+                    .mapToLong(entry -> entry.getValue().offset()).sum();
+        } catch (Exception error) { throw new IllegalStateException(error); }
     }
 
     private String readTraceParentOfSeq(long seq) {
