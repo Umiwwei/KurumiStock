@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { streamQuotes } from '../frontend/src/api/quote-stream.mjs';
+import { streamQuotes, isNewerQuote } from '../frontend/src/api/quote-stream.mjs';
 
 const quote = { symbol: '000001', ts: '2026-11-13T01:00:00Z', seq: '9223372036854775806', price: 12.34, size: 1 };
 const frame = `event:quotes\ndata:${JSON.stringify([quote])}\n\n`;
+
+test('同一毫秒内仍按完整时间排序，只有时间相同时才比较大整数序号', () => {
+  const previous = { ...quote, ts: '2026-11-13T01:00:00.000001Z' };
+  assert.ok(isNewerQuote({ ...quote, ts: '2026-11-13T01:00:00.000002Z', seq: '1' }, previous));
+  assert.equal(isNewerQuote({ ...quote, ts: '2026-11-13T01:00:00.000000999Z', seq: '9223372036854775807' }, previous), false);
+  assert.equal(isNewerQuote({ ...quote, ts: '2026-11-13T01:00:00.000001000Z' }, previous), false);
+  assert.ok(isNewerQuote({ ...previous, seq: '9223372036854775807' }, previous));
+  assert.ok(isNewerQuote(quote, undefined));
+});
 function response(chunks) {
   return new Response(new ReadableStream({ start(controller) {
     for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));

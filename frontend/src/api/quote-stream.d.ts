@@ -12,6 +12,10 @@ declare module "@/api/quote-stream.mjs" {
     | "reconnecting"
     | "unauthorized"
     | "invalid";
+  export function isNewerQuote(
+    quote: QuoteUpdate,
+    previous?: QuoteUpdate
+  ): boolean;
   export function streamQuotes(
     url: string,
     getToken: () => string | null,

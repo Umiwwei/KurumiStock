@@ -2,6 +2,7 @@ import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 import JwtService from "@/core/services/JwtService";
 import {
   streamQuotes,
+  isNewerQuote,
   type QuoteUpdate,
   type QuoteStreamState,
 } from "@/api/quote-stream.mjs";
@@ -27,13 +28,7 @@ export function useQuoteStream(
         (quotes) => {
           for (const quote of quotes) {
             const previous = latest.get(quote.symbol);
-            if (
-              previous &&
-              (Date.parse(quote.ts) < Date.parse(previous.ts) ||
-                (Date.parse(quote.ts) === Date.parse(previous.ts) &&
-                  BigInt(quote.seq) <= BigInt(previous.seq)))
-            )
-              continue;
+            if (!isNewerQuote(quote, previous)) continue;
             latest.set(quote.symbol, quote);
             receive(quote);
           }

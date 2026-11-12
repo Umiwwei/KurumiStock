@@ -1,3 +1,4 @@
+/* global BigInt */
 /** Authenticated SSE with bounded framing, idle timeout, abort and reconnect. */
 export async function streamQuotes(url, getToken, onQuotes, options = {}) {
   const {
@@ -104,8 +105,29 @@ function validQuote(quote) {
     typeof quote.symbol === "string" &&
     typeof quote.seq === "string" &&
     /^-?\d+$/.test(quote.seq) &&
+    typeof quote.ts === "string" &&
     Number.isFinite(Date.parse(quote.ts)) &&
     Number.isFinite(Number(quote.price)) &&
     Number(quote.price) > 0
+  );
+}
+
+/** Compare Java Instant's full nanosecond precision before the int64 sequence. */
+export function isNewerQuote(quote, previous) {
+  if (!previous) return true;
+  const nextTime = quoteTimeNanos(quote.ts);
+  const previousTime = quoteTimeNanos(previous.ts);
+  return (
+    nextTime > previousTime ||
+    (nextTime === previousTime && BigInt(quote.seq) > BigInt(previous.seq))
+  );
+}
+
+function quoteTimeNanos(ts) {
+  const fraction = ts.match(/\.(\d+)/)?.[1] ?? "";
+  // Date.parse preserves the first three fraction digits; restore the remaining six.
+  return (
+    BigInt(Date.parse(ts)) * 1000000n +
+    BigInt(fraction.padEnd(9, "0").slice(3, 9))
   );
 }
