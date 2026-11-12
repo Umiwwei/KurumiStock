@@ -43,8 +43,8 @@ def summarize(samples: list[dict], target: int, acked: int, duration: float) -> 
         "writer_lag_slope_per_s": trend, "writer_lag_at_stop": last_lag,
         "quote_lag_at_stop": active[-1]["quote_lag"] if active else None,
         "ingest_age_p99_max_s": max((row["ingest_age_p99_s"] or 0 for row in active), default=0),
-        "accumulating": bool(rate >= target * 0.95 and last_lag is not None
-                             and last_lag > target * 2 and trend > max(100, rate * 0.03)),
+        "accumulating": bool(last_lag is not None and last_lag > rate * 2
+                             and trend > max(100, rate * 0.03)),
     }
 
 
