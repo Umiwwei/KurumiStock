@@ -5,18 +5,21 @@ import uuid
 import httpx
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.auth import CurrentUser
 from app.journal import TurnJournal
 from app.journal_export import export
 from app.journal_migrate import migrate
+from app.main import create_app
 from app.kurumi.client import KurumiClient
 from app.prompts import Prompt
 from app.runner import TurnRunner
 from app.tasks import Task, TaskRegistry, TaskRejected
 from app.tools.registry import ToolExecutor
 from app.tracing import NoopTracer
-from tests.conftest import TEST_SERVICE_TOKEN, FakeModel, reply
+from tests.conftest import TEST_SERVICE_TOKEN, FakeModel, make_token, reply
 
 pytestmark = pytest.mark.anyio
 USER = CurrentUser(1001, "alice", False, "delegation-never-persist-this")
@@ -156,3 +159,20 @@ async def test_persistent_pagination_and_expired_cache(state_db):
         assert tasks.get(USER.user_id, first[0].id) is None
         assert tasks.replay(first[0], 0) == []
     journal.close()
+
+
+async def test_http_delete_removes_owned_persistent_history_and_tasks(state_db, settings):
+    configured = settings.model_copy(update={"agent_db_url": SecretStr(state_db), "tasks_enabled": True})
+    app = create_app(configured, model=FakeModel(reply("回答")))
+    owner = {"Authorization": f"Bearer {make_token(USER.user_id)}"}
+    other = {"Authorization": f"Bearer {make_token(1002)}"}
+    with TestClient(app) as client:
+        response = client.post("/v1/chat", json={"message": "问题"}, headers=owner)
+        assert response.status_code == 200
+        tasks = client.get("/v1/tasks?status=all", headers=owner).json()["items"]
+        conversation = tasks[0]["conversationId"]
+        assert client.delete(f"/v1/conversations/{conversation}", headers=other).status_code == 204
+        assert client.get("/v1/tasks?status=all", headers=owner).json()["items"]
+        assert client.delete(f"/v1/conversations/{conversation}", headers=owner).status_code == 204
+        assert client.get("/v1/tasks?status=all", headers=owner).json()["items"] == []
+        assert app.state.chat.memory.history(USER.user_id, conversation) == []
