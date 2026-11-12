@@ -55,7 +55,9 @@ class AgentDelegationIT extends IntegrationTest {
                     .andExpect(status().isOk());
         }
         mvc.perform(post("/api/v1/agent/delegations").header("Authorization", "Bearer " + login))
-                .andExpect(status().isTooManyRequests());
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Retry-After", "60"));
     }
 
     @Test

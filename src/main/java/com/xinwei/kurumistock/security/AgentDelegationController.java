@@ -1,6 +1,7 @@
 package com.xinwei.kurumistock.security;
 
 import io.swagger.v3.oas.annotations.Operation;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -23,11 +24,11 @@ public class AgentDelegationController {
     @PostMapping("/api/v1/agent/delegations")
     @Operation(operationId = "createAgentDelegation", summary = "换取十分钟以内的 Agent 委托凭据")
     public AgentDelegationService.Delegation create(@AuthenticationPrincipal Jwt login,
-                                                    @RequestParam(defaultValue = "chat") Purpose purpose) {
+                                                    @RequestParam(defaultValue = "chat") Purpose purpose,
+                                                    HttpServletResponse response) {
         if (!limiter.allow(login.getSubject())) {
-            var failure = new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "too_many_requests");
-            failure.getHeaders().set("Retry-After", "60");
-            throw failure;
+            response.setHeader("Retry-After", "60");
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "too_many_requests");
         }
         return delegations.issue(login, purpose == Purpose.mcp);
     }
