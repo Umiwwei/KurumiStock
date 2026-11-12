@@ -1,12 +1,14 @@
 package com.xinwei.kurumistock.security;
 
 import io.swagger.v3.oas.annotations.Operation;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
@@ -14,6 +16,7 @@ import java.util.Map;
 public class AgentDelegationController {
     public enum Purpose { chat, mcp }
     private final AgentDelegationService delegations;
+    private final DelegationIssuanceLimiter limiter = new DelegationIssuanceLimiter(System::nanoTime);
 
     public AgentDelegationController(AgentDelegationService delegations) { this.delegations = delegations; }
 
@@ -21,6 +24,11 @@ public class AgentDelegationController {
     @Operation(operationId = "createAgentDelegation", summary = "换取十分钟以内的 Agent 委托凭据")
     public AgentDelegationService.Delegation create(@AuthenticationPrincipal Jwt login,
                                                     @RequestParam(defaultValue = "chat") Purpose purpose) {
+        if (!limiter.allow(login.getSubject())) {
+            var failure = new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "too_many_requests");
+            failure.getHeaders().set("Retry-After", "60");
+            throw failure;
+        }
         return delegations.issue(login, purpose == Purpose.mcp);
     }
 

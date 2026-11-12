@@ -49,6 +49,16 @@ class AgentDelegationIT extends IntegrationTest {
     }
 
     @Test
+    void excessiveIssuanceReturns429() throws Exception {
+        for (int i = 0; i < 30; i++) {
+            mvc.perform(post("/api/v1/agent/delegations").header("Authorization", "Bearer " + login))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(post("/api/v1/agent/delegations").header("Authorization", "Bearer " + login))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
     void delegationIsShortLivedAndIdentityComesOnlyFromLogin() throws Exception {
         String response = mvc.perform(post("/api/v1/agent/delegations")
                         .header("Authorization", "Bearer " + login))

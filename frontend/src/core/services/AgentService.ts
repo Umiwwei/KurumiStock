@@ -20,7 +20,10 @@ const agentToken = async (): Promise<string> => {
       method: "POST",
       headers: { Authorization: `Bearer ${login}`, [TRACEPARENT_HEADER]: newTraceparent() },
     });
-    if (!response.ok) throw new AgentServiceError("unauthenticated", response.status);
+    if (!response.ok) throw new AgentServiceError(
+      response.status === 429 ? "too_many_requests" : response.status === 401 ? "unauthenticated" : "unavailable",
+      response.status
+    );
     const body = await response.json();
     if (typeof body.token !== "string" || typeof body.expiresAt !== "number" || JwtService.getToken() !== login) {
       throw new AgentServiceError("unauthenticated", 401);
@@ -253,8 +256,12 @@ export async function streamChat(
       drain(done);
       if (done) break;
     }
-  } catch {
+  } catch (error) {
     if (signal?.aborted) return;
+    if (error instanceof AgentServiceError) {
+      handlers.onError?.(error.code);
+      finished = true;
+    }
   } finally {
     // 收到 done 后不再等服务端关连接
     reader?.cancel().catch(() => undefined);
@@ -418,8 +425,9 @@ const requestJson = async <T>(
         options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
-  } catch {
+  } catch (error) {
     if (options.signal?.aborted) throw new AgentServiceError("aborted");
+    if (error instanceof AgentServiceError) throw error;
     throw new AgentServiceError("network");
   }
   if (!response.ok) {
@@ -542,11 +550,12 @@ export async function streamTaskEvents(
         signal,
       }
     );
-  } catch {
+  } catch (error) {
     if (signal?.aborted) {
       result.aborted = true;
       return result;
     }
+    if (error instanceof AgentServiceError) throw error;
     throw new AgentServiceError("network", 0, initialSeq);
   }
 
