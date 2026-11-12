@@ -470,6 +470,7 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
   ```
 
 - CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
+- 新接口怎么设计（路径、错误、分页、幂等、兼容性）和「先契约、后实现」的流程见 [api-style.md](api-style.md)。
 
 ## CI
 

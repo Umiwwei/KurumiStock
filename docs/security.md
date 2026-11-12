@@ -174,6 +174,7 @@ MCP 客户端，安全要求：
 - [ ] 是消息消费者写的表？消费者不是用户，不能顺带放宽接口权限；对外读取仍按上面的规则（`/api/notifications` 只返回本人通知，`/api/stats/me/trade-daily` 只返回 JWT 里那个用户的统计，路径和参数里都没有 userId）。
 - [ ] 是长连接或推送接口？仍要 JWT（`/api/notifications/stream` 没有加进 `SecurityConfig` 的放行名单），推送按连接建立时 JWT 里的用户过滤，不信任客户端传来的人是谁；超时要设上界，见「实时推送」。
 - [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
+- [ ] 接口的路径、错误体、分页、幂等声明等设计问题，过 [api-style.md 的检查清单](api-style.md#新增接口检查清单)（这里只管安全，不重复）。
 
 ## 实时推送与死信
 
