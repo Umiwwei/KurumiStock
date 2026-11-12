@@ -21,8 +21,15 @@ class QuoteStreamServiceTest {
     final CountDownLatch entered = new CountDownLatch(1);
     final CountDownLatch release = new CountDownLatch(1);
     volatile boolean blocked;
+    volatile boolean blockSnapshot;
     final QuoteStreamService stream = new QuoteStreamService(null, JsonMapper.builder().build(), true, 2, 3, 20) {
-        @Override List<QuoteUpdate> snapshot(Collection<String> symbols) { return List.of(); }
+        @Override List<QuoteUpdate> snapshot(Collection<String> symbols) {
+            if (blockSnapshot) {
+                entered.countDown();
+                try { release.await(); } catch (InterruptedException error) { throw new IllegalStateException(error); }
+            }
+            return List.of();
+        }
         @Override SseEmitter newEmitter(long timeout) {
             return new SseEmitter(timeout) {
                 @Override public void send(SseEventBuilder builder) throws IOException {
@@ -66,6 +73,23 @@ class QuoteStreamServiceTest {
         assertThat(frames.poll(2, TimeUnit.SECONDS)).contains("\"seq\":\"1\"");
         stream.flush();
         assertThat(frames.poll(2, TimeUnit.SECONDS)).contains("\"seq\":\"10001\"");
+    }
+
+    @Test
+    void blockedInitialSnapshotKeepsUpdatesInBoundedBufferUntilControllerCanReturn() throws Exception {
+        blockSnapshot = true;
+        var executor = Executors.newSingleThreadExecutor();
+        try {
+            var subscription = executor.submit(() -> stream.subscribe(1, Instant.now().plusSeconds(30), List.of("AAA")));
+            assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+            stream.publish(IntStream.range(1, 10001).mapToObj(i -> tick("AAA", i)).toList());
+            stream.flush();
+            assertThat(frames.poll(100, TimeUnit.MILLISECONDS)).isNull();
+            release.countDown();
+            subscription.get(2, TimeUnit.SECONDS);
+            stream.flush();
+            assertThat(frames.poll(2, TimeUnit.SECONDS)).contains("\"seq\":\"10000\"");
+        } finally { executor.shutdownNow(); }
     }
 
     @Test

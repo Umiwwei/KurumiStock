@@ -96,6 +96,7 @@ public class QuoteStreamService {
         try {
             // 注册后取快照，Kafka 同时到达的更新按 (ts,seq) 合并，旧库快照不会覆盖新报价。
             connection.offer(snapshot(requested));
+            connection.ready = true;
         } catch (RuntimeException error) {
             close(connection);
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "报价快照暂不可用");
@@ -139,7 +140,7 @@ public class QuoteStreamService {
         for (Connection connection : connections.values()) {
             if (!Instant.now().isBefore(connection.until)) {
                 close(connection);
-            } else if (connection.writing.compareAndSet(false, true)) {
+            } else if (connection.ready && connection.writing.compareAndSet(false, true)) {
                 try { writers.execute(() -> write(connection)); }
                 catch (RejectedExecutionException error) { close(connection); }
             }
@@ -182,6 +183,8 @@ public class QuoteStreamService {
         final AtomicBoolean writing = new AtomicBoolean();
         final Map<String, QuoteUpdate> latest = new HashMap<>();
         final Map<String, QuoteUpdate> pending = new HashMap<>();
+        // 初始查询期间仍合并 Kafka 更新，但不向尚未交给 MVC 的 emitter 缓存帧。
+        volatile boolean ready;
         volatile boolean closed;
         volatile long lastWrite;
 
