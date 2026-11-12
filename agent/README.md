@@ -26,7 +26,7 @@ curl localhost:8000/healthz
 
 ### 对话接口
 
-用户身份只来自 `Authorization: Bearer <Java 登录接口签发的 JWT>`，请求体里不能带 userId。
+用户身份只来自 `Authorization: Bearer <Java 签发的短期委托凭据>`（前端先用登录 JWT 向 Java 的 `POST /api/v1/agent/delegations` 换取；登录 JWT 本身不能直接用，会得到 401），请求体里不能带 userId。
 
 这一节和下一节的表格是摘要。**机器可读的接口契约**（OpenAPI 3.1：每个接口的请求、成功响应、全部错误码，以及 SSE 每种事件的 `data` 结构、`id:` 行、心跳和重连规则）在 [docs/api/agent-public-v1.yaml](../docs/api/agent-public-v1.yaml)。**改接口先改契约**，再改实现：`agent/tests/test_agent_public_contract.py` 用真实应用加假模型逐项核对契约和实现，对不上就失败；字段和错误码以契约为准，维护方式见 [development.md](../docs/development.md#接口文档)。
 
