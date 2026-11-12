@@ -4,6 +4,7 @@
 """
 import copy
 import io
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -575,6 +576,93 @@ paths:
         self.assertEqual(self.run_cli()[0], 2)
         self.write(self.head, "openapi.yaml", "just: a mapping\n")
         self.assertEqual(self.run_cli()[0], 2)
+
+
+class GitModeTest(unittest.TestCase):
+    """CI 里实际走的路径：--base-ref，取 base 和 HEAD 的分叉点，head 读工作区。用临时 git 仓库测。"""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        self.git("init", "-q", "-b", "main")
+        (self.repo / "docs/api").mkdir(parents=True)
+        self.write("openapi.yaml", FileLevelTest.BASE)
+        self.commit("初始")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                               "-c", "commit.gpgsign=false", *args],
+                              check=True, capture_output=True, text=True).stdout
+
+    def write(self, name: str, text: str) -> None:
+        (self.repo / "docs/api" / name).write_text(text, encoding="utf-8")
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+
+    def run_cli(self, ref="main") -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cac.main(["--repo", str(self.repo), "--base-ref", ref])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_committed_breaking_change_on_a_branch_is_detected(self):
+        self.git("switch", "-q", "-c", "feature")
+        self.write("openapi.yaml", FileLevelTest.HEAD_BREAKING)
+        self.commit("删除属性")
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 1, out)
+        self.assertIn(FileLevelTest.BREAK_ID, out)
+
+    def test_uncommitted_working_tree_change_is_detected(self):
+        self.write("openapi.yaml", FileLevelTest.HEAD_BREAKING)
+        code, out, _ = self.run_cli("HEAD")
+        self.assertEqual(code, 1, out)
+
+    def test_ack_in_working_tree_lets_it_pass(self):
+        self.git("switch", "-q", "-c", "feature")
+        self.write("openapi.yaml", FileLevelTest.HEAD_BREAKING)
+        self.write(cac.ACK_NAME, f"- file: openapi.yaml\n  id: {FileLevelTest.BREAK_ID}\n  reason: 演示\n"
+                                 "  approver: me\n  date: 2026-11-13\n")
+        self.commit("删除属性并确认")
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0, out)
+        self.assertIn("[已确认]", out)
+
+    def test_base_is_the_merge_base_so_new_main_endpoints_are_not_flagged(self):
+        self.git("switch", "-q", "-c", "feature")
+        self.git("switch", "-q", "main")
+        self.write("openapi.yaml", FileLevelTest.HEAD_COMPATIBLE)  # main 之后新增了 /c
+        self.commit("main 新增 /c")
+        self.git("switch", "-q", "feature")  # feature 还没合并 main，自己没有 /c
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0, out)
+
+    def test_new_contract_file_is_skipped_and_ack_file_is_not_a_contract(self):
+        self.git("switch", "-q", "-c", "feature")
+        self.write("agent-public-v1.yaml", FileLevelTest.BASE)
+        self.write(cac.ACK_NAME, "[]\n")
+        self.commit("新增契约")
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 0, out)
+        self.assertIn("agent-public-v1.yaml：base 上没有", out)
+
+    def test_deleted_contract_file_is_breaking(self):
+        self.git("switch", "-q", "-c", "feature")
+        (self.repo / "docs/api/openapi.yaml").unlink()
+        self.commit("删除契约")
+        code, out, _ = self.run_cli()
+        self.assertEqual(code, 1, out)
+        self.assertIn("contract-removed:openapi.yaml", out)
+
+    def test_unknown_ref_is_an_input_error(self):
+        code, _, err = self.run_cli("no-such-branch")
+        self.assertEqual(code, 2)
+        self.assertIn("merge-base", err)
 
 
 if __name__ == "__main__":

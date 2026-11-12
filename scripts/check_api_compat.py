@@ -581,22 +581,24 @@ def read_dir(directory: Path) -> dict[str, str]:
             if p.is_file() and p.suffix in (".yaml", ".yml") and p.name != ACK_NAME}
 
 
-def _git(*args: str) -> str:
+def _git(repo: Path, *args: str) -> str:
     try:
-        return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
     except subprocess.CalledProcessError as e:
         raise ContractError(f"git {' '.join(args)} 失败：{e.stderr.strip()}") from None
+    except FileNotFoundError:
+        raise ContractError("找不到 git 命令") from None
 
 
-def read_git(ref: str) -> tuple[dict[str, str], str]:
+def read_git(ref: str, repo: Path = ROOT) -> tuple[dict[str, str], str]:
     """读 base 上 docs/api/ 下的契约；base 取 ref 和 HEAD 的分叉点，和 GitHub 上 PR 的 diff 一致。"""
-    base_commit = _git("merge-base", ref, "HEAD").strip()
-    names = _git("ls-tree", "--name-only", base_commit, f"{API_DIR}/").split()
+    base_commit = _git(repo, "merge-base", ref, "HEAD").strip()
+    names = _git(repo, "ls-tree", "--name-only", base_commit, f"{API_DIR}/").split()
     result = {}
     for full in names:
         name = full.rsplit("/", 1)[-1]
         if Path(name).suffix in (".yaml", ".yml") and name != ACK_NAME:
-            result[name] = _git("show", f"{base_commit}:{full}")
+            result[name] = _git(repo, "show", f"{base_commit}:{full}")
     return result, base_commit
 
 
@@ -692,18 +694,20 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="检查 docs/api/ 的接口契约相对 base 有没有破坏性变更")
     ap.add_argument("--base-ref", default="origin/main", help="git 里的 base（默认 origin/main；取它和 HEAD 的分叉点）")
     ap.add_argument("--base-dir", type=Path, help="不用 git，直接比较这个目录里的契约（测试用，和 --base-ref 二选一）")
-    ap.add_argument("--head-dir", type=Path, default=ROOT / API_DIR, help="新契约所在目录（默认 docs/api）")
+    ap.add_argument("--repo", type=Path, default=ROOT, help="git 仓库根目录（默认是本脚本所在的仓库；测试用）")
+    ap.add_argument("--head-dir", type=Path, help="新契约所在目录（默认 <仓库>/docs/api）")
     ap.add_argument("--ack", type=Path, help=f"确认文件（默认 head 目录下的 {ACK_NAME}）")
     args = ap.parse_args(argv)
+    head_dir = args.head_dir or args.repo / API_DIR
     try:
         if args.base_dir:
             base_files, base_desc = read_dir(args.base_dir), str(args.base_dir)
         else:
-            base_files, commit = read_git(args.base_ref)
+            base_files, commit = read_git(args.base_ref, args.repo)
             base_desc = f"{args.base_ref}（分叉点 {commit[:10]}）"
-        head_files = read_dir(args.head_dir)
-        acks = load_acks(args.ack or args.head_dir / ACK_NAME)
-        print(f"base：{base_desc}\nhead：{args.head_dir}\n")
+        head_files = read_dir(head_dir)
+        acks = load_acks(args.ack or head_dir / ACK_NAME)
+        print(f"base：{base_desc}\nhead：{head_dir}\n")
         code, lines = check(base_files, head_files, acks)
     except ContractError as e:
         print(f"错误：{e}", file=sys.stderr)
