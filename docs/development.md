@@ -499,7 +499,7 @@ uv run --with pyyaml==6.0.3 python3 -m unittest discover -s scripts -v          
 
 改公共 schema（`$ref`）只产生一条变更，ID 里是引用名，不是用到它的每个接口各一条。每条输出带一个稳定 ID，例如 `response-property-removed:#/components/schemas/Article.articleId`。
 
-确认破坏性变更的方式（没有命令行的一键放行开关）：在 [api/breaking-changes-ack.yaml](api/breaking-changes-ack.yaml) 里逐条写明，字段是 `file`（契约文件名）、`id`（脚本输出里的变更 ID，原样复制）、`reason`（为什么可以破坏）、`approver`（确认人）、`date`（YYYY-MM-DD）。确认在 PR 里提交，由审阅的人把关。未确认的变更让脚本失败；确认文件里有、但已经检测不到的条目只警告，变更合并进 main 之后顺手删掉，别让它越积越多。
+确认破坏性变更的方式（没有命令行的一键放行开关）：在 [api/breaking-changes-ack.yaml](api/breaking-changes-ack.yaml) 里逐条写明，字段是 `file`（契约文件名）、`id`（脚本输出里的变更 ID，原样复制）、`reason`（为什么可以破坏）、`approver`（确认人）、`date`（YYYY-MM-DD）。确认在 PR 里提交，由审阅的人把关：`approver` 是自由文本，脚本无法验证确认人是谁，所以这个文件是「记录和提醒」，不是审批控制；审阅 PR 时要看新增的确认条目，原因讲不清的不要放行。变更 ID 里带着具体的改动内容（如 `getA->fetchA`），同一位置以后的另一次变更不会被旧确认放行。未确认的变更让脚本失败；确认文件里有、但已经检测不到的条目只警告，变更合并进 main 之后顺手删掉，别让它越积越多。
 
 ## CI
 
