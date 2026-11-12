@@ -14,7 +14,7 @@ Spring Boot 后端（src/，:8080）── PostgreSQL 16（schema: biz，Flyway 
    │  └─ 可选（ADR 0021）：Kafka（行情 Tick 流）、RocketMQ（业务事件，经 Outbox 发布）
    ▲
    │  类型化内部 HTTP API（/internal/agent/v1/*，X-Service-Token + 用户 JWT）
-Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
+Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）、OpenTelemetry（可选，配了 Collector 地址才导出）
 ```
 
 | 组件 | 目录 | 技术 | 状态 |
@@ -25,7 +25,7 @@ Python Agent（agent/，:8000）── DeepSeek、Langfuse（deploy/langfuse/）
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座代码完成（e2e 待验证） |
 | Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 MVP 规划中（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)） |
-| 链路追踪 | `deploy/langfuse/` | 自托管 Langfuse v4 | 可部署，P1 接入 |
+| 链路追踪 | `agent/app/otel.py`、`src/main/resources/application-otel.properties` | OpenTelemetry（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md)） | Trace ID 和 JSON 日志已接入；配了 `OTEL_EXPORTER_OTLP_ENDPOINT`（Java 还要 `otel` profile）才导出，观测后端未选定。Langfuse 的代码（`agent/app/tracing.py`）和 `deploy/langfuse/` 仍在仓库里，ADR 0020 第 9 步的最后一项（删除）还没做 |
 | 消息（可选） | `src/.../marketdata/kafka/`、`src/.../messaging/` | Kafka（spring-kafka）、RocketMQ（rocketmq-client）、PostgreSQL Outbox | 默认关闭，[ADR 0021](adr/0021-kafka-and-rocketmq.md) |
 
 ## 后端分层
