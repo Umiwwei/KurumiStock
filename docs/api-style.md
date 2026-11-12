@@ -144,13 +144,14 @@ GET /api/v1/admin/users?page=1&size=20
 追加型列表（通知、成交流水，总数没有意义或很贵）用游标：
 
 ```text
-GET /api/v1/notifications?limit=20&cursor=eyJpZCI6...
+GET /api/v1/notifications?limit=20&cursor=<opaque>
 
 200 OK
-{ "items": [ ... ], "nextCursor": "eyJpZCI6..." }     // 没有下一页时是 null
+{ "items": [ ... ], "nextCursor": "<opaque>" }     // 没有下一页时是 null
 ```
 
 - 只有这两种，同一类资源不混用；不要再造 `pageNum/pageSize`。
+- 游标是不透明值，客户端不得解析、拼接或修改；服务端不要把可直接改写的内容（明文 id、`base64` 的 JSON）当游标，需要时带签名。游标只表示位置，查询范围每次都按 JWT 里的用户重新限定，不能由游标决定。
 - `size`/`limit` 默认 20、最大 100；契约里写 `maximum`；超过上限返回 400 `invalid_argument`，不要悄悄截断。
 - 没有分页的反例：`GET /news/all`、`GET /posts/all`、`GET /api/pending-orders` 直接返回整个数组。
 - 导出（`/export`）是例外场景：单独评审，要有行数上限。
