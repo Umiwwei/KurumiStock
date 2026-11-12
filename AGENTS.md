@@ -69,6 +69,13 @@ python3 -m unittest discover -s tools/marketdata -v
 ```
 
 ```bash
+# 接口契约兼容性：和 origin/main 上的 docs/api/*.yaml 对比，破坏性变更要在 docs/api/breaking-changes-ack.yaml 里确认（需要 PyYAML 6.0.3）
+git fetch origin main
+uv run --with pyyaml==6.0.3 python3 -m unittest discover -s scripts -v
+uv run --with pyyaml==6.0.3 python3 scripts/check_api_compat.py --base-ref origin/main
+```
+
+```bash
 # Agent 端到端冒烟评测：真实调用模型（OpenCode Go 为主、DeepSeek 兜底，冒烟一次约 30 轮对话），需要后端的 jar
 ./mvnw -B -DskipTests package
 cd agent
