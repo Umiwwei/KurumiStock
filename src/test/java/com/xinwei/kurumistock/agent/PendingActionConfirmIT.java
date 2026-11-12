@@ -274,7 +274,9 @@ class PendingActionConfirmIT extends IntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM pending_orders WHERE user_id = ?", String.class, alice)).isEqualTo("pending");
         assertThat(jdbc.queryForObject("SELECT idempotency_key FROM trade_orders WHERE user_id = ?", String.class, alice))
                 .isEqualTo(id.toString());
-        assertThat(balance()).as("限价单下单不扣钱").isEqualByComparingTo("10000.00");
+        assertThat(balance()).as("限价买单冻结 10 × 9.5，还没有成交").isEqualByComparingTo("9905.00");
+        assertThat(jdbc.queryForObject("SELECT frozen_balance FROM user_assets WHERE user_id = ?", BigDecimal.class, alice))
+                .isEqualByComparingTo("95.00");
     }
 
     @Test

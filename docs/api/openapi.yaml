@@ -5964,6 +5964,8 @@ components:
         createTime:
           type: string
           format: date-time
+        frozenAmount:
+          type: number
         limitPrice:
           type: number
         pendingOrderId:
@@ -6328,6 +6330,8 @@ components:
         createTime:
           type: string
           format: date-time
+        frozenBalance:
+          type: number
         positionValue:
           type: number
         totalAssets:

@@ -64,7 +64,7 @@ public class TradeOrderService {
 
     /**
      * 市价单：按服务端取到的最新价立即成交（{@link QuoteService}），不接受客户端传来的价格。
-     * 没有行情时 409；余额、持仓不足或没有资产账户时 422，此时不写入任何数据。
+     * 没有行情或行情已过期时 409；余额、持仓不足或没有资产账户时 422，此时不写入任何数据。
      *
      * @return 成交记录，价格就是结算用的成交价
      */
@@ -87,6 +87,10 @@ public class TradeOrderService {
     public TradeRecord fillMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side,
                                        QuoteService.Quote quote, String idempotencyKey) {
         SettlementService.requireValidOrder(symbol, quantity);
+        // 放在这里而不是 handleMarketOrder：助手确认的市价单也走这个方法
+        if (!quoteService.isFresh(quote)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, symbol + " 的行情已过期，不能按市价成交");
+        }
         BigDecimal price = quote.price();
 
         SettlementService.Result result = settlementService.settle(userId, symbol, side, quantity, price);
@@ -127,7 +131,8 @@ public class TradeOrderService {
 
     /**
      * 限价单：只记录挂单，由 {@link PendingOrderService#executePendingOrders()} 按服务端最新价撮合。
-     * 下单时不取价，也不接受客户端传来的当前价。同时写一条 PENDING 的订单和成交记录，
+     * 下单时不取价，也不接受客户端传来的当前价。买单按限价冻结资金，可用余额不够时 422（{@link OrderRejectedException}）。
+     * 同时写一条 PENDING 的订单和成交记录，
      * 都关联到这张挂单；成交后改成实际成交价和 EXECUTED，撤单后改成 CANCELLED。
      */
     @Transactional

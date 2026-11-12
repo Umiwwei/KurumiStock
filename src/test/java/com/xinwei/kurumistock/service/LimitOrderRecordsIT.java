@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 限价单下单时写的订单（trade_orders）和成交记录（trade_records）随挂单同步：
@@ -62,16 +63,24 @@ class LimitOrderRecordsIT extends IntegrationTest {
 
     @Test
     void unfilledOrderStaysPending() {
-        // 最新价高于买入限价，以及余额不足时，都保持 PENDING
+        // 最新价高于买入限价时保持 PENDING
         int tooHigh = placeLimitBuy("10.00", "100");
-        int tooBig = placeLimitBuy("20.00", "100000");
         data.quote(STOCK, "15.00");
 
         assertThat(pendingOrderService.executePendingOrders()).isZero();
-        for (int pending : new int[]{tooHigh, tooBig}) {
-            assertThat(order(pending)).containsEntry("status", "PENDING");
-            assertThat(record(pending)).containsEntry("status", "PENDING");
-        }
+        assertThat(order(tooHigh)).containsEntry("status", "PENDING");
+        assertThat(record(tooHigh)).containsEntry("status", "PENDING");
+    }
+
+    @Test
+    void orderThatCannotBeFundedIsRejected() {
+        // 买单下单时冻结资金：钱不够时直接拒绝，不会留下一张永远成交不了的挂单。
+        // 拒绝后整个事务回滚、不留记录，见 FundsIntegrityIT.concurrentBuyOrdersCannotFreezeTheSameMoney（那里不在测试事务里）
+        assertThatThrownBy(() -> placeLimitBuy("20.00", "100000"))
+                .isInstanceOfSatisfying(TradeOrderService.OrderRejectedException.class,
+                        e -> assertThat(e.result()).isEqualTo(SettlementService.Result.INSUFFICIENT_BALANCE));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM trade_orders WHERE user_id = ?", Integer.class, userId))
+                .as("冻结失败在写订单之前").isZero();
     }
 
     @Test

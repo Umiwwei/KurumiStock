@@ -3,6 +3,7 @@ package com.xinwei.kurumistock.service;
 import com.xinwei.kurumistock.mapper.PendingOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeRecordMapper;
+import com.xinwei.kurumistock.mapper.UserAssetMapper;
 import com.xinwei.kurumistock.messaging.BusinessEventRecorder;
 import com.xinwei.kurumistock.model.PendingOrder;
 import com.xinwei.kurumistock.model.Side;
@@ -31,10 +32,16 @@ public class PendingOrderService {
     private PendingOrderMapper pendingOrderMapper;
 
     @Autowired
+    private UserAssetMapper userAssetMapper;
+
+    @Autowired
     private QuoteService quoteService;
 
     @Autowired
     private SettlementService settlementService;
+
+    @Autowired
+    private FundsService funds;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -49,7 +56,13 @@ public class PendingOrderService {
     @Autowired
     private BusinessEventRecorder businessEventRecorder;
 
-    /** 校验参数后写入挂单；状态、创建时间由服务端决定。参数不合法时 400。 */
+    /**
+     * 校验参数后写入挂单；状态、创建时间、冻结金额由服务端决定。参数不合法时 400。
+     * <p>
+     * 买单在同一个事务里冻结「限价 × 数量」：可用余额不够时 422，挂单也不会留下。
+     * 所以一个用户挂着的所有买单加起来不会超过他的钱，两张买单不能指望同一笔钱。
+     * 卖单不冻结持仓，持仓够不够在撮合时才检查（见 docs/cases/funds-integrity.md 的边界）。
+     */
     @Transactional
     public void createPendingOrder(PendingOrder pendingOrder) {
         SettlementService.requireValidOrder(pendingOrder.getStockNumber(), pendingOrder.getQuantity());
@@ -60,7 +73,18 @@ public class PendingOrderService {
         pendingOrder.setSide(side == Side.BUY ? "buy" : "sell");
         pendingOrder.setStatus("pending");
         pendingOrder.setCreateTime(LocalDateTime.now());
+        // 请求体里带来的冻结金额不算数
+        BigDecimal frozen = side == Side.BUY
+                ? SettlementService.amount(pendingOrder.getLimitPrice(), pendingOrder.getQuantity()) : null;
+        pendingOrder.setFrozenAmount(frozen);
         pendingOrderMapper.insertPendingOrder(pendingOrder);
+        if (frozen != null && !funds.freeze(pendingOrder.getUserId(), frozen, pendingOrder.getStockNumber(),
+                pendingOrder.getPendingOrderId())) {
+            // 抛异常回滚上面的 INSERT
+            throw new TradeOrderService.OrderRejectedException(
+                    userAssetMapper.findByUserId(pendingOrder.getUserId()) == null
+                            ? SettlementService.Result.NO_ACCOUNT : SettlementService.Result.INSUFFICIENT_BALANCE);
+        }
     }
 
     /**
@@ -80,7 +104,7 @@ public class PendingOrderService {
                 return false;
             }
             cancelLinked(pendingOrderId);
-            recordCancelled(pendingOrderId);
+            releaseAndRecordCancelled(pendingOrderId);
             return true;
         });
         if (!Boolean.TRUE.equals(cancelled)) {
@@ -97,7 +121,7 @@ public class PendingOrderService {
     public void deletePendingOrder(Integer pendingOrderId, Integer ownerId) {
         if (pendingOrderMapper.cancelIfPending(pendingOrderId, ownerId, LocalDateTime.now()) == 1) {
             cancelLinked(pendingOrderId);
-            recordCancelled(pendingOrderId);
+            releaseAndRecordCancelled(pendingOrderId);
         }
         pendingOrderMapper.deletePendingOrder(pendingOrderId, ownerId);
     }
@@ -152,11 +176,13 @@ public class PendingOrderService {
                     order.getSide(), order.getQuantity(), order.getLimitPrice());
             if (pendingOrderMapper.rejectIfPending(order.getPendingOrderId(), LocalDateTime.now()) == 1) {
                 cancelLinked(order.getPendingOrderId());
+                release(order);
             }
             return false;
         }
         // 先校验再取价：没有行情的股票上的脏挂单也能及时作废
-        Optional<QuoteService.Quote> quote = quoteService.latest(order.getStockNumber());
+        // 行情过期和没有行情一样处理：保持 pending，等下一笔行情
+        Optional<QuoteService.Quote> quote = quoteService.latest(order.getStockNumber()).filter(quoteService::isFresh);
         if (quote.isEmpty()) {
             return false;
         }
@@ -170,7 +196,8 @@ public class PendingOrderService {
             return false;
         }
         SettlementService.Result result = settlementService.settle(
-                order.getUserId(), order.getStockNumber(), side, order.getQuantity(), price);
+                order.getUserId(), order.getStockNumber(), side, order.getQuantity(), price,
+                order.getPendingOrderId(), side == Side.BUY ? order.getFrozenAmount() : null);
         if (result != SettlementService.Result.OK) {
             // 撤销上面的抢占，挂单保持 pending
             status.setRollbackOnly();
@@ -193,14 +220,32 @@ public class PendingOrderService {
         tradeRecordMapper.markCancelled(pendingOrderId);
     }
 
-    /** 撤单成功后在同一个事务里记 OrderCancelled；挂单没有关联订单（直接创建的挂单）时记录器会自己跳过。 */
-    private void recordCancelled(Integer pendingOrderId) {
+    /**
+     * 撤单成功后在同一个事务里解冻并记 OrderCancelled；挂单没有关联订单（直接创建的挂单）时记录器会自己跳过。
+     * 只在 {@code cancelIfPending} 影响了 1 行之后调用：那条带状态条件的 UPDATE 只有一个赢家，所以一张挂单只解冻一次。
+     */
+    private void releaseAndRecordCancelled(Integer pendingOrderId) {
         PendingOrder pending = pendingOrderMapper.findPendingOrderById(pendingOrderId);
         if (pending == null) {
             return;
         }
+        release(pending);
         businessEventRecorder.recordOrderCancelled(null, pendingOrderId, pending.getUserId(),
                 pending.getStockNumber(), pending.getSide(), "limit", pending.getQuantity(), pending.getLimitPrice());
+    }
+
+    /** 把挂单冻结的钱划回可用余额。账户已经被管理员删掉时没有东西可解冻，只记日志。 */
+    private void release(PendingOrder order) {
+        BigDecimal frozen = order.getFrozenAmount();
+        if (frozen == null || !"buy".equalsIgnoreCase(order.getSide())) {
+            return;
+        }
+        if (!funds.unfreeze(order.getUserId(), frozen, order.getStockNumber(), order.getPendingOrderId())) {
+            if (userAssetMapper.findByUserId(order.getUserId()) != null) {
+                throw new IllegalStateException("解冻失败：用户 " + order.getUserId() + "、挂单 " + order.getPendingOrderId());
+            }
+            log.warn("挂单 {} 撤销时用户 {} 已经没有资产账户，跳过解冻", order.getPendingOrderId(), order.getUserId());
+        }
     }
 
     private static boolean isValidQuantity(BigDecimal quantity) {

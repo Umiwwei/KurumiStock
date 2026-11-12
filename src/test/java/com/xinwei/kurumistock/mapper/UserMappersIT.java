@@ -84,9 +84,14 @@ class UserMappersIT extends IntegrationTest {
         userAssetMapper.insert(asset);
         assertThat(asset.getAssetId()).isNotNull();
 
+        // 余额只能通过 FundsService 改（带流水）；这个 mapper 方法只改展示用的两列
         asset.setAccountBalance(new BigDecimal("500.00"));
-        userAssetMapper.update(asset);
-        assertThat(userAssetMapper.findByUserId(user.getUserId()).getAccountBalance()).isEqualByComparingTo("500");
+        asset.setPositionValue(new BigDecimal("200.00"));
+        userAssetMapper.updateDerived(asset);
+        UserAsset stored = userAssetMapper.findByUserId(user.getUserId());
+        assertThat(stored.getAccountBalance()).isEqualByComparingTo("1000");
+        assertThat(stored.getPositionValue()).isEqualByComparingTo("200");
+        assertThat(stored.getFrozenBalance()).isEqualByComparingTo("0");
 
         userAssetMapper.deleteByUserId(user.getUserId());
         assertThat(userAssetMapper.findByUserId(user.getUserId())).isNull();

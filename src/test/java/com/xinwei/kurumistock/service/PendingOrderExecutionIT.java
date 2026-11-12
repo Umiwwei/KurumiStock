@@ -166,7 +166,7 @@ class PendingOrderExecutionIT extends IntegrationTest {
 
         assertThat(orderStatus(buy)).isEqualTo("pending");
         assertThat(orderStatus(sell)).isEqualTo("pending");
-        assertThat(balance()).isEqualByComparingTo("10000.00");
+        assertThat(balance()).as("买单冻结的 1000 一直冻结着").isEqualByComparingTo("9000.00");
     }
 
     @Test
@@ -187,7 +187,8 @@ class PendingOrderExecutionIT extends IntegrationTest {
     void staysPendingWhenBalanceOrPositionIsInsufficient() {
         data.asset(userId, "500.00");
         data.quote(STOCK, "9.80");
-        int buy = newOrder("buy", "10.00", "100");
+        // 现在买单下单时就冻结资金，钱不够根本挂不上；这里用迁移之前留下的、没有冻结的买单走到撮合这一步
+        int buy = legacyOrder("buy", "10.00", "100");
         int sell = newOrder("sell", "9.00", "100");
 
         assertThat(pendingOrderService.executePendingOrders()).isZero();
@@ -282,6 +283,7 @@ class PendingOrderExecutionIT extends IntegrationTest {
         } finally {
             jdbc.update("DELETE FROM pending_orders WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM user_positions WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM account_ledger WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM user_assets WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM latest_quote WHERE symbol = ?", stock);
             jdbc.update("DELETE FROM users WHERE user_id = ?", userId);
