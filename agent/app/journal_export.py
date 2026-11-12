@@ -19,7 +19,8 @@ def export(user_id: int, task_id: str, output: Path, *, include_tool_results: bo
     with psycopg.connect(url, options="-c default_transaction_read_only=on", connect_timeout=5) as conn:
         rows = conn.execute("select e.kind,e.source,e.payload from agent_runtime.turn_event e "
                             "join agent_runtime.task_projection t using(task_id) "
-                            "where t.user_id=%s and t.task_id=%s and e.expires_at>now() order by e.seq",
+                            "where t.user_id=%s and t.task_id=%s and e.expires_at>now() "
+                            "and t.expires_at>now() order by e.seq",
                             (user_id, task_id)).fetchall()
     if not rows:
         raise ValueError("该用户名下没有尚在保留期内的这轮记录")

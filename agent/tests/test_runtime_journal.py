@@ -153,6 +153,10 @@ async def test_eval_export_is_private_review_draft(state_db, monkeypatch, tmp_pa
         export(USER.user_id, task.id, path)
     with pytest.raises(ValueError):
         export(1002, task.id, tmp_path / "other-user.json")
+    with psycopg.connect(state_db) as conn:
+        conn.execute("update agent_runtime.task_projection set expires_at=now()-interval '1 second'")
+    with pytest.raises(ValueError):
+        export(USER.user_id, task.id, tmp_path / "expired.json")
     journal.close()
 
 
