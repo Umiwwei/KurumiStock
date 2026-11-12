@@ -77,7 +77,7 @@ class RagSettings(ProfileSettings):
     @model_validator(mode="after")
     def _enabled_needs_db_url(self) -> RagSettings:
         if self.rag_enabled and self.rag_db_url is None and self.retrieval_url is None:
-            raise ValueError("RAG_ENABLED=true 时必须配置 RAG_DB_URL（向量库连接串）")
+            raise ValueError("RAG_ENABLED=true 时必须配置 RAG_DB_URL（向量库连接串）或 RETRIEVAL_URL（独立检索服务）")
         return self
 
 
