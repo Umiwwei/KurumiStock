@@ -102,5 +102,5 @@ Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）�
 ## 部署形态
 
 - **本地开发**：`docker compose up -d` 起 PostgreSQL，`./mvnw spring-boot:run` 起后端，`npm run dev` 起前端。见 [development.md](development.md)。
-- **单机生产部署栈**：`deploy/app/`（docker compose）：PostgreSQL（pgvector）、Java 后端（`prod` 配置）、Agent API（持久日志、RAG 和记忆开启）、独立检索服务、前端 nginx（同源反代 `/backend/`、`/agent/`）、定时新闻入库、可选的 MCP 只读适配器；只开 nginx 一个端口，默认绑 `127.0.0.1:8088`，TLS 交给宿主机反代或云负载均衡。见 [deploy/app/README.md](../deploy/app/README.md)。观测后端（Trace、指标、日志存哪里）还没选定（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 8 条），多实例部署未设计。前端构建产物（`frontend/dist`）由 nginx 容器托管，不要把构建产物拷进 `src/main/resources/static`。
+- **单机部署栈**：仓库提供 `deploy/app/`（docker compose，默认 `AGENT_RELEASE_PROFILE=production`），是否已在真实服务器上线这里不记录。内容：PostgreSQL（pgvector）、Java 后端（`prod` 配置）、Agent API（持久日志、RAG 和记忆开启）、独立检索服务、前端 nginx（同源反代 `/backend/`、`/agent/`）、定时新闻入库、可选的 MCP 只读适配器；只开 nginx 一个端口，默认绑 `127.0.0.1:8088`，TLS 交给宿主机反代或云负载均衡。见 [deploy/app/README.md](../deploy/app/README.md)。观测后端（Trace、指标、日志存哪里）还没选定（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md) 第 8 条），多实例部署未设计。前端构建产物（`frontend/dist`）由 nginx 容器托管，不要把构建产物拷进 `src/main/resources/static`。
 - **消息队列（可选）**：本地用 `docker compose --profile messaging up -d` 起单节点 Kafka 与 RocketMQ；生产部署默认不包含它们，要用时按可用性目标另配副本、持久化、权限和监控（单节点没有高可用）。
