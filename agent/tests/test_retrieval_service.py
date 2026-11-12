@@ -1,3 +1,6 @@
+import asyncio
+import threading
+
 import httpx
 import pytest
 import respx
@@ -51,9 +54,6 @@ async def test_invalid_remote_payload_is_rejected():
         respx.post("http://localhost:8100/v1/search").mock(return_value=httpx.Response(200, json={"oops": []}))
         with pytest.raises(ValueError, match="结果数量"):
             await build_retriever(settings())("问题")
-import asyncio
-import threading
-
 
 
 @pytest.mark.anyio
