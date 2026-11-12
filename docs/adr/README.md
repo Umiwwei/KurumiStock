@@ -32,4 +32,6 @@
 
 | [0026](0026-default-outbox-in-process-consumers.md) | 业务事件默认 Outbox + 进程内消费，缺少完整来源时不提供统计重建 | 已接受 |
 
+| [0027](0027-kafka-quotes-stream-and-capacity.md) | Kafka 独立报价消费组推送 SSE，限额进入默认单机部署 | 待维护者确认 |
+
 新增时复制 [template.md](template.md)，编号顺延。
