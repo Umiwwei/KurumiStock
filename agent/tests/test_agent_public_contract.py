@@ -705,7 +705,9 @@ DELETE_CONVERSATION_RESPONSES = covers(
 def test_delete_conversation_responses_match_contract(settings):
     ex = Exercise()
     with make_client(settings, reply("一")) as c:
-        conversation = chat_send(c).text.split('"conversationId": "')[1][:32]
+        meta = parse_sse(chat_send(c).text)[0][0]
+        assert meta["event"] == "meta"
+        conversation = meta["data"]["conversationId"]
         deleted = ex.check(DELETE_CONVERSATION, c.delete(f"/v1/conversations/{conversation}", headers=auth()))
         assert deleted.content == b""
         ex.check(DELETE_CONVERSATION, c.delete(f"/v1/conversations/{conversation}"))
