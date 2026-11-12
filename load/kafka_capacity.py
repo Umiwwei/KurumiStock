@@ -182,6 +182,7 @@ def main() -> None:
         for stage, rate in enumerate(rates):
             result = run_stage(args, stage, rate)
             report["stages"].append(result)
+            args.out.write_text(json.dumps(report, indent=2, default=int) + "\n")
             print(json.dumps({key: value for key, value in result.items() if key != "samples"}), flush=True)
     except Exception as error:
         report["error"] = str(error)
