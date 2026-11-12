@@ -1,6 +1,6 @@
 # ADR 0027：行情独立消费组推送 SSE，Kafka 进入单机默认部署
 
-- 状态：待维护者确认（新增 SSE 契约）
+- 状态：待维护者确认（新增 SSE 契约、DeepSeek 提出 Kafka 网络安全问题）
 - 日期：2026-11-13
 - 延续：[0010](0010-incremental-bars-in-tick-write.md)、[0021](0021-kafka-and-rocketmq.md)、[0023](0023-mq-closed-loop.md)、[0026](0026-default-outbox-in-process-consumers.md)
 
@@ -25,7 +25,9 @@
    SSE 不补齐断线期间所有逐笔；交易页分时图追加的是报价样本，初始历史仍从原读接口获取。
 6. 默认 compose 加单节点 Kafka 4.2.2，**512 MiB 硬限额**，JVM 堆 128–256 MiB、直接内存 64 MiB、元空间 96 MiB。
    一次性建主题任务另限 256 MiB，完成退出；常驻新增上限 512 MiB，初始化期间新增上限合计 768 MiB。
-   broker 只监听 compose 私网，不映射宿主机端口；应用等待主 topic 和 DLQ 创建完成。
+   broker 只接入 backend/kafka-init 的专用内部网络，不映射宿主机端口；controller 只绑定容器回环。
+   数据监听器无认证，仅适用于单机受信网络；外部生产者/跨主机必须另配 SASL/ACL，被攻陷的 backend 仍可伪造行情。
+   应用等待主 topic 和 DLQ 创建完成。
    显式设置日志目录到持久化卷和稳定集群 ID，容器重建后保留数据与位点。
 7. 保留窗口取时间和空间中先达到的限制：24 小时、每分区 1 GiB（主 topic 3 分区），32 MiB 段。
    这不是无限历史库；消费落后超过保留窗口仍会丢失可回放范围。单节点只有一份副本，磁盘损坏不保证恢复。

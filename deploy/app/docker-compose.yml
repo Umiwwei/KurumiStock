@@ -63,17 +63,18 @@ services:
     restart: unless-stopped
     logging: *default-logging
     mem_limit: 512m
+    networks: [market]
     environment:
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
@@ -100,6 +101,7 @@ services:
     image: apache/kafka:4.2.2
     logging: *default-logging
     mem_limit: 256m
+    networks: [market]
     depends_on:
       kafka:
         condition: service_healthy
@@ -115,6 +117,7 @@ services:
 
   backend:
     logging: *default-logging
+    networks: [default, market]
     build:
       context: ../..
       dockerfile: deploy/app/backend.Dockerfile
@@ -352,6 +355,11 @@ services:
         condition: service_healthy
     ports:
       - ${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8088}:80
+
+networks:
+  # 仅 backend、Kafka 和一次性建主题任务可见；nginx/Agent 不接入。
+  market:
+    internal: true
 
 volumes:
   kafka_data:

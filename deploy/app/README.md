@@ -176,7 +176,10 @@ WHERE event_id = '<排障确认后的原 eventId>' AND status = 'pending';
 
 默认栈新增 Kafka 4.2.2：堆 128–256 MiB，容器 **512 MiB** 硬上限（含 JVM 原生内存和页缓存）。
 一次性 `kafka-init` 另限 256 MiB，创建 `market.tick.v1`（3 分区）及 DLQ（1 分区）后退出；
-常驻新增上限 512 MiB，初始化期间最多新增 768 MiB。broker 无宿主机端口，只在 compose 私网访问。
+常驻新增上限 512 MiB，初始化期间最多新增 768 MiB。broker 无宿主机端口，
+只接入 backend / kafka-init 的专用 `market` 内部网络；nginx、Agent 不接入，controller 仅绑定容器回环。
+数据监听器仍为 PLAINTEXT，无 SASL/ACL，仅适用于这套单机受信网络；若要接外部生产者或跨主机，先配置认证和主题权限。
+隔离不防被攻陷的 backend 伪造行情，也不防具有 Docker 管理权限的进程接入网络。
 目标仍为 4 核 / 8 GB；已有两份向量模型约 5 GB，新增额度需从剩余预算留出。
 这不是整栈各服务内存总量的保证，完整模型栈的 8 GB 联合压力验收尚未做。
 真实 Kafka 限额实验及当前峰值见 [performance.md](../../docs/performance.md)。
