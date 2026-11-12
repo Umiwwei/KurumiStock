@@ -179,9 +179,14 @@ public class PendingActionConfirmService {
     }
 
     private Map<String, Object> placeLimit(AgentPendingActionRecord action, Map<String, Object> args) {
-        int pendingOrderId = trades.handleLimitOrder(action.getUserId(), (String) args.get("stockNumber"), quantity(args),
-                side(args), new BigDecimal((String) args.get("limitPrice")), action.getId().toString());
-        return Map.of("pendingOrderId", pendingOrderId);
+        try {
+            int pendingOrderId = trades.handleLimitOrder(action.getUserId(), (String) args.get("stockNumber"),
+                    quantity(args), side(args), new BigDecimal((String) args.get("limitPrice")), action.getId().toString());
+            return Map.of("pendingOrderId", pendingOrderId);
+        } catch (TradeOrderService.OrderRejectedException e) {
+            // 买单下单时冻结资金，生成记录之后钱被别的单占了就会到这里
+            throw new ExecutionFailed(code(e.result()));
+        }
     }
 
     private Map<String, Object> cancel(int userId, int pendingOrderId) {

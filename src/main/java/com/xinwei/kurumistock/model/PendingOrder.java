@@ -13,6 +13,7 @@ public class PendingOrder {
     private String side;            // 交易方向（buy/sell）
     private BigDecimal quantity;    // 挂单数量
     private BigDecimal limitPrice;  // 限价单的价格
+    private BigDecimal frozenAmount; // 买单下单时冻结的金额；卖单和旧挂单为空
     private String status;          // 挂单状态（pending/executed/cancelled）
     private LocalDateTime createTime; // 挂单创建时间
     private LocalDateTime updateTime; // 挂单更新时间
@@ -78,6 +79,14 @@ public class PendingOrder {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public BigDecimal getFrozenAmount() {
+        return frozenAmount;
+    }
+
+    public void setFrozenAmount(BigDecimal frozenAmount) {
+        this.frozenAmount = frozenAmount;
     }
 
     // Getter and Setter for createTime

@@ -64,7 +64,8 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `AGENT_SERVICE_TOKEN` | Agent 内部接口的服务令牌，至少 32 字节；Agent 服务配同一个值。不配时内部接口拒绝所有请求 | dev 下有一个不安全的固定值 |
 | `SPRING_PROFILES_ACTIVE` | 设成 dev 以外的值时，不装演示数据、不开放 OpenAPI | `dev` |
 | `MARKETDATA_ZONE` | 行情读接口把 UTC 时间换算成本地时间（不带时区）用的时区 | `Asia/Shanghai` |
-| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、RSS 抓取每 10 分钟、Outbox 发布器）。测试里固定关闭 | `true` |
+| `TRADING_QUOTE_MAX_AGE` | 报价超过多久算过期（过期后市价单 409、挂单不撮合）。`0s` 不检查；接上持续行情后再打开，见 [ADR 0025](adr/0025-funds-freeze-ledger-quote-freshness.md) | `0s` |
+| `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、资金对账每 5 分钟、RSS 抓取每 10 分钟、Outbox 发布器）。测试里固定关闭 | `true` |
 | `MARKETDATA_REPLAY_MODE` | 回放写哪里：`write` 直接写库，`publish` 只发 Kafka | `write` |
 | `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event`（不需要 broker，可单独测试） | `false` |
 | `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | 行情 Kafka 总开关与 broker 地址 | `false` / `localhost:9092` |

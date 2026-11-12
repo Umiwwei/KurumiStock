@@ -10,6 +10,11 @@ INSERT INTO user_assets (user_id, account_balance, total_assets, position_value,
     (1001, 200000.00, 225700.00, 25700.00, '2026-10-27 15:00', '2026-10-01 09:00'),
     (1002,  50000.00,  64500.00, 14500.00, '2026-10-27 15:00', '2026-10-01 09:00');
 
+-- 期初流水，和上面的余额对应（余额列和流水合计要对得上）
+INSERT INTO account_ledger (user_id, entry_type, amount, balance_after, frozen_after, created_at) VALUES
+    (1001, 'opening', 200000.00, 200000.00, 0, '2026-10-01 09:00+08'),
+    (1002, 'opening',  50000.00,  50000.00, 0, '2026-10-01 09:00+08');
+
 INSERT INTO stock_info (stock_number, stock_name, exchange_place) VALUES
     ('000001', '平安银行', '深圳证券交易所'),
     ('000858', '五粮液',   '深圳证券交易所'),

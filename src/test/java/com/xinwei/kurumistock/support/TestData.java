@@ -91,13 +91,15 @@ public class TestData {
     /** latest_quote 里一只股票的最新价（市价单和撮合的价格来源）。 */
     public void quote(String symbol, String price) {
         jdbc.update("INSERT INTO latest_quote (symbol, ts, seq, price, size, source) VALUES (?, now(), 1, ?::numeric, 100, 'test') "
-                + "ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, ts = EXCLUDED.ts", symbol, price);
+                + "ON CONFLICT (symbol) DO UPDATE SET price = EXCLUDED.price, ts = EXCLUDED.ts, update_time = now()", symbol, price);
     }
 
-    /** 给用户开资产账户。 */
+    /** 给用户开资产账户，带期初流水（余额列和流水合计对得上）。 */
     public void asset(int userId, String balance) {
         jdbc.update("INSERT INTO user_assets (user_id, account_balance, total_assets, position_value, create_time) "
                 + "VALUES (?, ?::numeric, ?::numeric, 0, now())", userId, balance, balance);
+        jdbc.update("INSERT INTO account_ledger (user_id, entry_type, amount, balance_after, frozen_after) "
+                + "VALUES (?, 'opening', ?::numeric, ?::numeric, 0)", userId, balance, balance);
     }
 
     /** 给用户一笔持仓。 */

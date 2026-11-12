@@ -16,6 +16,12 @@ INSERT INTO user_assets (user_id, account_balance, total_assets, position_value,
 SELECT user_id, 1000000, 1000000, 0, now(), now() FROM users WHERE user_id IN (1, 2)
 ON CONFLICT (user_id) DO NOTHING;
 
+-- 期初流水：余额和流水合计要对得上（V14）。每次迁移后都会执行，所以只给还没有流水的账户补
+INSERT INTO account_ledger (user_id, entry_type, amount, balance_after, frozen_after)
+SELECT a.user_id, 'opening', COALESCE(a.account_balance, 0), COALESCE(a.account_balance, 0), 0
+FROM user_assets a
+WHERE a.user_id IN (1, 2) AND NOT EXISTS (SELECT 1 FROM account_ledger l WHERE l.user_id = a.user_id);
+
 INSERT INTO service_staff (employee_number, name, evaluate) VALUES
 (1001, '客服小K', 5),
 (1002, '客服小R', 4)

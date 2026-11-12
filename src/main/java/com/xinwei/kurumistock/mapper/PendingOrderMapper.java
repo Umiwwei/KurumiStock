@@ -10,8 +10,8 @@ import java.util.List;
 public interface PendingOrderMapper {
 
     // 插入挂单
-    @Insert("INSERT INTO pending_orders (user_id, stock_number, side, quantity, limit_price, status, create_time) " +
-            "VALUES (#{userId}, #{stockNumber}, #{side}, #{quantity}, #{limitPrice}, #{status}, #{createTime})")
+    @Insert("INSERT INTO pending_orders (user_id, stock_number, side, quantity, limit_price, frozen_amount, status, create_time) " +
+            "VALUES (#{userId}, #{stockNumber}, #{side}, #{quantity}, #{limitPrice}, #{frozenAmount}, #{status}, #{createTime})")
     @Options(useGeneratedKeys = true, keyProperty = "pendingOrderId")
     void insertPendingOrder(PendingOrder pendingOrder);
 

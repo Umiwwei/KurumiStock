@@ -54,7 +54,8 @@ public class PortfolioService {
         return new Account(
                 cash,
                 marketValue,
-                cash.add(marketValue),
+                // 总资产要算上挂单冻结的钱，否则挂一张买单总资产就少一块；cash 仍然只是可用资金
+                cash.add(asset.getFrozenBalance()).add(marketValue),
                 sum(priced.stream().map(Position::unrealizedPnl).toList()),
                 positions.size(),
                 positions.stream().filter(p -> p.marketValue() == null).map(Position::stockNumber).toList(),

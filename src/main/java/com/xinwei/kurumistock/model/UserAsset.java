@@ -10,6 +10,8 @@ public class UserAsset {
     private Integer assetId;
     private Integer userId;
     private BigDecimal accountBalance;
+    /** 限价买单冻结的金额，不能花；撤单或成交后回到可用余额。 */
+    private BigDecimal frozenBalance;
     private BigDecimal totalAssets;
     private BigDecimal positionValue;
     private LocalDateTime updateTime;
@@ -30,6 +32,14 @@ public class UserAsset {
 
     public void setUserId(Integer userId) {
         this.userId = userId;
+    }
+
+    public BigDecimal getFrozenBalance() {
+        return frozenBalance;
+    }
+
+    public void setFrozenBalance(BigDecimal frozenBalance) {
+        this.frozenBalance = frozenBalance;
     }
 
     public BigDecimal getAccountBalance() {

@@ -8,6 +8,7 @@ import com.xinwei.kurumistock.mapper.WxUserMapper;
 import com.xinwei.kurumistock.model.User;
 import com.xinwei.kurumistock.model.UserAsset;
 import com.xinwei.kurumistock.model.UserRoleMapping;
+import com.xinwei.kurumistock.service.FundsService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -29,10 +30,11 @@ public class AuthService {
     private final UserRoleMapper userRoleMapper;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
+    private final FundsService funds;
 
     public AuthService(UserMapper userMapper, UserManagementMapper userManagementMapper, UserAssetMapper userAssetMapper,
                        WxUserMapper wxUserMapper, UserRoleMapper userRoleMapper,
-                       PasswordEncoder passwordEncoder, TokenService tokenService) {
+                       PasswordEncoder passwordEncoder, TokenService tokenService, FundsService funds) {
         this.userMapper = userMapper;
         this.userManagementMapper = userManagementMapper;
         this.userAssetMapper = userAssetMapper;
@@ -40,6 +42,7 @@ public class AuthService {
         this.userRoleMapper = userRoleMapper;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
+        this.funds = funds;
     }
 
     public AuthController.LoginResponse loginByEmail(String email, String password) {
@@ -82,6 +85,7 @@ public class AuthService {
         asset.setCreateTime(LocalDateTime.now());
         asset.setUpdateTime(LocalDateTime.now());
         userAssetMapper.insert(asset);
+        funds.recordOpening(user.getUserId(), INITIAL_BALANCE);
         return responseFor(user);
     }
 

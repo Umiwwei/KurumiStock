@@ -165,7 +165,9 @@ class MarketOrderIT extends IntegrationTest {
         Map<String, Object> order = jdbc.queryForMap("SELECT price, limit_price FROM trade_orders WHERE user_id = ?", userId);
         assertThat(order.get("price")).as("成交价在撮合时才确定").isNull();
         assertThat((BigDecimal) order.get("limit_price")).isEqualByComparingTo("9.5");
-        assertThat(balance()).as("下单时不扣款").isEqualByComparingTo("10000.00");
+        assertThat(balance()).as("下单时按限价冻结 100 × 9.5，不是扣款").isEqualByComparingTo("9050.00");
+        assertThat(jdbc.queryForObject("SELECT frozen_balance FROM user_assets WHERE user_id = ?", BigDecimal.class, userId))
+                .isEqualByComparingTo("950.00");
     }
 
     private BigDecimal balance() {
