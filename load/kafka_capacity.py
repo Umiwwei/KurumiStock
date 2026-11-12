@@ -137,8 +137,8 @@ def run_stage(args, stage: int, rate: int) -> dict:
         with psycopg.connect(os.environ["LOAD_DB_URL"], autocommit=True) as connection:
             rows = connection.execute("SELECT count(*) FROM biz.market_tick WHERE symbol LIKE %s",
                                       (prefix + "%",)).fetchone()[0]
-            bars = {table: connection.execute(f"SELECT coalesce(sum(trade_count),0) FROM biz.{table} "
-                    "WHERE symbol LIKE %s", (prefix + "%",)).fetchone()[0]
+            bars = {table: int(connection.execute(f"SELECT coalesce(sum(trade_count),0) FROM biz.{table} "
+                    "WHERE symbol LIKE %s", (prefix + "%",)).fetchone()[0])
                     for table in ("market_bar_1m", "market_bar_1d")}
         if rows != sent or any(count != sent for count in bars.values()):
             raise RuntimeError(f"ledger mismatch: sent={sent}, ticks={rows}, bars={bars}")
