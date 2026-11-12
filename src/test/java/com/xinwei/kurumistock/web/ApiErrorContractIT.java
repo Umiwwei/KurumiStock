@@ -87,6 +87,23 @@ class ApiErrorContractIT extends IntegrationTest {
                 .contains("app.notification.stream.enabled");
     }
 
+    /** 控制器上写了 @ApiResponse 就不会再自动生成成功响应，所以这几个接口的 200 要显式声明（DeepSeek 审阅发现过丢失）。 */
+    @Test
+    void operationsWithDeclaredErrorsStillDescribeTheirSuccessResponse() throws Exception {
+        String json = spec("public");
+        assertThat(JsonPath.<String>read(json,
+                "$.paths['/api/v1/agent/delegations'].post.responses['200'].content['*/*'].schema.$ref"))
+                .isEqualTo("#/components/schemas/Delegation");
+        for (String operation : List.of("get", "post")) {
+            String path = operation.equals("get") ? "/api/v1/pending-actions/{id}" : "/api/v1/pending-actions/{id}/confirm";
+            assertThat(JsonPath.<String>read(json, "$.paths['" + path + "']." + operation
+                    + ".responses['200'].content['application/json'].schema.$ref")).isEqualTo("#/components/schemas/PendingActionView");
+        }
+        assertThat(JsonPath.<String>read(json,
+                "$.paths['/api/v1/pending-actions/{id}/reject'].post.responses['200'].content['application/json'].schema.$ref"))
+                .isEqualTo("#/components/schemas/PendingActionView");
+    }
+
     @Test
     void codeEnumMatchesTheErrorCodesInCode() throws Exception {
         String json = spec("public");

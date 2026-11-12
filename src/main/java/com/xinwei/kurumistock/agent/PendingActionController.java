@@ -58,8 +58,10 @@ public class PendingActionController {
 
     @GetMapping("/{id}")
     @Operation(operationId = "getPendingAction", summary = "一条待确认操作，确认卡片的内容都从这里取")
-    @ApiResponses(@ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
-            content = @Content))
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "OK"),
+            @ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
+                    content = @Content)})
     public PendingActionView get(@PathVariable UUID id, HttpServletRequest http) {
         rejectServiceCalls(http);
         return actions.get(CurrentUser.id(), id);
@@ -67,6 +69,7 @@ public class PendingActionController {
 
     @PostMapping(path = "/{id}/confirm", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "OK"),
             @ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
                     content = @Content),
             @ApiResponse(responseCode = "409", description = "已处理、已过期或 argsHash 不符"
@@ -85,6 +88,7 @@ public class PendingActionController {
 
     @PostMapping("/{id}/reject")
     @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "OK"),
             @ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
                     content = @Content),
             @ApiResponse(responseCode = "409", description = "已经执行、作废或过期"

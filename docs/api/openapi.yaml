@@ -1870,6 +1870,12 @@ paths:
           - chat
           - mcp
       responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Delegation"
+          description: OK
         "400":
           content:
             application/problem+json:
@@ -2422,6 +2428,12 @@ paths:
           type: string
           format: uuid
       responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionView"
+          description: OK
         "400":
           content:
             application/problem+json:
@@ -2475,6 +2487,12 @@ paths:
               $ref: "#/components/schemas/ConfirmPendingActionRequest"
         required: true
       responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionView"
+          description: OK
         "400":
           content:
             application/problem+json:
@@ -2532,6 +2550,12 @@ paths:
           type: string
           format: uuid
       responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PendingActionView"
+          description: OK
         "400":
           content:
             application/problem+json:
@@ -7047,6 +7071,14 @@ components:
           pattern: "^[0-9a-f]{64}$"
       required:
       - argsHash
+    Delegation:
+      type: object
+      properties:
+        expiresAt:
+          type: integer
+          format: int64
+        token:
+          type: string
     Feedback:
       type: object
       properties:

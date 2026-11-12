@@ -31,8 +31,10 @@ public class AgentDelegationController {
 
     @PostMapping("/api/v1/agent/delegations")
     @Operation(operationId = "createAgentDelegation", summary = "换取十分钟以内的 Agent 委托凭据")
-    @ApiResponses(@ApiResponse(responseCode = "429", description = "换取太频繁（too_many_requests），按 Retry-After 头等待后重试",
-            content = @Content))
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "OK"),
+            @ApiResponse(responseCode = "429", description = "换取太频繁（too_many_requests），按 Retry-After 头等待后重试",
+                    content = @Content)})
     public AgentDelegationService.Delegation create(@AuthenticationPrincipal Jwt login,
                                                     @RequestParam(defaultValue = "chat") Purpose purpose,
                                                     HttpServletResponse response) {
