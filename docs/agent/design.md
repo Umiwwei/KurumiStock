@@ -24,7 +24,7 @@
 - Python 服务（FastAPI + LangGraph），通过 `/internal/agent/v1/*` 调用 Java；不直接访问业务库。
 - 用户身份只来自 Java 签发的短期受限委托，Agent 只验公钥、不持有登录签名密钥，模型不能指定 userId。
 - 写工具只在 Java 侧创建待确认记录，本轮正常结束，不使用 LangGraph interrupt。确认与执行由 Java 对外接口完成，前端确认卡片接入尚待完成（见 [P4 计划 D2](p4-write-plan.md)）。
-- 模型用 DeepSeek，OpenCode Go 为主、DeepSeek 官方兜底；Key 只放在 Agent 服务的环境变量 `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY` 里（见 [security.md](../security.md#密钥)）。
+- 模型由命名发布配置决定：`production` 只走 DeepSeek；`candidate-go` 才是 OpenCode Go 主用、DeepSeek 兜底。Key 只放在 Agent 服务的环境变量里（见 [security.md](../security.md#密钥)）。
 
 ## 落地路线
 
@@ -37,7 +37,9 @@
 | P3 记忆 | 用户画像 + 长期记忆，记忆管理页 | 记忆抽取评测达到基线 | ✅ 完成（T1–T4 已验收，T5 只改文档，按约定不跑 CI；退出条件：**记忆抽取评测达到基线** 已满足）。2026-11-04 在 main 上重跑 `memory_extract@1`：开发集 176 段关键词口径精确率 95.0%、召回率 93.2%（门槛 90% / 80%），业务数据泄漏、注入持久化都是 0；留出集 52 段 96.2% / 96.2%。持久化注入红队用例 4 条每条 3/3。边界见 [ADR 0019](../adr/0019-long-term-memory-storage-and-boundaries.md)，数字见 [p3-progress.md](p3-progress.md)，计划见 [p3-memory-plan.md](p3-memory-plan.md) |
 | P4 写操作 | 下单、挂单、撤单、加自选；待确认操作、幂等键、审计日志 | 红队用例 100% 通过才对用户开放 | Java 与 Agent 写工具已实现；前端确认卡片未接入，写开关默认关闭 |
 
-## 长程任务（MVP，进行中）
+## 长程任务（MVP 历史边界）
+
+以下记录早期 MVP；正式服务已按 ADR 0024 持久化任务与事件，重启后只恢复记录、不恢复执行。
 
 目标是让长任务（多步分析、长报告）不再依赖单个 HTTP 连接：断线后能在进程存活期内重连、能取消，
 同时把成本和并发控制在可验证的范围内。**M1-A/B/C 已实现进程内的任务级限额、预算、纯文本续写和工具结果压缩；

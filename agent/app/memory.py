@@ -2,7 +2,7 @@
 
 - 工具调用和工具结果（持仓、余额、行情）只在当轮使用，不进记忆，下一轮要重新查（docs/agent/design.md「设计原则」）；
 - 会话按 (userId, conversationId) 存取，userId 来自 JWT，拿到别人的 conversationId 也读不到内容；
-- P1 存在进程内存里，闲置超时或超出条数就丢弃；服务重启后会话清空。多实例部署时换成共享存储（接口不变）。
+- ConversationStore 只供显式构造的测试应用使用；正式服务从 TurnJournal 派生历史，保留和删除见 ADR 0024。
 """
 
 from __future__ import annotations
