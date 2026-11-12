@@ -30,6 +30,7 @@ import yaml
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 from pydantic import ValidationError
 
 from app.api import ChatRequest, ClientTimingRequest
@@ -148,8 +149,10 @@ def test_contract_is_an_openapi_31_document():
             assert op["requestBody"]["content"]["application/json"]["schema"], key
     assert len(ids) == len(set(ids)), "operationId 不能重复"
     for name, schema in SPEC["components"]["schemas"].items():
-        Draft202012Validator.check_schema(schema)  # 不合法的 JSON Schema 在这里报错，带上名字方便找
-        assert schema, name
+        try:
+            Draft202012Validator.check_schema(schema)
+        except SchemaError as exc:
+            raise AssertionError(f"components/schemas/{name} 不是合法的 JSON Schema：{exc.message}") from exc
 
 
 def _refs(node: Any) -> list[str]:
