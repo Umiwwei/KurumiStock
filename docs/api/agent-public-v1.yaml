@@ -18,7 +18,8 @@ info:
 
     **追踪**：请求可以带 W3C `traceparent` 头；每个响应（含错误）都带 `X-Trace-Id`，是实际使用的 Trace ID。
 
-    **兼容性**：契约里的响应和事件对象都写了 `additionalProperties: false`，是为了让实现多出字段时测试失败、
+    **兼容性**：契约里的响应和事件对象都写了 `additionalProperties: false`（只有 FastAPI 的 422 `ValidationFailure` 例外，它的
+    `detail` 条目会按校验器带 `input`、`ctx`、`url` 等可选字段），是为了让实现多出字段时测试失败、
     逼着先改契约；对客户端来说，**未知字段必须忽略**（加字段不算不兼容变更，删字段、改类型、改含义才算，只能走 v2）。
 
     **事件流（SSE）**：OpenAPI 3.1 描述不了事件流，所以 `text/event-stream` 响应的 schema 只是 `string`，
