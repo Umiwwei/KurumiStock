@@ -5,6 +5,40 @@ import { TRACEPARENT_HEADER, newTraceparent } from "@/core/services/traceparent"
 // 用户身份只靠登录拿到的 JWT（Authorization 头），请求体里不带 userId。
 const AGENT_API_URL: string =
   import.meta.env.VITE_AGENT_API_URL || "http://localhost:8000";
+const BACKEND_API_URL: string = import.meta.env.VITE_APP_API_URL || "http://localhost:8080";
+
+// 登录 JWT 只发给 Java。委托凭据只存在内存里，换账号后不能复用。
+let delegation: { login: string; token: string; expiresAt: number } | null = null;
+let delegationRequest: { login: string; promise: Promise<string> } | null = null;
+const agentToken = async (): Promise<string> => {
+  const login = JwtService.getToken() ?? "";
+  if (!login) throw new AgentServiceError("unauthenticated", 401);
+  if (delegation?.login === login && delegation.expiresAt > Date.now() / 1000 + 30) return delegation.token;
+  if (delegationRequest?.login === login) return delegationRequest.promise;
+  const promise = (async () => {
+    const response = await fetch(`${BACKEND_API_URL.replace(/\/$/, "")}/api/v1/agent/delegations`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${login}`, [TRACEPARENT_HEADER]: newTraceparent() },
+    });
+    if (!response.ok) throw new AgentServiceError(
+      response.status === 429 ? "too_many_requests" : response.status === 401 ? "unauthenticated" : "unavailable",
+      response.status
+    );
+    const body = await response.json();
+    if (typeof body.token !== "string" || typeof body.expiresAt !== "number" || JwtService.getToken() !== login) {
+      throw new AgentServiceError("unauthenticated", 401);
+    }
+    delegation = { login, token: body.token, expiresAt: body.expiresAt };
+    return body.token as string;
+  })();
+  const pending = { login, promise };
+  delegationRequest = pending;
+  try {
+    return await promise;
+  } finally {
+    if (delegationRequest === pending) delegationRequest = null;
+  }
+};
 
 export interface AgentToolCall {
   name: string;
@@ -163,7 +197,7 @@ export async function streamChat(
       headers: {
         "Content-Type": "application/json",
         Accept: "text/event-stream",
-        Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+        Authorization: `Bearer ${await agentToken()}`,
         [TRACEPARENT_HEADER]: newTraceparent(),
       },
       body: JSON.stringify(
@@ -222,8 +256,12 @@ export async function streamChat(
       drain(done);
       if (done) break;
     }
-  } catch {
+  } catch (error) {
     if (signal?.aborted) return;
+    if (error instanceof AgentServiceError) {
+      handlers.onError?.(error.code);
+      finished = true;
+    }
   } finally {
     // 收到 done 后不再等服务端关连接
     reader?.cancel().catch(() => undefined);
@@ -332,9 +370,9 @@ export const isTerminalTaskStatus = (
   status: AgentTaskStatus | string
 ): boolean => TERMINAL_TASK_STATUSES.indexOf(status as AgentTaskStatus) >= 0;
 
-const jsonHeaders = (): Record<string, string> => ({
+const jsonHeaders = async (): Promise<Record<string, string>> => ({
   Accept: "application/json",
-  Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+  Authorization: `Bearer ${await agentToken()}`,
   [TRACEPARENT_HEADER]: newTraceparent(),
 });
 
@@ -342,12 +380,12 @@ const jsonHeaders = (): Record<string, string> => ({
  * 上报用户看到首字的耗时（ADR 0020）。只是观测数据，失败了也不影响对话。
  */
 export const reportFirstDelta = (firstDeltaMs: number): void => {
-  fetch(`${AGENT_API_URL}/v1/telemetry/client-timing`, {
+  jsonHeaders().then((headers) => fetch(`${AGENT_API_URL}/v1/telemetry/client-timing`, {
     method: "POST",
-    headers: { ...jsonHeaders(), "Content-Type": "application/json" },
+    headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({ firstDeltaMs }),
     keepalive: true,
-  }).catch(() => undefined);
+  })).catch(() => undefined);
 };
 
 const errorCodeOf = async (response: Response): Promise<string> => {
@@ -377,7 +415,7 @@ const requestJson = async <T>(
     response = await fetch(`${AGENT_API_URL}${path}`, {
       method: options.method ?? "GET",
       headers: {
-        ...jsonHeaders(),
+        ...await jsonHeaders(),
         ...(options.body === undefined
           ? {}
           : { "Content-Type": "application/json" }),
@@ -387,8 +425,9 @@ const requestJson = async <T>(
         options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
-  } catch {
+  } catch (error) {
     if (options.signal?.aborted) throw new AgentServiceError("aborted");
+    if (error instanceof AgentServiceError) throw error;
     throw new AgentServiceError("network");
   }
   if (!response.ok) {
@@ -503,7 +542,7 @@ export async function streamTaskEvents(
         method: "GET",
         headers: {
           Accept: "text/event-stream",
-          Authorization: `Bearer ${JwtService.getToken() ?? ""}`,
+          Authorization: `Bearer ${await agentToken()}`,
           [TRACEPARENT_HEADER]: newTraceparent(),
           // 断线重连：带回已收到的事件 seq（服务端先发 snapshot，再补发 seq > after 的事件）
           ...(initialSeq > 0 ? { "Last-Event-ID": String(initialSeq) } : {}),
@@ -511,11 +550,12 @@ export async function streamTaskEvents(
         signal,
       }
     );
-  } catch {
+  } catch (error) {
     if (signal?.aborted) {
       result.aborted = true;
       return result;
     }
+    if (error instanceof AgentServiceError) throw error;
     throw new AgentServiceError("network", 0, initialSeq);
   }
 

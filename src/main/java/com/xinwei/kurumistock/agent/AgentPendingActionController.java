@@ -31,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(path = AgentApi.PREFIX + "/pending-actions", produces = MediaType.APPLICATION_JSON_VALUE,
         consumes = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Agent：待确认操作", description = "只生成待确认记录，用户在界面上确认后才执行")
+@AgentContentSource("business")
 public class AgentPendingActionController {
 
     private static final String NOTE = "只生成一条待确认记录，不会执行：用户在界面的确认卡片上点确认后才生效，你不能替用户确认。"

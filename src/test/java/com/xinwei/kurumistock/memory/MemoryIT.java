@@ -62,7 +62,8 @@ class MemoryIT extends IntegrationTest {
     // ---- 请求工具 ----
 
     private MockHttpServletRequestBuilder internal(MockHttpServletRequestBuilder request, String token) {
-        return request.header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken).header("Authorization", "Bearer " + token);
+        return request.header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken)
+                .header("Authorization", "Bearer " + data.delegate(token));
     }
 
     private ResultActions write(String token, String key, String body) throws Exception {

@@ -1,6 +1,6 @@
 # 0017. MCP 只读适配器：独立进程、工具一一对应内部只读接口、鉴权沿用 JWT，OAuth 后置
 
-- 状态：已接受
+- 状态：已接受；本轮变更见 [ADR 0024](0024-agent-runtime-event-log-and-delegation.md)（提议中）
 - 日期：2026-11-02
 
 ## 背景

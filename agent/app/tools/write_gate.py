@@ -18,14 +18,13 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from ..context_policy import policy, tool_source
+
 # 单字「买」「卖」有意保留：只用「买入」「下单」这类短语会漏掉「帮我买点五粮液」「把茅台卖了」
 WRITE_INTENT = re.compile(
     r"买|卖|抛|下单|挂单|委托|撤单|撤销|撤掉|撤了|取消.{0,8}单|清仓|建仓|加仓|减仓|平仓|自选|\b(?:buy|sell)\b",
     re.IGNORECASE,
 )
-
-# 返回内容不可信的工具：新闻来自外部，帖子来自其他用户
-UNTRUSTED_TOOLS = frozenset({"search_news", "list_recent_news", "search_forum"})
 
 # 被门控拦下时给模型的错误码。不到 Java，不进 AgentError
 WRITE_NOT_ALLOWED = "write_not_allowed"
@@ -40,7 +39,7 @@ def writes_open(calls: Iterable[Mapping[str, Any]], write_tools: Iterable[str]) 
     """本轮到目前为止的工具调用（name、ok），还能不能再生成待确认记录。写意图由调用方先判断。"""
     names = frozenset(write_tools)
     for call in calls:
-        if call["name"] in UNTRUSTED_TOOLS:
+        if not policy(tool_source(call["name"])).offer_writes:
             return False
         if call["name"] in names and call.get("ok"):
             return False

@@ -34,7 +34,7 @@ class PendingActionDisabledIT extends IntegrationTest {
         var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(post(AgentApi.PREFIX + "/pending-actions/watchlist-additions")
                         .header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken)
-                        .header("Authorization", "Bearer " + tokenService.issue(user, "u", false))
+                        .header("Authorization", "Bearer " + data.delegate(tokenService.issue(user, "u", false)))
                         .header("Idempotency-Key", "k")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"stockNumber\":\"000001\"}"))
                 .andExpect(status().isServiceUnavailable())

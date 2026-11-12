@@ -1,8 +1,7 @@
-"""M2 进程内后台任务注册表（docs/agent/long-horizon-plan.md §5/§6 M2、ADR 0013）。
+"""共享任务注册表（ADR 0024）。
 
-任务与 HTTP 生命周期解耦：每个任务一个 asyncio worker，事件按 seq 存在进程内存里；客户端断开后任务继续
-执行，进程存活期内可以用 `after` 游标重连回放。**不落库、不引入 checkpointer、不改表结构**；进程重启后
-所有任务都没有了（MVP 明确不跨重启恢复），优雅关闭时把 running/queued 标成 interrupted。
+任务与 HTTP 生命周期解耦；正式服务通过 TurnJournal 持久记录事件，内存仅是投影和订阅缓存。
+重启后可以回放，未完成任务明确中断，不自动恢复执行。显式构造的测试应用仍可使用进程内后端。
 
 身份：任务运行期间在内存里持有本次请求的 CurrentUser（JWT 在 CurrentUser 里 repr=False），**不落盘、
 不写日志、不进 snapshot/summary**。任务 deadline 不得超过 JWT 剩余有效期：到点后不再发起新的模型/工具
@@ -13,9 +12,7 @@
 - 事件：`task.events` 里每条是 `{"seq": int, "type": str, ...payload}`，seq 从 1 严格递增；事件超过
   `event_max` 时丢弃最老的，但 `last_event_seq` 不回退。`replay(task, after)` 返回 seq > after 的事件，
   after 小于最老可用 seq 时从最老可用的开始。
-- 重连：先 `snapshot()` 取边界，再 `replay(task, after)` 补历史，然后 `subscribe(task)` 接实时。
-  `replay` 与 `subscribe` 都是同步方法；**在同一事件循环 tick 内（中间不 await）先 replay 再 subscribe
-  就不会漏事件**。如果调用方在两步之间 await 了，订阅者要按 seq 去重（丢弃 seq <= 已发出的最大 seq）。
+- 重连：先同步取 snapshot 边界并 subscribe，再 await areplay 读取持久历史；按 seq 去重。
 - `subscribe` 返回的队列只放事件和终态哨兵 `None`；已终态时立刻放入 `None`。队列无上限（慢订阅者由
   HTTP 层自己限制连接数，见 `open_stream`）。
 - worker 停止的两种方式：协作式取消（`is_cancelled`，只在模型/工具边界生效）与硬取消（`_worker.cancel()`，
@@ -35,7 +32,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .auth import CurrentUser
+from .context_policy import tool_source
 from .graph.turn import CANCELLED
+from .journal import TurnJournal, recording
 from .runner import TurnRunner
 
 log = logging.getLogger(__name__)
@@ -53,8 +52,6 @@ IDEMPOTENCY_TTL_S = 24 * 3600
 MAX_IDEMPOTENCY_ENTRIES = 4096
 # 进程内最多保留多少个任务；超了先淘汰最老的终态任务
 MAX_TASKS = 1000
-# 优雅退出时最多等 worker 收尾多久（秒）
-SHUTDOWN_GRACE_S = 2.0
 
 
 class TaskNotFound(Exception):
@@ -153,7 +150,7 @@ class _IdempotencyEntry:
 
 
 class TaskRegistry:
-    """进程内任务注册表。一个进程一份，跟着 app 生命周期创建/关闭。
+    """worker 与订阅注册表；正式服务的历史和投影来自持久事件。
 
     ``clock`` 是单调时钟（保留期、幂等 TTL），``wall_clock`` 是 epoch 秒（createdAt 等对外时间戳），
     两个都只在测试里注入。
@@ -162,7 +159,7 @@ class TaskRegistry:
     def __init__(self, runner: TurnRunner, *, enabled: bool = False, concurrency: int = 4,
                  max_per_user: int = 2, retention_s: float = 3600.0, event_max: int = 5000,
                  sse_max_per_user: int = 5, clock: Callable[[], float] = time.monotonic,
-                 wall_clock: Callable[[], float] = time.time):
+                 wall_clock: Callable[[], float] = time.time, journal: TurnJournal | None = None):
         self._runner = runner
         self._enabled = enabled
         self._concurrency = concurrency
@@ -175,8 +172,38 @@ class TaskRegistry:
         self._tasks: dict[str, Task] = {}
         self._idempotency: dict[tuple[int, str], _IdempotencyEntry] = {}
         self._streams: dict[int, int] = {}
+        self._finalizers: set[asyncio.Task] = set()
+        self._shutting_down = False
         # 限制同时执行的 worker 数；排队期间任务状态保持 queued
         self._semaphore = asyncio.Semaphore(concurrency)
+        self._journal = journal
+        if journal is not None:
+            for user_id, snapshot in journal.snapshots(active_only=True):
+                task = self._restore(user_id, snapshot)
+                if task.status in ACTIVE_STATUSES:
+                    # 不能重放已发送给模型/Java 的调用；重启只保留可回放记录。
+                    terminal = journal.last_terminal(user_id, task.id)
+                    if terminal and terminal["type"] == "done":
+                        self._finish(task, "completed")
+                    elif terminal:
+                        code = terminal.get("code", INTERNAL)
+                        self._finish(task, "cancelled" if code == CANCELLED else "failed", code)
+                    else:
+                        self._append_event(task, {"type": "error", "code": INTERRUPTED})
+                        self._finish(task, "interrupted", INTERRUPTED)
+
+    def _restore(self, user_id: int, snapshot: dict) -> Task:
+        task = Task(id=snapshot["taskId"], user_id=user_id, conversation_id=snapshot["conversationId"], message="",
+                    status=snapshot["status"], answer=snapshot["answer"], stop=snapshot["stop"],
+                    error_code=snapshot["errorCode"], usage=snapshot["usage"], tool_calls=snapshot["toolCalls"],
+                    last_event_seq=snapshot["lastEventSeq"], created_at=snapshot["createdAt"],
+                    started_at=snapshot["startedAt"], finished_at=snapshot["finishedAt"],
+                    cancel_requested=snapshot["cancelRequested"])
+        if task.status in TERMINAL_STATUSES:
+            age = max(0.0, self._wall_clock() - task.finished_at) if task.finished_at is not None else 0.0
+            task._finished_tick = self._clock() - age
+        self._tasks[task.id] = task
+        return task
 
     @property
     def enabled(self) -> bool:
@@ -185,11 +212,18 @@ class TaskRegistry:
     # ---- 创建与查询 ----
 
     async def create(self, user: CurrentUser, text: str, conversation_id: str | None, *,
-                     idempotency_key: str | None = None) -> tuple[Task, bool]:
+                     idempotency_key: str | None = None, internal: bool = False) -> tuple[Task, bool]:
         """创建并启动一个任务，返回 (task, created)。幂等重放时 created=False。"""
-        if not self._enabled:
+        if not self._enabled and not internal:
             raise TaskRejected("tasks_disabled")
         self._purge_expired()
+        if self._journal is not None and idempotency_key is not None:
+            try:
+                old = await self._journal.acall("existing", user.user_id, idempotency_key, text, conversation_id)
+            except ValueError as exc:
+                raise TaskRejected(str(exc)) from None
+            if old is not None:
+                return self._tasks.get(old["taskId"]) or self._restore(user.user_id, old), False
         # 幂等重放要在配额/会话校验之前：请求重试不应因为第一次已经占了配额而被拒
         if idempotency_key is not None:
             entry = self._idempotency.get((user.user_id, idempotency_key))
@@ -208,6 +242,13 @@ class TaskRegistry:
             raise TaskRejected("task_limit_exceeded")
         task = Task(id=uuid.uuid4().hex, user_id=user.user_id, conversation_id=cid, message=text,
                     created_at=self._wall_clock(), idempotency_key=idempotency_key, _user=user)
+        if self._journal is not None:
+            try:
+                existing = await self._journal.acall("create", task, conversation_id, self._max_per_user)
+            except ValueError as exc:
+                raise TaskRejected(str(exc)) from None
+            if existing is not None:
+                return self._tasks.get(existing["taskId"]) or self._restore(user.user_id, existing), False
         self._tasks[task.id] = task
         self._trim_tasks()
         if idempotency_key is not None:
@@ -220,6 +261,12 @@ class TaskRegistry:
         """按所有权取任务；不存在或别人的都返回 None（HTTP 层映射 404）。"""
         self._purge_expired()
         task = self._tasks.get(task_id)
+        if self._journal is not None:
+            snapshot = self._journal.snapshot(user_id, task_id)
+            if snapshot is None:
+                return None
+            if task is None:
+                task = self._restore(user_id, snapshot)
         return task if task is not None and task.user_id == user_id else None
 
     def list(self, user_id: int, *, status: str | None = None, limit: int = 20,
@@ -227,6 +274,12 @@ class TaskRegistry:
         """按创建时间倒序列出任务，返回 (本页任务, 下一页游标)。游标非法时从头开始。"""
         self._purge_expired()
         limit = max(1, min(int(limit), 100))
+        if self._journal is not None:
+            snapshots = self._journal.page(user_id, status, limit + 1, self._parse_cursor(cursor))
+            page = [self._tasks.get(s["taskId"]) or self._restore(user_id, s) for s in snapshots[:limit]]
+            self._trim_tasks()
+            next_cursor = (f"{page[-1].created_at}:{page[-1].id}" if len(snapshots) > limit and page else None)
+            return page, next_cursor
         items = [task for task in self._tasks.values()
                  if task.user_id == user_id and (status is None or task.status == status)]
         items.sort(key=lambda task: (task.created_at, task.id), reverse=True)
@@ -236,6 +289,31 @@ class TaskRegistry:
         page = items[:limit]
         next_cursor = (f"{page[-1].created_at}:{page[-1].id}" if len(items) > limit and page else None)
         return page, next_cursor
+
+    async def aget(self, user_id: int, task_id: str) -> Task | None:
+        if self._journal is None:
+            return self.get(user_id, task_id)
+        self._purge_expired()
+        snapshot = await self._journal.acall("snapshot", user_id, task_id)
+        return (self._tasks.get(task_id) or self._restore(user_id, snapshot)) if snapshot else None
+
+    async def alist(self, user_id: int, *, status: str | None = None, limit: int = 20,
+                    cursor: str | None = None) -> tuple[list[Task], str | None]:
+        if self._journal is None:
+            return self.list(user_id, status=status, limit=limit, cursor=cursor)
+        self._purge_expired()
+        limit = max(1, min(int(limit), 100))
+        snapshots = await self._journal.acall("page", user_id, status, limit + 1, self._parse_cursor(cursor))
+        page = [self._tasks.get(s["taskId"]) or self._restore(user_id, s) for s in snapshots[:limit]]
+        self._trim_tasks()
+        cursor = f"{page[-1].created_at}:{page[-1].id}" if len(snapshots) > limit and page else None
+        return page, cursor
+
+    async def areplay(self, task: Task, after: int) -> list[dict[str, Any]]:
+        if self._journal is None:
+            return self.replay(task, after)
+        events = await self._journal.acall("events", task.user_id, task.id, wire=True)
+        return [event for event in events if event["seq"] > after]
 
     @staticmethod
     def _parse_cursor(cursor: str | None) -> tuple[float, str] | None:
@@ -253,7 +331,7 @@ class TaskRegistry:
 
     async def cancel(self, user_id: int, task_id: str) -> Task:
         """请求取消任务。已 cancelled/interrupted 时幂等返回；completed/failed 抛 TaskNotCancellable。"""
-        task = self.get(user_id, task_id)
+        task = await self.aget(user_id, task_id)
         if task is None:
             raise TaskNotFound(task_id)
         if task.status in ("cancelled", "interrupted"):
@@ -268,7 +346,7 @@ class TaskRegistry:
             # 终态由 worker 的 CancelledError 处理或 worker 结束回调补写。
             worker.cancel()
         else:
-            self._finish_cancelled(task)
+            await self._afinish_cancelled(task)
         return task
 
     def open_stream(self, user_id: int) -> None:
@@ -287,10 +365,46 @@ class TaskRegistry:
 
     def replay(self, task: Task, after: int) -> list[dict[str, Any]]:
         """seq > after 的已存事件（升序）。after 小于最老可用 seq 时从最老可用的开始。"""
+        if self._journal is not None:
+            return [event for event in self._journal.events(task.user_id, task.id, wire=True) if event["seq"] > after]
         for index, event in enumerate(task.events):
             if event["seq"] > after:
                 return task.events[index:]
         return []
+
+    async def stream(self, task: Task):
+        """兼容 /v1/chat 的订阅，断开连接只退订，任务继续执行。"""
+        queue = self.subscribe(task)
+        last = 0
+        try:
+            for event in await self.areplay(task, 0):
+                last = event["seq"]
+                yield event
+            if task.status in TERMINAL_STATUSES:
+                return
+            while (event := await queue.get()) is not None:
+                if event["seq"] <= last:
+                    continue
+                last = event["seq"]
+                yield event
+                if event["type"] in ("done", "error"):
+                    return
+        finally:
+            self.unsubscribe(task, queue)
+
+    async def cancel_conversation(self, user_id: int, conversation_id: str) -> None:
+        tasks = [task for task in self._tasks.values()
+                 if task.user_id == user_id and task.conversation_id == conversation_id]
+        for task in tasks:
+            if task.status in ACTIVE_STATUSES:
+                await self.cancel(user_id, task.id)
+        workers = [task._worker for task in tasks if task._worker is not None]
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
+        if self._finalizers:
+            await asyncio.gather(*self._finalizers, return_exceptions=True)
+        for task in tasks:
+            self._drop_task(task.id)
 
     def subscribe(self, task: Task) -> asyncio.Queue:
         """订阅实时事件。已终态时队列里立刻有一个 None 哨兵。"""
@@ -309,21 +423,23 @@ class TaskRegistry:
     # ---- 优雅退出 ----
 
     async def shutdown(self) -> None:
-        """优雅退出：queued/running → interrupted，写终态事件、通知订阅者，再短暂等 worker 收尾。"""
-        workers: list[asyncio.Task[None]] = []
-        for task in self._tasks.values():
+        """停止 worker 后再关闭日志连接；取消中的数据库事务先完成，避免终态后重新追加。"""
+        self._shutting_down = True
+        workers = []
+        for task in list(self._tasks.values()):
             if task.status not in ACTIVE_STATUSES:
                 continue
             task.cancel_requested = True
             task._cancel_event.set()
-            self._append_event(task, {"type": "error", "code": INTERRUPTED})
-            self._finish(task, "interrupted")
-            worker = task._worker
-            if worker is not None and not worker.done():
-                worker.cancel()
-                workers.append(worker)
+            if task._worker is not None and not task._worker.done():
+                task._worker.cancel()
+                workers.append(task._worker)
+            else:
+                await self._afinish_cancelled(task)
         if workers:
-            await asyncio.wait(workers, timeout=SHUTDOWN_GRACE_S)
+            await asyncio.gather(*workers, return_exceptions=True)
+        if self._finalizers:
+            await asyncio.gather(*self._finalizers, return_exceptions=True)
         for task in self._tasks.values():
             task._user = None
 
@@ -335,24 +451,28 @@ class TaskRegistry:
                 if task.status not in ACTIVE_STATUSES:
                     return
                 if task._cancel_event.is_set():
-                    self._finish_cancelled(task)
+                    await self._afinish_cancelled(task)
                     return
                 task.status = "running"
                 task.started_at = self._wall_clock()
-                self._append_event(task, self._progress_event(task))
-                await self._drive(task)
+                if self._journal is not None:
+                    await self._journal.acall("append", task.id, "task.started",
+                                              {"started_at": task.started_at}, source="system")
+                await self._aappend_event(task, self._progress_event(task))
+                with recording(self._journal, task.id):
+                    await self._drive(task)
         except asyncio.CancelledError:
             # 硬取消（cancel()/shutdown）：补一条终态事件再收尾。这是有意吞掉取消异常：worker 的
             # 结束状态由任务终态表达，shutdown 的等待不应因此抛 CancelledError。
-            self._finish_cancelled(task)
+            await self._afinish_cancelled(task)
         except Exception as exc:  # noqa: BLE001 — 防御路径：任何 worker 异常都要落成 failed 终态
             # 只记异常类型：异常消息可能带用户输入/请求上下文，和 _on_worker_done 的策略保持一致
             log.error("任务执行失败 task=%s error=%s", task.id, type(exc).__name__)
-            self._finish_failed(task, INTERNAL)
+            await self._afinish_failed(task, INTERNAL)
         else:
             if task.status not in TERMINAL_STATUSES:
                 # 防御：runner 正常结束却没给终结事件，不能把任务永远挂在 running
-                self._finish_failed(task, INTERNAL)
+                await self._afinish_failed(task, INTERNAL)
 
     async def _drive(self, task: Task) -> None:
         user = task._user
@@ -364,12 +484,13 @@ class TaskRegistry:
             # （不用可注入的 self._clock：那个只服务于保留期，混用会让注入时钟的测试误判身份过期）
             auth_deadline = time.monotonic() + (user.expires_at - time.time())
         stream = self._runner.run(user, task.message, task.conversation_id,
-                                  is_cancelled=task._cancel_event.is_set, auth_deadline=auth_deadline)
+                                  is_cancelled=task._cancel_event.is_set, auth_deadline=auth_deadline,
+                                  allow_writes=True)
         terminal: tuple[TaskStatus, str | None] | None = None
         try:
             async for event in stream:
                 kind = event.get("type")
-                self._append_event(task, event)
+                await self._aappend_event(task, event)
                 if kind == "done":
                     terminal = ("completed", None)
                 elif kind == "error":
@@ -382,41 +503,79 @@ class TaskRegistry:
                         terminal = ("failed", code)
                 elif kind == "tool_result":
                     # 每次工具调用结束后更新一次进度（M3 再补真实 token 指标）
-                    self._append_event(task, self._progress_event(task))
+                    await self._aappend_event(task, self._progress_event(task))
         finally:
             # 硬取消时也要让 runner 的 finally（span.end、budget.charge）立刻执行完
             await stream.aclose()
         if terminal is None:
             raise RuntimeError("runner 没有产出终结事件")
-        self._finish(task, *terminal)
+        await self._afinish(task, *terminal)
 
     def _on_worker_done(self, task: Task, worker: asyncio.Task[None]) -> None:
-        """worker 结束回调：处理「取消发生在 worker 启动前」等没来得及写终态的路径。"""
+        """也处理 worker 在启动前被取消的情况；异步补写终态。"""
         if task._worker is worker:
             task._worker = None
         if task.status in TERMINAL_STATUSES:
             return
         if worker.cancelled() or task.cancel_requested:
-            self._finish_cancelled(task)
-            return
-        # 只记异常类型，不把异常消息写进日志（避免意外带出请求上下文）
-        exception = worker.exception() if not worker.cancelled() else None
-        log.error("任务 worker 异常退出 task=%s error=%s", task.id,
-                  type(exception).__name__ if exception is not None else "None")
-        self._finish_failed(task, INTERNAL)
+            work = self._afinish_cancelled(task)
+        else:
+            exception = worker.exception()
+            log.error("任务 worker 异常退出 task=%s error=%s", task.id,
+                      type(exception).__name__ if exception is not None else "None")
+            work = self._afinish_failed(task, INTERNAL)
+        finalizer = asyncio.create_task(work)
+        self._finalizers.add(finalizer)
+        finalizer.add_done_callback(self._finalizers.discard)
 
     # ---- 事件与状态 ----
 
-    def _append_event(self, task: Task, event: dict[str, Any]) -> dict[str, Any]:
-        """分配 seq、存事件、累积状态并推给订阅者。"""
+    def _prepare_event(self, task: Task, event: dict[str, Any]) -> dict[str, Any]:
         task.last_event_seq += 1
         stored = {"seq": task.last_event_seq, **event}
         task.events.append(stored)
         overflow = len(task.events) - self._event_max
         if overflow > 0:
-            # 只丢最老的已存事件，seq 连续性和 last_event_seq 都不变
             del task.events[:overflow]
         self._apply_event(task, stored)
+        return stored
+
+    @staticmethod
+    def _event_source(event: dict) -> str:
+        kind = event.get("type")
+        return (tool_source(event["name"]) if kind in ("tool_call", "tool_result") else
+                "assistant" if kind in ("delta", "done") else "system")
+
+    @staticmethod
+    def _storage_failed(task: Task) -> None:
+        task.status, task.error_code, task._user = "failed", "storage_unavailable", None
+        for queue in task._subscribers:
+            queue.put_nowait({"seq": task.last_event_seq, "type": "error", "code": "storage_unavailable"})
+            queue.put_nowait(None)
+
+    def _append_event(self, task: Task, event: dict[str, Any]) -> dict[str, Any]:
+        stored = self._prepare_event(task, event)
+        if self._journal is not None:
+            try:
+                self._journal.append(task.id, "stream.event", stored, source=self._event_source(event),
+                                     snapshot=task.snapshot())
+            except Exception:
+                self._storage_failed(task)
+                raise
+        for queue in task._subscribers:
+            queue.put_nowait(stored)
+        return stored
+
+    async def _aappend_event(self, task: Task, event: dict[str, Any]) -> dict[str, Any]:
+        if self._journal is None:
+            return self._append_event(task, event)
+        stored = self._prepare_event(task, event)
+        try:
+            await self._journal.acall("append", task.id, "stream.event", stored,
+                                     source=self._event_source(event), snapshot=task.snapshot())
+        except Exception:
+            self._storage_failed(task)
+            raise
         for queue in task._subscribers:
             queue.put_nowait(stored)
         return stored
@@ -455,17 +614,53 @@ class TaskRegistry:
                 "usedTokens": 0, "limitTokens": self._runner.limits.max_total_tokens,
                 "elapsedMs": elapsed_ms}
 
-    def _finish(self, task: Task, status: TaskStatus, error_code: str | None = None) -> None:
-        """写终态（幂等）。清空身份引用并通知所有订阅者。"""
+    def _begin_finish(self, task: Task, status: TaskStatus, error_code: str | None) -> dict | None:
         if task.status in TERMINAL_STATUSES:
-            return
+            return None
         task.status = status
         task.error_code = error_code
         task.finished_at = self._wall_clock()
         task._finished_tick = self._clock()
         task._user = None
+        return {"status": status, "error": error_code, "finished_at": task.finished_at}
+
+    def _notify_finished(self, task: Task) -> None:
+        if self._journal is not None:
+            task.events.clear()
         for queue in task._subscribers:
             queue.put_nowait(None)
+
+    def _finish(self, task: Task, status: TaskStatus, error_code: str | None = None) -> None:
+        payload = self._begin_finish(task, status, error_code)
+        if payload is None:
+            return
+        try:
+            if self._journal is not None:
+                self._journal.append(task.id, "task.finished", payload, source="system", snapshot=task.snapshot())
+        finally:
+            self._notify_finished(task)
+
+    async def _afinish(self, task: Task, status: TaskStatus, error_code: str | None = None) -> None:
+        payload = self._begin_finish(task, status, error_code)
+        if payload is None:
+            return
+        try:
+            if self._journal is not None:
+                await self._journal.acall("append", task.id, "task.finished", payload,
+                                         source="system", snapshot=task.snapshot())
+        finally:
+            self._notify_finished(task)
+
+    async def _afinish_cancelled(self, task: Task) -> None:
+        if task.status not in TERMINAL_STATUSES:
+            code = INTERRUPTED if self._shutting_down else CANCELLED
+            await self._aappend_event(task, {"type": "error", "code": code})
+            await self._afinish(task, "interrupted" if self._shutting_down else "cancelled")
+
+    async def _afinish_failed(self, task: Task, code: str) -> None:
+        if task.status not in TERMINAL_STATUSES:
+            await self._aappend_event(task, {"type": "error", "code": code})
+            await self._afinish(task, "failed", code)
 
     def _finish_cancelled(self, task: Task) -> None:
         """取消收尾：补一条 error(cancelled) 终态事件，再写 cancelled。"""

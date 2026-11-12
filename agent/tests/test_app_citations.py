@@ -464,7 +464,7 @@ def test_app_with_rag_builds_a_lazy_retriever(settings, monkeypatch):
     # 只断言装配：构造检索器不加载模型（加载发生在第一次检索，由 build_retriever 自己的测试覆盖）
     built = []
 
-    def fake_build(settings):
+    def fake_build(settings, **_):
         built.append(settings)
         return lambda text: list(HITS)
 

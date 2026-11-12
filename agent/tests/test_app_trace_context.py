@@ -209,7 +209,10 @@ def test_uvicorn_logs_go_through_root(clean_logging, capsys):
 def test_logging_is_configured_only_on_real_startup(settings, monkeypatch):
     calls = []
     monkeypatch.setattr("app.main.configure_logging", lambda *args: calls.append(args))
-    monkeypatch.setattr("app.main.get_settings", lambda: settings.model_copy(update={"log_format": "json"}))
+    from pydantic import SecretStr
+
+    monkeypatch.setattr("app.main.get_settings", lambda: settings.model_copy(
+        update={"log_format": "json", "agent_db_url": SecretStr("postgresql://not-opened")}))
     create_app(settings)
     assert calls == []
     create_app()

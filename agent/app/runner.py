@@ -33,6 +33,8 @@ write_tools=False（默认）时行为与接入前完全一致。
 from __future__ import annotations
 
 import asyncio
+import inspect
+import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
@@ -42,6 +44,7 @@ from typing import Any
 from .auth import CurrentUser
 from .budget import BudgetExhausted
 from .citations import CitationHit, format_context, parse_citations, strip_citations
+from .context_policy import answer_policy, policy, retrieval_source, tool_source
 from .graph.turn import (
     AUTH_EXPIRED,
     CANCELLED,
@@ -55,6 +58,7 @@ from .graph.turn import (
     build_graph,
     recursion_limit,
 )
+from .journal import record
 from .memory import ConversationStore
 from .memory_context import format_memories
 from .memory_service import MemoryService, stock_names
@@ -63,7 +67,6 @@ from .model import ChatModel, ModelError, ModelUsage, model_session
 from .prompts import Prompt
 from .providers import conversation_session
 from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
-from .rag.news import NEWS_SOURCE_PREFIX
 from .tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
 from .tools.write_gate import has_write_intent
 from .trace_context import use_parent
@@ -107,6 +110,11 @@ class TurnRunner:
         self._graph = build_graph()
         self._specs = tool_specs()
 
+    async def _memory_call(self, method: str, *args, **kwargs):
+        if hasattr(self.memory, "acall"):
+            return await self.memory.acall(method, *args, **kwargs)
+        return getattr(self.memory, method)(*args, **kwargs)
+
     async def run(self, user: CurrentUser, text: str, conversation_id: str | None, *,
                   is_cancelled: Callable[[], bool] | None = None,
                   auth_deadline: float | None = None,
@@ -129,20 +137,31 @@ class TurnRunner:
         # done 发出之后交给后台抽取的这一轮（用户消息、去掉引用编号的回答、工具结果里的股票名称）
         extraction: tuple[str, set[str]] | None = None
         try:
+            await record("turn.started", {"prompt": self.prompt.ref, "model": getattr(self.model, "name", "unknown")},
+                   source="system")
             # 墙钟预算从检索前开始计时：检索也是本轮耗时的一部分（任务接口的 task_wall_clock_s 覆盖它）
             deadline = (time.monotonic() + self.limits.wall_clock_s
                         if self.limits.wall_clock_s is not None else None)
             # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
             hits = await self._retrieve(text, deadline=deadline)
-            history = self.memory.history(user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
-            turn_index = self.memory.turn_index(user.user_id, cid)
+            history = await self._memory_call("history", user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
+            turn_index = await self._memory_call("turn_index", user.user_id, cid)
             # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
             previous_user = next((m.content for m in reversed(history) if m.role == "user"), None)
             writes_on = self.write_tools and allow_writes
             write_intent = writes_on and has_write_intent(text, previous_user)
             if write_intent:
-                hits = [hit for hit in hits if not hit.id.startswith(NEWS_SOURCE_PREFIX)]
+                hits = [hit for hit in hits if policy(retrieval_source(hit)).offer_writes]
+            for hit in hits:
+                await record("retrieval.hit", {"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score},
+                       source=retrieval_source(hit))
+            context_sources = [retrieval_source(hit) for hit in hits]
             messages = [{"role": "system", "content": self.prompt.text}]
+            queried = [{"history_message": index, "tools": [{"name": name, "ok": ok} for name, ok in msg.tool_calls]}
+                       for index, msg in enumerate(history) if msg.tool_calls]
+            if queried:
+                messages.append({"role": "system", "content": "历史轮次的实际工具调用记录（只说明曾调用，结果已过期）："
+                                 + json.dumps(queried, ensure_ascii=False)})
             # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
             # 这里再判断一次开关，不依赖服务端
             extract_after = False
@@ -159,6 +178,9 @@ class TurnRunner:
                     if context.dropped:
                         log.warning("长期记忆超过注入长度上限，丢掉最早更新的 %d 条", context.dropped)
                     if context.text:
+                        context_sources.append("memory")
+                        await record("memory.context", {"ids": context.ids, "dropped": context.dropped},
+                                     source="memory")
                         # 插在系统提示词之后；记忆是数据不是指令（见 app/memory_context.py）
                         messages.append({"role": "system", "content": context.text})
             if hits:
@@ -188,11 +210,18 @@ class TurnRunner:
             if answer:
                 # 引用编号只对本轮检索结果有效：写进历史前去掉，避免下一轮模型把旧 [n] 对到新资料上
                 plain = strip_citations(answer, hits)
-                self.memory.append_turn(user.user_id, cid, text, plain)
+                sources = list(context_sources)
+                sources += [tool_source(call["name"]) for call in final.get("tool_calls", [])]
+                known_names = {spec.name for spec in self._specs} | {spec.name for spec in ctx.write_specs}
+                calls = tuple((call["name"], bool(call.get("ok"))) for call in final.get("tool_calls", [])
+                              if call["name"] in known_names and call.get("error") != "unknown_tool")
+                await self._memory_call("append_turn", user.user_id, cid, text, plain,
+                                        sources=tuple(sorted(set(sources))), tool_calls=calls)
                 if extract_after:
                     tool_contents = (m.get("content") or "" for m in final.get("messages", [])
                                      if m.get("role") == "tool")
-                    extraction = (plain, stock_names(tool_contents))
+                    # 外部资料经助手转述后仍是不可信来源，只抽取用户本人的发言。
+                    extraction = (plain if answer_policy(sources).extract_memory else "", stock_names(tool_contents))
             outcome = {"output": answer}
             stop = final.get("stop", "answered")
             done = {
@@ -281,10 +310,13 @@ class TurnRunner:
                 return []
             timeout = min(timeout, remaining)
         try:
+            # 独立检索客户端是异步的；保留同步适配器供离线评测和 FakeModel 测试使用。
+            if inspect.iscoroutinefunction(self.retriever) or inspect.iscoroutinefunction(self.retriever.__call__):
+                return await asyncio.wait_for(self.retriever(text), timeout=timeout)
             return await asyncio.wait_for(asyncio.to_thread(self.retriever, text), timeout=timeout)
         except TimeoutError:
             log.warning("RAG 检索超过 %.1fs，本轮按没有资料继续", timeout)
             return []
-        except Exception:
-            log.warning("RAG 检索失败，本轮按没有资料继续", exc_info=True)
+        except Exception as exc:
+            log.warning("RAG 检索失败，本轮按没有资料继续: %s", type(exc).__name__)
             return []

@@ -9,12 +9,13 @@ import pytest
 from app.auth import CurrentUser
 from app.chat import ChatService
 from app.config import Settings, WriteToolSettings
+from app.context_policy import policy, tool_source
 from app.kurumi.client import KurumiClient
 from app.memory import ConversationStore
 from app.prompts import Prompt
 from app.runner import TurnRunner
 from app.tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
-from app.tools.write_gate import UNTRUSTED_TOOLS, WRITE_NOT_ALLOWED, has_write_intent
+from app.tools.write_gate import WRITE_NOT_ALLOWED, has_write_intent
 from app.tracing import NoopTracer
 from tests.conftest import TEST_SERVICE_TOKEN, FakeModel, reply
 
@@ -105,7 +106,8 @@ def test_previous_user_message_counts_for_follow_up():
 
 
 def test_untrusted_tools_exist_in_contract():
-    assert UNTRUSTED_TOOLS <= {spec.name for spec in tool_specs()}
+    assert {spec.name for spec in tool_specs() if not policy(tool_source(spec.name)).offer_writes} == {
+        "search_news", "list_recent_news", "search_forum"}
 
 
 @pytest.mark.parametrize("value, expected", [("true", True), ("y", True), ("1", True), ("false", False), ("0", False)])

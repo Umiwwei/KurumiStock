@@ -2,7 +2,7 @@
 
 - 工具调用和工具结果（持仓、余额、行情）只在当轮使用，不进记忆，下一轮要重新查（docs/agent/design.md「设计原则」）；
 - 会话按 (userId, conversationId) 存取，userId 来自 JWT，拿到别人的 conversationId 也读不到内容；
-- P1 存在进程内存里，闲置超时或超出条数就丢弃；服务重启后会话清空。多实例部署时换成共享存储（接口不变）。
+- ConversationStore 只供显式构造的测试应用使用；正式服务从 TurnJournal 派生历史，保留和删除见 ADR 0024。
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .context_policy import EXTERNAL_ANSWER_PLACEHOLDER, answer_policy
+
 Role = Literal["user", "assistant"]
 
 
@@ -21,6 +23,8 @@ Role = Literal["user", "assistant"]
 class Message:
     role: Role
     content: str
+    sources: tuple[str, ...] = ()
+    tool_calls: tuple[tuple[str, bool], ...] = ()
 
 
 @dataclass
@@ -81,7 +85,8 @@ class ConversationStore:
         if max_chars is not None:
             while len(messages) > 2 and sum(len(m.content) for m in messages) > max_chars:
                 del messages[:2]
-        return messages
+        return [Message(m.role, EXTERNAL_ANSWER_PLACEHOLDER, m.sources, m.tool_calls)
+                if m.role == "assistant" and not answer_policy(m.sources).retain_context else m for m in messages]
 
     def turn_index(self, user_id: int, conversation_id: str) -> int:
         """这一轮是会话的第几轮，从 1 开始。会话过期或服务重启后重新计数。"""
@@ -89,7 +94,8 @@ class ConversationStore:
         conv = convs.get(conversation_id) if convs else None
         return (conv.turns if conv else 0) + 1
 
-    def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str) -> None:
+    def append_turn(self, user_id: int, conversation_id: str, user_text: str, answer: str, *,
+                    sources: tuple[str, ...] = (), tool_calls: tuple[tuple[str, bool], ...] = ()) -> None:
         """一轮对话正常结束后调用。出错的轮次不写入，免得把半截回答当成上下文。"""
         now = self._clock()
         self._sweep(now)
@@ -97,7 +103,7 @@ class ConversationStore:
         if convs is None:
             convs = self._data[user_id] = OrderedDict()
         conv = convs.pop(conversation_id, None) or _Conversation()
-        conv.messages += [Message("user", user_text), Message("assistant", answer)]
+        conv.messages += [Message("user", user_text), Message("assistant", answer, sources, tool_calls)]
         del conv.messages[:-self._max_messages]
         conv.turns += 1
         conv.touched = now

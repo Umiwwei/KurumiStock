@@ -13,6 +13,8 @@ from typing import Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .release import PROFILE_ENV, profile_environment
+
 MIN_SECRET_BYTES = 32
 
 # 单次检索返回条数上限（app/rag/search.py 与 evals/rag 共用）。放在配置模块是为了让
@@ -20,7 +22,19 @@ MIN_SECRET_BYTES = 32
 MAX_TOP_K = 100
 
 
-class RagSettings(BaseSettings):
+class ProfileSettings(BaseSettings):
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+    release_profile: str | None = Field(default=None, alias=PROFILE_ENV)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _release_defaults(cls, values):
+        effective = profile_environment(values)
+        aliases = {field.alias or name for name, field in cls.model_fields.items()}
+        return {**values, **{key: value for key, value in effective.items() if key in aliases}}
+
+
+class RagSettings(ProfileSettings):
     """RAG（P2）配置，见 docs/agent/p2-rag-plan.md §4。
 
     单独成一组：迁移入口（python -m app.rag.migrate）只需要这些配置，
@@ -35,6 +49,9 @@ class RagSettings(BaseSettings):
     # 向量库连接串。向量存在同一个 PostgreSQL 实例的独立 rag schema 里，不进 Flyway 主链（D1），
     # 由 python -m app.rag.migrate 显式建表；默认不配，打开 RAG 时才必填。
     rag_db_url: SecretStr | None = Field(default=None, alias="RAG_DB_URL")
+    # 编码和检索只在独立进程里执行，API 不加载向量模型。
+    retrieval_url: str | None = Field(default=None, alias="RETRIEVAL_URL")
+    retrieval_service_token: SecretStr | None = Field(default=None, alias="RETRIEVAL_SERVICE_TOKEN")
     # 检索返回条数（p2-rag-plan §4.2 的 search(query, k=5)）；上限与检索接口的 MAX_TOP_K 一致
     rag_top_k: int = Field(default=5, ge=1, le=MAX_TOP_K, alias="RAG_TOP_K")
     # 拒答阈值（D4，余弦相似度）：低于阈值的检索结果视为没有答案，触发拒答文案。
@@ -59,12 +76,12 @@ class RagSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _enabled_needs_db_url(self) -> RagSettings:
-        if self.rag_enabled and self.rag_db_url is None:
-            raise ValueError("RAG_ENABLED=true 时必须配置 RAG_DB_URL（向量库连接串）")
+        if self.rag_enabled and self.rag_db_url is None and self.retrieval_url is None:
+            raise ValueError("RAG_ENABLED=true 时必须配置 RAG_DB_URL（向量库连接串）或 RETRIEVAL_URL（独立检索服务）")
         return self
 
 
-class MemorySettings(BaseSettings):
+class MemorySettings(ProfileSettings):
     """长期记忆（P3）配置，见 docs/agent/p3-memory-plan.md D2–D7。
 
     单独成一组：评测适配器（app/eval_adapter.py）按它声明 memory 能力，不需要 Agent 服务的必填密钥。
@@ -80,7 +97,7 @@ class MemorySettings(BaseSettings):
 
 
 # 服务配置 = RAG 配置（RagSettings，独立成组是为了迁移 CLI 不需要 Agent 服务的必填密钥）+ 记忆配置 + 下面这些
-class WriteToolSettings(BaseSettings):
+class WriteToolSettings(ProfileSettings):
     """只解析写工具开关，评测适配器和服务共用同一份解析，不会一边开一边关。"""
 
     model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
@@ -98,8 +115,8 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     agent_service_token: SecretStr = Field(alias="AGENT_SERVICE_TOKEN")
     kurumi_api_timeout_s: float = Field(default=10.0, gt=0, alias="KURUMI_API_TIMEOUT_S")
 
-    # 用户身份：校验 Java 签发的 JWT（HS256），和后端的 JWT_SECRET 是同一个值
-    jwt_secret: SecretStr = Field(alias="JWT_SECRET")
+    # 只接收受限委托；没有登录令牌的签名密钥。固定公钥用于离线测试，线上从 Java JWKS 读取。
+    delegation_public_key: str | None = Field(default=None, alias="AGENT_DELEGATION_PUBLIC_KEY")
     jwt_issuer: str = Field(default="kurumistock", alias="JWT_ISSUER")
 
     # 模型：ID 和接口地址走配置，可替换（docs/agent/design.md「设计原则」）
@@ -141,6 +158,7 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     price_output_cny: Decimal = Field(default=Decimal(8), ge=0, alias="MODEL_PRICE_OUTPUT_CNY")
     # 需要跨重启保留的状态（目前只有预算记录 budget.json）放在这个目录
     state_dir: Path = Field(default=Path(".agent-state"), alias="AGENT_STATE_DIR")
+    agent_db_url: SecretStr | None = Field(default=None, alias="AGENT_DB_URL")
 
     # 任务级限额（M1，docs/agent/long-horizon-plan.md §7）。默认值保持 P1 的单轮行为：
     # 最多 8 次工具调用、单次模型响应 4096 token、整轮输出跟随单次响应（默认 4096）。
@@ -177,7 +195,7 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     daily_tokens_admin: int = Field(default=1_000_000, gt=0, alias="AGENT_DAILY_TOKENS_ADMIN")
     requests_per_minute: int = Field(default=10, gt=0, alias="AGENT_REQUESTS_PER_MINUTE")
 
-    @field_validator("agent_service_token", "jwt_secret")
+    @field_validator("agent_service_token")
     @classmethod
     def _long_enough(cls, v: SecretStr, info) -> SecretStr:
         if len(v.get_secret_value().encode()) < MIN_SECRET_BYTES:

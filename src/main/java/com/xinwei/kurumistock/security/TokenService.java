@@ -17,16 +17,19 @@ public class TokenService {
 
     private final JwtEncoder encoder;
     private final Duration ttl;
+    private final String issuer;
 
-    public TokenService(JwtEncoder encoder, @Value("${app.jwt.ttl:PT12H}") Duration ttl) {
+    public TokenService(JwtEncoder encoder, @Value("${app.jwt.ttl:PT12H}") Duration ttl,
+                        @Value("${app.jwt.issuer:kurumistock}") String issuer) {
         this.encoder = encoder;
         this.ttl = ttl;
+        this.issuer = issuer;
     }
 
     public String issue(int userId, String username, boolean admin) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("kurumistock")
+                .issuer(issuer)
                 .subject(String.valueOf(userId))
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))

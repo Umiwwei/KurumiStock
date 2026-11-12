@@ -42,7 +42,7 @@ class AgentNewsIT extends IntegrationTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         int userId = data.newUser().getUserId();
-        userToken = tokenService.issue(userId, "alice", false);
+        userToken = data.delegate(tokenService.issue(userId, "alice", false));
     }
 
     private ResultActions call(String path) throws Exception {

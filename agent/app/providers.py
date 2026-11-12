@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .model import OpenAICompatibleModel
 from .quota import BreakerGroup, CircuitBreaker, FailoverModel, ResilientModel
+from .release import PROFILE_ENV, profile_environment, select_provider_keys
 
 OPENCODE = "opencode-go"
 DEEPSEEK = "deepseek"
@@ -38,8 +39,10 @@ class ProviderConfig:
 def resolve_providers(*, user_agent: str, opencode_key: str | None, deepseek_key: str | None,
                       opencode_base_url: str | None = None, opencode_model: str | None = None,
                       deepseek_base_url: str | None = None,
-                      deepseek_model: str | None = None) -> list[ProviderConfig]:
+                      deepseek_model: str | None = None,
+                      release_profile: str | None = None) -> list[ProviderConfig]:
     """按优先级返回配了 Key 的供应商。空白的 Key 算没配（compose 的 ${X:-} 传进来的就是空字符串）。"""
+    opencode_key, deepseek_key = select_provider_keys(release_profile, opencode_key, deepseek_key)
     providers = []
     if opencode_key and opencode_key.strip():
         providers.append(ProviderConfig(OPENCODE, opencode_base_url or OPENCODE_BASE_URL, opencode_key.strip(),
@@ -54,12 +57,14 @@ def providers_from_env(user_agent: str, *, deepseek_base_url: str | None = None,
                        opencode_model: str | None = None,
                        env: Mapping[str, str] | None = None) -> list[ProviderConfig]:
     """评测工具用：服务走 Settings，不走这里。"""
-    env = os.environ if env is None else env
+    env = profile_environment(os.environ if env is None else env)
     return resolve_providers(user_agent=user_agent, opencode_key=env.get("OPENCODE_API_KEY"),
                              deepseek_key=env.get("DEEPSEEK_API_KEY"),
                              opencode_base_url=env.get("OPENCODE_BASE_URL"),
                              opencode_model=opencode_model or env.get("OPENCODE_MODEL"),
-                             deepseek_base_url=deepseek_base_url, deepseek_model=deepseek_model)
+                             deepseek_base_url=deepseek_base_url,
+                             deepseek_model=deepseek_model or env.get("MODEL_NAME"),
+                             release_profile=env.get(PROFILE_ENV))
 
 
 def session_id(env: Mapping[str, str] | None = None) -> str:

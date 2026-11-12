@@ -1,6 +1,6 @@
 # 0014. 长程任务 D1–D3 决策确认：先 MVP、Full 用任务级令牌与独立状态库
 
-- 状态：已接受
+- 状态：已接受；本轮变更见 [ADR 0024](0024-agent-runtime-event-log-and-delegation.md)（提议中）
 - 日期：2026-11-01
 
 ## 背景

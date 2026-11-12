@@ -27,6 +27,8 @@ from typing import Any
 
 import yaml
 
+from app.context_policy import TOOL_SOURCES
+
 AGENT_DIR = Path(__file__).resolve().parents[2]
 CONTRACT = AGENT_DIR.parent / "docs/api/agent-internal-v1.yaml"
 OUTPUT = Path(__file__).resolve().parent / "generated.py"
@@ -210,6 +212,7 @@ def generate(contract: Path = CONTRACT) -> str:
         "    params_in: dict[str, str]  # 参数原名 → path / query / header",
         "    response: type[_Model]",
         "    body: type[BaseModel] | None = None  # JSON 请求体的模型；只有服务接口和写工具会有",
+        "    content_source: str = 'unknown'  # 服务声明的返回内容来源，未知来源默认关闭写能力",
         "",
     ]
     ops = []
@@ -228,6 +231,9 @@ def generate(contract: Path = CONTRACT) -> str:
     write_entries: list[str] = []
     for op_id, method, path, op in sorted(ops):
         kind = _kind(op)
+        source = op.get("x-agent-content-source")
+        if source not in TOOL_SOURCES:
+            raise ValueError(f"{op_id}: 必须声明有效的 x-agent-content-source")
         lines, where = _args_model(op_id, op, kind=kind)
         out += ["", *lines, ""]
         ok = op.get("responses", {}).get("200", {}).get("content", {}).get("application/json", {}).get("schema")
@@ -244,7 +250,7 @@ def generate(contract: Path = CONTRACT) -> str:
         {"true": entries, "false": service_entries, "write": write_entries}[kind].append(
             f"    {op_id!r}: Operation({op_id!r}, {method!r}, {path!r}, {op.get('summary', '')!r}, "
             f"{op.get('description')!r}, {op_id}_args, {where!r}, {_ref_name(ok['$ref'])}"
-            f"{', ' + body if body else ''}),"
+            f", body={body or 'None'}, content_source={source!r}),"
         )
     # 模型按名字排序输出，前面的可能引用后面的（Watchlist → WatchlistItem）：显式重建，不依赖隐式重建
     names = sorted(spec["components"]["schemas"])

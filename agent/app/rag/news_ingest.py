@@ -227,6 +227,13 @@ async def _fetch_via_api(credentials: ApiCredentials, limit: int) -> list[NewsIt
                     f"缺少用户身份：设置 {USER_JWT_ENV}，或 {INGEST_EMAIL_ENV} + {INGEST_PASSWORD_ENV}"
                 )
             user_token = await login_for_jwt(http, *credentials.login)
+            try:
+                response = await http.post("/api/v1/agent/delegations?purpose=mcp",
+                                           headers={"Authorization": f"Bearer {user_token}"})
+                response.raise_for_status()
+                user_token = response.json()["token"]
+            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                raise NewsIngestError("Java 未能签发新闻入库的只读委托凭据") from None
         return await fetch_recent_news(
             KurumiClient(http, credentials.service_token), user_token=user_token, limit=limit
         )
