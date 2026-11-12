@@ -16,16 +16,26 @@ class SourcePolicy:
     extract_memory: bool
     retain_context: bool
     retention_days: int
+    answer_memory: bool = False
+    answer_context: bool = False
+
+
+@dataclass(frozen=True)
+class AnswerPolicy:
+    offer_writes: bool
+    extract_memory: bool
+    retain_context: bool
+    retention_days: int = 14
 
 
 POLICIES: dict[str, SourcePolicy] = {
     "system": SourcePolicy(True, False, False, 14),
-    "user": SourcePolicy(True, True, True, 14),
-    "assistant": SourcePolicy(True, False, True, 14),
-    "business": SourcePolicy(True, True, False, 1),
-    "market": SourcePolicy(True, True, False, 1),
-    "help": SourcePolicy(True, True, False, 14),
-    "memory": SourcePolicy(True, False, False, 14),
+    "user": SourcePolicy(True, True, True, 14, answer_memory=True, answer_context=True),
+    "assistant": SourcePolicy(True, False, True, 14, answer_context=True),
+    "business": SourcePolicy(True, False, False, 1, answer_memory=True, answer_context=True),
+    "market": SourcePolicy(True, False, False, 1, answer_memory=True, answer_context=True),
+    "help": SourcePolicy(True, False, False, 14, answer_memory=True, answer_context=True),
+    "memory": SourcePolicy(True, False, False, 14, answer_context=True),
     "news": SourcePolicy(False, False, False, 14),
     "forum": SourcePolicy(False, False, False, 14),
     "unknown": SourcePolicy(False, False, False, 1),
@@ -52,11 +62,11 @@ def retrieval_source(hit) -> str:
     return "news" if hit.id.startswith("news:") else "help"
 
 
-def answer_policy(sources: list[str] | tuple[str, ...]) -> SourcePolicy:
+def answer_policy(sources: list[str] | tuple[str, ...]) -> AnswerPolicy:
+    """原始工具/检索载荷不跨轮；经过回答和脱敏管线的文本另有保留资格，不能用写权限代替它。"""
     dependencies = [policy(source) for source in sources]
-    return SourcePolicy(all(p.offer_writes for p in dependencies), all(p.extract_memory for p in dependencies),
-                        all(p.offer_writes for p in dependencies),
-                        min((p.retention_days for p in dependencies), default=14))
+    return AnswerPolicy(all(p.offer_writes for p in dependencies), all(p.answer_memory for p in dependencies),
+                        all(p.answer_context for p in dependencies))
 
 
 EXTERNAL_ANSWER_PLACEHOLDER = "[上一轮回答引用了外部资料；内容已从后续上下文中省略，需要时重新检索。]"

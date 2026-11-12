@@ -20,3 +20,13 @@ def test_rephrasing_external_content_does_not_promote_its_trust():
     assert answer.sources == ("news",)
     assert answer.tool_calls == (("search_news", True),)
     assert not answer_policy(answer.sources).extract_memory
+
+
+def test_raw_payload_and_rendered_answer_have_distinct_retention_rules():
+    assert not policy("business").retain_context and not policy("business").extract_memory
+    assert answer_policy(("business",)).retain_context
+    assert answer_policy(("business",)).extract_memory  # 回答仍须经过既有脱敏和保存前过滤。
+    assert not policy("memory").retain_context
+    assert answer_policy(("memory",)).retain_context
+    assert not answer_policy(("memory",)).extract_memory
+    assert not answer_policy(("news",)).retain_context
