@@ -84,8 +84,12 @@ class TurnJournal:
             # 锁的是用户，两个不同会话也不能同时绕过每用户活动数限制。
             self._conn.execute("select pg_advisory_xact_lock(%s)", (task.user_id,))
             if key:
+                self._conn.execute("update agent_runtime.task_projection set idempotency_hash=null "
+                                   "where user_id=%s and idempotency_hash=%s "
+                                   "and created_at<=now()-interval '1 day'", (task.user_id, key))
                 old = self._conn.execute("select request_hash, snapshot from agent_runtime.task_projection "
-                                         "where user_id=%s and idempotency_hash=%s", (task.user_id, key)).fetchone()
+                                         "where user_id=%s and idempotency_hash=%s "
+                                         "and created_at>now()-interval '1 day'", (task.user_id, key)).fetchone()
                 if old:
                     if old[0] != fingerprint:
                         raise ValueError("idempotency_conflict")

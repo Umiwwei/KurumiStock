@@ -120,6 +120,22 @@ async def test_second_runtime_cannot_take_over_active_store(state_db):
         journal.close()
 
 
+async def test_idempotency_can_be_reused_after_one_day_without_purge(state_db):
+    journal = TurnJournal(state_db)
+    try:
+        old = Task(uuid.uuid4().hex, USER.user_id, uuid.uuid4().hex, "旧请求", status="completed",
+                   idempotency_key="reused-key")
+        journal.create(old, None, 2)
+        with psycopg.connect(state_db) as conn:
+            conn.execute("update agent_runtime.task_projection set created_at=now()-interval '2 days'")
+        assert journal.existing(USER.user_id, "reused-key", "新请求", None) is None
+        new = Task(uuid.uuid4().hex, USER.user_id, uuid.uuid4().hex, "新请求", idempotency_key="reused-key")
+        assert journal.create(new, None, 2) is None
+        assert journal.existing(USER.user_id, "reused-key", "新请求", None)["taskId"] == new.id
+    finally:
+        journal.close()
+
+
 async def test_eval_export_is_private_review_draft(state_db, monkeypatch, tmp_path):
     journal = TurnJournal(state_db)
     task = Task(uuid.uuid4().hex, USER.user_id, uuid.uuid4().hex, "查持仓")
