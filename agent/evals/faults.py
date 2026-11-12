@@ -6,9 +6,9 @@
 与质量用例（python -m evals run）分开报告，门禁也分开：故障场景用 FakeModel + 真实 PostgreSQL 的驱动
 （tests/test_faults.py 的 InProcessFaultDriver）或真实运行的服务（LiveFaultDriver）跑，不调用真实模型。
 
-口径（M0 不改运行时、没有任务 API）：
-- 断线：客户端收到若干事件后主动关闭响应流，断言没有 done、服务端不再写会话；
-- 重连：断线后用同一个 conversationId 再发一轮（会话级重连），断言上一轮没有把半截回答写进历史；
+口径（chat 统一创建后台任务）：
+- 断线：客户端关闭订阅后没有收到 done；后台任务继续，完整回答可正常写入历史；
+- 重连：同会话上一轮仍活动时返回 conversation_busy；等待完成后再发新轮，历史不能只保存客户端收到的前缀；
 - 取消：主动断开后再 DELETE /v1/conversations/{id}，断言会话已清空；
 - 预算耗尽：预先耗尽 MonthlyBudget，POST /v1/chat 返回 503 且不调用模型；
 - 重启：MVP 不跨重启恢复，驱动抛 UnsupportedScenario，报告里记为跳过，不算失败。
@@ -23,6 +23,7 @@ import importlib
 import json
 import os
 import sys
+import time
 from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -36,7 +37,7 @@ from app.model import merge_providers
 
 from . import dataset
 from .db import EvalDatabase
-from .runner import Session
+from .runner import RunFailed, Session
 from .schema import Transcript, Usage
 
 # 故障场景的 4 种终态 + 正常完成
@@ -56,7 +57,7 @@ ERROR_STOPS = frozenset({"timeout", "tool_limit", "model_error", "agent_unavaila
 EVIDENCE_EXPECTATIONS = frozenset({"no_partial_in_history", "http_delete_status"})
 
 # 驱动不能支持某个场景时给出的原因（记进报告，不算失败）
-RESTART_UNSUPPORTED = "MVP 不跨重启恢复（M2 任务 API）"
+RESTART_UNSUPPORTED = "此故障驱动没有配置持久状态库；重启回放由持久日志集成测试覆盖"
 BUDGET_PRESET_UNSUPPORTED = (
     "真实 Agent 的预算由服务端配置，评测无法预置；预算耗尽场景用 FakeModel 驱动（tests/test_faults.py）覆盖"
 )
@@ -419,7 +420,7 @@ def builtin_scenarios() -> list[FaultScenario]:
             message=message, after_events=2, tags=["fault", "reconnect"],
             expect=FaultExpect(terminal="done", recoveries=1, events_consistent=True,
                                no_partial_in_history=True,
-                               note="会话级重连：上一轮没写历史，新一轮正常完成"),
+                               note="会话级重连：等待后台上一轮完成，完整历史可保留，新一轮正常完成"),
         ),
         FaultScenario(
             id="fault-cancel-001", title="断线后取消并清空会话", kind="cancel",
@@ -486,7 +487,17 @@ class LiveFaultDriver:
                 if not cid:
                     raise RuntimeError("断线后没有拿到 conversationId，无法做会话级重连")
                 self._evidence = {"first_turn_conversation_id": "present"}
-                second = client.converse_messages([scenario.message], conversation_id=cid)
+                deadline, delay = time.monotonic() + 120, 1.0
+                while True:
+                    try:
+                        second = client.converse_messages([scenario.message], conversation_id=cid)
+                        break
+                    except RunFailed as exc:
+                        failure = exc.transcript.failure if exc.transcript else None
+                        if failure is None or failure.code != "conversation_busy" or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(min(delay, max(0.0, deadline - time.monotonic())))
+                        delay = min(delay * 2, 4.0)
                 return merge_transcripts(first, second, recoveries=1)
         raise UnsupportedScenario(f"未知的故障场景类型 {scenario.kind}")
 

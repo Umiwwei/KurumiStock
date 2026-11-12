@@ -63,7 +63,7 @@ class ChatService:
     retriever: Callable[[str], list[CitationHit]] | None = None
     # 长期记忆（P3）：MEMORY_ENABLED=true 时由 app/main.py 注入；None = 关闭，不调记忆接口、提示词不变
     memories: MemoryService | None = None
-    # 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时由 app/main.py 打开。只有这个入口传 allow_writes，任务接口不传
+    # 写工具由共享任务入口和 TurnRunner 的来源策略门控，默认关闭。
     write_tools: bool = False
     # AGENT_REPORT_PROVIDER_USAGE=true（只给评测）时 done.usage 带上按供应商分开的用量
     report_provider_usage: bool = False

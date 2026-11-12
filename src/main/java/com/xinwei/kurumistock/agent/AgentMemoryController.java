@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping(path = AgentApi.PREFIX + "/memories", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Agent：记忆", description = "Agent 服务自己调用，不是模型工具")
+@AgentContentSource("memory")
 public class AgentMemoryController {
 
     public static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";

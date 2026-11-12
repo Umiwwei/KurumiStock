@@ -567,7 +567,11 @@ def test_live_agent_sends_each_simulated_message_in_the_same_conversation(monkey
     bodies = []
 
     def handler(request):
+        if request.url.path == "/api/v1/agent/delegations":
+            assert request.headers["Authorization"] == "Bearer tok"
+            return httpx.Response(200, json={"token": "restricted-delegation", "expiresAt": 9999999999})
         if request.url.path == "/internal/agent/v1/account":
+            assert request.headers["Authorization"] == "Bearer restricted-delegation"
             return httpx.Response(200, json={})
         bodies.append(json.loads(request.content))
         return httpx.Response(200, text=sse_done(f"第 {len(bodies)} 轮"))

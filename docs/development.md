@@ -1,5 +1,7 @@
 # 开发指南
 
+当前 Agent 的身份、状态迁移、独立检索和发布命令见[运行指南](agent/runtime-operations.md)。登录签名密钥只给 Java；不要把旧的共用 JWT_SECRET 启动方式用于 Agent/MCP。
+
 ## 环境
 
 | 工具 | 版本 | 用途 |
@@ -139,7 +141,9 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `KURUMI_API_URL` | Java 后端地址，Agent 调它的 `/internal/agent/v1/*` | `http://localhost:8080` |
 | `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口的超时（秒） | `10` |
 | `AGENT_SERVICE_TOKEN` | 和后端配同一个值，至少 32 字节 | 必填 |
-| `JWT_SECRET` | 和后端配同一个值，用来校验用户的 JWT，至少 32 字节 | 必填 |
+| `AGENT_DB_URL` | 独立交互状态库运行身份；先用迁移身份建表 | 必填 |
+| `AGENT_RELEASE_PROFILE` | `production` / `candidate-go` / `smoke`；专项开发用 `development` | 部署为 `production` |
+| `RETRIEVAL_URL` / `RETRIEVAL_SERVICE_TOKEN` | 独立检索地址与至少 32 字节的服务令牌 | RAG 开启时必填 |
 | `JWT_ISSUER` | JWT 的签发者，和后端 `TokenService` 一致 | `kurumistock` |
 | `OPENCODE_API_KEY` | 主供应商 OpenCode Go 的 Key，只放在 Agent 服务的环境变量里。和 `DEEPSEEK_API_KEY` 至少配一个，只配一个就只用那一个 | 不走 Go |
 | `OPENCODE_BASE_URL` / `OPENCODE_MODEL` | Go 的接口地址和模型 ID | `https://opencode.ai/inference/go/openai/v1` / `deepseek-v4.1-flash` |
@@ -247,14 +251,14 @@ MCP 适配器是独立进程，只读，工具与 Java 内部只读接口一一�
 ```bash
 cd agent
 uv sync --locked
-export JWT_SECRET="${JWT_SECRET:?}" AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" \
-       KURUMI_API_URL="${KURUMI_API_URL:?}"
+export AGENT_SERVICE_TOKEN="${AGENT_SERVICE_TOKEN:?}" KURUMI_API_URL="${KURUMI_API_URL:?}"
+unset JWT_SECRET AGENT_DELEGATION_PRIVATE_KEY_BASE64 AGENT_DELEGATION_PRIVATE_KEY_FILE
 uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / MCP_PORT 改
 ```
 
 | 变量 | 说明 | 默认值 |
 |---|---|---|
-| `JWT_SECRET` / `AGENT_SERVICE_TOKEN` | 和 Java/Agent 配同一个值，至少 32 字节 | 必填 |
+| `AGENT_SERVICE_TOKEN` | 与 Java 服务令牌一致，至少 32 字节；RSA 公钥自动从 Java JWKS 获取 | 必填 |
 | `KURUMI_API_URL` | Java 后端地址；非 loopback 必须 https | 必填 |
 | `JWT_ISSUER` | JWT 签发者 | `kurumistock` |
 | `KURUMI_API_TIMEOUT_S` | 调 Java 内部接口超时（秒） | `10` |
@@ -537,7 +541,7 @@ Agent 的指标都写在 `agent/app/metrics.py`，这是唯一写指标名的地
 | `gen_ai.client.inference.duration`、`.usage.*` | 单次模型调用的耗时和 token，`gen_ai.operation.name` 区分对话和记忆抽取 |
 | `kurumi.llm.cost` | 按 `MODEL_PRICE_*` 估算的费用，不是账单 |
 | `kurumi.agent.turn.duration`、`.model_calls`、`.tool_calls`、`.continuations` | 一轮的耗时和循环次数，`kurumi.stop` 区分结果 |
-| `kurumi.agent.conversation.turn_index` | 这一轮是会话的第几轮。会话在进程内存里，重启后重新计数 |
+| `kurumi.agent.conversation.turn_index` | 这一轮是会话的第几轮。正式服务从持久事件计数；记录过期或删除后重置 |
 | `kurumi.sse.events`、`.streams`、`.max_gap`、`.resumes`、`.queue_backlog` | SSE 事件数、结束方式、最大停顿（不含心跳）、重连次数、队列积压 |
 
 指标标签必须是有限集合：`user_id`、会话 ID、股票代码只放在 span 属性上。Java 的指标由 Spring 自动提供（`http.server.requests`、`jvm.*`、`hikaricp.*`、`tasks.scheduled.execution`）。

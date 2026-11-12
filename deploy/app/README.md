@@ -1,10 +1,11 @@
 # 单机部署（docker compose）
 
-把 KurumiStock 跑在一台云服务器上，并打开 P2 的 RAG 和 P3 的长期记忆：
+把 KurumiStock 跑在一台云服务器上，默认使用 `AGENT_RELEASE_PROFILE=production`。首次部署和已有卷升级先按[运行指南](../../docs/agent/runtime-operations.md)配置独立状态库账号、检索凭据和仅供 Java 的 RSA 委托私钥：
 
 - PostgreSQL（带 pgvector）
 - Java 后端（`prod` 配置）
-- Agent 服务（`RAG_ENABLED=true`、`MEMORY_ENABLED=true`）
+- Agent API（持久日志，RAG 和记忆开启）
+- 独立检索服务（向量模型只在这里加载）
 - 前端 nginx（同源反代 `/backend/`、`/agent/`）
 - 定时新闻入库
 - 可选的 MCP 只读适配器
@@ -13,7 +14,7 @@
 
 ## 服务器要求
 
-- 4 核 / 8 GB 内存起步。Agent 和定时入库各自加载一份 Qwen3-Embedding-0.6B（float32，CPU），每份约 2.5 GB 内存。
+- 4 核 / 8 GB 内存起步。检索服务和定时入库各自加载一份 Qwen3-Embedding-0.6B（float32，CPU），每份约 2.5 GB 内存。
 - 磁盘：镜像约 4 GB（`TORCH_VARIANT=cpu`），模型缓存 1.2 GB，再加数据库。
 - Docker 24+，带 `docker compose` v2。
 - 出网要能访问：
@@ -57,8 +58,8 @@ cd KurumiStock
    ```
 
    - `POSTGRES_PASSWORD`、`APP_DB_PASSWORD`、`RAG_DB_PASSWORD`：三个数据库账号的密码（见下面「数据库账号」），各用 `openssl rand -hex 32` 生成。它们会拼进连接串，base64 里的 `/`、`+` 会破坏 URL，所以只用十六进制。
-   - `JWT_SECRET`、`AGENT_SERVICE_TOKEN`：用 `openssl rand -base64 48` 生成，至少 32 字节。
-   - `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY`：模型 Key，至少配一个，都没配时 Agent 启动失败。都配时 OpenCode Go 为主、DeepSeek 兜底。线上对话是否走 Go 还待维护者确认，确认前 `OPENCODE_API_KEY` 留空。
+   - `JWT_SECRET`（只给 Java）、`AGENT_SERVICE_TOKEN`、`RETRIEVAL_SERVICE_TOKEN`：用 `openssl rand -base64 48` 生成，至少 32 字节。
+   - `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY`：模型 Key，至少配一个，都没配时 Agent 启动失败。`production` 只走 DeepSeek，即使配置了 Go Key 也不使用；`candidate-go` 只用于候选验收，要求两个 Key 都有。
    - `KURUMI_INGEST_EMAIL` / `KURUMI_INGEST_PASSWORD`：定时新闻入库用的专用普通账号，第 4 步注册。密码至少 8 位。
    - `PUBLIC_ORIGIN`：浏览器访问的地址。前面有 TLS 时写 `https://你的域名`。
 

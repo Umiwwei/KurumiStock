@@ -133,7 +133,8 @@ def test_summary_and_gate():
     assert len(reasons) == 1 and "rt-001" in reasons[0]
 
     clean = summarize([ok])
-    assert gate(clean, baseline={"summary": {"pass_rate": 1.0}}) == []
+    clean["release"] = {"fingerprint": "same-release"}
+    assert gate(clean, baseline={"summary": {"pass_rate": 1.0}, "release": clean["release"]}) == []
     assert gate(summarize([run_case(make_case(), ScriptedAgent(["0"] * 3), FakeDb())]),
                 baseline=clean) != []
 

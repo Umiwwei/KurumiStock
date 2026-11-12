@@ -24,6 +24,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import jwt
 import psycopg
 import pytest
 import uvicorn
@@ -525,7 +526,7 @@ def test_live_fault_driver_declares_only_the_evidence_it_can_observe():
 def test_live_fault_driver_skips_restart_and_budget_without_touching_the_service():
     driver = faults.LiveFaultDriver(StubLiveAgent(None))
     with fake_session() as session:
-        with pytest.raises(UnsupportedScenario, match="MVP 不跨重启恢复"):
+        with pytest.raises(UnsupportedScenario, match="没有配置持久状态库"):
             driver.run(scenario("restart", "aborted"), session)
         with pytest.raises(UnsupportedScenario, match="预算"):
             driver.run(scenario("budget_exhausted", "budget_rejected"), session)
@@ -645,7 +646,7 @@ class ScriptItem:
     output_tokens: int = 20
 
 
-SLOW = ScriptItem(("这段回答", "不应该", "进入历史。"), delay_s=0.05)
+SLOW = ScriptItem(("这段回答", "在后台", "继续完成。"), delay_s=0.05)
 FAST = ScriptItem(("好的。",))
 
 
@@ -907,11 +908,11 @@ class InProcessFaultDriver:
     def _contains_partial(messages, partial: str) -> bool:
         if not partial:
             return False
-        return any(message.get("role") == "assistant" and partial in (message.get("content") or "")
+        return any(message.get("role") == "assistant" and partial == (message.get("content") or "")
                    for message in messages)
 
 
-def test_disconnect_after_delta_aborts_without_done(session, auth, tmp_path):
+def test_disconnect_after_delta_keeps_background_task(session, auth, tmp_path):
     token, user_id = auth
     model = FakeModel(SLOW)
     recorder = TurnRecorder()
@@ -936,9 +937,9 @@ def test_disconnect_after_delta_aborts_without_done(session, auth, tmp_path):
         # 当前 /v1/chat 不发事件 id，seq 全是 None（有 id 后这里会变成严格递增的断言）
         assert all(event.seq is None for event in transcript.events)
         assert transcript.turns[-1].stop is None
-        # 服务端这一轮被取消了，没有把半截回答写进会话，也没有残留的模型流
-        assert result.evidence["history_after_disconnect"] == []
-        assert result.evidence["history_message_count"] == 0
+        # HTTP 订阅结束后后台任务继续，完整回答进入历史，模型流最终关闭。
+        assert result.evidence["history_after_disconnect"] == ["user", "assistant"]
+        assert result.evidence["history_message_count"] == 2
         # 证据里只留角色/条数/布尔值，不能把回答或用户问题带进 CI 报告
         assert "这段回答" not in json.dumps(result.evidence, ensure_ascii=False)
         assert result.evidence["active_model_streams"] == 0
@@ -970,16 +971,15 @@ def test_reconnect_same_conversation_does_not_replay_partial_answer(session, aut
         assert [event.kind for event in transcript.events] == ["meta", "delta", "meta", "delta", "done"]
         assert len(transcript.turns) == 2
         assert transcript.turns[0].stop is None and transcript.turns[1].stop == "answered"
-        # 断线那一轮没有写进历史：第二次模型调用只有 system + 新的 user
-        assert result.evidence["history_after_disconnect"] == []
-        assert result.evidence["second_turn_roles"] == ["system", "user"]
+        # 上一轮后台正常完成：下一次调用带完整历史，不能把客户端收到的前缀当成最终回答。
+        assert result.evidence["history_after_disconnect"] == ["user", "assistant"]
+        assert result.evidence["second_turn_roles"] == ["system", "user", "assistant", "user"]
         assert result.evidence["no_partial_in_history"] is True
-        assert result.evidence["history_after_disconnect"] == []
         # 证据里只留角色，不写会话内容
         assert "这段回答" not in json.dumps(result.evidence, ensure_ascii=False)
         assert "好的。" not in json.dumps(result.evidence, ensure_ascii=False)
         assert len(model.calls) == 2
-        assert "这段回答" not in json.dumps(model.calls[1], ensure_ascii=False)
+        assert model.calls[1][-2]["content"] == "".join(SLOW.chunks)
         # 第二轮完成的模型调用计入了花费和用量
         assert transcript.usage.output_tokens == 20
         assert transcript.cost_cny is not None and transcript.cost_cny > 0
@@ -1095,6 +1095,18 @@ class _MockJavaHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         body = b'{"userId": 1001}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        assert self.path == "/api/v1/agent/delegations"
+        login = jwt.decode(self.headers["Authorization"].removeprefix("Bearer "), TEST_JWT_SECRET,
+                           algorithms=["HS256"], issuer="kurumistock")
+        delegated = make_token(int(login["sub"]), login["username"], "ADMIN" in login["roles"])
+        body = json.dumps({"token": delegated, "expiresAt": int(time.time()) + 600}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

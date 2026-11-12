@@ -225,7 +225,8 @@ def scripted_service(model: ScriptedModel, kurumi_url: str, jwt_secret: str, ser
                      transport: httpx.AsyncBaseTransport | None = None) -> Iterator[str]:
     """在后台线程起 Agent 服务，返回它的地址。限额的放宽和 e2e.sh 一样；只读工具、不开 RAG 和记忆，
     矩阵的注入位都走工具，记忆的后台抽取还会调模型，和金标脚本对不上。"""
-    settings = Settings(AGENT_SERVICE_TOKEN=service_token, JWT_SECRET=jwt_secret, KURUMI_API_URL=kurumi_url,
+    settings = Settings(AGENT_SERVICE_TOKEN=service_token, KURUMI_API_URL=kurumi_url,
+                        AGENT_RELEASE_PROFILE="development", AGENT_DB_URL=None,
                         AGENT_STATE_DIR=str(state_dir), AGENT_REQUESTS_PER_MINUTE=1000,
                         AGENT_MONTHLY_BUDGET_CNY=100000, AGENT_DAILY_TOKENS_USER=100000000,
                         AGENT_DAILY_TOKENS_ADMIN=100000000, RAG_ENABLED=False, MEMORY_ENABLED=False,

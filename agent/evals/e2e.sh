@@ -45,12 +45,17 @@ export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; 
 export AGENT_WRITES_ENABLED=${AGENT_WRITES_ENABLED:-${AGENT_WRITE_TOOLS_ENABLED:-false}}
 # 这次运行的 ID：服务和评审发给 Go 的 x-opencode-session 都用它（D13）
 export MODEL_SESSION_ID=${MODEL_SESSION_ID:-eval-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')}
+export AGENT_RELEASE_PROFILE=${AGENT_RELEASE_PROFILE:-smoke}
+if ! $GROUND_TRUTH_ONLY && [ "$AGENT_RELEASE_PROFILE" != development ]; then
+  uv run python -m app.release > /dev/null
+fi
 
 pids=()
 cleanup() {
   # uv run 会再起一个子进程（uvicorn），连子进程一起结束并等它们退出，免得端口被残留的进程占着
   for p in "${pids[@]}"; do pkill -TERM -P "$p" 2>/dev/null || true; kill "$p" 2>/dev/null || true; done
   for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
+  uv run python -m evals.runtime cleanup || true
 }
 trap cleanup EXIT
 
@@ -64,8 +69,27 @@ wait_for() {  # wait_for <名称> <URL> <可以接受的 HTTP 状态>
   exit 1
 }
 
+if ! $GROUND_TRUTH_ONLY; then
+  runtime_exports=$(uv run python -m evals.runtime prepare)
+  eval "$runtime_exports"
+  if [ -n "${EVAL_CREATED_RAG_DB:-}" ]; then
+    uv run python -m app.rag.migrate
+    uv run --extra rag python -m app.rag.ingest
+    export RETRIEVAL_URL=http://localhost:$((AGENT_PORT + 1))
+    export RETRIEVAL_SERVICE_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+    env -u JWT_SECRET -u AGENT_DELEGATION_PRIVATE_KEY_BASE64 -u AGENT_DELEGATION_PRIVATE_KEY_FILE \
+      -u OPENCODE_API_KEY -u DEEPSEEK_API_KEY \
+      uv run --extra rag uvicorn --factory app.retrieval_service:create_app --port "$((AGENT_PORT + 1))" \
+      > "$LOG_DIR/retrieval.log" 2>&1 &
+    pids+=($!)
+    wait_for "检索服务" "$RETRIEVAL_URL/healthz" 200
+  fi
+  if [ "$AGENT_RELEASE_PROFILE" != development ]; then uv run python -m app.release --check; fi
+fi
+
 # Java：连现场库，不跑 Flyway（表由评测框架从迁移文件建好），不用 dev profile（不装演示数据）
-eval "$(uv run python -m app.eval_adapter)"
+backend_exports=$(uv run python -m app.eval_adapter)
+eval "$backend_exports"
 SPRING_PROFILES_ACTIVE=eval SPRING_FLYWAY_ENABLED=false SERVER_PORT=$KURUMI_PORT \
   java -jar "$JAR" > "$LOG_DIR/kurumi.log" 2>&1 &
 pids+=($!)
@@ -82,6 +106,7 @@ EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-trut
 # 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用；全站预算也放宽，评测的花费由月度预算的总账另算
 KURUMI_API_URL=http://localhost:$KURUMI_PORT AGENT_REQUESTS_PER_MINUTE=1000 AGENT_STATE_DIR="$LOG_DIR/state" AGENT_MONTHLY_BUDGET_CNY=100000 \
 AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 AGENT_REPORT_PROVIDER_USAGE=true \
+  env -u JWT_SECRET -u AGENT_DELEGATION_PRIVATE_KEY_BASE64 -u AGENT_DELEGATION_PRIVATE_KEY_FILE -u RAG_DB_URL \
   uv run uvicorn --factory app.main:create_app --port "$AGENT_PORT" > "$LOG_DIR/agent.log" 2>&1 &
 pids+=($!)
 

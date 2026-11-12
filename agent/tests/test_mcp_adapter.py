@@ -12,13 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
-import jwt
 import pytest
 import respx
 import yaml
@@ -31,7 +29,7 @@ from mcp_server.__main__ import describe_config_error
 from mcp_server.config import McpSettings
 from mcp_server.server import create_app, create_server
 from mcp_server.tools import _arg_model, load_read_tools
-from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN
+from tests.conftest import TEST_JWT_SECRET, TEST_PUBLIC_KEY, TEST_SERVICE_TOKEN, make_token
 
 pytestmark = pytest.mark.anyio
 
@@ -62,7 +60,7 @@ def read_tools_from_catalog() -> dict[str, CatalogTool]:
 def make_settings(**overrides: Any) -> McpSettings:
     values = {
         "AGENT_SERVICE_TOKEN": TEST_SERVICE_TOKEN,
-        "JWT_SECRET": TEST_JWT_SECRET,
+        "AGENT_DELEGATION_PUBLIC_KEY": TEST_PUBLIC_KEY,
         "KURUMI_API_URL": API_BASE,
         "MCP_HOST": "127.0.0.1",
         "MCP_PORT": 19000,
@@ -72,11 +70,9 @@ def make_settings(**overrides: Any) -> McpSettings:
 
 
 def token_for(user_id: int = 1001, *, secret: str = TEST_JWT_SECRET, issuer: str = "kurumistock",
-              expires_in: int = 3600, **extra: Any) -> str:
-    now = int(time.time())
-    claims = {"iss": issuer, "sub": str(user_id), "iat": now, "exp": now + expires_in,
-              "username": f"user{user_id}", "roles": ["USER"], **extra}
-    return jwt.encode(claims, secret, algorithm="HS256")
+              expires_in: int = 600, **extra: Any) -> str:
+    return make_token(user_id, secret=secret, issuer=issuer, expires_in=expires_in,
+                      **{"aud": ["kurumistock-mcp", "kurumistock-internal"], "scope": "agent:read", **extra})
 
 
 @contextmanager
@@ -526,12 +522,12 @@ async def test_logs_do_not_contain_tokens(mcp, caplog):
 # ---- 配置：必填、可读错误，且错误信息不回显密钥 ----
 
 async def test_missing_required_config_raises_readable_error(monkeypatch):
-    for name in ("JWT_SECRET", "AGENT_SERVICE_TOKEN", "KURUMI_API_URL"):
+    for name in ("AGENT_SERVICE_TOKEN", "KURUMI_API_URL"):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(ValidationError) as error:
         McpSettings()
     message = describe_config_error(error.value)
-    for name in ("JWT_SECRET", "AGENT_SERVICE_TOKEN", "KURUMI_API_URL"):
+    for name in ("AGENT_SERVICE_TOKEN", "KURUMI_API_URL"):
         assert name in message
 
 

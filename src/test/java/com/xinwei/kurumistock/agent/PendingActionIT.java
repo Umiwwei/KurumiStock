@@ -60,8 +60,8 @@ class PendingActionIT extends IntegrationTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         alice = data.newUser().getUserId();
         bob = data.newUser().getUserId();
-        aliceToken = tokenService.issue(alice, "alice", false);
-        bobToken = tokenService.issue(bob, "bob", false);
+        aliceToken = data.delegate(tokenService.issue(alice, "alice", false));
+        bobToken = data.delegate(tokenService.issue(bob, "bob", false));
         data.stockInfo(STOCK, "测试股票", "SSE");
         data.stockInfo(UNPRICED, "没有行情", "SSE");
         data.quote(STOCK, "10.00");
@@ -343,7 +343,7 @@ class PendingActionIT extends IntegrationTest {
         create(aliceToken, "/order-cancellations", "c2", "{\"pendingOrderId\":%d}".formatted(bobs))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("order_not_found"));
         // 管理员也只能撤自己的
-        String admin = tokenService.issue(data.newUser().getUserId(), "admin", true);
+        String admin = data.delegate(tokenService.issue(data.newUser().getUserId(), "admin", true));
         create(admin, "/order-cancellations", "c3", "{\"pendingOrderId\":%d}".formatted(bobs))
                 .andExpect(status().isNotFound());
 

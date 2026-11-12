@@ -1,20 +1,50 @@
-"""用户身份只来自 Java 签发的 JWT（docs/agent/design.md「架构」）。
+"""验证 Java 的短期 RSA 委托，转发到内部 API；不持有登录签名密钥。
 
-- Agent 用和 Java 相同的 JWT_SECRET 校验签名、签发者和过期时间，从 sub 取 userId、从 roles 判断是否管理员；
-- 调 Java 内部接口时原样转发这个 JWT，Java 自己再校验一遍并从中取 userId；
-- 模型看到的工具参数里没有 userId，也没有任何能换成别人身份的入口。
+身份只来自已验签的 sub；检查发行方、精确受众、用途、read scope 和最多十分钟的寿命。
+凭据不进入模型上下文、日志或交互事件。
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import jwt
 from fastapi import HTTPException, Request, status
 
 from .config import Settings
 
-ALGORITHM = "HS256"
+ALGORITHM = "RS256"
+AUDIENCE = "kurumistock-agent"
+
+
+def assert_runtime_environment() -> None:
+    forbidden = ("JWT_SECRET", "AGENT_DELEGATION_PRIVATE_KEY_BASE64", "AGENT_DELEGATION_PRIVATE_KEY_FILE")
+    if any(os.environ.get(name) for name in forbidden):
+        raise RuntimeError("Agent / MCP 进程不得接收登录或委托签名私钥，请移除 Java 专用环境变量")
+
+
+@lru_cache(maxsize=8)
+def _jwks(url: str) -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(url, cache_keys=True, lifespan=60, timeout=5)
+
+
+def delegation_claims(token: str, *, issuer: str, public_key: str | None, jwks_url: str,
+                      audience: str = AUDIENCE) -> dict:
+    if jwt.get_unverified_header(token).get("alg") != ALGORITHM:
+        raise jwt.InvalidAlgorithmError("invalid_delegation_algorithm")
+    key = public_key or _jwks(jwks_url).get_signing_key_from_jwt(token).key
+    claims = jwt.decode(token, key, algorithms=[ALGORITHM], issuer=issuer, audience=audience,
+                        options={"require": ["sub", "exp", "iat", "iss", "aud", "scope", "token_use"]})
+    if (len(claims["aud"]) != 2 or set(claims["aud"]) != {audience, "kurumistock-internal"}
+            or claims["token_use"] != "agent-delegation"
+            or not isinstance(claims["scope"], str) or "agent:read" not in claims["scope"].split()
+            or not set(claims["scope"].split()).issubset({"agent:read", "agent:memory", "agent:propose"})
+            or (audience == "kurumistock-mcp" and set(claims["scope"].split()) != {"agent:read"})
+            or float(claims["exp"]) - float(claims["iat"]) > 600):
+        raise jwt.InvalidTokenError("invalid_delegation")
+    return claims
 
 
 @dataclass(frozen=True)
@@ -35,13 +65,8 @@ class InvalidToken(Exception):
 
 def verify_token(token: str, settings: Settings) -> CurrentUser:
     try:
-        claims = jwt.decode(
-            token,
-            settings.jwt_secret.get_secret_value(),
-            algorithms=[ALGORITHM],
-            issuer=settings.jwt_issuer,
-            options={"require": ["sub", "exp", "iss"]},
-        )
+        claims = delegation_claims(token, issuer=settings.jwt_issuer, public_key=settings.delegation_public_key,
+                                    jwks_url=f"{settings.kurumi_api_url.rstrip('/')}/.well-known/agent-jwks.json")
         user_id = int(claims["sub"])
     except (jwt.PyJWTError, ValueError) as e:
         raise InvalidToken(type(e).__name__) from e

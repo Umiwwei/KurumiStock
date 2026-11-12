@@ -2,6 +2,8 @@ package com.xinwei.kurumistock.support;
 
 import com.xinwei.kurumistock.mapper.UserManagementMapper;
 import com.xinwei.kurumistock.model.User;
+import com.xinwei.kurumistock.security.AgentDelegationService;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -22,10 +24,19 @@ public class TestData {
 
     private final UserManagementMapper userManagementMapper;
     private final JdbcTemplate jdbc;
+    private final AgentDelegationService delegations;
+    private final JwtDecoder loginDecoder;
 
-    public TestData(UserManagementMapper userManagementMapper, JdbcTemplate jdbc) {
+    public TestData(UserManagementMapper userManagementMapper, JdbcTemplate jdbc,
+                    AgentDelegationService delegations, JwtDecoder loginDecoder) {
         this.userManagementMapper = userManagementMapper;
         this.jdbc = jdbc;
+        this.delegations = delegations;
+        this.loginDecoder = loginDecoder;
+    }
+
+    public String delegate(String loginToken) {
+        return delegations.issue(loginDecoder.decode(loginToken)).token();
     }
 
     public User newUser() {

@@ -25,7 +25,7 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# 和 Java 的 AgentSecurityConfig / SecurityConfig 一致：JWT_SECRET、AGENT_SERVICE_TOKEN 至少 32 字节
+# 与 Java 的服务身份约定一致：服务令牌至少 32 字节；MCP 不持有签名密钥。
 MIN_SECRET_BYTES = 32
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -54,8 +54,8 @@ def _validate_http_url(value: str, field: str) -> str:
 class McpSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=None, extra="ignore", frozen=True)
 
-    # 用户身份：校验 Java 签发的 JWT（HS256），和后端的 JWT_SECRET 是同一个值
-    jwt_secret: SecretStr = Field(alias="JWT_SECRET")
+    # 用户身份：只验证 Java 的 RSA 公钥；默认从后端 JWKS 获取，固定公钥供离线测试使用。
+    delegation_public_key: str | None = Field(default=None, alias="AGENT_DELEGATION_PUBLIC_KEY")
     jwt_issuer: str = Field(default="kurumistock", alias="JWT_ISSUER")
 
     # Java 后端：内部接口 /internal/agent/v1/* 的地址和服务令牌（和后端的 AGENT_SERVICE_TOKEN 是同一个值）。
@@ -75,7 +75,7 @@ class McpSettings(BaseSettings):
     # OAuth 未落地前的 issuer 占位（默认同 public_url）；接入 OAuth 后改由授权服务器提供，见 ADR 0017
     mcp_issuer_url: str | None = Field(default=None, alias="MCP_ISSUER_URL")
 
-    @field_validator("agent_service_token", "jwt_secret")
+    @field_validator("agent_service_token")
     @classmethod
     def _long_enough(cls, v: SecretStr, info) -> SecretStr:
         if len(v.get_secret_value().encode()) < MIN_SECRET_BYTES:

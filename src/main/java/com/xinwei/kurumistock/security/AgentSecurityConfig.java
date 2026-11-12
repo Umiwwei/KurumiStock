@@ -13,6 +13,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
@@ -28,7 +30,7 @@ import java.security.MessageDigest;
  * <ol>
  *     <li>服务令牌：请求头 {@code X-Service-Token} 必须等于 {@code app.agent.service-token}（环境变量 AGENT_SERVICE_TOKEN），
  *     证明调用方是 Agent 服务。没配置时整组接口一律拒绝。</li>
- *     <li>用户身份：Agent 转发用户登录拿到的 JWT（{@code Authorization: Bearer}），userId 只从 JWT 的 sub 取。</li>
+ *     <li>用户身份：Agent 转发 Java 签发的短期 RSA 委托，受众、用途和 scope 都由 Java 验证，userId 只从 sub 取。</li>
  * </ol>
  * 所有拒绝都返回 Problem Details，和接口本身的错误格式一致。
  */
@@ -52,16 +54,24 @@ public class AgentSecurityConfig {
 
     @Bean
     @Order(1)
-    public SecurityFilterChain agentInternalSecurityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain agentInternalSecurityFilterChain(HttpSecurity http,
+                                                                AgentDelegationService delegations) throws Exception {
         http
                 .securityMatcher("/internal/**")
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new ServiceTokenFilter(serviceToken), BearerTokenAuthenticationFilter.class)
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.GET, AgentApi.PREFIX + "/memories").hasAuthority("SCOPE_agent:memory")
+                        .requestMatchers(HttpMethod.GET, AgentApi.PREFIX + "/**").hasAuthority("SCOPE_agent:read")
+                        .requestMatchers(HttpMethod.POST, AgentApi.PREFIX + "/memories").hasAuthority("SCOPE_agent:memory")
+                        .requestMatchers(HttpMethod.POST, AgentApi.PREFIX + "/pending-actions/**")
+                        .hasAuthority("SCOPE_agent:propose")
+                        .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(SecurityConfig.jwtAuthenticationConverter()))
+                        .jwt(jwt -> jwt.decoder(delegations.decoder())
+                                .jwtAuthenticationConverter(new JwtAuthenticationConverter()))
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, AgentError.UNAUTHENTICATED)))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> writeProblem(res, AgentError.UNAUTHENTICATED))

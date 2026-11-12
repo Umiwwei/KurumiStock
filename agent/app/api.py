@@ -19,11 +19,11 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, 
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .admission import reject, submit
 from .auth import CurrentUser, current_user
-from .budget import MonthlyBudget
 from .chat import ChatService
 from .metrics import AgentMetrics, instrument_sse
-from .quota import AGENT_UNAVAILABLE, CircuitBreaker, DailyTokenBudget, RateLimiter, Rejection
+from .quota import DailyTokenBudget
 from .sse import sse
 
 router = APIRouter(prefix="/v1")
@@ -38,33 +38,16 @@ class ChatRequest(BaseModel):
     conversationId: str | None = Field(default=None, pattern=CONVERSATION_ID)
 
 
-def reject(status_code: int, rejection: Rejection) -> JSONResponse:
-    """把配额/预算拒绝转成 `{"code": ...}` + Retry-After。任务接口（app/task_api.py）也用同一个格式。"""
-    return JSONResponse({"code": rejection.code}, status_code=status_code,
-                        headers={"Retry-After": str(rejection.retry_after_s)})
-
-
 @router.post("/chat", response_model=None)
 async def chat(body: ChatRequest, request: Request, user: User) -> StreamingResponse | JSONResponse:
-    service: ChatService = request.app.state.chat
-    limiter: RateLimiter = request.app.state.limiter
-    budget: DailyTokenBudget = request.app.state.budget
-    breaker: CircuitBreaker = request.app.state.breaker
-    # 先看熔断：服务不可用期间的重试不占用户的频率配额
-    if breaker.is_open:
-        return reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
-    # 全站额度用尽：只停用 AI 助手，不调用任何收费模型
-    monthly_budget: MonthlyBudget = request.app.state.monthly_budget
-    exhausted = monthly_budget.check()
-    if exhausted:
-        return reject(status.HTTP_503_SERVICE_UNAVAILABLE, exhausted)
-    rejection = limiter.acquire(user.user_id) or budget.check(user.user_id, user.admin)
-    if rejection:
-        return reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection)
+    task = await submit(request, user, body.message, body.conversationId, internal=True)
+    if isinstance(task, JSONResponse):
+        return task
 
     async def stream() -> AsyncIterator[str]:
-        async for event in service.turn(user, body.message, body.conversationId):
-            yield sse(event)
+        async for event in request.app.state.tasks.stream(task):
+            if event["type"] != "progress":
+                yield sse({key: value for key, value in event.items() if key != "seq"})
 
     return StreamingResponse(instrument_sse(stream(), request.app.state.metrics, "chat"),
                              media_type="text/event-stream",
@@ -108,10 +91,14 @@ async def client_timing(request: Request, user: User) -> Response | JSONResponse
 async def delete_conversation(conversation_id: Annotated[str, Path(pattern=CONVERSATION_ID)], request: Request,
                               user: User) -> Response:
     service: ChatService = request.app.state.chat
+    await request.app.state.tasks.cancel_conversation(user.user_id, conversation_id)
     if service.memories is not None:
         # 先等这个用户还在后台做的记忆抽取（有上限），清空之后不会再有来自之前几轮的写入
         await service.memories.wait_idle(user.user_id)
-    service.memory.delete(user.user_id, conversation_id)
+    if hasattr(service.memory, "acall"):
+        await service.memory.acall("delete", user.user_id, conversation_id)
+    else:
+        service.memory.delete(user.user_id, conversation_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

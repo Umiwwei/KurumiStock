@@ -13,6 +13,20 @@ tags:
 - description: 助手记住的当前用户的偏好和事实
   name: 记忆
 paths:
+  /.well-known/agent-jwks.json:
+    get:
+      operationId: getAgentDelegationKeys
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+                additionalProperties: {}
+          description: OK
+      summary: Agent 委托验签公钥（不含私钥）
+      tags:
+      - agent-delegation-controller
   /api/feedback/:
     get:
       operationId: getAllFeedback
@@ -788,6 +802,29 @@ paths:
           description: OK
       tags:
       - user-position-controller
+  /api/v1/agent/delegations:
+    post:
+      operationId: createAgentDelegation
+      parameters:
+      - in: query
+        name: purpose
+        required: false
+        schema:
+          type: string
+          default: chat
+          enum:
+          - chat
+          - mcp
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Delegation"
+          description: OK
+      summary: 换取十分钟以内的 Agent 委托凭据
+      tags:
+      - agent-delegation-controller
   /api/v1/articles:
     post:
       operationId: createArticle
@@ -5338,6 +5375,14 @@ components:
           pattern: "^[0-9a-f]{64}$"
       required:
       - argsHash
+    Delegation:
+      type: object
+      properties:
+        expiresAt:
+          type: integer
+          format: int64
+        token:
+          type: string
     Feedback:
       type: object
       properties:

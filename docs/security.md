@@ -62,7 +62,7 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 `/internal/agent/v1/*` 只给 Python Agent 服务调用（[ADR 0003](adr/0003-typed-internal-api-mcp-external-only.md)），走单独的安全链 `AgentSecurityConfig`，排在普通接口前面：
 
 1. **服务令牌**：请求头 `X-Service-Token` 必须等于 `AGENT_SERVICE_TOKEN`（常量时间比较）。没配置时整组接口拒绝所有请求。前端只有用户 JWT，进不来。
-2. **用户 JWT**：Agent 转发用户登录拿到的令牌，userId 只从 `sub` 取。接口没有 userId 参数，管理员也只能看到自己的数据。
+2. **受限委托**：登录 JWT 只到 Java，换成最多十分钟的 RS256 委托再交给 Agent/MCP。内部接口校验受众、用途和 read / memory / propose scope，userId 只从 `sub` 取。登录 JWT 不能直接用于内部接口，委托也不能用于普通交易、确认或再次签发。
 3. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
 
 在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
@@ -94,15 +94,15 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 - 每人有效的最多 5 条，创建事务按用户加 advisory lock，并发创建绕不过去；
 - `app.agent.writes.enabled` 默认关闭，关闭时创建和确认都返回 503 `agent_writes_disabled`，拒绝仍然可用。
 
-**确认只有一个入口**：`POST /api/v1/pending-actions/{id}/confirm`，前端带用户 JWT 直接调，不经过 Agent：
+**Java 确认接口已实现，前端确认卡片尚未接入。确认只有一个入口**：`POST /api/v1/pending-actions/{id}/confirm`，前端带用户 JWT 直接调，不经过 Agent：
 - **只能成功一次**：一条带本人、状态、过期时间、`argsHash` 条件的 UPDATE 抢占，抢占和执行在同一个事务里，失败一起回滚。双击、重放、过期、改参数都失败，什么都不写；
 - **不用 `requireOwned`**（它放行管理员）：SQL 只按 JWT 里的用户查，别人的 ID 和管理员操作别人的都是 404；
 - **价格只来自服务端**：市价单确认时重新取价，和创建时的参考价相差超过 1% 就作废，判断和结算用同一个价；
-- **这组接口（查看、确认、拒绝）带 `X-Service-Token` 的请求一律 403**：Agent 服务手里有用户 JWT，它的代码路径上没有这组接口，这是纵深防御；
+- **这组接口（查看、确认、拒绝）带 `X-Service-Token` 的请求一律 403**：普通安全链只接受登录 JWT，Agent/MCP 的 RSA 委托无法通过；拒绝服务令牌是额外防线；
 - 卡片内容只从 `GET /api/v1/pending-actions/{id}` 取，模型和 Agent 改不了；
 - 每次状态变化写 `agent_audit_log`，保留 180 天。这张表不设外键，账号删除后还在，上线前再审视。
 
-确认防的是模型和内容，**不防持有用户 JWT 的程序**：它们本来就能直接调 `/api/orders/market`（p4-write-plan §3.3 第 7 条）。
+Agent/MCP 不再持有用户登录 JWT；受限委托不能调用 `/api/orders/market` 或确认接口。用户自己的完整登录 JWT 仍可操作其交易页面，不能把这种权限授予模型进程。
 
 ## MCP 只读适配器
 
@@ -115,9 +115,9 @@ MCP 客户端，安全要求：
 - **身份只来自 JWT**：MCP 层统一给工具参数模型钉 `extra="forbid"`，启动时还检查所有只读工具的参数 Schema，
   出现 `userId`/`user_id`/`uid`/`username`/`token`/`jwt`/`authorization`/`serviceToken` 等身份或凭据字段直接失败；
   参数里伪造/多传字段返回 `isError` 且不向 Java 发请求（10 个工具参数化覆盖）。
-- **双鉴权**：每个请求先校验用户 JWT（HS256、`iss=kurumistock`、`sub/exp/iss` 必填；无 token、错签名、错 issuer、
-  过期一律 401），再把同一请求的 JWT 原文和 `X-Service-Token` 转发给 Java；Java 再校验一次、userId 只从 `sub` 取。
-  初始化建好合法 session 后带无 token/过期/错签名 token 调 `tools/call` 同样 401 且 Java 零请求；跨用户 session 复用 404。
+- **双鉴权**：MCP 校验 RS256 委托的发行方、MCP 与内部 API 精确受众、用途、read scope，以及最多十分钟的寿命；
+  公钥从 Java JWKS 读取，MCP 不接收任何签名密钥。转发同一委托和服务令牌给 Java，再按受众、scope 与归属执行策略。
+  登录 JWT 和聊天专用委托均不能作为 MCP 凭据。会话建立后每个请求仍验签，跨用户 session 复用返回 404。
 - **token 不落日志**：JWT 与服务令牌不写日志、不进错误文本/模型上下文；Java 4xx/5xx 只回错误码和 HTTP 状态，
   `httpx.HTTPError` 记 `backend_error`、其它兜底异常记 `internal_error`，日志只写异常类型，不含连接串/主机名/参数。
 - **传输与公开地址**：非 loopback 的 `KURUMI_API_URL` 必须 https（本地开发才允许显式
@@ -196,7 +196,7 @@ MCP 客户端，安全要求：
 
 ## 密钥
 
-- 密钥只放在后端的环境变量里：`JWT_SECRET`、`AGENT_SERVICE_TOKEN`（Java 和 Agent 两边配同一个值），以及 Agent 服务用的 `OPENCODE_API_KEY`、`DEEPSEEK_API_KEY`。
+- 登录 `JWT_SECRET` 和委托 RSA 私钥只给 Java。Agent/MCP 仅有验签公钥及服务令牌；模型 Key 只给 Agent，检索进程不接收它们。状态迁移、运行和只读审计账号分开，API 不接收向量库密码。
 - 模型 Key 只作为环境变量传给进程，不作为命令行参数、不落盘、不打印。两个 Key 各自只发给自己的地址（`OPENCODE_BASE_URL`、`MODEL_BASE_URL`），改地址前先确认对方可信。
 - `OPENCODE_API_KEY`：本地存在钥匙串（服务名 `opencode`），用时读进环境变量：`OPENCODE_API_KEY="$(security find-generic-password -s opencode -w)" <命令>`；部署放 `.env`，CI 放 Actions secret。`.env.example` 只放空占位。轮换时在 OpenCode 控制台新建 Key，更新上面几处，再删除旧 Key。怀疑泄漏时立刻在控制台作废；期间把它留空，服务会只走 DeepSeek。
 - CI 的端到端评测现在只能手动触发。以后恢复 `pull_request` 触发时，fork 来的 PR 不能拿到模型 Key，只在 push 到 main 或手动触发时注入。
@@ -213,3 +213,10 @@ MCP 客户端，安全要求：
 | 站内通知的实时推送只在单个实例内有效 | 多实例或滚动重启时，连在 A 实例上的浏览器收不到 B 实例产生的通知，最多晚 60 秒由轮询补上；不会丢通知，只是不实时 | 现阶段靠轮询兜底；要真跨实例得引入 Redis pub/sub 或 MQ 广播（[ADR 0023](adr/0023-mq-closed-loop.md)） |
 | 死信 topic 不自动创建，也没有保留期和积压告警 | 没建 topic 时毒丸转发会失败并整批重投；建了之后死信只增不减 | 部署前手工建 topic（[development.md](development.md#消息队列可选)）；后续补 DLQ 积压指标和清理 |
 | 前端对普通用户仍显示共享内容的管理操作：RSS 源新增 / 编辑 / 停用、手动抓取、天气删除 | 点击后报 403，数据不受影响 | 前端重写时按角色隐藏这些入口 |
+
+## 持久交互日志与上下文来源
+
+来源由内部契约的 `x-agent-content-source` 声明，未知来源默认关闭写能力。外部转述保留依赖，不能经会话历史或记忆抽取提升信任；保存前过滤与 Java 确认仍保留。
+正式服务的事件日志保存用户消息、工具调用与结果、检索命中和回答，每条带来源和过期时间。业务/行情原始快照保留一天，其余交互与投影最多十四天；读取先过滤过期，后台每分钟物理清理。日志不接收任何凭据。
+删除会话先停止活动任务，再按用户归属级联删除日志与投影。审计草稿只导出到仓库外的私有文件，必须人工脱敏和标注后才能作为评测用例。
+身份、持久化和部署细节见 [ADR 0024](adr/0024-agent-runtime-event-log-and-delegation.md) 与[运行指南](agent/runtime-operations.md)。

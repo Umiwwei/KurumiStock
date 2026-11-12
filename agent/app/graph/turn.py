@@ -35,7 +35,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
+from ..context_policy import tool_source
 from ..contract.generated import WRITE_OPERATIONS
+from ..journal import record
 from ..memory_context import MEMORY_CONTEXT_HEADER, MEMORY_TRACE_PLACEHOLDER
 from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from ..tools.compact import compact_tool_result
@@ -412,6 +414,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         _check_auth(ctx)
         _check_task_timeout(ctx)
         name, args = call["name"], call["args"]
+        await record("tool.requested", {"name": name, "args": args, "call_id": call["id"]}, source=tool_source(name))
         if len(calls) >= ctx.limits.max_tool_calls:
             content, ok, error = json.dumps({"error": "tool_limit_reached"}), False, "tool_limit_reached"
             write({"type": "tool_result", "name": name, "ok": False, "error": error})
@@ -425,10 +428,12 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             log.warning("写工具 %s 被门控拦下", name)
             ctx.span.child(name, "tool", input=None).end(level="WARNING", status_message=WRITE_NOT_ALLOWED)
             write({"type": "tool_call", "name": name, "args": args})
+            await record("tool.call", {"name": name, "args": args}, source=tool_source(name))
             content, ok, error = json.dumps({"error": WRITE_NOT_ALLOWED}), False, WRITE_NOT_ALLOWED
             write({"type": "tool_result", "name": name, "ok": False, "error": error})
         else:
             write({"type": "tool_call", "name": name, "args": args})
+            await record("tool.call", {"name": name, "args": args}, source=tool_source(name))
             ctx.stats.tool_calls += 1
             span = ctx.span.child(name, "tool", input=args)
             try:
@@ -439,6 +444,8 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                 span.end(level="ERROR", status_message=type(e).__name__)
                 raise
             content = result.content
+            await record("tool.result", {"name": name, "content": content, "ok": result.ok, "error": result.error},
+                   source=tool_source(name))
             if result.ok and name in write_names:
                 actions.append({"id": json.loads(result.content)["id"]})
             # 工具结果只在这里压缩（有界投影，不是硬截断）；tool_message 与 tool_call 的配对不变
@@ -450,6 +457,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             span.end(metadata=metadata)
             content, ok, error = content, result.ok, result.error
             write({"type": "tool_result", "name": name, "ok": ok, "error": error})
+        await record("tool.outcome", {"name": name, "ok": ok, "error": error}, source=tool_source(name))
         if error != "tool_limit_reached":
             calls.append({"name": name, "args": args or {}, "ok": ok, "error": error})
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
