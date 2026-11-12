@@ -208,8 +208,9 @@ async def test_eval_export_is_private_review_draft(state_db, monkeypatch, tmp_pa
 async def test_persistent_pagination_and_expired_cache(state_db):
     journal = TurnJournal(state_db)
     ids = []
-    for _ in range(3):
-        task = Task(uuid.uuid4().hex, USER.user_id, uuid.uuid4().hex, "问题", status="completed", answer="回答")
+    for offset in range(3):
+        task = Task(uuid.uuid4().hex, USER.user_id, uuid.uuid4().hex, "问题", status="completed", answer="回答",
+                    created_at=1_800_000_000.0 + offset)
         journal.create(task, None, 2)
         ids.append(task.id)
     async with httpx.AsyncClient(base_url="http://java.test") as http:
