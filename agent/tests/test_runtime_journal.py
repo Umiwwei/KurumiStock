@@ -151,6 +151,20 @@ async def test_second_runtime_cannot_take_over_active_store(state_db):
         journal.close()
 
 
+async def test_failed_startup_purge_releases_lease(state_db, monkeypatch):
+    original = TurnJournal.purge
+
+    def fail(_):
+        raise RuntimeError("purge failed")
+
+    monkeypatch.setattr(TurnJournal, "purge", fail)
+    with pytest.raises(RuntimeError, match="purge failed"):
+        TurnJournal(state_db)
+    monkeypatch.setattr(TurnJournal, "purge", original)
+    journal = TurnJournal(state_db)
+    journal.close()
+
+
 async def test_idempotency_can_be_reused_after_one_day_without_purge(state_db):
     journal = TurnJournal(state_db)
     try:

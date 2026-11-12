@@ -53,10 +53,10 @@ class TurnJournal:
             row = self._conn.execute("select version from agent_runtime.schema_migration order by version desc limit 1")
             if row.fetchone() != (1,):
                 raise RuntimeError("交互状态库版本不匹配，请先运行 app.journal_migrate")
+            self.purge()
         except BaseException:
             self._conn.close()
             raise
-        self.purge()
         # 同一连接的事务必须串行；网络等待始终发生在专用线程，不阻塞 HTTP 事件循环。
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="turn-journal")
 
