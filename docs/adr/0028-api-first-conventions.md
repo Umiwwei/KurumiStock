@@ -20,7 +20,7 @@
 |---|---|---|
 | 路径总数 | **147** | operation 262 条（含展开），声明 166 条 |
 | 有版本号的路径 | **20（13.6%）** | 全部在 `/api/v1/` 下；其余 127 个路径没有版本号。Agent 内部接口 `/internal/agent/v1/*` 在另一个文件里，不计入 |
-| 命名风格 | snake_case 37、kebab-case 32、camelCase 7、只有单个单词 72 | 按路径里**有没有**这种写法的段统计，一个路径可能同时属于两类（`/chat/modify_nickName`）。同在 `/api/` 下就有 `/api/trade-records`（kebab）和 `/api/user_positions`（snake）；还有 `/projectTodo/*`（camel）、`/stock_data/*`（snake） |
+| 命名风格 | snake_case 37、kebab-case 32、camelCase 7、只有单个单词 72 | 前三类按路径里**有没有**这种写法的段统计，「只有单个单词」是不含这三种写法的路径，与前三类互斥。四项加起来 148，比路径数多 1，是因为 `/chat/modify_nickName` 同时属于 snake_case 和 camelCase，被计了两次。同在 `/api/` 下就有 `/api/trade-records`（kebab）和 `/api/user_positions`（snake）；还有 `/projectTodo/*`（camel）、`/stock_data/*`（snake） |
 | 单复数不统一 | `user/users`、`order/orders`、`post/posts`、`source/sources`、`article/articles` 都出现 | 例如 `/rss/source`（写）和 `/rss/sources`（读） |
 | 路径里写动词 | **41** 个路径含动词段 | 其中 13 个是 login、register、search、read、execute、fetch 这类动作端点；其余 28 个是 CRUD 动词，如 `/api/v1/user-role/add`、`/users/query`、`/weather/delete/{id}`、`/chat/add_friend`、`/projectTodo/create` |
 | 带 `{userId}` 的路径 | **21** | 其中 4 个在 `/wxstock/` 下，4 个在 `/api/v1/` 下（`articles/user/{userId}`、`articles/export/{userId}`、`user-role/user/{userId}`、管理员的 `user-management/{userId}`）。另有 3 个路径用查询参数传 `userId`（`/chat/get_unchecked`、`/users/get_predict`、`/api/v1/user-role/add`）。33 个路径的请求体 schema 里有 `userId` 字段（其中一部分是整个 `User` 实体）。路径、查询参数、请求体合计 **56** 个路径出现 `userId` |
