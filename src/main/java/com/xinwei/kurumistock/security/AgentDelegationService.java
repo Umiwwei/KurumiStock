@@ -48,10 +48,13 @@ public class AgentDelegationService {
     private final RSAPublicKey publicKey;
     private final String keyId;
     private final JwtDecoder decoder;
+    private final String issuer;
 
     public AgentDelegationService(@Value("${app.agent.delegation.private-key-file:}") String keyFile,
                                   @Value("${app.agent.delegation.private-key-base64:}") String encodedKey,
+                                  @Value("${app.jwt.issuer:kurumistock}") String issuer,
                                   Environment environment) throws Exception {
+        this.issuer = issuer;
         if (!encodedKey.isBlank()) {
             if (!keyFile.isBlank()) throw new IllegalStateException("委托私钥只能选择文件或 Base64 一种配置");
             privateKey = (RSAPrivateCrtKey) KeyFactory.getInstance("RSA")
@@ -95,7 +98,7 @@ public class AgentDelegationService {
                     : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
         };
         verifier.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer("kurumistock"), boundary));
+                JwtValidators.createDefaultWithIssuer(issuer), boundary));
         decoder = verifier;
     }
 
@@ -113,7 +116,7 @@ public class AgentDelegationService {
         }
         if (login.getExpiresAt().isBefore(expiry)) expiry = login.getExpiresAt();
         try {
-            var claims = new JWTClaimsSet.Builder().issuer("kurumistock").subject(login.getSubject())
+            var claims = new JWTClaimsSet.Builder().issuer(issuer).subject(login.getSubject())
                     .audience(readOnlyMcp ? MCP_AUDIENCES : AUDIENCES)
                     .issueTime(Date.from(now)).expirationTime(Date.from(expiry))
                     .jwtID(UUID.randomUUID().toString()).claim("token_use", "agent-delegation")
