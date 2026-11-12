@@ -26,7 +26,9 @@ curl localhost:8000/healthz
 
 ### 对话接口
 
-用户身份只来自 `Authorization: Bearer <Java 登录接口签发的 JWT>`，请求体里不能带 userId。
+用户身份只来自 `Authorization: Bearer <Java 签发的短期委托凭据>`（前端先用登录 JWT 向 Java 的 `POST /api/v1/agent/delegations` 换取；登录 JWT 本身不能直接用，会得到 401），请求体里不能带 userId。
+
+这一节和下一节的表格是摘要。**机器可读的接口契约**（OpenAPI 3.1：每个接口的请求、成功响应、全部错误码，以及 SSE 每种事件的 `data` 结构、`id:` 行、心跳和重连规则）在 [docs/api/agent-public-v1.yaml](../docs/api/agent-public-v1.yaml)。**改接口先改契约**，再改实现：`agent/tests/test_agent_public_contract.py` 用真实应用加假模型逐项核对契约和实现，对不上就失败；字段和错误码以契约为准，维护方式见 [development.md](../docs/development.md#接口文档)。
 
 | 接口 | 说明 |
 |---|---|
@@ -51,6 +53,8 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 `done.citations` 是 P2 的可选字段（RAG 引用，见下文「RAG 检索与引用」）：`RAG_ENABLED=true`、本轮检索有命中、并且回答里的 `[n]` 编号都落在本轮检索结果范围内时才出现。格式是 `[{id, title, score}]`，数组按检索顺序、包含本轮全部命中（未被正文引用的来源也在列表里），第 n 个元素对应回答里的 `[n]`。回答里出现越界编号时整轮降级为不带 `citations` 并记 warning；`RAG_ENABLED=false`（默认）时与 P1 行为完全一致，`done` 没有这个字段，旧客户端忽略未知字段即可。资料是数据不是指令，见 [security.md](../docs/security.md#rag-检索资料数据不是指令)。
 
 ### 任务接口（M2）
+
+契约见 [docs/api/agent-public-v1.yaml](../docs/api/agent-public-v1.yaml)（`/v1/tasks*` 的请求、响应、错误码和事件流），改接口先改契约。
 
 长任务与 HTTP 生命周期解耦：`POST /v1/tasks` 创建进程内后台任务，客户端断开后任务继续执行，可用事件流
 （SSE）重连。默认关闭（`AGENT_TASKS_ENABLED=false`）；关闭时所有 `/v1/tasks*` 都返回 404 `{"code": "tasks_disabled"}`。

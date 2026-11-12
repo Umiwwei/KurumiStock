@@ -1,0 +1,1201 @@
+openapi: 3.1.0
+info:
+  title: KurumiStock Agent 对外接口
+  version: v1
+  description: |
+    前端调用的智能助手服务（`agent/app/`，FastAPI）的接口契约。**手写维护，不是从代码生成的**：改接口先改这个文件，
+    再改实现；`agent/tests/test_agent_public_contract.py` 用真实应用 + 假模型逐项核对，两边对不上就失败
+    （维护方式见 [development.md](../development.md#接口文档)，行为说明见 [agent/README.md](../../agent/README.md)）。
+
+    **认证**：`Authorization: Bearer <JWT>`。这个 JWT 不是登录 JWT，而是前端先用登录 JWT 向 Java 的
+    `POST /api/v1/agent/delegations` 换来的短期委托凭据（RS256，发行方、受众 `kurumistock-agent`、scope `agent:read`
+    由 Agent 验签，寿命最多十分钟）。用户身份只取自 `sub`，请求体里不能带 userId。缺失、过期、验签失败一律
+    401 `{"code": "unauthenticated"}`。
+
+    **错误格式**：业务错误统一 `{"code": "<机器可读错误码>"}`，给用户看的文案由前端按 `code` 映射。唯一的例外是 FastAPI
+    的请求体/参数校验失败（422，见 `ValidationFailed`），它的格式是 `{"detail": [...]}`，没有 `code`；
+    `POST /v1/telemetry/client-timing` 自己解析请求体，422 带 `code`。429 / 503 都带 `Retry-After`（秒）。
+
+    **追踪**：请求可以带 W3C `traceparent` 头；每个响应（含错误）都带 `X-Trace-Id`，是实际使用的 Trace ID。
+
+    **兼容性**：契约里的响应和事件对象都写了 `additionalProperties: false`（只有 FastAPI 的 422 `ValidationFailure` 例外，它的
+    `detail` 条目会按校验器带 `input`、`ctx`、`url` 等可选字段），是为了让实现多出字段时测试失败、
+    逼着先改契约；对客户端来说，**未知字段必须忽略**（加字段不算不兼容变更，删字段、改类型、改含义才算，只能走 v2）。
+
+    **事件流（SSE）**：OpenAPI 3.1 描述不了事件流，所以 `text/event-stream` 响应的 schema 只是 `string`，
+    每个流式接口用扩展字段 `x-sse-events` 补充：`events` 是事件名到 `components/schemas` 里 data 结构的映射，
+    另外列出首条/终结事件、`id:` 行、心跳和重连规则。事件的 `data:` 都是单行 JSON。
+servers:
+- url: http://localhost:8000
+  description: 本地开发专用（明文 HTTP）。生产经 nginx 反向代理，路径相同；Bearer 令牌只能走 HTTPS，不要在本地以外的环境用明文 HTTP 访问
+security:
+- bearerAuth: []
+tags:
+- name: Agent：对话
+  description: 发一条消息，边生成边返回
+- name: Agent：任务
+  description: 后台任务，与 HTTP 连接解耦；默认关闭（`AGENT_TASKS_ENABLED=false`），关闭时整组接口 404 `tasks_disabled`
+- name: Agent：额度
+  description: 用户额度、全站预算和前端上报
+
+paths:
+  /v1/chat:
+    post:
+      tags: [Agent：对话]
+      operationId: chat
+      summary: 发一条消息，返回事件流
+      description: |
+        开始前依次做准入检查，不通过时**不建立事件流**，直接返回 JSON 错误：熔断（503 `agent_unavailable`）→ 全站月/日预算
+        （503 `budget_*_exhausted`）→ 每用户频率（429 `rate_limited`）→ 每用户日额度（429 `daily_quota_exceeded`）→
+        创建任务（409 `conversation_busy`、429 `task_limit_exceeded`）。通过后返回 200 的事件流，之后的所有失败都以
+        `error` 事件结束，HTTP 状态码不再变化。
+
+        实现上每次对话都是一个共用任务注册表里的任务（和 `/v1/tasks` 共用同一会话互斥和每用户活动任务上限），
+        只是这个接口把事件直接推给调用方：不带 `id:` 行、不发 `progress` 事件，也不支持重连。客户端断开只是退订，
+        任务会继续执行直到结束（需要断线重连请用 `/v1/tasks`）。
+
+        `conversationId` 不带就新建一个会话，第一条 `meta` 事件里返回；续聊时带上。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: 事件流，最后一条是 `done` 或 `error`
+          headers:
+            Cache-Control:
+              description: 固定 `no-cache`
+              required: true
+              schema:
+                type: string
+                const: no-cache
+            X-Accel-Buffering:
+              description: 固定 `no`，让 nginx 不缓冲事件流
+              required: true
+              schema:
+                type: string
+                const: "no"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE 文本流，事件见 `x-sse-events`
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          description: 这个会话已经有一个没结束的任务（`/v1/chat` 和 `/v1/tasks` 共用）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorConversationBusy"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/AdmissionRejected"
+        "503":
+          $ref: "#/components/responses/AgentUnavailable"
+      x-sse-events:
+        events:
+          meta:
+            $ref: "#/components/schemas/MetaEventData"
+          delta:
+            $ref: "#/components/schemas/DeltaEventData"
+          tool_call:
+            $ref: "#/components/schemas/ToolCallEventData"
+          tool_result:
+            $ref: "#/components/schemas/ToolResultEventData"
+          done:
+            $ref: "#/components/schemas/DoneEventData"
+          error:
+            $ref: "#/components/schemas/ErrorEventData"
+        first: meta
+        terminal: [done, error]
+        id:
+          present: false
+          note: 没有 `id:` 行，不支持 Last-Event-ID 重连
+        heartbeat: null
+        resume: null
+        order: |
+          `meta` 第一条；之后 `delta`、`tool_call` / `tool_result` 按产生顺序交错（每个 `tool_call` 之后跟一个 `tool_result`，
+          工具调用数超过上限时只有 `tool_result`、没有 `tool_call`）；最后恰好一条 `done` 或 `error`，发出后连接关闭。
+          `delta.text` 依次拼接就是 `done.answer`。
+
+  /v1/conversations/{conversationId}:
+    delete:
+      tags: [Agent：对话]
+      operationId: deleteConversation
+      summary: 清空一个会话
+      description: |
+        先取消这个会话里还在运行的任务；开了长期记忆时还会等本人尚未做完的记忆抽取（有上限）；然后删除会话历史。
+        只能清空自己的会话；会话不存在也返回 204（幂等）。这个会话的任务记录一并删除，之后查它们（`/v1/tasks/{taskId}*`）是 404 `task_not_found`。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: 已清空
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/quota:
+    get:
+      tags: [Agent：额度]
+      operationId: getQuota
+      summary: 今天已用和可用的 token
+      description: 每用户每日额度（输入 + 输出），按北京时间自然日；管理员额度更高。额度在一轮开始前检查、结束后记账，是软上限。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quota"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+  /v1/budget:
+    get:
+      tags: [Agent：额度]
+      operationId: getBudget
+      summary: 全站本月、今日的花费和限额
+      description: 只给管理员。金额单位是元，是按模型返回的用量估算的值；OpenCode Go 是包月订阅，不计入花费，额度消耗另记在 `quotaUsd`（美元）。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Budget"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          description: 不是管理员
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorForbidden"
+
+  /v1/telemetry/client-timing:
+    post:
+      tags: [Agent：额度]
+      operationId: reportClientTiming
+      summary: 前端上报用户看到首字的耗时
+      description: 只用于指标，不带标签。需要登录，单独限流（和发消息的频率限制分开计数）。请求体最大 1024 字节，边读边查。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientTimingRequest"
+      responses:
+        "204":
+          description: 已记录
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "413":
+          description: 请求体超过 1024 字节
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBodyTooLarge"
+        "422":
+          description: 请求体不合法（不是 JSON、缺字段、多字段、类型不对、越界、NaN）。注意这个接口的 422 带 `code`，不是 FastAPI 的 `detail` 格式
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorInvalidBody"
+        "429":
+          description: 上报太频繁
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRateLimited"
+
+  /v1/tasks:
+    post:
+      tags: [Agent：任务]
+      operationId: createTask
+      summary: 创建后台任务
+      description: |
+        准入顺序和 `/v1/chat` 一致（熔断 → 全站预算 → 频率 / 日额度），拒绝时同样带 `Retry-After`。
+        同一会话同时只允许一个活动任务；每用户活动任务数有上限。
+
+        幂等：带 `Idempotency-Key`（去掉首尾空白后 1..128 个字符；全空白当作没带）时，同一用户同一个键重放返回原任务
+        （仍是 202，`status` 是任务当前的状态）；同一个键换了 `message` 或 `conversationId` 是 409 `idempotency_conflict`。
+        键保留 24 小时。幂等重放在每用户活动任务数、同会话互斥这两项检查之前处理，所以不会因为第一次已经占了名额被拒。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskRequest"
+      responses:
+        "202":
+          description: 已创建（或幂等重放）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCreated"
+        "400":
+          description: '`Idempotency-Key` 去空白后超过 128 个字符'
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorInvalidIdempotencyKey"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/TasksDisabled"
+        "409":
+          description: 会话已有活动任务，或幂等键冲突
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorTaskConflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/AdmissionRejected"
+        "503":
+          $ref: "#/components/responses/AgentUnavailable"
+    get:
+      tags: [Agent：任务]
+      operationId: listTasks
+      summary: 列出自己的任务
+      description: 按创建时间倒序，游标分页。默认只列活动任务（`queued` / `running`）。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      - name: status
+        in: query
+        required: false
+        description: 状态过滤；`active` = `queued` + `running`，`all` = 不过滤。不认识的值返回 400 `invalid_status`
+        schema:
+          type: string
+          enum: [queued, running, completed, failed, cancelled, interrupted, active, all]
+          default: active
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: cursor
+        in: query
+        required: false
+        description: 上一页返回的 `nextCursor`，不透明字符串，不要自己构造。格式不对返回 400 `invalid_cursor`
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskList"
+        "400":
+          description: 参数不合法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorTaskListQuery"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/TasksDisabled"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/tasks/{taskId}:
+    get:
+      tags: [Agent：任务]
+      operationId: getTask
+      summary: 任务快照
+      description: 别人的任务和不存在的任务一样返回 404 `task_not_found`，不泄露存在性。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/TaskNotFound"
+    delete:
+      tags: [Agent：任务]
+      operationId: cancelTask
+      summary: 请求取消任务
+      description: |
+        只承诺**本地**停止：取消 worker、关闭进行中的上游流、不在模型 / 工具边界再发起新调用（2 秒内）；已经发起的上游模型调用是否停止、
+        是否计费不由 Agent 保证。取消后任务终态是 `cancelled`，事件流以 `error`（`code = cancelled`）结束。
+
+        活动任务返回 202 `cancelling`（还没到终态，用快照或事件流等结果）；已经是 `cancelled` / `interrupted` 的重复取消幂等返回 200；
+        `completed` / `failed` 不能取消，409。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: 任务已经是 `cancelled` 或 `interrupted`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCancelFinal"
+        "202":
+          description: 已受理取消，worker 会在下一次模型 / 工具边界收尾
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskCancelAccepted"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/TaskNotFound"
+        "409":
+          description: 任务已经 `completed` 或 `failed`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorTaskNotCancellable"
+
+  /v1/tasks/{taskId}/events:
+    get:
+      tags: [Agent：任务]
+      operationId: streamTaskEvents
+      summary: 任务事件流，支持断线重连
+      description: |
+        第一条固定是 `snapshot`（没有 `id:` 行），之后先回放 `seq > after` 的已有事件，再接实时事件。已经是终态的任务回放完就关闭连接。
+        每用户同时打开的事件流有上限，超了在建立流之前返回 429 `too_many_streams`。
+
+        断线重连：把最后收到的 `id` 放进 `Last-Event-ID` 请求头（或 `?after=<seq>`，两者都有时 query 优先）重新请求，服务端会先发新的 `snapshot`，
+        再补发 `seq > after` 的事件。不是非负整数的值按 0（从头回放）处理。
+      parameters:
+      - $ref: "#/components/parameters/Traceparent"
+      - $ref: "#/components/parameters/TaskId"
+      - name: after
+        in: query
+        required: false
+        description: 从这个 seq 之后开始；优先于 `Last-Event-ID`。服务端对非法值宽容（按 0 处理），客户端应只传非负整数
+        schema:
+          type: integer
+          minimum: 0
+      - name: Last-Event-ID
+        in: header
+        required: false
+        description: 浏览器 EventSource 或手写重连时带上最后收到的事件 `id`
+        schema:
+          type: string
+      responses:
+        "200":
+          description: 事件流；任务进入终态（`done` 或 `error`）后关闭
+          headers:
+            Cache-Control:
+              description: 固定 `no-cache`
+              required: true
+              schema:
+                type: string
+                const: no-cache
+            X-Accel-Buffering:
+              description: 固定 `no`
+              required: true
+              schema:
+                type: string
+                const: "no"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE 文本流，事件见 `x-sse-events`
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/TaskNotFound"
+        "429":
+          description: 每用户事件流并发连接数已满
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorTooManyStreams"
+      x-sse-events:
+        events:
+          snapshot:
+            $ref: "#/components/schemas/SnapshotEventData"
+          progress:
+            $ref: "#/components/schemas/ProgressEventData"
+          meta:
+            $ref: "#/components/schemas/MetaEventData"
+          delta:
+            $ref: "#/components/schemas/DeltaEventData"
+          tool_call:
+            $ref: "#/components/schemas/ToolCallEventData"
+          tool_result:
+            $ref: "#/components/schemas/ToolResultEventData"
+          done:
+            $ref: "#/components/schemas/DoneEventData"
+          error:
+            $ref: "#/components/schemas/ErrorEventData"
+        first: snapshot
+        terminal: [done, error]
+        id:
+          present: true
+          field: seq
+          exceptFirst: true
+          note: |
+            除第一条 `snapshot` 外每条事件都有 `id: <seq>`，seq 从 1 开始严格递增、不重复；`snapshot` 没有 `id:` 行，
+            它的 `lastEventSeq` 是回放边界的精确值。`data` 里不含内部字段 `type` 和 `seq`，事件名就是 `event:` 行。
+        heartbeat:
+          frame: ": ping"
+          note: |
+            空闲超过 `AGENT_HEARTBEAT_S`（默认 15 秒）发一条 SSE 注释帧 `: ping`（后面跟空行），没有 `event:` / `data:` 行，客户端解析时忽略。
+        resume:
+          header: Last-Event-ID
+          query: after
+          note: |
+            `Last-Event-ID` 请求头或 `?after=<seq>`（query 优先）；重连后先收到新的 `snapshot`，再收到 `seq > after` 的事件，
+            回放和实时之间不丢不重。
+        order: |
+          `snapshot` 之后第一条带 seq 的事件是 `progress`（seq = 1，任务开始运行），`meta` 是执行核心的第一个事件（通常是 seq = 2），
+          不要假设 `meta` 一定紧跟 `snapshot`。每次工具调用结束后还会有一条 `progress`。终态事件（`done` 或 `error`）恰好一条且是最后一条，
+          发出后连接关闭；断线后再连一个已终态的任务，会回放全部事件然后关闭。
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Java `POST /api/v1/agent/delegations` 签发的短期委托凭据（RS256；`aud` 含 `kurumistock-agent`；`scope` 含 `agent:read`；
+        `token_use = agent-delegation`；寿命不超过 600 秒）。不是登录 JWT。后台任务的截止时间不会超过这个凭据的剩余有效期，
+        过期后任务以 `error`（`auth_expired`）结束。
+
+  parameters:
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      description: W3C Trace Context；没有或格式不对时服务端自己生成。响应头 `X-Trace-Id` 返回实际使用的 Trace ID
+      schema:
+        type: string
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      description: 32 位小写十六进制；格式不对是 422
+      schema:
+        $ref: "#/components/schemas/Id"
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      description: 创建任务时返回的 32 位小写十六进制 ID。服务端不校验格式，其他取值也只是 404 `task_not_found`（不是 422）
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 去掉首尾空白后 1..128 个字符；全空白当作没带；超长是 400 `invalid_idempotency_key`
+      schema:
+        type: string
+
+  headers:
+    RetryAfter:
+      description: 多少秒后可以重试（整数，至少 1）
+      required: true
+      schema:
+        type: string
+        pattern: "^[1-9][0-9]*$"
+
+  responses:
+    Unauthenticated:
+      description: 没带令牌、令牌过期或验签失败
+      headers:
+        WWW-Authenticate:
+          description: 固定 `Bearer`
+          required: true
+          schema:
+            type: string
+            const: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorUnauthenticated"
+    ValidationFailed:
+      description: |
+        请求体或参数校验失败（FastAPI 默认格式，没有 `code`）：JSON 不合法、`message` 为空 / 超过 2000 字、多了未声明字段、
+        `conversationId` 格式不对、`limit` 越界等。
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationFailure"
+    AdmissionRejected:
+      description: |
+        准入被拒：每用户频率（`rate_limited`）、每用户日额度（`daily_quota_exceeded`），或每用户活动任务数已满（`task_limit_exceeded`，
+        `Retry-After` 固定 60）。
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorAdmission429"
+    AgentUnavailable:
+      description: |
+        模型熔断中（`agent_unavailable`，熔断只关闭 AI 助手，其他功能不受影响），或全站预算用尽（`budget_daily_exhausted` /
+        `budget_monthly_exhausted`）。不调用任何模型。
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorAdmission503"
+    TasksDisabled:
+      description: 任务接口总开关关闭（`AGENT_TASKS_ENABLED=false`）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorTasksDisabled"
+    TaskNotFound:
+      description: 任务总开关关闭（`tasks_disabled`），或任务不存在 / 不属于当前用户 / 已过保留期（`task_not_found`）
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorTaskNotFound"
+
+  schemas:
+    # ---- 通用 ----
+    Id:
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+      description: 32 位小写十六进制
+
+    # ---- 错误体：每个 schema 的 code 枚举就是该响应可能返回的错误码，契约测试逐项核对 ----
+    ErrorUnauthenticated:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [unauthenticated]
+    ErrorForbidden:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [forbidden]
+    ErrorConversationBusy:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [conversation_busy]
+    ErrorTaskConflict:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [conversation_busy, idempotency_conflict]
+    ErrorInvalidIdempotencyKey:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [invalid_idempotency_key]
+    ErrorTaskListQuery:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [invalid_status, invalid_cursor]
+    ErrorTasksDisabled:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [tasks_disabled]
+    ErrorTaskNotFound:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [tasks_disabled, task_not_found]
+    ErrorTaskNotCancellable:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [task_not_cancellable]
+    ErrorTooManyStreams:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [too_many_streams]
+    ErrorAdmission429:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [rate_limited, daily_quota_exceeded, task_limit_exceeded]
+    ErrorAdmission503:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [agent_unavailable, budget_daily_exhausted, budget_monthly_exhausted]
+    ErrorRateLimited:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [rate_limited]
+    ErrorBodyTooLarge:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [body_too_large]
+    ErrorInvalidBody:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum: [invalid_body]
+    ValidationFailure:
+      type: object
+      description: FastAPI 默认的 422 格式。`input`、`ctx`、`url` 是否出现取决于出错的校验器
+      required: [detail]
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            required: [type, loc, msg]
+            properties:
+              type:
+                type: string
+              loc:
+                type: array
+                items:
+                  type: [string, integer]
+              msg:
+                type: string
+              input: {}
+              ctx:
+                type: object
+              url:
+                type: string
+
+    # ---- 请求体 ----
+    ChatRequest:
+      type: object
+      required: [message]
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: 用户消息；先去掉首尾空白再校验长度，所以全空白是 422
+        conversationId:
+          type: [string, "null"]
+          pattern: "^[0-9a-f]{32}$"
+          description: 续聊时带上上一次返回的会话 ID；不带或 null 就新建会话
+    TaskRequest:
+      type: object
+      required: [message]
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: 用户消息；先去掉首尾空白再校验长度
+        conversationId:
+          type: [string, "null"]
+          pattern: "^[0-9a-f]{32}$"
+          description: 续聊时带上；不带或 null 就新建会话
+    ClientTimingRequest:
+      type: object
+      required: [firstDeltaMs]
+      additionalProperties: false
+      properties:
+        firstDeltaMs:
+          type: number
+          minimum: 0
+          maximum: 600000
+          description: 用户看到首字的耗时（毫秒）。必须是 JSON 数字：布尔值、字符串、NaN 都是 422；上限 10 分钟
+
+    # ---- 额度 ----
+    Quota:
+      type: object
+      required: [usedTokens, limitTokens]
+      additionalProperties: false
+      properties:
+        usedTokens:
+          type: integer
+          minimum: 0
+          description: 今天已用（输入 + 输出）
+        limitTokens:
+          type: integer
+          minimum: 0
+          description: 今天的额度；可能小于 `usedTokens`（软上限，超出的是并发几轮的消耗）
+    Budget:
+      type: object
+      required: [month, monthSpent, monthLimit, daySpent, dayLimit, quotaUsd, failovers, quotaFailovers]
+      additionalProperties: false
+      properties:
+        month:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}$"
+          description: 北京时间的年月
+        monthSpent:
+          type: number
+          description: 本月已花费（元）
+        monthLimit:
+          type: number
+          description: 本月上限（元）
+        daySpent:
+          type: number
+          description: 今日已花费（元）
+        dayLimit:
+          type: number
+          description: 今日上限（元）= 月上限 ÷ 当月天数
+        quotaUsd:
+          type: number
+          description: 本月 OpenCode Go 额度消耗（美元），只统计，不参与限额
+        failovers:
+          type: integer
+          minimum: 0
+          description: 本月从主供应商切到兜底的次数
+        quotaFailovers:
+          type: integer
+          minimum: 0
+          description: 其中因 429 切换的次数，多半是 Go 额度用完
+
+    # ---- 任务 ----
+    TaskStatus:
+      type: string
+      enum: [queued, running, completed, failed, cancelled, interrupted]
+      description: |
+        `queued` → `running` → `completed`（正常结束）| `failed`（其他 `error`，`errorCode` 是错误码）| `cancelled`（被取消）|
+        `interrupted`（进程优雅退出，不跨重启恢复）。`queued` 和 `running` 是活动状态。
+    StopReason:
+      type: string
+      enum: [answered, output_limit, filtered]
+      description: |
+        `answered` 正常答完；`output_limit` 输出被截断（token 预算用尽、续写兜底 / 无新内容、工具调用被截断）；
+        `filtered` 被模型服务的内容过滤拦下。
+    TokenUsage:
+      type: object
+      required: [inputTokens, outputTokens, cachedTokens]
+      additionalProperties: false
+      properties:
+        inputTokens:
+          type: integer
+          minimum: 0
+        outputTokens:
+          type: integer
+          minimum: 0
+        cachedTokens:
+          type: integer
+          minimum: 0
+        providers:
+          type: object
+          description: 按供应商分开的用量。只有评测打开 `AGENT_REPORT_PROVIDER_USAGE` 时才出现，线上不会有；键是供应商名
+          additionalProperties:
+            $ref: "#/components/schemas/ProviderUsage"
+    ProviderUsage:
+      type: object
+      description: 一个供应商的用量；值都是数字。已知键见 properties，可能增加新键
+      additionalProperties:
+        type: number
+      properties:
+        inputTokens:
+          type: number
+        outputTokens:
+          type: number
+        cachedTokens:
+          type: number
+        quotaUsd:
+          type: number
+        calls:
+          type: number
+        failovers:
+          type: number
+          description: 这一轮发生过切换，且当前条目是兜底供应商时为 1
+    ToolCall:
+      type: object
+      description: |
+        一次工具调用。任务快照里，调用已发出但结果还没回来时 `ok`、`error` 都是 null；`done.toolCalls` 里都已有结果。
+      required: [name, args, ok, error]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        args:
+          type: object
+          description: 模型给的参数
+        ok:
+          type: [boolean, "null"]
+        error:
+          type: [string, "null"]
+          description: |
+            工具错误码。开放集合：Java 内部接口 Problem 里的 `code`（如 `stock_not_found`），或本地的 `unknown_tool`、
+            `invalid_arguments`、`write_not_allowed`、`backend_unavailable`、`bad_response`。
+    DoneToolCall:
+      allOf:
+      - $ref: "#/components/schemas/ToolCall"
+      - type: object
+        properties:
+          ok:
+            type: boolean
+    PendingAction:
+      type: object
+      required: [id]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: 待确认操作的 ID；卡片内容由前端向 Java 取（`GET /api/v1/pending-actions/{id}`），确认也由前端直接调 Java，不经过 Agent
+    Citation:
+      type: object
+      required: [id, title, score]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: 检索命中的块 ID
+        title:
+          type: string
+        score:
+          type: number
+    TaskCreated:
+      type: object
+      required: [taskId, conversationId, status]
+      additionalProperties: false
+      properties:
+        taskId:
+          $ref: "#/components/schemas/Id"
+        conversationId:
+          $ref: "#/components/schemas/Id"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+    TaskSummary:
+      type: object
+      description: 列表项，不含回答正文
+      required: [taskId, conversationId, status, createdAt, startedAt, finishedAt, lastEventSeq]
+      additionalProperties: false
+      properties:
+        taskId:
+          $ref: "#/components/schemas/Id"
+        conversationId:
+          $ref: "#/components/schemas/Id"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        createdAt:
+          type: number
+          description: epoch 秒
+        startedAt:
+          type: [number, "null"]
+          description: epoch 秒；还在排队时为 null
+        finishedAt:
+          type: [number, "null"]
+          description: epoch 秒；还没结束时为 null
+        lastEventSeq:
+          type: integer
+          minimum: 0
+    TaskList:
+      type: object
+      required: [items, nextCursor]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskSummary"
+        nextCursor:
+          type: [string, "null"]
+          description: 下一页的游标；没有下一页为 null
+    TaskSnapshot:
+      type: object
+      required: [taskId, conversationId, status, answer, stop, errorCode, usage, toolCalls, lastEventSeq, createdAt,
+        startedAt, finishedAt, cancelRequested]
+      additionalProperties: false
+      properties:
+        taskId:
+          $ref: "#/components/schemas/Id"
+        conversationId:
+          $ref: "#/components/schemas/Id"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        answer:
+          type: string
+          description: 已经产生的部分回答；终态后是最终回答
+        stop:
+          oneOf:
+          - $ref: "#/components/schemas/StopReason"
+          - type: "null"
+          description: 正常结束（`completed`）时才有
+        errorCode:
+          type: [string, "null"]
+          description: '`failed` 时是错误码（取值同 `ErrorEventData.code`）；其他状态为 null（被取消的任务也是 null）'
+        usage:
+          $ref: "#/components/schemas/TokenUsage"
+        toolCalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        lastEventSeq:
+          type: integer
+          minimum: 0
+          description: 已产生的最后一个事件的 seq
+        createdAt:
+          type: number
+          description: epoch 秒
+        startedAt:
+          type: [number, "null"]
+        finishedAt:
+          type: [number, "null"]
+        cancelRequested:
+          type: boolean
+    TaskCancelAccepted:
+      type: object
+      required: [taskId, status]
+      additionalProperties: false
+      properties:
+        taskId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum: [cancelling]
+    TaskCancelFinal:
+      type: object
+      required: [taskId, status]
+      additionalProperties: false
+      properties:
+        taskId:
+          $ref: "#/components/schemas/Id"
+        status:
+          type: string
+          enum: [cancelled, interrupted]
+
+    # ---- SSE 事件的 data（event 名到 schema 的映射见各接口的 x-sse-events） ----
+    MetaEventData:
+      type: object
+      description: '`event: meta`。对话的第一条事件（任务事件流里是执行核心的第一条，不是整个流的第一条）'
+      required: [conversationId, prompt]
+      additionalProperties: false
+      properties:
+        conversationId:
+          $ref: "#/components/schemas/Id"
+        prompt:
+          type: string
+          description: 本轮用的提示词，格式「名称@版本」
+    DeltaEventData:
+      type: object
+      description: '`event: delta`。回答的一段文字，按顺序拼接就是完整回答'
+      required: [text]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+    ToolCallEventData:
+      type: object
+      description: '`event: tool_call`。开始调用一个工具'
+      required: [name, args]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        args:
+          type: object
+    ToolResultEventData:
+      type: object
+      description: '`event: tool_result`。工具调用结束；`error` 的取值见 `ToolCall.error`，另外工具调用数超过单轮上限时是 `tool_limit_reached`'
+      required: [name, ok, error]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        ok:
+          type: boolean
+        error:
+          type: [string, "null"]
+    DoneEventData:
+      type: object
+      description: |
+        `event: done`。终结事件（和 `error` 二选一）。`citations` 只在 RAG 开启、本轮检索有命中且回答里的 `[n]` 编号都落在本轮检索
+        结果范围内时出现：数组按检索顺序、含本轮全部命中（未被正文引用的来源也在里面），第 n 个元素对应回答里的 `[n]`。
+        `pendingActions` 只在写工具打开且本轮生成了待确认操作时出现。
+      required: [answer, stop, usage, toolCalls]
+      additionalProperties: false
+      properties:
+        answer:
+          type: string
+          description: 完整回答，等于所有 `delta.text` 拼接
+        stop:
+          $ref: "#/components/schemas/StopReason"
+        usage:
+          $ref: "#/components/schemas/TokenUsage"
+        toolCalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/DoneToolCall"
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Citation"
+        pendingActions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PendingAction"
+    ErrorEventData:
+      type: object
+      description: |
+        `event: error`。终结事件，出错时代替 `done`；给用户看的文案由前端按 `code` 映射，不由模型生成。
+        `/v1/chat` 里也可能出现 `cancelled`（会话被清空）、`interrupted`（进程退出）和 `auth_expired`（令牌在这一轮中途过期），
+        因为对话也是任务。
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          enum:
+          - model_error
+          - agent_unavailable
+          - budget_daily_exhausted
+          - budget_monthly_exhausted
+          - task_budget_exhausted
+          - task_timeout
+          - cancelled
+          - auth_expired
+          - interrupted
+          - storage_unavailable
+          - internal
+          description: |
+            `model_error` 模型调用失败（已重试一次，或已输出部分文字后失败）；`agent_unavailable` 熔断中；
+            `budget_daily_exhausted` / `budget_monthly_exhausted` 全站额度在这一轮中途用尽；
+            `task_budget_exhausted` / `task_timeout` 配置了任务级 token / 墙钟预算且用尽；`cancelled` 被取消；
+            `auth_expired` 令牌过期；`interrupted` 进程优雅退出；`storage_unavailable` 交互日志写入失败；`internal` 其他内部错误。
+    ProgressEventData:
+      type: object
+      description: |
+        `event: progress`。只在任务事件流里出现（`/v1/chat` 不发）：任务开始运行时一条，之后每次工具调用结束一条。
+      required: [status, step, toolCalls, usedTokens, limitTokens, elapsedMs]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [running]
+        step:
+          type: integer
+          minimum: 0
+          description: 已发起的工具调用数
+        toolCalls:
+          type: integer
+          minimum: 0
+        usedTokens:
+          type: integer
+          minimum: 0
+          description: 预留，目前固定为 0
+        limitTokens:
+          type: [integer, "null"]
+          description: 任务级总 token 预算（`AGENT_TASK_MAX_TOKENS`）；没配置为 null
+        elapsedMs:
+          type: integer
+          minimum: 0
+          description: 从任务开始运行算起的毫秒数
+    SnapshotEventData:
+      type: object
+      description: |
+        `event: snapshot`。任务事件流每次连接的第一条，没有 `id:` 行。字段名和 `TaskSnapshot` 不完全一样
+        （`partialAnswer` 对应 `answer`，`error` 是对象）。
+      required: [taskId, conversationId, status, partialAnswer, lastEventSeq, usage, toolCalls, error]
+      additionalProperties: false
+      properties:
+        taskId:
+          $ref: "#/components/schemas/Id"
+        conversationId:
+          $ref: "#/components/schemas/Id"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        partialAnswer:
+          type: string
+        lastEventSeq:
+          type: integer
+          minimum: 0
+          description: 回放边界：之后回放的事件 seq 都 ≤ 这个值时，已经包含了全部历史
+        usage:
+          $ref: "#/components/schemas/TokenUsage"
+        toolCalls:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        error:
+          oneOf:
+          - type: object
+            required: [code]
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+          - type: "null"
