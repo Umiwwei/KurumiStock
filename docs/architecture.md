@@ -78,7 +78,7 @@ Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）�
 
 边界决策见 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)、[ADR 0014](adr/0014-long-horizon-d1-d3-confirmed.md)，持久化部分由 [ADR 0024](adr/0024-agent-runtime-event-log-and-delegation.md)（提议中）部分取代；阶段拆解见[长程任务实现计划](agent/long-horizon-plan.md)。
 
-- **已实现**：M0 评测与故障底座；M1 任务级限额、预算、纯文本续写、工具结果压缩；M2 进程内任务注册表（`agent/app/tasks.py`）和任务接口（`agent/app/task_api.py`）：`POST /v1/tasks`、`GET /v1/tasks`、`GET /v1/tasks/{taskId}`、`GET /v1/tasks/{taskId}/events`（SSE，`Last-Event-ID` / `after` 游标重连）、`DELETE /v1/tasks/{taskId}`。任务在客户端断开后继续跑，同会话同时只有一个活动任务。
+- **已实现**：M0 评测与故障底座（代码完成，真实服务 e2e 待验证）；M1 任务级限额、预算、纯文本续写、工具结果压缩；M2 进程内任务注册表（`agent/app/tasks.py`）和任务接口（`agent/app/task_api.py`）：`POST /v1/tasks`、`GET /v1/tasks`、`GET /v1/tasks/{taskId}`、`GET /v1/tasks/{taskId}/events`（SSE，`Last-Event-ID` / `after` 游标重连）、`DELETE /v1/tasks/{taskId}`。任务在客户端断开后继续跑，同会话同时只有一个活动任务。
 - **默认关闭**：`AGENT_TASKS_ENABLED=false`，关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled`。`POST /v1/chat` 的一轮对话仍和 HTTP 连接绑定，断开即取消。
 - **持久化（ADR 0024）**：配了 `AGENT_DB_URL` 时，交互事件和任务投影写进独立的 `agent_runtime` schema（迁移入口 `python -m app.journal_migrate`，不进 Java 的 Flyway / jOOQ）；发布配置 `production` / `candidate-go` 必须配置它。重启后可以查看历史、回放任务，运行中的任务标为 `interrupted`，**不会恢复执行**；不持久化任何用户或委托令牌。没有配置 `AGENT_DB_URL` 的开发环境，会话和任务仍只在进程内存里。
 - **没有实现**：跨重启恢复执行、多实例（租约转移、共享预算），见 ADR 0024 第 3 条。
