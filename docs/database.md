@@ -107,6 +107,23 @@ ts,symbol,seq,price,size,side
 
 第一行必须是表头；文件名以 `.gz` 结尾时按 gzip 读取。格式错误时回放会停止，日志里带文件名和行号。
 
+## 资金：冻结与流水
+
+设计见 [ADR 0025](adr/0025-funds-freeze-ledger-quote-freshness.md)，追问和证据见 [cases/funds-integrity.md](cases/funds-integrity.md)。
+
+| 表 / 列 | 内容 | 注意 |
+|---|---|---|
+| `user_assets.account_balance` | 可用余额：现在能花的钱 | 含义没变。只能通过 `FundsService` 修改 |
+| `user_assets.frozen_balance` | 限价买单冻结的钱 | `CHECK (frozen_balance >= 0)`。总资产 = 可用 + 冻结 + 持仓市值 |
+| `pending_orders.frozen_amount` | 这张挂单冻结了多少（限价 × 数量） | 卖单为 `NULL`；V14 之前下的买单也为 `NULL`，按原来的方式在成交时扣可用余额 |
+| `account_ledger` | 只追加的资金流水，一行是一次余额变动 | 和余额的 UPDATE 在同一个事务里写；`balance_after` / `frozen_after` 是这一行写完之后的余额 |
+
+- **不变量**：对任何账户，`sum(amount) = account_balance`，`sum(frozen_delta) = frozen_balance`。账户被删除时会补一行把合计冲到 0。
+- **对账**：`FundsService.reconcile()` 一条 SQL 找出对不上的账户；`FundsReconciler` 每 5 分钟跑一次，结果在指标 `kurumi.funds.reconcile.mismatches` 和 ERROR 日志里。只报告，不修复。
+- **不要绕过 `FundsService` 改余额**，包括手工 UPDATE：改了余额没有流水，对账会报。测试和种子数据直接 INSERT 账户时，要同时插一行 `opening` 流水（见 `TestData.asset`、`db/demo/afterMigrate.sql`）。
+- 流水和成交记录之间没有外键：`buy` / `sell` 行带 `symbol`，挂单成交的还带 `pending_order_id`，市价单的两个 ID 都没有。按用户汇总能和 `trade_records` 对上（`FundsIntegrityIT.everyBalanceChangeHasALedgerEntry`），逐笔对应要靠时间和金额。
+- 流水不清理，也没有分区；一笔限价买单从下单到成交是 3 行。
+
 ## 业务事件与站内通知（消息）
 
 交易完成后的业务事件走 PostgreSQL Outbox + RocketMQ，设计见 [ADR 0021](adr/0021-kafka-and-rocketmq.md)。三张表都在 `biz` schema。

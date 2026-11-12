@@ -34,7 +34,7 @@
 
 - 前端不再发送 `currentPrice`；页面上显示的当前价只是展示，实际成交价可能不同。
 - 生产环境只有 `latest_quote` 里有的股票能交易，没有行情时下市价单会失败，这是预期行为。
-- 挂单在余额或持仓不足时一直保持 pending，不会自动作废；下单时也不冻结资金。
+- 挂单在余额或持仓不足时一直保持 pending，不会自动作废；下单时也不冻结资金。（买单的这一条已被 [ADR 0025](0025-funds-freeze-ledger-quote-freshness.md) 取代：下单时冻结资金，钱不够直接拒绝。）
 - 后续：
   - 把行情页、Agent 取价、`gen_demo_data.py` 切到新表后，删掉回退开关。
   - ~~限价单成交后，`trade_orders` 和下单时写的 `PENDING` 成交记录不会更新，需要把挂单和订单、成交记录关联起来。~~ 见 [ADR 0012](0012-live-asset-valuation-and-linked-limit-orders.md)。
