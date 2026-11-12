@@ -532,7 +532,7 @@ components:
       required: true
       schema:
         type: string
-        pattern: "^[0-9]+$"
+        pattern: "^[1-9][0-9]*$"
 
   responses:
     Unauthenticated:
