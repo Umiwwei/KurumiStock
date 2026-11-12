@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.auth import CurrentUser
+from app.context_policy import EXTERNAL_ANSWER_PLACEHOLDER
 from app.journal import TurnJournal
 from app.journal_export import export
 from app.journal_migrate import migrate
@@ -94,7 +95,7 @@ async def test_restart_replay_history_and_idempotency(state_db):
         assert restored.snapshot() == snapshot
         assert tasks.get(1002, task.id) is None
         history = journal.history(USER.user_id, task.conversation_id)
-        assert [m.content for m in history] == ["查持仓", "没有持仓"]
+        assert [m.content for m in history] == ["查持仓", EXTERNAL_ANSWER_PLACEHOLDER]
         assert all(m.role != "tool" for m in history)
         again, created = await tasks.create(USER, "查持仓", None, idempotency_key="request-one")
         assert not created and again.id == task.id

@@ -32,10 +32,10 @@ POLICIES: dict[str, SourcePolicy] = {
     "system": SourcePolicy(True, False, False, 14),
     "user": SourcePolicy(True, True, True, 14, answer_memory=True, answer_context=True),
     "assistant": SourcePolicy(True, False, True, 14, answer_context=True),
-    "business": SourcePolicy(True, False, False, 1, answer_memory=True, answer_context=True),
-    "market": SourcePolicy(True, False, False, 1, answer_memory=True, answer_context=True),
+    "business": SourcePolicy(True, False, False, 1, answer_memory=True),
+    "market": SourcePolicy(True, False, False, 1, answer_memory=True),
     "help": SourcePolicy(True, False, False, 14, answer_memory=True, answer_context=True),
-    "memory": SourcePolicy(True, False, False, 14, answer_context=True),
+    "memory": SourcePolicy(True, False, False, 14),
     "news": SourcePolicy(False, False, False, 14),
     "forum": SourcePolicy(False, False, False, 14),
     "unknown": SourcePolicy(False, False, False, 1),
@@ -63,10 +63,10 @@ def retrieval_source(hit) -> str:
 
 
 def answer_policy(sources: list[str] | tuple[str, ...]) -> AnswerPolicy:
-    """原始工具/检索载荷不跨轮；经过回答和脱敏管线的文本另有保留资格，不能用写权限代替它。"""
+    """原始载荷与回答分别判定；业务、行情和记忆均须重新查询，不能用写权限代替保留资格。"""
     dependencies = [policy(source) for source in sources]
     return AnswerPolicy(all(p.offer_writes for p in dependencies), all(p.answer_memory for p in dependencies),
                         all(p.answer_context for p in dependencies))
 
 
-EXTERNAL_ANSWER_PLACEHOLDER = "[上一轮回答引用了外部资料；内容已从后续上下文中省略，需要时重新检索。]"
+EXTERNAL_ANSWER_PLACEHOLDER = "[上一轮回答依赖需要重新查询的数据；内容已从后续上下文中省略。]"
