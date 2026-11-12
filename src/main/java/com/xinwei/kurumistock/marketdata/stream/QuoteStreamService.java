@@ -31,7 +31,7 @@ public class QuoteStreamService {
     private static final Logger log = LoggerFactory.getLogger(QuoteStreamService.class);
     private final DSLContext dsl;
     private final JsonMapper json;
-    private final boolean kafkaEnabled;
+    private final boolean kafkaQuotesEnabled;
     private final int perUserLimit;
     private final int totalLimit;
     private final long flushMillis;
@@ -44,6 +44,8 @@ public class QuoteStreamService {
 
     public QuoteStreamService(DSLContext dsl, JsonMapper json,
             @Value("${app.messaging.kafka.enabled:false}") boolean kafkaEnabled,
+            @Value("${app.messaging.kafka.consumer-enabled:true}") boolean consumerEnabled,
+            @Value("${app.messaging.kafka.quote-consumer-enabled:true}") boolean quoteConsumerEnabled,
             @Value("${app.marketdata.stream.max-connections-per-user:5}") int perUserLimit,
             @Value("${app.marketdata.stream.max-connections:1000}") int totalLimit,
             @Value("${app.marketdata.stream.flush-ms:250}") long flushMillis) {
@@ -52,7 +54,7 @@ public class QuoteStreamService {
         }
         this.dsl = dsl;
         this.json = json;
-        this.kafkaEnabled = kafkaEnabled;
+        this.kafkaQuotesEnabled = kafkaEnabled && consumerEnabled && quoteConsumerEnabled;
         this.perUserLimit = perUserLimit;
         this.totalLimit = totalLimit;
         this.flushMillis = flushMillis;
@@ -125,7 +127,7 @@ public class QuoteStreamService {
 
     void flush() {
         long now = System.nanoTime();
-        if (!kafkaEnabled && !connections.isEmpty() && now - lastDatabaseRead >= TimeUnit.SECONDS.toNanos(1)) {
+        if (!kafkaQuotesEnabled && !connections.isEmpty() && now - lastDatabaseRead >= TimeUnit.SECONDS.toNanos(1)) {
             try {
                 Set<String> symbols = new HashSet<>();
                 connections.values().forEach(connection -> symbols.addAll(connection.symbols));

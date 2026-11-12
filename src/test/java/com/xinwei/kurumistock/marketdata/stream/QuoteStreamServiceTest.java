@@ -22,7 +22,7 @@ class QuoteStreamServiceTest {
     final CountDownLatch release = new CountDownLatch(1);
     volatile boolean blocked;
     volatile boolean blockSnapshot;
-    final QuoteStreamService stream = new QuoteStreamService(null, JsonMapper.builder().build(), true, 2, 3, 20) {
+    final QuoteStreamService stream = new QuoteStreamService(null, JsonMapper.builder().build(), true, true, true, 2, 3, 20) {
         @Override List<QuoteUpdate> snapshot(Collection<String> symbols) {
             if (blockSnapshot) {
                 entered.countDown();
