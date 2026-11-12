@@ -51,6 +51,7 @@ export async function streamQuotes(url, getToken, onQuotes, options = {}) {
       onState("live");
       for (;;) {
         const { value, done } = await reader.read();
+        if (signal?.aborted) return;
         if (done) break;
         clearTimeout(timer);
         timer = setTimeout(abort, idleMs);
@@ -102,7 +103,7 @@ function validQuote(quote) {
     quote &&
     typeof quote.symbol === "string" &&
     typeof quote.seq === "string" &&
-    /^\d+$/.test(quote.seq) &&
+    /^-?\d+$/.test(quote.seq) &&
     Number.isFinite(Date.parse(quote.ts)) &&
     Number.isFinite(Number(quote.price)) &&
     Number(quote.price) > 0
