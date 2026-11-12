@@ -26,7 +26,7 @@ info:
     另外列出首条/终结事件、`id:` 行、心跳和重连规则。事件的 `data:` 都是单行 JSON。
 servers:
 - url: http://localhost:8000
-  description: 本地开发；生产经 nginx 反向代理，路径相同
+  description: 本地开发专用（明文 HTTP）。生产经 nginx 反向代理，路径相同；Bearer 令牌只能走 HTTPS，不要在本地以外的环境用明文 HTTP 访问
 security:
 - bearerAuth: []
 tags:
