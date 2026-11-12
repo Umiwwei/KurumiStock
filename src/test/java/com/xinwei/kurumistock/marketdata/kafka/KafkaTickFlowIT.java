@@ -68,6 +68,8 @@ class KafkaTickFlowIT {
     @Autowired KafkaTickPublisher publisher;
     @Autowired KafkaTickConsumer consumer;
     @Autowired JdbcTemplate jdbc;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    com.xinwei.kurumistock.marketdata.stream.QuoteStreamService quoteStream;
     @Autowired Tracer tracer;
     @Autowired org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
 
@@ -201,6 +203,10 @@ class KafkaTickFlowIT {
             long beforeWriter = offset(admin, GROUP);
             publisher.accept(tick(T0.plusSeconds(10), 100, "10.01", "1", "B"));
             await("报价组单独提交", Duration.ofSeconds(30), () -> offset(admin, GROUP + "-quotes") > end);
+            org.mockito.Mockito.verify(quoteStream, org.mockito.Mockito.timeout(5000)).publish(
+                    org.mockito.ArgumentMatchers.argThat(batch -> batch.stream()
+                            .anyMatch(tick -> tick.symbol().equals(SYMBOL) && tick.seq() == 100
+                                    && tick.price().compareTo(new BigDecimal("10.01")) == 0)));
             assertThat(offset(admin, GROUP)).isEqualTo(beforeWriter);
             assertThat(tickCount()).isZero();
             writer.resume();
