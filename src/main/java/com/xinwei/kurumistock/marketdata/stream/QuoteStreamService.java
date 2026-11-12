@@ -40,6 +40,7 @@ public class QuoteStreamService {
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("quote-stream-flush").daemon().factory());
     private final ExecutorService writers = Executors.newVirtualThreadPerTaskExecutor();
+    private final AtomicBoolean readingDatabase = new AtomicBoolean();
     private volatile long lastDatabaseRead;
 
     public QuoteStreamService(DSLContext dsl, JsonMapper json,
@@ -127,16 +128,13 @@ public class QuoteStreamService {
 
     void flush() {
         long now = System.nanoTime();
-        if (!kafkaQuotesEnabled && !connections.isEmpty() && now - lastDatabaseRead >= TimeUnit.SECONDS.toNanos(1)) {
+        if (!kafkaQuotesEnabled && !connections.isEmpty() && now - lastDatabaseRead >= TimeUnit.SECONDS.toNanos(1)
+                && readingDatabase.compareAndSet(false, true)) {
             try {
-                Set<String> symbols = new HashSet<>();
-                connections.values().forEach(connection -> symbols.addAll(connection.symbols));
-                List<QuoteUpdate> snapshot = snapshot(symbols);
-                connections.values().forEach(connection -> connection.offer(snapshot));
-                lastDatabaseRead = now;
-            } catch (RuntimeException error) {
-                // 库故障不能阻止到期连接关闭或已有缓冲写出。
-                log.warn("报价流数据库刷新失败，下轮重试：{}", error.toString());
+                // 慢查询不能占住心跳/到期检查；单飞，并从查询结束（含失败）起冷却一秒。
+                writers.execute(this::refreshDatabase);
+            } catch (RejectedExecutionException error) {
+                readingDatabase.set(false);
             }
         }
         for (Connection connection : connections.values()) {
@@ -146,6 +144,20 @@ public class QuoteStreamService {
                 try { writers.execute(() -> write(connection)); }
                 catch (RejectedExecutionException error) { close(connection); }
             }
+        }
+    }
+
+    private void refreshDatabase() {
+        try {
+            Set<String> symbols = new HashSet<>();
+            connections.values().forEach(connection -> symbols.addAll(connection.symbols));
+            List<QuoteUpdate> snapshot = snapshot(symbols);
+            connections.values().forEach(connection -> connection.offer(snapshot));
+        } catch (RuntimeException error) {
+            log.warn("报价流数据库刷新失败，一秒后重试：{}", error.toString());
+        } finally {
+            lastDatabaseRead = System.nanoTime();
+            readingDatabase.set(false);
         }
     }
 

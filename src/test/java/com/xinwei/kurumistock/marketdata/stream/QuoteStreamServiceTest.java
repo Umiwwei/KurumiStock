@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.*;
@@ -105,6 +106,42 @@ class QuoteStreamServiceTest {
         Thread.sleep(75);
         stream.flush();
         assertThat(stream.connectionCount()).isEqualTo(2);
+    }
+
+    @Test
+    void slowDatabaseRefreshIsSingleFlightDoesNotBlockExpiryAndCoolsDownAfterFailure() throws Exception {
+        var reads = new AtomicInteger();
+        var queryEntered = new CountDownLatch(1);
+        var queryRelease = new CountDownLatch(1);
+        var queryFinished = new CountDownLatch(1);
+        var fallback = new QuoteStreamService(null, JsonMapper.builder().build(), false, true, true, 2, 3, 20) {
+            @Override List<QuoteUpdate> snapshot(Collection<String> symbols) {
+                if (reads.incrementAndGet() <= 2) return List.of(); // 两条连接的初始快照。
+                queryEntered.countDown();
+                try { queryRelease.await(); }
+                catch (InterruptedException error) { Thread.currentThread().interrupt(); }
+                finally { queryFinished.countDown(); }
+                throw new IllegalStateException("模拟慢查询失败");
+            }
+        };
+        try {
+            fallback.subscribe(1, Instant.now().plusMillis(100), List.of("AAA"));
+            fallback.subscribe(2, Instant.now().plusSeconds(30), List.of("AAA"));
+            fallback.flush();
+            assertThat(queryEntered.await(2, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150);
+            fallback.flush();
+            assertThat(fallback.connectionCount()).isEqualTo(1);
+            assertThat(reads).hasValue(3);
+            Thread.sleep(1000); // 查询总时长超过读库间隔，结束后仍须冷却。
+            queryRelease.countDown();
+            assertThat(queryFinished.await(2, TimeUnit.SECONDS)).isTrue();
+            for (int i = 0; i < 5; i++) {
+                Thread.sleep(20);
+                fallback.flush();
+            }
+            assertThat(reads).hasValue(3);
+        } finally { queryRelease.countDown(); fallback.stop(); }
     }
 
     private static Tick tick(String symbol, long seq) {
