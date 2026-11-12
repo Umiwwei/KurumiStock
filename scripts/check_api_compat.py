@@ -216,7 +216,8 @@ class SchemaDiff:
             out += self.diff(b.get("items", {}), h.get("items", {}), d, anchor, rel + "[]", use)
         for k in sorted((set(b) | set(h)) - HANDLED - IGNORED):
             if b.get(k) != h.get(k):
-                add("keyword-changed", f"关键字 {k} 改变，工具无法自动判断兼容性，需要人工确认", k)
+                add("keyword-changed", f"关键字 {k} 改变，工具无法自动判断兼容性，需要人工确认",
+                    f"{k} {_ev(b.get(k))}->{_ev(h.get(k))}")
         return out
 
     # -- oneOf / anyOf
@@ -255,15 +256,16 @@ class SchemaDiff:
                 broken = bt is not None and (ht is None or not _type_subset(ht, bt))
                 why = "客户端可能收到原来没有的类型"
             if broken:
-                add("type-changed", f"type 从 {self._fmt_types(bt)} 改成 {self._fmt_types(ht)}，{why}")
+                add("type-changed", f"type 从 {self._fmt_types(bt)} 改成 {self._fmt_types(ht)}，{why}",
+                        f"type {self._fmt_types(bt)}->{self._fmt_types(ht)}")
         bf, hf = b.get("format"), h.get("format")
         if bf != hf:
             if bf is not None and hf is not None:
-                add("format-changed", f"format 从 {bf} 改成 {hf}")
+                add("format-changed", f"format 从 {bf} 改成 {hf}", f"format {bf}->{hf}")
             elif d == REQ and hf is not None:
-                add("format-changed", f"新增 format: {hf}，服务端校验变严")
+                add("format-changed", f"新增 format: {hf}，服务端校验变严", f"format 无->{hf}")
             elif d == RESP and bf is not None:
-                add("format-changed", f"format: {bf} 被删除，客户端失去了格式保证")
+                add("format-changed", f"format: {bf} 被删除，客户端失去了格式保证", f"format {bf}->无")
 
     @staticmethod
     def _fmt_types(t):
@@ -305,13 +307,14 @@ class SchemaDiff:
                     why = "约束放松，客户端可能收到原来不会出现的值"
                 if broken:
                     add("constraint-changed", f"{k} 从 {_ev(bv) if bv is not None else '无'} 改成 "
-                        f"{_ev(hv) if hv is not None else '无'}，{why}", k)
+                        f"{_ev(hv) if hv is not None else '无'}，{why}",
+                        f"{k} {_ev(bv) if bv is not None else '无'}->{_ev(hv) if hv is not None else '无'}")
         bp, hp = b.get("pattern"), h.get("pattern")
         if bp != hp:
             if d == REQ and hp is not None:
-                add("constraint-changed", f"pattern 从 {bp!r} 改成 {hp!r}，服务端校验变严", "pattern")
+                add("constraint-changed", f"pattern 从 {bp!r} 改成 {hp!r}，服务端校验变严", f"pattern {bp!r}->{hp!r}")
             elif d == RESP and bp is not None:
-                add("constraint-changed", f"pattern 从 {bp!r} 改成 {hp!r}，客户端失去了格式保证", "pattern")
+                add("constraint-changed", f"pattern 从 {bp!r} 改成 {hp!r}，客户端失去了格式保证", f"pattern {bp!r}->{hp!r}")
 
     # -- properties / required / additionalProperties
     def _object(self, b, h, d, add, out, anchor, rel, use):
@@ -438,7 +441,7 @@ class ContractDiff:
         bop, hop = bitem[method], hitem[method]
         bid, hid = bop.get("operationId"), hop.get("operationId")
         if bid and bid != hid:
-            self.add("operation-id-changed", label, label,
+            self.add("operation-id-changed", f"{label} {bid}->{hid}", label,
                      f"operationId 从 {bid} 改成 {hid}：生成的客户端方法名和 Agent 工具名依赖它")
         self._parameters_diff(label, bitem, hitem, bop, hop)
         self._request_body(label, bop, hop)
@@ -515,11 +518,12 @@ class ContractDiff:
                 continue
             fields = ("type", "scheme", "in", "name", "openIdConnectUrl", "flows")
             if any(scheme.get(f) != hs[name].get(f) for f in fields):
-                self.add("security-scheme-changed", name, f"securitySchemes.{name}",
+                summary = [_ev({f: sch.get(f) for f in fields if sch.get(f) is not None}) for sch in (scheme, hs[name])]
+                self.add("security-scheme-changed", f"{name} {summary[0]}->{summary[1]}", f"securitySchemes.{name}",
                          "安全方案的认证方式改变（type/scheme/in/name/flows 之一），客户端的认证要跟着改")
         bg, hg = _norm_security(self.base.get("security")), _norm_security(self.head.get("security"))
         if bg != hg:
-            self.add("security-global-changed", "global", "顶层 security",
+            self.add("security-global-changed", f"global {_fmt_security(bg)}->{_fmt_security(hg)}", "顶层 security",
                      f"全局安全要求改变：{_fmt_security(bg)} → {_fmt_security(hg)}（{self._direction(bg, hg)}，需要人判断）")
 
     @staticmethod
@@ -537,7 +541,7 @@ class ContractDiff:
         b = _norm_security(bop["security"]) if "security" in bop else _norm_security(self.base.get("security"))
         h = _norm_security(hop["security"]) if "security" in hop else _norm_security(self.head.get("security"))
         if b != h:
-            self.add("security-operation-changed", label, label,
+            self.add("security-operation-changed", f"{label} {_fmt_security(b)}->{_fmt_security(h)}", label,
                      f"操作的安全要求改变：{_fmt_security(b)} → {_fmt_security(h)}（{self._direction(b, h)}，需要人判断）")
 
 

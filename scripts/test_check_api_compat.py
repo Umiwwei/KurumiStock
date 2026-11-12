@@ -88,6 +88,18 @@ class CompareTest(unittest.TestCase):
         head = doc({"/a": {**get_op(), **post_op({"type": "object"})}, "/b": get_op()})
         self.assertClean(base, head)
 
+    def test_id_carries_the_change_so_an_old_ack_does_not_cover_a_later_one(self):
+        a = doc({"/a": get_op(operationId="getA")})
+        b = doc({"/a": get_op(operationId="fetchA")})
+        c = doc({"/a": get_op(operationId="listA")})
+        first, second = ids(self.compare(a, b)), ids(self.compare(b, c))
+        self.assertEqual(first, ["operation-id-changed:GET /a getA->fetchA"])
+        self.assertNotEqual(first, second)
+        i_int = doc({"/a": get_op(ok_response(obj({"x": {"type": "integer"}})))})
+        i_str = doc({"/a": get_op(ok_response(obj({"x": {"type": "string"}})))})
+        i_bool = doc({"/a": get_op(ok_response(obj({"x": {"type": "boolean"}})))})
+        self.assertNotEqual(ids(self.compare(i_int, i_str)), ids(self.compare(i_int, i_bool)))
+
     def test_operation_id_changed(self):
         base = doc({"/a": get_op(operationId="getA")})
         head = doc({"/a": get_op(operationId="fetchA")})
@@ -364,14 +376,16 @@ class CompareTest(unittest.TestCase):
         base = doc(paths, security=[{"bearerAuth": []}], schemes=self.BEARER)
         head = doc(paths, security=[{"bearerAuth": []}, {}], schemes=self.BEARER)
         found = self.compare(base, head)
-        self.assertEqual(ids(found), ["security-global-changed:global"])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].id.startswith("security-global-changed:global "))
         self.assertIn("放宽", found[0].message)
 
     def test_operation_security_relaxed_or_tightened(self):
         base = doc({"/a": get_op(security=[{"bearerAuth": []}])}, schemes=self.BEARER)
         relaxed = doc({"/a": get_op(security=[])}, schemes=self.BEARER)
         found = self.compare(base, relaxed)
-        self.assertEqual(ids(found), ["security-operation-changed:GET /a"])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].id.startswith("security-operation-changed:GET /a "))
         self.assertIn("放宽", found[0].message)
         found = self.compare(relaxed, base)
         self.assertIn("收紧", found[0].message)
@@ -379,7 +393,7 @@ class CompareTest(unittest.TestCase):
     def test_operation_inheriting_global_in_both_is_not_reported_twice(self):
         base = doc({"/a": get_op()}, security=[{"bearerAuth": []}], schemes=self.BEARER)
         head = doc({"/a": get_op()}, security=[{"bearerAuth": ["x"]}], schemes=self.BEARER)
-        self.assertEqual(ids(self.compare(base, head)), ["security-global-changed:global"])
+        self.assertEqual(rules(self.compare(base, head)), ["security-global-changed"])
 
     def test_operation_security_same_as_global_is_clean(self):
         base = doc({"/a": get_op()}, security=[{"bearerAuth": []}], schemes=self.BEARER)
