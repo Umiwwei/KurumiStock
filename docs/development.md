@@ -440,7 +440,11 @@ ROCKETMQ_NAME_SERVER=localhost:9876 TEST_DB_URL=jdbc:postgresql://localhost:5432
 cd frontend
 npm run build-only                    # 构建
 npm run check-baseline                # 类型错误和 lint 错误不能超过 quality-baseline.json
+npm run check-api-types               # src/api/generated/openapi.d.ts 要和 docs/api/openapi.yaml 一致
+npm run gen:api                       # 契约变了之后重新生成接口类型，和契约一起提交
 ```
+
+前端接口类型从契约生成（[ADR 0006](adr/0006-openapi-generated-from-code.md)）：`src/api/generated/openapi.d.ts` 是自动生成的，不要手改。`src/api/*.ts` 里的请求/响应类型用 `components["schemas"][...]` 引用它，契约变了、前端用法对不上时，类型检查会报错。
 
 前端还有存量的类型错误和 lint 错误。CI 按基线卡住：数量只能减少。修掉一些后，把 `quality-baseline.json` 里的数字改小，一起提交。
 

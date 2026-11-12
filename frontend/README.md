@@ -18,6 +18,8 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 | `npm run dev` | 开发服务器 |
 | `npm run build-only` | 生产构建，输出到 `dist/` |
 | `npm run check-baseline` | 类型错误和 lint 错误不能超过 `quality-baseline.json`（CI 也跑这个） |
+| `npm run check-api-types` | `src/api/generated/openapi.d.ts` 要和 `docs/api/openapi.yaml` 一致（CI 也跑这个） |
+| `npm run gen:api` | 契约变了之后重新生成 `src/api/generated/openapi.d.ts`，和契约一起提交 |
 | `npm run type-check` | 只做类型检查 |
 | `npm run lint` | ESLint，**带 `--fix`，会直接改文件** |
 | `npm run build` | 类型检查 + 构建 |
@@ -47,4 +49,4 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 | `src/router/` | 路由 |
 | `src/layouts/` | 布局外壳：`AppLayout`、`AuthLayout`、`SystemLayout`，菜单 `menu.ts` |
 | `src/styles/` | `theme.scss`（设计变量）、`page.scss`（全局基础样式和工具类） |
-| `scripts/` | `check-baseline.mjs` |
+| `scripts/` | `check-baseline.mjs`；`gen-api-types.mjs`、`check-api-types.mjs`（共用 `api-types.mjs`）生成和检查接口类型 |
