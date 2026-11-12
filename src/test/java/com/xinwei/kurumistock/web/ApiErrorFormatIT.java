@@ -91,6 +91,7 @@ class ApiErrorFormatIT extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value(code))
                 .andExpect(jsonPath("$.type").value("urn:kurumistock:api:" + code))
                 .andExpect(jsonPath("$.title").isString())
+                .andExpect(jsonPath("$.instance").value(startsWith("/api/")))
                 // message 和 detail 相同：前端读 response.data.message
                 .andExpect(jsonPath("$.detail").isString())
                 .andExpect(result1 -> assertThat(com.jayway.jsonpath.JsonPath.<String>read(
