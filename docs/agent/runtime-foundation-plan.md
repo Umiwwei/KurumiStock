@@ -22,4 +22,5 @@
 - [x] 统一任务创建、准入、生命周期与会话互斥
 - [x] 独立检索进程与部署接入
 - [x] 同步 ADR、设计、安全、部署和开发文档
-- [ ] 契约生成、完整本地 CI、一轮 DeepSeek 审阅与逐条核实
+- [x] 契约生成、一轮 DeepSeek 审阅与逐条核实
+- 完整本地 CI 的最终提交、命令和结果记录在 [PR #106](https://github.com/Umiwwei/KurumiStock/pull/106)。
