@@ -14,7 +14,8 @@ export type Operations = operations;
  * 契约现在没有标 required（springdoc 不会从非空约束推出来），所有响应字段都是可选的。
  * 前端实际依赖的字段在这里重新断言一次；后端把这些字段标成 required 之后，这里的包装可以去掉。
  */
-export type RequireKeys<T, K extends keyof T> = Omit<T, K> & Required<Pick<T, K>>;
+export type RequireKeys<T, K extends keyof T> = Omit<T, K> &
+  Required<Pick<T, K>>;
 
 /**
  * 操作的 200 响应体，例如 OkBody<Operations["handleMarketOrder"]>。
