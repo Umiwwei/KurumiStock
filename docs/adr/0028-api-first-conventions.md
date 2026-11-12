@@ -86,7 +86,7 @@
 
 ### 5. SSE 接口的契约写法
 
-SSE 接口在 OpenAPI 里仍是一个 operation：响应类型是 `text/event-stream`，并用扩展字段 `x-sse-events` 列出事件：每个事件的名字、`data` 的 schema（`$ref` 到 `components/schemas`，和普通响应共用一套类型）、是否终态、`id` 的含义、是否支持 `Last-Event-ID` 重连、心跳用什么形式（现在是注释帧 `: ping`）、连接寿命上限。事件 schema 单独定义，不写在说明文字里。现有的 `GET /api/notifications/stream` 是第一个要补的。
+SSE 接口在 OpenAPI 里仍是一个 operation：响应类型是 `text/event-stream`，并用扩展字段 `x-sse-events` 列出事件：每个事件的名字、`data` 的 schema（`$ref` 到 `components/schemas`，和普通响应共用一套类型）、是否终态、`id` 的含义、是否支持 `Last-Event-ID` 重连、心跳用什么形式（现在是注释帧 `: ping`）、连接寿命上限。事件 schema 单独定义，不写在说明文字里。支持重连的接口，`Last-Event-ID` / `after` 只是位置，**必须按连接建立时 JWT 里的用户过滤**：带着别人的事件 ID 来，只能得到自己的事件（从该用户最近的事件开始，或按「找不到」处理），不能回放别人的事件。现有的 `GET /api/notifications/stream` 是第一个要补的。
 
 不引入 AsyncAPI：现在只有两处 SSE（Java 通知流；Agent 的 `/v1/chat` 和任务事件流），一份 OpenAPI 加扩展字段够用，多一套工具链的维护成本更高。事件种类明显增多，或要描述 MQ 等非 HTTP 通道时再评估 AsyncAPI。
 

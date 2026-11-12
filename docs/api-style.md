@@ -177,7 +177,7 @@ GET /api/v1/notifications?limit=20&cursor=eyJpZCI6...
 
 ### SSE 接口
 
-响应类型 `text/event-stream`，用扩展字段 `x-sse-events` 列出事件：名字、`data` 的 schema（`$ref` 到 `components/schemas`）、是否终态、`id` 的含义、是否支持 `Last-Event-ID`、心跳形式、连接寿命上限。事件 schema 单独定义，不要只写在说明文字里。现有的 `GET /api/notifications/stream` 还没有这些。
+响应类型 `text/event-stream`，用扩展字段 `x-sse-events` 列出事件：名字、`data` 的 schema（`$ref` 到 `components/schemas`）、是否终态、`id` 的含义、是否支持 `Last-Event-ID`、心跳形式、连接寿命上限。事件 schema 单独定义，不要只写在说明文字里。`Last-Event-ID` / `after` 只是位置，服务端必须按连接建立时 JWT 里的用户过滤，带着别人的事件 ID 也只能读到自己的事件。现有的 `GET /api/notifications/stream` 还没有这些。
 
 Agent 对外接口（`/v1/chat`、`/v1/tasks*`）目前没有契约，有一个并行任务正在补；具体写法以它合并后的结果为准，这一段到时候会按它修订。
 
