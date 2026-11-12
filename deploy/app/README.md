@@ -172,20 +172,42 @@ WHERE event_id = '<排障确认后的原 eventId>' AND status = 'pending';
 统计是派生数据，不能从现有业务表完整重建：撤单时间没有保存，业务记录可改删，已发布 Outbox 7 天后清理。
 不要清空统计后回放剩余 Outbox；恢复必须使用包含统计、Outbox 和消费账本的同一份数据库快照。
 
-## 消息队列（可选，未包含在这份部署里）
+## 行情 Kafka（默认启用，限额单节点）
 
-行情 Kafka 和业务事件 RocketMQ 都是可选的（[ADR 0021](../../docs/adr/0021-kafka-and-rocketmq.md)），这份单机部署**不启动它们**，broker 客户端默认关闭，业务通知/统计通过上一节的进程内路径运行。原因：
+默认栈新增 Kafka 4.2.2：堆 128–256 MiB，容器 **512 MiB** 硬上限（含 JVM 原生内存和页缓存）。
+一次性 `kafka-init` 另限 256 MiB，创建 `market.tick.v1`（3 分区）及 DLQ（1 分区）后退出；
+常驻新增上限 512 MiB，初始化期间最多新增 768 MiB。broker 无宿主机端口，只在 compose 私网访问。
+目标仍为 4 核 / 8 GB；已有两份向量模型约 5 GB，新增额度需从剩余预算留出。
+这不是整栈各服务内存总量的保证，完整模型栈的 8 GB 联合压力验收尚未做。
+真实 Kafka 限额实验及当前峰值见 [performance.md](../../docs/performance.md)。
 
-- 4 核 / 8 GB 的机器上两份向量模型已占约 5 GB，Kafka 和 RocketMQ 再加常驻内存放不下。
-- 单节点 broker 没有高可用，不能当生产方案；要上线得按可用性目标单独规划副本、持久化、权限和监控。
+`kafka_data` 持久卷保存日志、位点和元数据，日志目录显式指向挂载路径；重建容器保留卷，不要执行 `down -v`。
+单节点只有一份副本，磁盘损坏不能靠这个卷设计恢复。保留时间为 24 小时，另受每分区 1 GiB 大小限制，先到者生效；
+主 topic 3 分区约 3 GiB 加活动段，实际可回放多久取决于输入速率，不能只看“24小时”。
 
-只想在服务器上验证消息链路时，可以参考根目录 `docker-compose.yml` 的 `messaging` profile：
+后端现在有独立写库组和报价组，前端通过 `GET /api/market/quotes/stream` 接收报价。
+nginx 已为这条路径关闭缓冲、设置一小时读超时；SSE 每 20 秒心跳，30 分钟或 JWT 到期关闭，浏览器重连取当前快照。
+每条最多 50 个代码、每用户 5 条连接；更大的自选列表明确提示手动刷新。
+报价组可能领先写库，实际成交价仍只从已落库报价取得；SSE 不补齐断线逐笔。
 
-- Kafka 单节点 KRaft，约 512 MB 堆；RocketMQ namesrv + broker，broker 必须把 `JAVA_OPT_EXT` 从默认的 `-Xms8g -Xmx8g` 压到 512 MB 左右，否则会 OOM。
-- broker 的 `broker.conf` 在 `deploy/messaging/broker.conf`，`brokerIP1` 要改成后端实际能访问的地址，端口 10911 不要暴露到公网。
-- 这份 compose 的 Kafka 只给**宿主机上的后端**用：`KAFKA_ADVERTISED_LISTENERS` 是 `localhost:9092`。如果后端也放进 compose 网络，必须给 broker 再加一个 internal listener（`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS` 加 `INTERNAL://kafka:9094`），否则客户端拿到的是 `localhost:9092`，在容器里指向自己。RocketMQ 同理：`brokerIP1` 要用容器名或容器网络 IP，`ROCKETMQ_NAME_SERVER` 用 `rocketmq-namesrv:9876`。
-- 两套中间件都没有 ACL/TLS，只能在内网或本机验证。
-- 行情毒丸消息的死信 topic `market.tick.v1.dlq` **不会自动创建**（[ADR 0023](../../docs/adr/0023-mq-closed-loop.md)），broker 起来之后、后端连上之前先建好。没有这个 topic 时转发失败，整批行情会一直重投，写库进度停住；所以写库实例启动时会先查一次，broker 明确回答没有这个 topic 就直接启动失败（broker 还没起来、连不上时只记 WARN 继续启动）。
+没有任何默认实时行情供应商，启动 Kafka 不会自动生成数据。需要可复现的持续行情时：
+
+```bash
+# 先用 tools/marketdata/convert.py 转成规范逐笔文件，路径填写到 .env 的 MARKETDATA_REPLAY_FILE
+# 该文件循环回放、时间平移到现在；只运行一台写库后端，不同时启动 write 模式的第二个写入者。
+docker compose -f docker-compose.yml -f compose.market-replay.yml up -d --build
+```
+
+该配置明确启用 `TRADING_QUOTE_MAX_AGE=5s`：推荐负载入库延迟与源更新周期依据见性能实验。
+无持续源的普通配置维持 `0s`，旧价仍可成交。稀疏股票若 5 秒没成交会被视为不新鲜，需要按实际源的更新约定调整。
+更换文件不会在同一容器中热加载，修改后重建 backend。
+
+紧急让后端不依赖 Kafka 时，在 `.env` 设 `KAFKA_ENABLED=false` 并重建 backend。
+后端改为每秒合并订阅代码读库再经 SSE 推送；浏览器不恢复定时行情请求。
+此变量只控制后端客户端，Kafka 容器仍是默认服务；维护时可在后端切换完成后单独停止 broker。
+独立进程内业务事件路径不受影响，RocketMQ 仍不属于默认部署。
+
+设计、各组的真实用途和多实例边界见 [ADR 0027](../../docs/adr/0027-kafka-quotes-stream-and-capacity.md)。
 
 ## MCP 只读适配器（可选）
 

@@ -4,7 +4,7 @@
 
 - 后端：Java 21、Spring Boot 4.1、Spring Security（JWT）、MyBatis-Plus（新代码用 jOOQ）、PostgreSQL 16 + Flyway
 - 前端：Vue 3、Vite、Pinia、Element Plus
-- 消息（[ADR 0026](docs/adr/0026-default-outbox-in-process-consumers.md)）：交易事件默认由 PostgreSQL Outbox + 进程内消费者生成通知和每日统计；可切换 RocketMQ。行情 Kafka 默认关闭
+- 消息（[ADR 0026](docs/adr/0026-default-outbox-in-process-consumers.md)）：交易事件默认由 PostgreSQL Outbox + 进程内消费者生成通知和每日统计；可切换 RocketMQ。行情 Kafka 在本地默认关闭，`deploy/app` 默认部署开启并通过独立消费组推送报价
 - Agent：Python 3.12、FastAPI、LangGraph、Langfuse（P0 已完成评测框架，服务本身从 P1 开始）
 
 ## 快速开始

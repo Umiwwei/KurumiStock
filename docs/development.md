@@ -69,6 +69,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `MARKETDATA_REPLAY_MODE` | 回放写哪里：`write` 直接写库，`publish` 只发 Kafka | `write` |
 | `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event` 并分发；不开 RocketMQ 时默认进程内消费 | `true` |
 | `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | 行情 Kafka 总开关与 broker 地址 | `false` / `localhost:9092` |
+| `KAFKA_QUOTE_CONSUMER_ENABLED` / `KAFKA_QUOTE_CONSUMER_GROUP` | 独立报价消费组开关/身份；固定单实例推送，不能与写库组同名 | `true` / `kurumi-market-quotes` |
 | `KAFKA_PRODUCER_ENABLED` / `KAFKA_CONSUMER_ENABLED` | 本实例只发 / 只收（两个都 `true` 时同进程收发，只用于学习演示） | `true` / `true` |
 | `ROCKETMQ_ENABLED` / `ROCKETMQ_NAME_SERVER` | 业务事件 RocketMQ 总开关与 namesrv 地址 | `false` / `localhost:9876` |
 | `ROCKETMQ_CONSUMER_ENABLED` | 本实例是否启动通知消费者 | `true` |
@@ -579,3 +580,14 @@ npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
 **`could not determine data type of parameter`**：SQL 里用了 `CONCAT(#{x})`，改成 `||`。
 
 **改了已合并的迁移后启动失败**：Flyway 的 checksum 校验不过。改回原样，另写一个新迁移。
+
+## 行情实时推送与持续写入实验
+
+[ADR 0027](adr/0027-kafka-quotes-stream-and-capacity.md)：`GET /api/market/quotes/stream?symbols=000001,000002`
+需要用户 JWT，`event:quotes` 的 data 是最新报价数组（symbol、ts、seq 字符串、price、size）。最多 50 个代码，
+每用户 5 条连接、全实例 1000 条，超限返回 400/429；最长 30 分钟且不超过 JWT 到期时间。
+Kafka 关闭时服务端每秒批量读库兜底。前端断线指数退避重连、45 秒空闲检测，401/403 停止重试。
+SSE 合并最新值，不重放每笔成交；交易页分时图新增点是报价样本。实际交易仍只用数据库报价。
+
+本地应用的 Kafka 客户端默认关闭，`deploy/app` 的默认栈则开启并限制 broker 为 512 MiB。
+持续回放、新鲜度 5s、单写入者容量及完整运行步骤见 [performance.md](performance.md) 和部署 README。
