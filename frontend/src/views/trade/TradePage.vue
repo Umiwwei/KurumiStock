@@ -406,10 +406,14 @@ const changeClass = computed(() =>
   !change.value ? "" : change.value > 0 ? "kc-rise" : "kc-fall"
 );
 const quoteTimeText = computed(() => {
+  if (liveQuote.value) {
+    // SSE 带 UTC 时区，先转本地时间；旧读接口返回的无时区字符串仍沿用原格式。
+    return `更新于 ${new Date(liveQuote.value.ts).toLocaleString("zh-CN", {
+      hour12: false,
+    })}`;
+  }
   const t =
-    liveQuote.value?.ts ??
-    ticks.value[ticks.value.length - 1]?.getTime ??
-    lastBar.value?.getTime;
+    ticks.value[ticks.value.length - 1]?.getTime ?? lastBar.value?.getTime;
   return t ? `更新于 ${formatDateTime(t)}` : "暂无行情";
 });
 
