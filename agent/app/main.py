@@ -89,8 +89,9 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
         # 启动时就加载提示词：注册表或 PROMPT_OVERRIDE_* 指向不存在的版本时直接启动失败
         # 提示词和工具一起切换，回滚时不会出现「提示词说能交易、手上没工具」（p4-write-plan D11）
         prompt = prompts.load("system_write" if s.write_tools_enabled else "system")
-        async with httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
-                                     transport=transport) as http:
+        async with (httpx.AsyncClient(base_url=s.kurumi_api_url, timeout=s.kurumi_api_timeout_s,
+                                      transport=transport) as http,
+                    httpx.AsyncClient(timeout=8.0, trust_env=False) as retrieval_http):
             chat_models: list[ChatModel] = [model] if model is not None else list(_models(s))
             app.state.limiter = RateLimiter(q.requests_per_minute)
             # 前端上报单独限流：不占用户发消息的额度
@@ -101,7 +102,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 s.state_dir / "budget.json")
             # RAG（D5）：只在 RAG_ENABLED=true 时构造检索器；关闭时既不构造也不加载向量模型，
             # 对话行为与 P1 完全一致（done 里没有 citations）。构造本身不加载模型（首次检索才加载）。
-            retriever = build_retriever(s) if s.rag_enabled else None
+            retriever = build_retriever(s, http=retrieval_http) if s.rag_enabled else None
             # 先查全站额度再调模型；重试和熔断在里层
             # 指标放在每个供应商的重试里面，时间才是单次请求的；重试和熔断按供应商分开，全部熔断时接口才返回 503
             metered = [MeteredModel(m, observability.metrics,
