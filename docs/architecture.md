@@ -21,7 +21,7 @@ Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）�
 |---|---|---|---|
 | 前端 | `frontend/` | Vue 3、Vite、Pinia、Element Plus | 运行中 |
 | 后端 | `src/` | Java 21、Spring Boot 4.1、Spring Security、MyBatis-Plus、jOOQ | 运行中 |
-| Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 10 个只读工具接口 + 记忆读写 2 个服务接口（P3，不是模型工具） |
+| Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 11 个只读工具接口（`agent/evals/tools.yaml` 里 `kind: read`）+ 4 个创建待确认操作的写工具接口（P4，写开关 `AGENT_WRITES_ENABLED` 默认关闭）+ 记忆读写 2 个服务接口（P3，不是模型工具） |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座代码完成（e2e 待验证） |
 | Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 M0–M2（任务限额与预算、续写、`/v1/tasks` 接口）已合并，接口默认关闭（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)、下文「长程任务」） |
