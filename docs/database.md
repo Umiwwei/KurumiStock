@@ -130,17 +130,18 @@ ts,symbol,seq,price,size,side
 
 | 表 | 内容 | 注意 |
 |---|---|---|
-| `outbox_event` | 待发布/已发布的业务事件，主键 `event_id` | 和下单、成交、撤单在**同一个事务**里写入；`event_id` 确定性生成（`order:{orderId}:placed|filled|cancelled`），重复写被主键挡住。`payload` 是 JSONB，存发给 RocketMQ 的完整事件体；`trace_parent`（可空）存记录事件时的 W3C 上下文，发布器写进 RocketMQ 用户属性，消费端据此接续 trace（[ADR 0022](adr/0022-message-trace-propagation.md)） |
+| `outbox_event` | 待发布/已发布的业务事件，主键 `event_id` | 和下单、成交、撤单在**同一个事务**里写入；`event_id` 确定性生成（`order:{orderId}:placed|filled|cancelled`），重复写被主键挡住。`payload` 是 JSONB，存供两种传输分发的完整事件体；`trace_parent`（可空）存记录事件时的 W3C 上下文，发布器写进 RocketMQ 用户属性，消费端据此接续 trace（[ADR 0022](adr/0022-message-trace-propagation.md)） |
 | `consumed_event` | 每个消费组已处理过的事件，主键 `(consumer_group, event_id)` | 消费者在自己的事务里先 `INSERT … ON CONFLICT DO NOTHING`，插不进去就是重复投递，直接返回消费成功 |
 | `user_notification` | 站内通知，`(user_id, event_id)` 唯一 | 只由通知消费者写，读接口是 `/api/notifications` |
 | `user_trade_stat` | 个人每日交易统计，主键 `(user_id, stat_date, symbol)` | 只由统计消费者（第二个消费组）写，读接口是 `/api/stats/me/trade-daily`；只增不减的计数器，`OrderPlaced` → `placed_count`、`OrderFilled` → `filled_count` / `filled_quantity` / `filled_amount`、`OrderCancelled` → `cancelled_count`（[ADR 0023](adr/0023-mq-closed-loop.md)） |
 
-- 发布器每轮先在短事务里取 `status = 'pending'` 且 `next_attempt_at <= now()` 的行（`ORDER BY created_at, event_id`，`FOR UPDATE SKIP LOCKED`），把 `next_attempt_at` 推到租约到期作为「已认领」，提交后**在事务外**逐条发送，避免把 broker 的远程调用放进数据库事务；发送成功后写 `published` 和 `published_at`；失败写 `attempts + 1` 和 `last_error`，第 n 次失败后等 `2^n` 秒再试（上限 5 分钟）。
+- 发布器每轮先在短事务里取 `status = 'pending'` 且 `next_attempt_at <= now()` 的行（`ORDER BY created_at, event_id`，`FOR UPDATE SKIP LOCKED`），把 `next_attempt_at` 推到租约到期作为「已认领」，提交后**在事务外**逐条发送，避免把 broker 的远程调用放进数据库事务；进程内两个处理器都成功或 broker 确认后写 `published` 和 `published_at`；失败写 `attempts + 1` 和 `last_error`，第 n 次失败后等 `2^n` 秒再试（上限 5 分钟）。
 - 发送成功但标记之前进程崩溃，下次会重发同一个 `event_id`：消费端的 `consumed_event` 和 `user_notification` 的唯一键保证只生效一次。
+- 默认不用 broker：`MESSAGING_EVENTS_ENABLED=true`，发布器驱动进程内的同一套通知/统计处理器；启用 RocketMQ 时退出进程内路径（[ADR 0026](adr/0026-default-outbox-in-process-consumers.md)）。
 - `business_event_v1` 上现在有两个消费组（[ADR 0023](adr/0023-mq-closed-loop.md)）：通知组 `kurumi-notification-consumer`（只订阅 `OrderFilled` / `OrderCancelled`）和统计组 `kurumi-stats-consumer`（订阅 `OrderPlaced` / `OrderFilled` / `OrderCancelled`）。`consumed_event` 的主键以消费组打头，所以两个组各记各的账本、各自去重互不影响；同一个事件被两个组各处理一次是设计如此，处理器必须声明自己属于哪个组。
 - 统计组第一次启动按 `CONSUME_FROM_FIRST_OFFSET` 从 broker 上**还保留着的**最早消息开始消费（RocketMQ 默认保留 72 小时），更早的事件不会进统计；这张表**不做历史回填**，累积值由消费进度决定。
-- `user_trade_stat` 是消息驱动的派生数据，**不是对账口径**：Outbox 重试次数用完、不再自动发送的事件（`countExhausted` 那部分）永远不会计入；消费积压时数字滞后。准确的成交明细以 `trade_records` 为准。不提供从业务表重建的脚本：`trade_orders` 只有 `create_time`、没有撤单时间，市价单也不经过 `pending_orders`，重建出来的撤单日期本身就不准，还要和 `consumed_event` 账本对齐，得不偿失。
-- `consumed_event` 按 `app.messaging.rocketmq.consumed-retention`（默认 7 天，下限 1 天）由消费端定期删掉：去重只需要覆盖同一事件还可能被再投递的窗口，broker 默认只保留 72 小时的消息。按 `consumed_at` 删、这一列没有索引——表的大小被保留期限住，每小时扫一遍的代价很小，不值得为它改表结构。
+- `user_trade_stat` 是消息驱动的派生数据，**不是对账口径**：Outbox 重试次数用完、不再自动发送的事件（`countExhausted` 那部分）永远不会计入；消费积压时数字滞后。查询现存成交明细使用 `trade_records`，但它可编辑/删除，不是不可变历史。不提供完整重建入口：`trade_orders` / `pending_orders` 没有撤单时间且可删除，资金流水不覆盖卖单下单/撤单，Outbox 已发布事件 7 天后清理，消费账本也不保存载荷。来源逐项核实见 [ADR 0026](adr/0026-default-outbox-in-process-consumers.md)。恢复应使用包含统计、Outbox、消费账本的同一数据库快照，不可只清空统计重放剩余事件。
+- `consumed_event` 按 `app.messaging.rocketmq.consumed-retention`（默认 7 天，下限 1 天）由消费端定期删掉：去重只需要覆盖同一事件还可能被再投递的窗口，broker 默认只保留 72 小时的消息。超过保留期且对应 Outbox 行已不存在时才删：pending 可能停留很久，不能先删已处理但未标记事件的去重凭据。按 `consumed_at` 删、这一列没有索引——表的大小被保留期限住，每小时扫一遍的代价很小，不值得为它改表结构。
 - 已发布的行按 `app.messaging.rocketmq.published-retention`（默认 7 天）由发布器顺手删掉；`pending` 行不会被清理，积压要靠指标和日志看。
 - 事件体是跨进程契约：字段只增不改，`schemaVersion` 随事件发出去。不要往 `outbox_event` 手工插业务事件来「补数据」——事件应该由业务事务产生。
 

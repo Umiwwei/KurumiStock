@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class BusinessEventConfiguration {
 
     @Bean
-    @ConditionalOnProperty(name = "app.messaging.events.enabled", havingValue = "true")
+    @ConditionalOnProperty(name = "app.messaging.events.enabled", havingValue = "true", matchIfMissing = true)
     public BusinessEventRecorder outboxBusinessEventRecorder(OutboxRepository repository, JsonMapper jsonMapper,
                                                              RocketMqProperties properties, DSLContext dsl,
                                                              TracePropagation tracePropagation) {
@@ -31,7 +31,7 @@ public class BusinessEventConfiguration {
     }
 
     @Bean
-    @ConditionalOnProperty(name = "app.messaging.events.enabled", havingValue = "false", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.messaging.events.enabled", havingValue = "false")
     @ConditionalOnMissingBean(BusinessEventRecorder.class)
     public BusinessEventRecorder noopBusinessEventRecorder() {
         return new NoopBusinessEventRecorder();

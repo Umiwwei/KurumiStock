@@ -24,8 +24,7 @@ import java.util.List;
  * <p>
  * 成功（broker 确认）标记 published；失败记录 attempts + 退避时间，下一轮再试。
  * <p>
- * 不是 {@code @Component}：普通类，测试可以直接 new；由 {@code RocketMqConfiguration} 在
- * {@code app.messaging.rocketmq.enabled=true} 时装配。定时调用由 RocketMqPublishScheduler 负责。
+ * 不是 {@code @Component}：普通类，测试可以直接 new；由进程内或 RocketMQ 配置装配，默认不依赖 broker。定时调用复用 RocketMqPublishScheduler。
  */
 public class OutboxPublisher {
 
