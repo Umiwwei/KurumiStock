@@ -77,7 +77,13 @@ public class SettlementService {
                 throw new IllegalStateException("解冻失败：用户 " + userId + "、挂单 " + pendingOrderId);
             }
             if (!funds.debit(userId, amount, symbol, pendingOrderId)) {
-                return userAssetMapper.findByUserId(userId) == null ? Result.NO_ACCOUNT : Result.INSUFFICIENT_BALANCE;
+                if (frozenAmount != null) {
+                    // 已经解冻过了：这时返回失败码，回滚就全靠调用方记得。成交价不高于限价时不会走到这里，
+                    // 走到了说明冻结金额或余额已经不对，抛异常让事务回滚
+                    throw new IllegalStateException("解冻后扣款失败：用户 " + userId + "、挂单 " + pendingOrderId
+                            + "，冻结 " + frozenAmount + "，应扣 " + amount);
+                }
+                returnuserAssetMapper.findByUserId(userId) == null ? Result.NO_ACCOUNT : Result.INSUFFICIENT_BALANCE;
             }
             userPositionMapper.mergePositions(userId, symbol);
             if (userPositionMapper.addToPosition(userId, symbol, quantity, price) == 0) {
