@@ -205,9 +205,17 @@ docker compose -f docker-compose.yml -f compose.market-replay.yml up -d --build
 无持续源的普通配置维持 `0s`，旧价仍可成交。稀疏股票若 5 秒没成交会被视为不新鲜，需要按实际源的更新约定调整。
 更换文件不会在同一容器中热加载，修改后重建 backend。
 
-紧急让后端不依赖 Kafka 时，在 `.env` 设 `KAFKA_ENABLED=false` 并重建 backend。
+Kafka 故障时使用显式退路配置（Compose >= 2.24.4）：
+
+```bash
+docker compose -f docker-compose.yml -f compose.no-kafka.yml up -d --build backend
+```
+
+它禁用 Kafka 客户端及文件回放，并移除 backend 对 kafka-init 的依赖，只等待 PostgreSQL；
+Kafka/初始化任务移入可选 profile，不会挡住本次启动。恢复时去掉该文件重建 backend。
 后端改为每秒合并订阅代码读库再经 SSE 推送；浏览器不恢复定时行情请求。
-此变量只控制后端客户端，Kafka 容器仍是默认服务；维护时可在后端切换完成后单独停止 broker。
+仅在 `.env` 设 `KAFKA_ENABLED=false` 不能解除默认 compose 的初始化依赖，故障时不要只改这个变量。
+已经运行的 broker 不会被此命令删除；维护时可在后端切换完成后单独停止 broker。
 独立进程内业务事件路径不受影响，RocketMQ 仍不属于默认部署。
 
 设计、各组的真实用途和多实例边界见 [ADR 0027](../../docs/adr/0027-kafka-quotes-stream-and-capacity.md)。

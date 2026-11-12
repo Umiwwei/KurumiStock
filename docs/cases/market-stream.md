@@ -22,7 +22,7 @@
 | 两边能各自提交 offset 吗？ | group.id 不同，各自手动 ack；写库组仅在事务提交后 ack，报价组在写入本实例有界推送缓冲后 ack | 测试：双向暂停组并读取 broker 上真实 committed offsets，另一组仍前进 |
 | 报价组是不是写库之后的回调？ | 不是。写库组暂停时，报价组仍将解码行情交给 SSE 缓冲，数据库此时没有对应逐笔 | 测试：同上，核对 TickWriter 未新增、quoteStream.publish 已收到原报价 |
 | 浏览器慢会拖住消费吗？ | 消费线程只按订阅代码合并最新值，socket 由虚拟线程写；每连接 50 个代码、每用户 5 条、全实例 1000 条 | 测试：`QuoteStreamServiceTest.blockedSocketDoesNotBlockKafkaBufferUpdates`、限额测试 |
-| 不开 Kafka 页面还能用吗？ | 相同 SSE 接口由服务端每秒批量读库推送。没有恢复浏览器行情轮询，手动刷新保留 | 测试：`QuoteStreamIT.noKafkaStillPushesDatabaseChangesAndReconnectGetsCurrentSnapshot` |
+| 不开 Kafka 页面还能用吗？ | 相同 SSE 接口由服务端每秒批量读库推送；关闭报价组或消费者也会走退路。故障启动用 compose.no-kafka.yml 解除初始化依赖 | 测试：`QuoteStreamIT`、`QuoteConsumerDisabledStreamIT`、`AllConsumersDisabledStreamIT` 真实 HTTP 推送/重连；部署退路见 README |
 
 ## 3. 故障：暂停、断线、重建会怎样
 
