@@ -206,9 +206,12 @@ function sortTicks(ticks: RealTick[]): RealTick[] {
   );
 }
 
-/** 查询参数取自契约（page、size 等都有默认值，所以都是可选的） */
+/** 查询参数取自契约；契约里 page、size 有默认值所以是可选的，前端要求显式传 */
 export const detailQuery = (
-  params: QueryOf<Operations["getStockHistoryDetailQuery"]>
+  params: RequireKeys<
+    QueryOf<Operations["getStockHistoryDetailQuery"]>,
+    "page" | "size"
+  >
 ) =>
   axios
     .get<PageResult<DetailQueryRow>>("/stock_data/history/detail_query", {
