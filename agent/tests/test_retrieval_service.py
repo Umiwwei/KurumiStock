@@ -51,3 +51,39 @@ async def test_invalid_remote_payload_is_rejected():
         respx.post("http://localhost:8100/v1/search").mock(return_value=httpx.Response(200, json={"oops": []}))
         with pytest.raises(ValueError, match="结果数量"):
             await build_retriever(settings())("问题")
+import asyncio
+import threading
+
+
+
+@pytest.mark.anyio
+async def test_cancelled_requests_keep_slots_until_cpu_work_finishes(monkeypatch):
+    release = threading.Event()
+    entered = []
+
+    def retrieve(query):
+        entered.append(query)
+        assert release.wait(5)
+        return []
+
+    monkeypatch.setattr("app.retrieval_service.build_retriever", lambda _: retrieve)
+    app = create_app(settings())
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://retrieval.test") as http:
+            async def search(query):
+                return await http.post("/v1/search", json={"query": query},
+                                       headers={"Authorization": f"Bearer {TOKEN}"})
+
+            requests = [asyncio.create_task(search(str(i))) for i in range(2)]
+            try:
+                async with asyncio.timeout(2):
+                    while len(entered) != 2:
+                        await asyncio.sleep(0.001)
+                for request in requests:
+                    request.cancel()
+                await asyncio.gather(*requests, return_exceptions=True)
+                assert (await search("overloaded")).status_code == 503
+                assert len(entered) == 2
+            finally:
+                release.set()
+                await asyncio.gather(*requests, return_exceptions=True)

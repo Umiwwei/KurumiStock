@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException
@@ -28,7 +30,16 @@ def create_app(settings: RagSettings | None = None) -> FastAPI:
     retrieve = build_retriever(settings)
     # 向量模型只在这个进程首次查询时加载。CPU 并发有界，过载时拒绝排队。
     slots = asyncio.Semaphore(2)
-    app = FastAPI(title="Kurumi retrieval", docs_url=None, redoc_url=None, openapi_url=None)
+    executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="retrieval")
+
+    @asynccontextmanager
+    async def lifespan(_):
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(executor.shutdown, wait=True, cancel_futures=True)
+
+    app = FastAPI(title="Kurumi retrieval", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/healthz")
     async def health() -> dict[str, str]:
@@ -40,14 +51,22 @@ def create_app(settings: RagSettings | None = None) -> FastAPI:
             raise HTTPException(401, "unauthenticated")
         if slots.locked():
             raise HTTPException(503, "retrieval_busy")
-        async with slots:
-            work = asyncio.create_task(asyncio.to_thread(retrieve, body.query))
-            try:
-                hits = await asyncio.shield(work)
-            except asyncio.CancelledError:
-                # HTTP 调用方退出不会停止 CPU 线程；完成前保留名额，防止取消请求绕过并发上限。
-                await work
-                raise
+        # 无竞争的 acquire 不挂起；从 locked 到占用名额之间不让出事件循环。
+        await slots.acquire()
+        try:
+            work = asyncio.get_running_loop().run_in_executor(executor, retrieve, body.query)
+        except BaseException:
+            slots.release()
+            raise
+
+        def completed(done):
+            # 请求可以取消多次；槽位只随真正的 CPU 工作结束释放。
+            slots.release()
+            if not done.cancelled():
+                done.exception()  # 请求已断开时也取出异常，避免未处理 Future 警告。
+
+        work.add_done_callback(completed)
+        hits = await asyncio.shield(work)
         return [{"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score,
                  "published_at": hit.published_at.isoformat() if hit.published_at else None,
                  "source": "news" if hit.id.startswith("news:") else "help"} for hit in hits]
