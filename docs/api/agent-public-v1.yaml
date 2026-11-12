@@ -510,9 +510,9 @@ components:
       name: taskId
       in: path
       required: true
-      description: 创建任务时返回的 32 位小写十六进制 ID；其他取值都是 404 `task_not_found`
+      description: 创建任务时返回的 32 位小写十六进制 ID。服务端不校验格式，其他取值也只是 404 `task_not_found`（不是 422）
       schema:
-        $ref: "#/components/schemas/Id"
+        type: string
     IdempotencyKey:
       name: Idempotency-Key
       in: header
