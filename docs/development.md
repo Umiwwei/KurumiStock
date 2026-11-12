@@ -470,6 +470,7 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
   ```
 
 - CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
+- `/api/**` 的错误响应（`application/problem+json`、`ProblemDetail` schema、`code` 取值）由 `OpenApiConfig` 按规则批量声明，不用每个接口手写；有专门错误码的在控制器方法上用 `@ApiResponse(..., content = @Content)` 声明，格式和映射规则见 [security.md](security.md#错误响应api)。
 
 ## CI
 

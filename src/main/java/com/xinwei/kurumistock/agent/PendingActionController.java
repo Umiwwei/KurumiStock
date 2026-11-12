@@ -6,6 +6,9 @@ import com.xinwei.kurumistock.agent.AgentModels.PendingActionView;
 import com.xinwei.kurumistock.security.CurrentUser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -55,12 +58,20 @@ public class PendingActionController {
 
     @GetMapping("/{id}")
     @Operation(operationId = "getPendingAction", summary = "一条待确认操作，确认卡片的内容都从这里取")
+    @ApiResponses(@ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
+            content = @Content))
     public PendingActionView get(@PathVariable UUID id, HttpServletRequest http) {
         rejectServiceCalls(http);
         return actions.get(CurrentUser.id(), id);
     }
 
     @PostMapping(path = "/{id}/confirm", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ApiResponses({
+            @ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
+                    content = @Content),
+            @ApiResponse(responseCode = "409", description = "已处理、已过期或 argsHash 不符"
+                    + "（pending_action_not_pending、pending_action_expired、args_hash_mismatch）", content = @Content),
+            @ApiResponse(responseCode = "503", description = "助手的写操作已关闭（agent_writes_disabled）", content = @Content)})
     @Operation(operationId = "confirmPendingAction", summary = "确认并执行",
             description = "只能成功一次。执行结果看响应的 status：executed 已执行；price_changed 市价偏差超过 1% 已作废；"
                     + "failed 执行不了，原因在 errorCode。这三种都返回 200，都要用户重新发起才能再试。"
@@ -73,6 +84,11 @@ public class PendingActionController {
     }
 
     @PostMapping("/{id}/reject")
+    @ApiResponses({
+            @ApiResponse(responseCode = "404", description = "没有这条待确认操作，或不是自己的（pending_action_not_found）",
+                    content = @Content),
+            @ApiResponse(responseCode = "409", description = "已经执行、作废或过期"
+                    + "（pending_action_not_pending、pending_action_expired）", content = @Content)})
     @Operation(operationId = "rejectPendingAction", summary = "拒绝",
             description = "重复拒绝返回 200；已经执行、作废或过期的返回 409。写操作关闭时也能拒绝。")
     public PendingActionView reject(@PathVariable UUID id, HttpServletRequest http) {
