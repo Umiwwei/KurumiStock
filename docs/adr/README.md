@@ -29,7 +29,7 @@
 | [0023](0023-mq-closed-loop.md) | MQ 闭环：Kafka 毒丸消息进死信 topic、第二个消费组消费 OrderPlaced 做统计、通知改 SSE 推送 | 已接受 |
 | [0024](0024-agent-runtime-event-log-and-delegation.md) | Agent 持久事件、受限委托、来源策略、统一任务与独立检索 | 提议中（本轮实现） |
 | [0025](0025-funds-freeze-ledger-quote-freshness.md) | 限价买单下单时冻结资金，余额变动都记资金流水，成交前检查报价新鲜度 | 提议中 |
-
 | [0026](0026-default-outbox-in-process-consumers.md) | 业务事件默认 Outbox + 进程内消费，缺少完整来源时不提供统计重建 | 已接受 |
+| [0028](0028-api-first-conventions.md) | 接口契约先行：新接口的设计约定、兼容性规则和存量迁移路线 | 提议中 |
 
 新增时复制 [template.md](template.md)，编号顺延。
