@@ -24,7 +24,7 @@ Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）�
 | Agent 内部接口 | `src/.../agent/` | jOOQ，契约 `docs/api/agent-internal-v1.yaml` | 10 个只读工具接口 + 记忆读写 2 个服务接口（P3，不是模型工具） |
 | 数据库 | `src/main/resources/db/` | PostgreSQL 16、Flyway | 运行中 |
 | Agent 评测框架 | `agent/evals/` | Python 3.12、pytest | 运行中（CI 自检）；M0 长程/故障底座代码完成（e2e 待验证） |
-| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 MVP 规划中（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)） |
+| Agent 服务 | `agent/app/` | FastAPI、LangGraph | P1 只读 Agent：SSE 对话、会话记忆、配额与降级、全站月度预算；前端「小祥」已接入。长程任务 M0–M2（任务限额与预算、续写、`/v1/tasks` 接口）已合并，接口默认关闭（[ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)、下文「长程任务」） |
 | 链路追踪 | `agent/app/otel.py`、`src/main/resources/application-otel.properties` | OpenTelemetry（[ADR 0020](adr/0020-remove-langfuse-use-opentelemetry.md)） | Trace ID 和 JSON 日志已接入；配了 `OTEL_EXPORTER_OTLP_ENDPOINT`（Java 还要 `otel` profile）才导出，观测后端未选定。Langfuse 的代码（`agent/app/tracing.py`）和 `deploy/langfuse/` 仍在仓库里，ADR 0020 第 9 步的最后一项（删除）还没做 |
 | 消息（可选） | `src/.../marketdata/kafka/`、`src/.../messaging/` | Kafka（spring-kafka）、RocketMQ（rocketmq-client）、PostgreSQL Outbox | 默认关闭，[ADR 0021](adr/0021-kafka-and-rocketmq.md) |
 
@@ -74,22 +74,16 @@ Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）�
 6. **控制器**：`CurrentUser.requireOwned(...)` 查出这条持仓的所有者，不是本人返回 404。
 7. **Mapper**：`UPDATE ... WHERE position_id = ? AND user_id = ?`，SQL 本身也限定了所有者。
 
-## 长程任务（MVP：M0 评测底座代码完成，运行时未实现）
+## 长程任务（M0–M2 已合并，M3 未合并；任务接口默认关闭）
 
-运行时的长程任务能力**尚未实现**；M0 评测与故障底座的代码已完成，真实服务 e2e 待验证。以下方向由 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)
-和[长程任务实现计划](agent/long-horizon-plan.md)确定；现有行为仍以本文其余部分和
-[Agent 设计摘要](agent/design.md)为准。
+边界决策见 [ADR 0013](adr/0013-long-horizon-mvp-in-process-tasks.md)、[ADR 0014](adr/0014-long-horizon-d1-d3-confirmed.md)，持久化部分由 [ADR 0024](adr/0024-agent-runtime-event-log-and-delegation.md)（提议中）部分取代；阶段拆解见[长程任务实现计划](agent/long-horizon-plan.md)。
 
-- 现在 `POST /v1/chat` 的一轮对话和 HTTP 连接绑定，断开即取消；长程任务 MVP 要在 Agent 进程内加
-  任务注册表 + `asyncio` worker，让任务在连接断开后继续跑，并提供任务查询、事件重连（`Last-Event-ID` /
-  `after` 游标）、取消和任务发现接口。
-- MVP **不落库、不引入 checkpointer、不改表结构**：任务状态只在进程内存里，进程重启后运行中的任务
-  标为 `interrupted`（明确失败）；多实例不支持。
-- 身份不持久化：任务期间只在内存里持有本次请求的 JWT。Full 阶段若要跨重启恢复，由 Java 签发
-  绑定 user/task/只读/期限的任务级受限令牌，不保存登录 JWT。
-- 预算复用现有全站 `MonthlyBudget`，增加任务级预算和 per-call 准入；取消只承诺本地停止。
-- M0 先建评测与故障底座：`evals` 的 `longrun` suite、流式 `eval_adapter`、FakeModel + 真实 PostgreSQL 的
-  断线/重连/取消/预算耗尽故障场景，质量用例与故障用例分开报告。
+- **已实现**：M0 评测与故障底座；M1 任务级限额、预算、纯文本续写、工具结果压缩；M2 进程内任务注册表（`agent/app/tasks.py`）和任务接口（`agent/app/task_api.py`）：`POST /v1/tasks`、`GET /v1/tasks`、`GET /v1/tasks/{taskId}`、`GET /v1/tasks/{taskId}/events`（SSE，`Last-Event-ID` / `after` 游标重连）、`DELETE /v1/tasks/{taskId}`。任务在客户端断开后继续跑，同会话同时只有一个活动任务。
+- **默认关闭**：`AGENT_TASKS_ENABLED=false`，关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled`。`POST /v1/chat` 的一轮对话仍和 HTTP 连接绑定，断开即取消。
+- **持久化（ADR 0024）**：配了 `AGENT_DB_URL` 时，交互事件和任务投影写进独立的 `agent_runtime` schema（迁移入口 `python -m app.journal_migrate`，不进 Java 的 Flyway / jOOQ）；发布配置 `production` / `candidate-go` 必须配置它。重启后可以查看历史、回放任务，运行中的任务标为 `interrupted`，**不会恢复执行**；不持久化任何用户或委托令牌。没有配置 `AGENT_DB_URL` 的开发环境，会话和任务仍只在进程内存里。
+- **没有实现**：跨重启恢复执行、多实例（租约转移、共享预算），见 ADR 0024 第 3 条。
+- **M3**（任务级观测、长程质量用例、e2e 任务模式与文档）在 PR #48 里，还没有合并。
+- 预算复用全站 `MonthlyBudget`，增加任务级预算和 per-call 准入；取消只承诺本地停止。
 
 ## 前端结构
 
