@@ -148,9 +148,33 @@ docker compose exec postgres psql -U postgres -d kurumi -c "select count(*) filt
 
 然后浏览器打开 `PUBLIC_ORIGIN`，登录后在「小祥」里问一个平台使用问题，例如「市价单怎么成交」。回答下方会出现「参考来源」卡片。
 
+## 业务事件（默认启用，无 broker）
+
+后端明确设置 `MESSAGING_EVENTS_ENABLED=true`，保留默认 `ROCKETMQ_ENABLED=false`。
+下单/成交/撤单和 Outbox 同事务落库，发布器每秒驱动原通知和统计处理器，各用 `consumed_event` 去重。
+不增加常驻容器；定时任务 `SCHEDULING_ENABLED=true` 必须保留。设计与限制见
+[ADR 0026](../../docs/adr/0026-default-outbox-in-process-consumers.md)、[案例](../../docs/cases/business-events.md)。
+
+部署后在有报价和资金的账户下一张市价单，再查询 `/api/notifications`、`/api/stats/me/trade-daily`。
+也可在库内检查最近事件、积压、失败原因：
+
+```bash
+docker compose exec postgres psql -U postgres -d kurumi -c "select event_id,status,attempts,last_error from biz.outbox_event order by created_at desc limit 20"
+```
+
+默认失败 8 次后不再自动发送。先根据 `last_error` 修复原因，再针对原事件重试，**不要删除消费账本或新造 eventId**：
+
+```sql
+UPDATE biz.outbox_event SET attempts = 0, next_attempt_at = clock_timestamp(), last_error = NULL
+WHERE event_id = '<排障确认后的原 eventId>' AND status = 'pending';
+```
+
+统计是派生数据，不能从现有业务表完整重建：撤单时间没有保存，业务记录可改删，已发布 Outbox 7 天后清理。
+不要清空统计后回放剩余 Outbox；恢复必须使用包含统计、Outbox 和消费账本的同一份数据库快照。
+
 ## 消息队列（可选，未包含在这份部署里）
 
-行情 Kafka 和业务事件 RocketMQ 都是可选的（[ADR 0021](../../docs/adr/0021-kafka-and-rocketmq.md)），这份单机部署**不启动它们**，后端按默认配置关闭即可。原因：
+行情 Kafka 和业务事件 RocketMQ 都是可选的（[ADR 0021](../../docs/adr/0021-kafka-and-rocketmq.md)），这份单机部署**不启动它们**，broker 客户端默认关闭，业务通知/统计通过上一节的进程内路径运行。原因：
 
 - 4 核 / 8 GB 的机器上两份向量模型已占约 5 GB，Kafka 和 RocketMQ 再加常驻内存放不下。
 - 单节点 broker 没有高可用，不能当生产方案；要上线得按可用性目标单独规划副本、持久化、权限和监控。

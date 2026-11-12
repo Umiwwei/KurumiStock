@@ -42,6 +42,25 @@ class ConsumedEventPurgerIT extends IntegrationTest {
                 + "VALUES (?, ?, clock_timestamp() - ?::interval)", group, eventId, age);
     }
 
+    @Test
+    void outboxRowsKeepOldDedupeRecordsUntilTheyCanNoLongerBeDispatched() {
+        String group = "purge-it-retained-" + UUID.randomUUID();
+        String id = "purge-retained-" + UUID.randomUUID();
+        insert(group, id, "8 days");
+        jdbc.update("INSERT INTO outbox_event (event_id, event_type, aggregate_type, aggregate_id, topic, payload) "
+                + "VALUES (?, 'OrderFilled', 'order', '1', 'business_event_v1', '{}'::jsonb)", id);
+        var purger = new ConsumedEventPurger(dsl, Duration.ofDays(7));
+
+        purger.purge();
+        assertThat(remaining(group)).containsExactly(id);
+        jdbc.update("UPDATE outbox_event SET status = 'published', published_at = clock_timestamp() WHERE event_id = ?", id);
+        purger.purge();
+        assertThat(remaining(group)).containsExactly(id);
+        jdbc.update("DELETE FROM outbox_event WHERE event_id = ?", id);
+        purger.purge();
+        assertThat(remaining(group)).isEmpty();
+    }
+
     private java.util.List<String> remaining(String group) {
         return jdbc.queryForList("SELECT event_id FROM consumed_event WHERE consumer_group = ? ORDER BY event_id",
                 String.class, group);

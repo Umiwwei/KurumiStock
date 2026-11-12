@@ -141,6 +141,8 @@ services:
       KAFKA_ENABLED: "true"
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       TRADING_QUOTE_MAX_AGE: ${TRADING_QUOTE_MAX_AGE:-0s}
+      # 默认 Outbox + 进程内通知/统计，不需要 broker；显式启用以免环境误配导致静默关闭。
+      MESSAGING_EVENTS_ENABLED: "true"
     healthcheck:
       # 应用完成启动且数据库可连接才就绪；8081 仅绑定容器的回环地址。
       test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "2", "http://127.0.0.1:8081/actuator/health/readiness"]
