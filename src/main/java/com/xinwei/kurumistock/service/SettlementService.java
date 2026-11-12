@@ -83,7 +83,7 @@ public class SettlementService {
                     throw new IllegalStateException("解冻后扣款失败：用户 " + userId + "、挂单 " + pendingOrderId
                             + "，冻结 " + frozenAmount + "，应扣 " + amount);
                 }
-                returnuserAssetMapper.findByUserId(userId) == null ? Result.NO_ACCOUNT : Result.INSUFFICIENT_BALANCE;
+                return userAssetMapper.findByUserId(userId) == null ? Result.NO_ACCOUNT : Result.INSUFFICIENT_BALANCE;
             }
             userPositionMapper.mergePositions(userId, symbol);
             if (userPositionMapper.addToPosition(userId, symbol, quantity, price) == 0) {
