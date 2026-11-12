@@ -1,0 +1,115 @@
+# 2026-11-13 容量实验环境快照；Kafka 参数固定为当时默认部署，保留历史可复现性。
+# 所有账号仅实验用；不启动 Agent、不读取部署 .env、不访问模型。使用独立 project/数据目录。
+name: kurumi-kafka-capacity
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16
+    mem_limit: 768m
+    cpus: 2
+    environment:
+      POSTGRES_USER: kurumi
+      POSTGRES_PASSWORD: kurumi
+      POSTGRES_DB: kurumi
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+    - 127.0.0.1:55433:5432
+    volumes:
+    - ${KAFKA_CAPACITY_DATA_DIR:-./results/kafka-capacity}/postgres:/var/lib/postgresql/data
+    command:
+    - postgres
+    - -c
+    - max_connections=300
+    - -c
+    - shared_buffers=128MB
+    healthcheck:
+      test:
+      - CMD
+      - pg_isready
+      - -U
+      - kurumi
+      - -d
+      - kurumi
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  kafka-permissions:
+    image: apache/kafka:4.2.2
+    user: 0:0
+    mem_limit: 64m
+    volumes:
+    - ${KAFKA_CAPACITY_DATA_DIR:-./results/kafka-capacity}/kafka:/data
+    entrypoint:
+    - /bin/sh
+    - -ec
+    command:
+    - chown 1000:1000 /data
+    restart: 'no'
+  kafka:
+    image: apache/kafka:4.2.2
+    restart: unless-stopped
+    logging: &id001
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+    mem_limit: 512m
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://127.0.0.1:29092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'false'
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_RETENTION_BYTES: 1073741824
+      KAFKA_LOG_SEGMENT_BYTES: 33554432
+      KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 16777216
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+      KAFKA_OPTS: -XX:MaxDirectMemorySize=64m -XX:MaxMetaspaceSize=96m -Xss256k
+    volumes:
+    - ${KAFKA_CAPACITY_DATA_DIR:-./results/kafka-capacity}/kafka:/var/lib/kafka/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - KAFKA_HEAP_OPTS='-Xms16m -Xmx64m' /opt/kafka/bin/kafka-broker-api-versions.sh
+        --bootstrap-server localhost:9092 >/dev/null 2>&1
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+    ports:
+    - 127.0.0.1:29092:29092
+    depends_on:
+      kafka-permissions:
+        condition: service_completed_successfully
+  kafka-init:
+    image: apache/kafka:4.2.2
+    logging: *id001
+    mem_limit: 256m
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_HEAP_OPTS: -Xms32m -Xmx128m
+    command:
+    - /bin/bash
+    - -ec
+    - '/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+      --topic market.tick.v1 --partitions 3 --replication-factor 1
+
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+      --topic market.tick.v1.dlq --partitions 1 --replication-factor 1
+
+      '
+    restart: 'no'
