@@ -472,6 +472,7 @@ class LiveAgent:
     jwt_secret: str
     service_token: str
     timeout_s: float = 180.0
+    jwt_issuer: str = "kurumistock"
     # 评测框架据此跳过需要写工具的用例（P1 只有只读工具）
     tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
     # 可选能力：RAG_ENABLED=true 时才声明 "rag"、MEMORY_ENABLED=true 时才声明 "memory"，
@@ -612,7 +613,7 @@ class LiveAgent:
         if row is None:
             raise ValueError(f"fixture 里没有用户 {username}")
         now = int(time.time())
-        claims = {"iss": "kurumistock", "sub": str(row[0]), "iat": now, "exp": now + 3600, "username": username,
+        claims = {"iss": self.jwt_issuer, "sub": str(row[0]), "iat": now, "exp": now + 3600, "username": username,
                   "roles": ["USER", "ADMIN"] if row[1] >= ADMIN_ROLE_MIN else ["USER"]}
         return jwt.encode(claims, self.jwt_secret, algorithm="HS256")
 
@@ -659,6 +660,7 @@ def create() -> LiveAgent:
         agent_url=env.get("EVAL_AGENT_URL", "http://localhost:8000").rstrip("/"),
         kurumi_url=env.get("EVAL_KURUMI_URL", "http://localhost:8080").rstrip("/"),
         jwt_secret=env["JWT_SECRET"],
+        jwt_issuer=env.get("JWT_ISSUER", "kurumistock"),
         service_token=env["AGENT_SERVICE_TOKEN"],
         capabilities=capabilities,
         tools={s.name for s in (*tool_specs(), *(write_tool_specs() if write_on else ()))},
