@@ -200,7 +200,8 @@ class TaskRegistry:
                     started_at=snapshot["startedAt"], finished_at=snapshot["finishedAt"],
                     cancel_requested=snapshot["cancelRequested"])
         if task.status in TERMINAL_STATUSES:
-            task._finished_tick = self._clock()
+            age = max(0.0, self._wall_clock() - task.finished_at) if task.finished_at is not None else 0.0
+            task._finished_tick = self._clock() - age
         self._tasks[task.id] = task
         return task
 
