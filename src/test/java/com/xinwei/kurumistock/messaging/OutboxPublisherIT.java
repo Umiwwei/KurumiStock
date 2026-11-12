@@ -39,6 +39,9 @@ class OutboxPublisherIT extends IntegrationTest {
     void isolatePublisherBatch() {
         // 默认配置现在会产出业务事件；本测试的整批条数断言只应看到自己的 fixture。
         // 基类事务会在测试后回滚这次删除，不影响其他 IT 的已提交数据。
+        assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+                .as("整批 fixture 隔离必须在测试的回滚事务内，禁止改成 NOT_SUPPORTED 后清理共享数据")
+                .isTrue();
         jdbc.update("DELETE FROM outbox_event");
     }
 
