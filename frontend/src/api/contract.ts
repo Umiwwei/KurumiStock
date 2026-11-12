@@ -16,7 +16,10 @@ export type Operations = operations;
  */
 export type RequireKeys<T, K extends keyof T> = Omit<T, K> & Required<Pick<T, K>>;
 
-/** 操作的 200 响应体（取第一种 content type），例如 OkBody<Operations["handleMarketOrder"]> */
+/**
+ * 操作的 200 响应体，例如 OkBody<Operations["handleMarketOrder"]>。
+ * 200 声明了多种 content type 时，结果是它们的联合类型。
+ */
 export type OkBody<Op> = Op extends {
   responses: { 200: { content: infer C } };
 }
