@@ -12,8 +12,15 @@ final class DelegationIssuanceLimiter {
     private record Window(long start, int count) { }
     private final Map<String, Window> windows = new HashMap<>();
     private final LongSupplier clock;
+    private final int limit;
 
-    DelegationIssuanceLimiter(LongSupplier clock) { this.clock = clock; }
+    DelegationIssuanceLimiter(LongSupplier clock) { this(clock, 30); }
+
+    DelegationIssuanceLimiter(LongSupplier clock, int limit) {
+        if (limit < 1) throw new IllegalArgumentException("委托签发额度必须为正数");
+        this.clock = clock;
+        this.limit = limit;
+    }
 
     synchronized boolean allow(String user) {
         long now = clock.getAsLong();
@@ -26,7 +33,7 @@ final class DelegationIssuanceLimiter {
             windows.put(user, new Window(now, 1));
             return true;
         }
-        if (window.count() >= 30) return false;
+        if (window.count() >= limit) return false;
         windows.put(user, new Window(window.start(), window.count() + 1));
         return true;
     }
