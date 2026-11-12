@@ -455,21 +455,44 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
 
 ## 接口文档
 
-接口文档由 springdoc 从代码生成，不要手改。分两组：
+接口文档分三份。前两份由 springdoc 从 Java 代码生成，**不要手改**；第三份是 Agent 对外接口的契约，**手写**：
 
-| 文件 | 内容 | 本地查看（只在 dev profile 开放） |
-|---|---|---|
-| [api/openapi.yaml](api/openapi.yaml) | 给前端用的接口 | `http://localhost:8080/v3/api-docs.yaml/public` |
-| [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml) | Agent 内部接口（`/internal/agent/v1/*`），Python 端的契约 | `http://localhost:8080/v3/api-docs.yaml/agent-internal` |
+| 文件 | 内容 | 怎么来的 | 本地查看（只在 dev profile 开放） |
+|---|---|---|---|
+| [api/openapi.yaml](api/openapi.yaml) | 给前端用的接口 | 生成 | `http://localhost:8080/v3/api-docs.yaml/public` |
+| [api/agent-internal-v1.yaml](api/agent-internal-v1.yaml) | Agent 内部接口（`/internal/agent/v1/*`），Python 端的契约 | 生成 | `http://localhost:8080/v3/api-docs.yaml/agent-internal` |
+| [api/agent-public-v1.yaml](api/agent-public-v1.yaml) | Agent 对外接口（`/v1/chat`、`/v1/tasks*`、`/v1/quota`、`/v1/budget`、`/v1/conversations/{id}`、`/v1/telemetry/client-timing`），前端调用的契约 | 手写 | Agent 服务不开放 `/docs`、`/openapi.json`，直接看文件 |
 
-- 可以把这两个文件导入 Postman、Apifox 等工具。
-- 改了接口之后重新生成，并和代码一起提交：
+- 可以把这三个文件导入 Postman、Apifox 等工具（SSE 事件流 OpenAPI 描述不了，事件的结构在 `components/schemas` 里，事件名到结构的映射在接口的 `x-sse-events` 扩展字段里）。
+- 改了 Java 接口之后重新生成前两份，并和代码一起提交：
 
   ```bash
   OPENAPI_UPDATE=1 ./mvnw verify -Dit.test=OpenApiSpecIT
   ```
 
-- CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
+- CI 里的 `OpenApiSpecIT` 发现前两份和代码不一致就会失败。
+
+### Agent 对外接口契约的维护
+
+`api/agent-public-v1.yaml` 不是从代码生成的（Agent 服务关闭了 FastAPI 自带的文档），所以**改接口先改契约，再改实现**，最后跑契约测试：
+
+```bash
+cd agent && uv run pytest tests/test_agent_public_contract.py
+```
+
+测试用真实的 FastAPI 应用加假模型（不调真实模型、不连数据库）核对契约和实现，下面任何一项对不上都会失败，失败信息会指出是哪个接口、状态码、错误码或事件：
+
+| 核对什么 | 改了什么会触发 |
+|---|---|
+| 契约是合法的 OpenAPI 3.1、`$ref` 都能解析、没有没人引用的组件 | 改契约时写错、删了还在被引用的组件 |
+| 路由（方法、路径、查询参数、请求头）和请求体模型的校验规则与契约一致 | 新增 / 删除接口，加减参数，改 `message` 长度等校验 |
+| 契约里声明的错误码集合 = 代码里能返回的错误码（HTTP 响应体和 SSE `error` 事件两个集合分别核对） | 代码里新增或删掉错误码，契约没跟着改 |
+| 契约里每个（接口、状态码、错误码）都真的触发过一次，响应头和响应体符合 schema | 新增响应；契约声明了实际不会返回的响应 |
+| 每种 SSE 事件的 `data` 符合 `components/schemas` 里的 schema；流的首条、终结事件、`id:` 行、心跳、重连符合 `x-sse-events` | 改事件字段、新增事件类型、改事件顺序 |
+
+- 响应和事件对象在契约里都写了 `additionalProperties: false`，所以实现里**多加一个字段**也要先改契约；对客户端来说未知字段必须忽略，加字段不算不兼容变更，删字段、改类型、改含义只能走 v2。
+- 新增错误码：先在契约对应的 `Error*` schema 的 `enum` 里加上（SSE 终结错误加在 `ErrorEventData.code`），再在 `agent/tests/test_agent_public_contract.py` 里补触发它的用例（HTTP 响应在对应接口的 `test_*_responses_match_contract` 里补，并登记到该接口的 `*_RESPONSES`；SSE 错误在 `ERROR_SCENARIOS` 里补）。
+- 校验用 jsonschema，没有新增依赖。契约文件的内容以代码为准：发现实现和 `agent/README.md` 不一致时按代码写契约，不要为了对上文档去改实现行为。
 
 ## CI
 
@@ -480,7 +503,7 @@ GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发�
 | 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 `pgvector/pgvector:0.8.7-pg16` 服务容器给 jOOQ 代码生成用（`vector` 扩展不进 Flyway 主链，生成不受影响） |
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
-| Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
+| Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查、Agent 对外接口契约测试） |
 | Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`，两个都没配时跳过 |
 
 ## 日志与请求关联
