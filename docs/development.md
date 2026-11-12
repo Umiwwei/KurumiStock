@@ -67,7 +67,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `TRADING_QUOTE_MAX_AGE` | 报价超过多久算过期（过期后市价单 409、挂单不撮合）。`0s` 不检查；接上持续行情后再打开，见 [ADR 0025](adr/0025-funds-freeze-ledger-quote-freshness.md) | `0s` |
 | `SCHEDULING_ENABLED` | 是否运行定时任务（挂单撮合每 10 秒、资金对账每 5 分钟、RSS 抓取每 10 分钟、Outbox 发布器）。测试里固定关闭 | `true` |
 | `MARKETDATA_REPLAY_MODE` | 回放写哪里：`write` 直接写库，`publish` 只发 Kafka | `write` |
-| `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event`（不需要 broker，可单独测试） | `false` |
+| `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event` 并分发；不开 RocketMQ 时默认进程内消费 | `true` |
 | `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | 行情 Kafka 总开关与 broker 地址 | `false` / `localhost:9092` |
 | `KAFKA_PRODUCER_ENABLED` / `KAFKA_CONSUMER_ENABLED` | 本实例只发 / 只收（两个都 `true` 时同进程收发，只用于学习演示） | `true` / `true` |
 | `ROCKETMQ_ENABLED` / `ROCKETMQ_NAME_SERVER` | 业务事件 RocketMQ 总开关与 namesrv 地址 | `false` / `localhost:9876` |
@@ -272,7 +272,7 @@ uv run python -m mcp_server        # 默认 127.0.0.1:19000，可用 MCP_HOST / 
 
 ## 消息队列（可选）
 
-行情 Tick 走 Kafka、交易后的业务事件走 RocketMQ（[ADR 0021](adr/0021-kafka-and-rocketmq.md)）。两套默认都关闭，关闭时进程里没有客户端 bean、也不需要 broker；下面全部是可选的本地验证步骤。
+行情 Tick 可走 Kafka；交易事件默认 Outbox + 进程内消费者，显式打开 RocketMQ 后切换为原两个消费组（[ADR 0026](adr/0026-default-outbox-in-process-consumers.md)）。两套 broker 客户端默认关闭；下面是可选的消息队列验证步骤。
 
 ### 起中间件
 
@@ -332,7 +332,15 @@ docker compose exec kafka kafka-console-consumer.sh --bootstrap-server localhost
 
 消费积压看日志里的批大小、写入条数和死信条数，或者 `kafka-consumer-groups.sh`。两个死信口径别弄混：指标 `messaging.kafka.dead_letter.published` 计的是**转发尝试**（重投时同一条毒丸会再记一次），消费者日志里那句「转发死信」和周期统计里的「死信」计的是**已提交批次里的毒丸条数**——写库失败整批重投时，指标会大于后者。
 
-### 业务事件：Outbox + RocketMQ
+### 业务事件：默认 Outbox + 进程内消费者，可切换 RocketMQ
+
+默认启动无需任何 broker，`MESSAGING_EVENTS_ENABLED=true`（默认值）、`ROCKETMQ_ENABLED=false`。
+发布器每秒从 Outbox 认领事件，用原通知/统计处理器落库；`app.scheduling.enabled=false` 时需手动驱动发布器。
+两个处理器各自通过事务代理提交，全部成功后才标记 published，一组失败不会阻止另一组首次处理。
+组名、批量/退避/保留期继续共享下面的 `app.messaging.rocketmq.*` 配置；consumer-enabled、stats-consumer-enabled
+和订阅表达式只控制 RocketMQ，进程内模式固定消费两个组。默认路径的真实数据库测试为 `InProcessRoundTripIT`。
+
+需要切换到 RocketMQ 时：
 
 ```bash
 ./mvnw spring-boot:run -Dspring-boot.run.arguments="--app.messaging.events.enabled=true --app.messaging.rocketmq.enabled=true"
@@ -354,14 +362,14 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select user_id, stat
 
 通知不是下单返回时就有：发布器每 `publish-delay-ms` 发一轮，新的消费组第一次启动还要几十秒准备 offset（`CONSUME_FROM_FIRST_OFFSET`），等一会儿再查。本地实测：下单后约 30 秒内 `outbox_event` 变成 `published`，随后 `user_notification` 出现一条「成交提醒」。
 
-统计组（`kurumi-stats-consumer`）订阅 `OrderPlaced || OrderFilled || OrderCancelled`，和通知组各自维护 offset 与 `consumed_event` 账本。它第一次启动同样从最早的消息开始消费，所以 `outbox_event` 里还留着的历史事件会被重新投递并累加进 `user_trade_stat`——首启就能看到历史统计，这是预期行为，不是重复计数。市价单只发 `OrderFilled`，所以它的 `placed_count` 是 0。
+统计组（`kurumi-stats-consumer`）订阅 `OrderPlaced || OrderFilled || OrderCancelled`，和通知组各自维护 offset 与 `consumed_event` 账本。它第一次启动从 broker 仍保留着的最早消息开始消费；Outbox 只发送 pending 行，不会重发已 published 的历史。切换传输保留组名和原账本，因此已处理事件不会再次累加。市价单只发 `OrderFilled`，所以它的 `placed_count` 是 0。
 
-事件的产生、发布和消费都不影响下单接口本身：通知晚到是预期的（最终一致）。`app.messaging.events.enabled` 可以单独打开，用来验证「事务内写 Outbox + 幂等消费」，此时不需要 broker。
+事件的产生、发布和消费都不影响下单接口本身：通知晚到是预期的（最终一致）。`app.messaging.events.enabled` 默认打开，不需要 broker；显式关闭会停用落库和进程内发布器。
 
 | 配置 | 说明 | 默认值 |
 |---|---|---|
-| `app.messaging.events.enabled` | 是否往 `outbox_event` 写事件 | `false` |
-| `app.messaging.rocketmq.enabled` | 是否起发布器和消费者（要求 events 也打开） | `false` |
+| `app.messaging.events.enabled` | 是否往 `outbox_event` 写事件并分发 | `true` |
+| `app.messaging.rocketmq.enabled` | 是否改用 RocketMQ 发布和消费（要求 events 也打开） | `false` |
 | `app.messaging.rocketmq.name-server` | namesrv 地址 | `localhost:9876` |
 | `app.messaging.rocketmq.topic` / `producer-group` / `consumer-group` | topic 与发布组、通知消费组；只能用字母、数字和 `_ - | %`，点号不合法（启动时会校验） | `business_event_v1` / … |
 | `app.messaging.rocketmq.stats-consumer-enabled` | 第二个消费组（个人交易统计）是否启动；关掉后统计组处理器永远不会被调用 | `true` |
@@ -370,7 +378,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select user_id, stat
 | `app.messaging.rocketmq.purge-delay-ms` | 清理间隔（毫秒）：发布端按 `published-retention` 删已发布事件，消费端按 `consumed-retention` 删去重记录 | `3600000` |
 | `app.messaging.rocketmq.max-attempts` | 发送失败最大重试次数（退避 2^attempts 秒，上限 5 分钟） | `8` |
 | `app.messaging.rocketmq.published-retention` | 已发布事件保留多久 | `7d` |
-| `app.messaging.rocketmq.consumed-retention` | `consumed_event` 去重记录保留多久；要比同一事件还可能被再投递的窗口长（broker 默认保留消息 72 小时），小于 1 天启动失败 | `7d` |
+| `app.messaging.rocketmq.consumed-retention` | `consumed_event` 去重记录保留多久；要比同一事件还可能被再投递的窗口长（broker 默认保留消息 72 小时），小于 1 天启动失败；对应 Outbox 行仍存在时不清理 | `7d` |
 
 ### 站内通知：SSE 推送
 

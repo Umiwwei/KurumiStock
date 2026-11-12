@@ -36,7 +36,7 @@ public class RocketMqConfiguration {
     /**
      * @throws IllegalStateException RocketMQ 打开但业务事件落库开关关闭：发布器永远没有事件可发，是配置错误
      */
-    public RocketMqConfiguration(@Value("${app.messaging.events.enabled:false}") boolean eventsEnabled,
+    public RocketMqConfiguration(@Value("${app.messaging.events.enabled:true}") boolean eventsEnabled,
                                  @Value("${app.scheduling.enabled:true}") boolean schedulingEnabled) {
         if (!eventsEnabled) {
             throw new IllegalStateException("app.messaging.rocketmq.enabled=true 时必须同时设置 app.messaging.events.enabled=true："

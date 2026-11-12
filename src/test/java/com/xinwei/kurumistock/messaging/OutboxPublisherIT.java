@@ -4,6 +4,7 @@ import com.xinwei.kurumistock.messaging.outbox.OutboxPublisher;
 import com.xinwei.kurumistock.messaging.outbox.OutboxRepository;
 import com.xinwei.kurumistock.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,6 +34,13 @@ class OutboxPublisherIT extends IntegrationTest {
     @Autowired JsonMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactionManager;
+
+    @BeforeEach
+    void isolatePublisherBatch() {
+        // 默认配置现在会产出业务事件；本测试的整批条数断言只应看到自己的 fixture。
+        // 基类事务会在测试后回滚这次删除，不影响其他 IT 的已提交数据。
+        jdbc.update("DELETE FROM outbox_event");
+    }
 
     /** 记录事件和收到的 traceparent、可配置失败的假传输层。 */
     private static final class RecordingTransport implements EventTransport {
