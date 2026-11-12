@@ -870,7 +870,10 @@ def test_task_stream_carries_snapshot_progress_and_resumes_from_last_event_id(se
         events, comments = parse_sse(c.get(path, headers=auth()).text)
         kinds = check_stream(TASK_EVENTS, events, comments)
         assert kinds == {"snapshot", "progress", "meta", "delta", "tool_call", "tool_result", "done"}
-        assert [e["event"] for e in events[1:3]] == ["progress", "meta"] and events[1]["id"] == 1
+        # snapshot 之后第一条带 seq 的是 progress（seq = 1）；meta 在它之后、第一个 delta 之前，不固定下标
+        assert events[1]["event"] == "progress" and events[1]["id"] == 1
+        kinds_in_order = [e["event"] for e in events]
+        assert 1 < kinds_in_order.index("meta") < kinds_in_order.index("delta")
         snapshot = events[0]["data"]
         assert snapshot["lastEventSeq"] == events[-1]["id"] and snapshot["status"] == "completed"
         assert snapshot["partialAnswer"] == events[-1]["data"]["answer"] and snapshot["error"] is None
