@@ -14,6 +14,7 @@ import java.util.List;
 /** 独立报价组只更新 SSE 有界缓冲；不调用 TickWriter、不修改写库组的 offset。 */
 @Component
 @ConditionalOnProperty(name = {"app.messaging.kafka.enabled", "app.messaging.kafka.quote-consumer-enabled"}, havingValue = "true")
+@ConditionalOnProperty(name = "app.messaging.kafka.consumer-enabled", havingValue = "true", matchIfMissing = true)
 public class KafkaQuoteConsumer {
     private final QuoteStreamService stream;
     public KafkaQuoteConsumer(QuoteStreamService stream) { this.stream = stream; }

@@ -16,6 +16,7 @@ import java.util.Map;
 
 @Configuration
 @ConditionalOnProperty(name = {"app.messaging.kafka.enabled", "app.messaging.kafka.quote-consumer-enabled"}, havingValue = "true")
+@ConditionalOnProperty(name = "app.messaging.kafka.consumer-enabled", havingValue = "true", matchIfMissing = true)
 public class KafkaQuoteConfiguration {
     @Bean
     ConcurrentKafkaListenerContainerFactory<String, String> kafkaQuoteListenerContainerFactory(
