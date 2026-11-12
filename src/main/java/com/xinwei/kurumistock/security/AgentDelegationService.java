@@ -83,9 +83,11 @@ public class AgentDelegationService {
         OAuth2TokenValidator<Jwt> boundary = jwt -> {
             String scope = jwt.getClaimAsString("scope");
             Set<String> scopes = scope == null ? Set.of() : Set.copyOf(List.of(scope.split("\\s+")));
-            boolean mcp = Set.copyOf(jwt.getAudience()).equals(Set.copyOf(MCP_AUDIENCES));
-            boolean valid = jwt.getAudience().size() == 2 && (Set.copyOf(jwt.getAudience()).equals(Set.copyOf(AUDIENCES))
-                    || Set.copyOf(jwt.getAudience()).equals(Set.copyOf(MCP_AUDIENCES)))
+            List<String> audiences = jwt.getAudience();
+            Set<String> audienceSet = audiences == null ? Set.of() : Set.copyOf(audiences);
+            boolean mcp = audienceSet.equals(Set.copyOf(MCP_AUDIENCES));
+            boolean valid = audiences != null && audiences.size() == 2
+                    && (audienceSet.equals(Set.copyOf(AUDIENCES)) || mcp)
                     && "agent-delegation".equals(jwt.getClaimAsString("token_use"))
                     && Set.of("agent:read", "agent:memory", "agent:propose").containsAll(scopes)
                     && scopes.contains("agent:read") && (!mcp || scopes.equals(Set.of("agent:read")))
