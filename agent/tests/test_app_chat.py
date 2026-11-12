@@ -5,6 +5,7 @@ import pytest
 
 from app.auth import CurrentUser
 from app.chat import ChatService
+from app.context_policy import EXTERNAL_ANSWER_PLACEHOLDER
 from app.graph.turn import CONTINUE_PROMPT, TurnLimits
 from app.kurumi.client import KurumiClient
 from app.memory import ConversationStore
@@ -64,7 +65,8 @@ async def test_memory_keeps_only_conversation_text_not_tool_results(make_service
                            memory=memory)
     cid = (await collect(service))[0]["conversationId"]
     stored = memory.history(USER.user_id, cid)
-    assert [(m.role, m.content) for m in stored] == [("user", "我的平安银行浮盈多少？"), ("assistant", "浮盈 700 元。")]
+    assert [(m.role, m.content) for m in stored] == [("user", "我的平安银行浮盈多少？"),
+                                                   ("assistant", EXTERNAL_ANSWER_PLACEHOLDER)]
     await collect(service, "谢谢", cid)
     second_call_messages = service.model.calls[-1][0]
     assert [m["role"] for m in second_call_messages] == ["system", "system", "user", "assistant", "user"]
