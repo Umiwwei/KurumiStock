@@ -58,7 +58,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 
 | 接口 | 说明 |
 |---|---|
-| `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202） |
+| `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202）；登录已过期 401 `auth_expired`；同一个委托已换给别的任务或授权已撤销 409 `task_grant_conflict`（用新的委托重试）；Java 拒绝换取任务授权 502 `task_grant_rejected`；Java 暂时不可用 503 `backend_unavailable`（带 `Retry-After: 5`） |
 | `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`（时间戳是 epoch 秒） |
 | `GET /v1/tasks` | 任务发现：`status`（`queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` / `active` / `all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`。返回 `{"items": [summary...], "nextCursor": str 或 null}`；非法 status 400 `invalid_status`，非法 cursor 400 `invalid_cursor` |
 | `GET /v1/tasks/{taskId}/events` | 任务事件流（SSE，见下）。`after` query 或 `Last-Event-ID` 请求头指定从哪个 seq 之后开始；每用户并发连接数上限 429 `too_many_streams` |
@@ -107,6 +107,21 @@ data: {"text": "..."}
 **JWT 过期**：任务运行期间只在内存里持有本次请求的 JWT（不落盘、不进日志/snapshot/追踪/Langfuse，终态或取消
 后立即丢弃引用）。任务 deadline 不超过 JWT 剩余有效期：过期后不再发起新的模型/工具调用，任务以
 `failed` + `errorCode = auth_expired` 结束（不重试）。
+
+**任务级令牌（ADR 0029）**：`/v1/tasks` 创建任务时，Agent 用委托向 Java 换一份任务授权（grant），之后任务只持有
+任务令牌（只读/记忆，≤30 分钟，仅内存）；任务行里只存 `grant_id` 和 `not_after` 的副本，库、日志、事件里没有令牌。
+`/v1/chat` 是交互式短轮次，仍直接用委托（它需要 propose 来生成确认卡片），不换授权。
+- **自动续签**：令牌离过期不足 5 分钟时续签；续签不延长 `not_after`（登录 JWT 到期时间）。Java 5xx/超时按退避
+  （1s 起翻倍，上限 30s）重试，任务照常运行。工具调用被 Java 以 401 拒绝时马上续签确认一次：授权仍有效就用新令牌
+  重试一次。
+- **`auth_expired`**：续签返回 401 `task_grant_inactive`（授权撤销/过期）时，任务在下一个模型/工具边界以 `failed` +
+  `auth_expired` 结束，不重试；任务 deadline 不会超过 `not_after`。
+- **撤销**：任务进入终态、取消、会话删除时撤销；创建事务失败（含被拒绝）时撤销刚换来的孤儿授权。撤销失败的留着
+  `grant_id`，启动时和每分钟的清扫任务补撤销；仍然失败的在 `not_after` 到期后由 Java 清理。正常结束的任务先等
+  后台的记忆抽取做完（最多 20 秒）再撤销，因为抽取用任务令牌写记忆。
+- **后台任务拿不到写工具**：任务令牌没有 propose。
+- 带 `Idempotency-Key` 的任务，`taskId` 由 `uuid5(userId, key)` 派生（旧任务还占着这个 ID 时退回随机 ID），所以创建失败后同键重试
+  命中同一个 `taskId`。
 
 **存储边界**：正式服务使用持久交互事件与任务投影，事件与对话最多保留 14 天，业务工具原始快照 1 天。
 内存的 `AGENT_TASK_EVENT_MAX` 仅限制缓存，回放从持久事件读取；`AGENT_TASK_RETENTION_S` 仅控制终态缓存。
