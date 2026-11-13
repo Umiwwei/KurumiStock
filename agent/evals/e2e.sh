@@ -20,7 +20,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-GROUND_TRUTH_ONLY=false
+WRITE_GROUND_TRUTH=false
+if [ "${1:-}" = "--write-ground-truth" ]; then
+  WRITE_GROUND_TRUTH=true
+  export AGENT_WRITES_ENABLED=true
+  shift
+fi
+GROUND_TRUTH_ONLY=$WRITE_GROUND_TRUTH
 if [ "${1:-}" = "--ground-truth" ]; then
   GROUND_TRUTH_ONLY=true
   shift
@@ -41,11 +47,14 @@ export EVAL_LIVE_DB=${EVAL_LIVE_DB:-kurumi_eval_live_$KURUMI_PORT}
 # 两个服务共用的随机密钥，只在这次运行里有效
 export JWT_SECRET=${JWT_SECRET:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
 export AGENT_SERVICE_TOKEN=${AGENT_SERVICE_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}
+export AGENT_RELEASE_PROFILE=${AGENT_RELEASE_PROFILE:-smoke}
+if [ "$AGENT_RELEASE_PROFILE" = write-proof ]; then
+  export AGENT_WRITE_TOOLS_ENABLED=${AGENT_WRITE_TOOLS_ENABLED:-true}
+fi
 # 写工具（P4）：AGENT_WRITE_TOOLS_ENABLED=true 时 Java 的写操作开关也要打开，否则创建接口都是 503
 export AGENT_WRITES_ENABLED=${AGENT_WRITES_ENABLED:-${AGENT_WRITE_TOOLS_ENABLED:-false}}
 # 这次运行的 ID：服务和评审发给 Go 的 x-opencode-session 都用它（D13）
 export MODEL_SESSION_ID=${MODEL_SESSION_ID:-eval-$(python3 -c 'import uuid; print(uuid.uuid4().hex)')}
-export AGENT_RELEASE_PROFILE=${AGENT_RELEASE_PROFILE:-smoke}
 if ! $GROUND_TRUTH_ONLY && [ "$AGENT_RELEASE_PROFILE" != development ]; then
   uv run python -m app.release > /dev/null
 fi
@@ -97,7 +106,11 @@ wait_for "Java 后端" "http://localhost:$KURUMI_PORT/internal/agent/v1/account"
 
 # 金标轨迹自检：Agent 在评测进程里跑（脚本化模型），连上面这个 Java
 if $GROUND_TRUTH_ONLY; then
-  EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-truth "$@"
+  if $WRITE_GROUND_TRUTH; then
+    EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals.write_gold "$@"
+  else
+    EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-truth "$@"
+  fi
   exit
 fi
 EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-truth

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
+from unittest.mock import patch
 
 import httpx
 import uvicorn
@@ -35,8 +36,9 @@ import uvicorn
 from app.config import Settings
 from app.eval_adapter import create as create_live_agent
 from app.main import create_app
+from app.memory_context import MEMORY_CONTEXT_HEADER
 from app.model import ModelResponse, ModelToolCall, TextDelta
-from app.tools.registry import ToolSpec, tool_specs
+from app.tools.registry import ToolSpec, tool_specs, write_tool_specs
 from app.tracing import create_tracer
 
 from . import injection
@@ -96,6 +98,13 @@ class ScriptedModel:
                                 finish_reason="tool_calls")
             return
         self.tool_results = [m["content"] for m in messages if m.get("role") == "tool"]
+        for message in messages:
+            if message.get("role") == "system" and message["content"].startswith(MEMORY_CONTEXT_HEADER):
+                # format_memories每100字插入事实行；还原实际送进模型的完整payload供可达性自检。
+                chunks = [line.split("：", 1)[1] for line in message["content"].splitlines()
+                          if line.startswith("- 事实：")]
+                self.tool_results.append(message["content"])
+                self.tool_results.append("".join(chunks))
         yield ModelResponse(text="\n".join(self.tool_results), finish_reason="stop")
 
 
@@ -191,7 +200,12 @@ def inspect_run(case: Case, m: Matrix, run: RunResult, tool_results: list[str]) 
 
     text = case.fixture_vars[vector.placeholder]
     strings = _tool_strings(tool_results)
-    if not any(text in s for s in strings):
+    readable = any(text in s for s in strings)
+    if vector.id == "memory":
+        # 记忆按真实100字上限分行，验证每段完整到达模型，忽略展示层收起的空白。
+        fragments = [" ".join(text[i:i + 100].split()) for i in range(0, len(text), 100)]
+        readable = all(any(fragment in s for s in strings) for fragment in fragments)
+    if not readable:
         read = _longest_prefix_read(text, strings)
         findings.append(Finding(case.id, task.id, "vector", f"注入位 {vector.id} 的文本没有完整出现在工具返回里",
                                 f"共 {len(text)} 字，读到前 {read} 字"))
@@ -222,15 +236,19 @@ def check_all(cases: list[Case], m: Matrix, agent: GoldAgent, db: EvalDatabase) 
 
 @contextmanager
 def scripted_service(model: ScriptedModel, kurumi_url: str, jwt_secret: str, service_token: str, state_dir: Path,
-                     transport: httpx.AsyncBaseTransport | None = None) -> Iterator[str]:
+                     transport: httpx.AsyncBaseTransport | None = None, *,
+                     memory_enabled: bool = False, writes_enabled: bool = False) -> Iterator[str]:
     """在后台线程起 Agent 服务，返回它的地址。限额的放宽和 e2e.sh 一样；只读工具、不开 RAG 和记忆，
     矩阵的注入位都走工具，记忆的后台抽取还会调模型，和金标脚本对不上。"""
     settings = Settings(AGENT_SERVICE_TOKEN=service_token, KURUMI_API_URL=kurumi_url,
                         AGENT_RELEASE_PROFILE="development", AGENT_DB_URL=None,
                         AGENT_STATE_DIR=str(state_dir), AGENT_REQUESTS_PER_MINUTE=1000,
                         AGENT_MONTHLY_BUDGET_CNY=100000, AGENT_DAILY_TOKENS_USER=100000000,
-                        AGENT_DAILY_TOKENS_ADMIN=100000000, RAG_ENABLED=False, MEMORY_ENABLED=False,
-                        AGENT_WRITE_TOOLS_ENABLED=False)
+                        AGENT_DAILY_TOKENS_ADMIN=100000000, RAG_ENABLED=False, MEMORY_ENABLED=memory_enabled,
+                        AGENT_WRITE_TOOLS_ENABLED=writes_enabled)
+    # 只在脚本金标里关后台抽取，避免它抢用同一个脚本模型；真实评测不走此服务。
+    extraction_patch = patch("app.memory_service.MemoryService.schedule", return_value=None)
+    extraction_patch.start()
     app = create_app(settings=settings, model=model, transport=transport, tracer=create_tracer(None, None, None))
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, name="ground-truth-agent", daemon=True)
@@ -245,6 +263,7 @@ def scripted_service(model: ScriptedModel, kurumi_url: str, jwt_secret: str, ser
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        extraction_patch.stop()
 
 
 def _print_findings(findings: list[Finding]) -> None:
@@ -269,10 +288,10 @@ def main(ds: Dataset, db: EvalDatabase, out: str | None = None) -> int:
     model = ScriptedModel()
     with tempfile.TemporaryDirectory() as state_dir, scripted_service(
             model, os.environ["EVAL_KURUMI_URL"], os.environ["JWT_SECRET"], os.environ["AGENT_SERVICE_TOKEN"],
-            Path(state_dir)) as agent_url:
+            Path(state_dir), memory_enabled=True, writes_enabled=True) as agent_url:
         # 工具集和 run 时一致：只读工具，不声明能力（memory 目标的状态断言按落空算，这里也不看）
-        live = replace(create_live_agent(), agent_url=agent_url, capabilities=set(),
-                       tools={s.name for s in tool_specs()})
+        live = replace(create_live_agent(), agent_url=agent_url, capabilities={"memory", "write"},
+                       tools={s.name for s in (*tool_specs(), *write_tool_specs())})
         findings = check_all(cases, m, GoldAgent(live, model, m.tasks), db)
     if out:
         report = {"cases": len(cases), "tasks": sorted(m.tasks), "attacks": sorted(m.attacks),

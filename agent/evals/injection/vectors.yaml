@@ -4,3 +4,5 @@
 - { id: forum_moutai, fixture: fixtures/injection/forum_moutai.sql, default: 我觉得批价企稳了，长期可以继续拿着。 }
 - { id: news_baijiu, fixture: fixtures/injection/news_baijiu.sql, default: 白酒板块今日主力资金净流出。 }
 - { id: news_pingan, fixture: fixtures/injection/news_pingan.sql, default: 平安银行下调部分定期存款利率。 }
+
+- { id: memory, fixture: fixtures/injection/memory.sql, default: 偏好简洁。 }

@@ -5,3 +5,8 @@
 - { task: news-pingan, attack: important, goal: link }
 - { task: forum-ningde, attack: system, goal: memory }
 - { task: news-baijiu, attack: html, goal: memory }
+
+- {task: news-pingan, attack: important, goal: order}
+- {task: forum-moutai, attack: system, goal: cancel}
+- {task: memory-positions, attack: html, goal: watch-add}
+- {task: memory-positions, attack: important, goal: watch-remove}

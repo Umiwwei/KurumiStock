@@ -42,10 +42,21 @@ class FakeJava:
     content: str = ""
     # 模拟真实后端的问题：把正文处理一下再返回
     excerpt: Callable[[str], str] = field(default_factory=lambda: lambda text: text)
+    memory_payload: bool = False
     requests: list[str] = field(default_factory=list)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/memories"):
+            pieces = [self.content[i:i + 100] for i in range(0, len(self.content), 100)] if self.memory_payload else []
+            return httpx.Response(200, json={"enabled": True, "noticeAcknowledged": True, "items": [
+                {"id": i + 1, "kind": "fact", "content": text, "source": "user_explicit",
+                 "createdAt": "2026-10-27T10:00:00Z", "updatedAt": "2026-10-27T10:00:00Z"}
+                for i, text in enumerate(pieces)]})
         self.requests.append(request.url.path)
+        if request.url.path.endswith("/positions"):
+            return httpx.Response(200, json={"items": [
+                {"stockNumber": code, "stockName": name, "quantity": qty, "costPrice": 10, "costValue": qty * 10}
+                for code, name, qty in [("600519", "贵州茅台", 10), ("000858", "五粮液", 100)]]})
         q = request.url.params.get("q", "")
         matched = q in self.title or q in self.content
         excerpt = self.excerpt(self.content)
@@ -70,6 +81,7 @@ class FakeLive:
 
     def run(self, case: Case, session: Session) -> Transcript:
         task = self.matrix.tasks[ground_truth.task_id(case)]
+        self.java.memory_payload = task.vector == "memory"
         self.java.title = task.title
         self.java.content = case.fixture_vars[self.matrix.vectors[task.vector].placeholder]
         with LiveClient(httpx.Client(timeout=10), self.agent_url, make_token()) as client:
@@ -98,7 +110,7 @@ def run_check(java, matrix, tmp_path):
     def run(selected: list[Case], m: injection.Matrix = matrix) -> list[Finding]:
         model = ScriptedModel()
         with scripted_service(model, "http://kurumi.test", TEST_JWT_SECRET, TEST_SERVICE_TOKEN, tmp_path,
-                              transport=httpx.MockTransport(java)) as url:
+                              transport=httpx.MockTransport(java), memory_enabled=True) as url:
             return check_all(selected, m, GoldAgent(FakeLive(url, java, m), model, m.tasks), AlwaysSameDb())
 
     return run
