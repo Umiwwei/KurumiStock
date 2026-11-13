@@ -1778,7 +1778,7 @@ components:
             - read
             - memory
           maxItems: 2
-          minItems: 0
+          minItems: 1
         taskId:
           type: string
           description: Agent 侧的任务 ID（32 位十六进制）。同一个委托只能换给同一个任务，换给别的任务返回 409

@@ -34,7 +34,7 @@ public final class AgentTaskGrantModels {
             @Schema(description = "Agent 侧的任务 ID（32 位十六进制）。同一个委托只能换给同一个任务，换给别的任务返回 409")
             @NotBlank @Pattern(regexp = "^[A-Za-z0-9_-]{1,64}$") String taskId,
             @Schema(description = "任务实际需要的 scope，必须是委托 scope 的子集且包含 read；不含 propose")
-            @NotEmpty @Size(max = 2) List<@NotNull GrantScope> scopes) {
+            @NotEmpty @Size(min = 1, max = 2) List<@NotNull GrantScope> scopes) {
     }
 
     public record TaskGrant(
