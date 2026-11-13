@@ -238,7 +238,7 @@ class PositionList(_Model):
 class Problem(_Model):
     'RFC 9457 Problem Details'
 
-    code: Literal['service_unauthorized', 'unauthenticated', 'forbidden', 'invalid_argument', 'account_not_found', 'stock_not_found', 'quote_not_found', 'not_found', 'memory_disabled', 'idempotency_key_reused', 'insufficient_balance', 'insufficient_position', 'order_not_found', 'already_in_watchlist', 'not_in_watchlist', 'too_many_pending_actions', 'agent_writes_disabled', 'pending_action_not_found', 'pending_action_not_pending', 'pending_action_expired', 'args_hash_mismatch', 'internal'] = Field(description='机器可读的错误码')
+    code: Literal['service_unauthorized', 'unauthenticated', 'forbidden', 'invalid_argument', 'account_not_found', 'stock_not_found', 'quote_not_found', 'not_found', 'memory_disabled', 'idempotency_key_reused', 'task_grant_conflict', 'task_grant_revoked', 'task_grant_inactive', 'insufficient_balance', 'insufficient_position', 'order_not_found', 'already_in_watchlist', 'not_in_watchlist', 'too_many_pending_actions', 'agent_writes_disabled', 'pending_action_not_found', 'pending_action_not_pending', 'pending_action_expired', 'args_hash_mismatch', 'internal'] = Field(description='机器可读的错误码')
     detail: str | None = Field(default=None, description='错误详情，只用于日志和调试，不直接展示给用户')
     instance: str | None = Field(default=None)
     status: int = Field()
@@ -267,6 +267,23 @@ class Stock(_Model):
 
 class StockList(_Model):
     items: list[Stock] = Field()
+
+
+class TaskGrant(_Model):
+    expiresAt: int = Field(description='令牌到期时间，epoch 秒；不超过 min(30 分钟, notAfter)')
+    grantId: str = Field(description='授权 ID。Agent 只存这个引用，续签和撤销都凭它')
+    notAfter: int = Field(description='授权的最晚有效期，epoch 秒，等于签发委托时登录 JWT 的到期时间；续签不会延长它')
+    token: str = Field(description='任务令牌（aud=agent-task，只读/记忆）。只在内存里使用，不落库、不写日志')
+
+
+class TaskGrantRequest(_Model):
+    scopes: list[Literal['read', 'memory']] = Field(description='任务实际需要的 scope，必须是委托 scope 的子集且包含 read；不含 propose')
+    taskId: str = Field(min_length=1, pattern='^[A-Za-z0-9_-]{1,64}$', description='Agent 侧的任务 ID（32 位十六进制）。同一个委托只能换给同一个任务，换给别的任务返回 409')
+
+
+class TaskGrantRevoked(_Model):
+    grantId: str = Field(description='已撤销的授权 ID')
+    revoked: bool = Field(description='恒为 true；授权不存在或已撤销时同样返回，撤销是幂等的')
 
 
 class Trade(_Model):
@@ -321,6 +338,10 @@ class cancel_order_args(_Args):
     x_agent_prompt_ref: str | None = Field(default=None, alias='X-Agent-Prompt-Ref', pattern='^[A-Za-z0-9_.@-]{1,64}$', description='当前提示词的「名称@版本」，写进审计日志。由 Agent 代码填写，不是模型的参数')
 
 
+class create_task_grant_args(_Args):
+    pass
+
+
 class get_account_args(_Args):
     pass
 
@@ -372,6 +393,14 @@ class remove_from_watchlist_args(_Args):
     x_agent_prompt_ref: str | None = Field(default=None, alias='X-Agent-Prompt-Ref', pattern='^[A-Za-z0-9_.@-]{1,64}$', description='当前提示词的「名称@版本」，写进审计日志。由 Agent 代码填写，不是模型的参数')
 
 
+class renew_task_grant_args(_Args):
+    grantId: str = Field()
+
+
+class revoke_task_grant_args(_Args):
+    grantId: str = Field()
+
+
 class search_forum_args(_Args):
     q: str | None = Field(default=None, min_length=1, max_length=32, description='关键词；不传则返回最新帖子')
     limit: int = Field(default=10, ge=1, le=20, description='最多返回几条')
@@ -391,7 +420,7 @@ class write_memories_args(_Args):
     idempotency_key: str = Field(alias='Idempotency-Key', pattern='^[A-Za-z0-9_-]{1,64}$', description='幂等键，1–64 位字母、数字、- 或 _；建议每轮生成一个 UUID')
 
 
-for _m in (Account, BarSummary, CancelOrderRequest, DailyBar, DailyBars, ForumPost, ForumPostList, MemoryItem, MemorySnapshot, MemoryUpsert, MemoryWriteRequest, MemoryWriteResult, NewsFeedItem, NewsFeedList, NewsItem, NewsList, OpenOrder, OpenOrderList, PendingActionCreated, PlaceOrderRequest, Position, PositionList, Problem, Quote, Stock, StockList, Trade, TradeList, Watchlist, WatchlistActionRequest, WatchlistItem,):
+for _m in (Account, BarSummary, CancelOrderRequest, DailyBar, DailyBars, ForumPost, ForumPostList, MemoryItem, MemorySnapshot, MemoryUpsert, MemoryWriteRequest, MemoryWriteResult, NewsFeedItem, NewsFeedList, NewsItem, NewsList, OpenOrder, OpenOrderList, PendingActionCreated, PlaceOrderRequest, Position, PositionList, Problem, Quote, Stock, StockList, TaskGrant, TaskGrantRequest, TaskGrantRevoked, Trade, TradeList, Watchlist, WatchlistActionRequest, WatchlistItem,):
     _m.model_rebuild()
 
 # 只读的模型工具：tools.yaml 的只读工具、MCP 工具都从这里来。这里不能出现写接口
@@ -419,6 +448,9 @@ WRITE_OPERATIONS: dict[str, Operation] = {
 
 # 只给 Agent 服务自己调用的接口（x-agent-tool: false），不是模型工具
 SERVICE_OPERATIONS: dict[str, Operation] = {
+    'create_task_grant': Operation('create_task_grant', 'POST', '/internal/agent/task-grants', '用委托换取任务级授权和第一枚任务令牌', '只接受委托（不接受登录 JWT 和任务令牌）。授权的 not_after 等于签发委托时登录 JWT 的到期时间；scope 限于 read、memory。对同一个委托 jti 幂等：同一任务返回同一条授权和新令牌，换给另一个任务或另一组 scope 返回 409 task_grant_conflict，授权已被撤销返回 409 task_grant_revoked。', create_task_grant_args, {}, TaskGrant, body=TaskGrantRequest, content_source='system'),
     'get_memories': Operation('get_memories', 'GET', '/internal/agent/v1/memories', '读取当前用户的开关状态和全部记忆（每轮开始前注入、每轮结束后交给抽取器）', '关闭记忆时 items 为空；没看过记忆说明（noticeAcknowledged=false）时不要抽取。', get_memories_args, {}, MemorySnapshot, body=None, content_source='memory'),
+    'renew_task_grant': Operation('renew_task_grant', 'POST', '/internal/agent/task-grants/{grantId}/renew', '续签任务令牌', '只需要服务令牌和 grant_id。令牌有效期 min(30 分钟, not_after - now)，不延长 not_after。授权已撤销、已过期或不存在统一返回 401 task_grant_inactive。', renew_task_grant_args, {'grantId': 'path'}, TaskGrant, body=None, content_source='system'),
+    'revoke_task_grant': Operation('revoke_task_grant', 'DELETE', '/internal/agent/task-grants/{grantId}', '撤销任务级授权', '幂等，授权不存在或已撤销也返回 200。撤销最迟 5 秒后对所有内部接口生效。', revoke_task_grant_args, {'grantId': 'path'}, TaskGrantRevoked, body=None, content_source='system'),
     'write_memories': Operation('write_memories', 'POST', '/internal/agent/v1/memories', '写入一轮的抽取结果（已经过 Agent 侧的保存前过滤）', '必须带 Idempotency-Key：同一个键重放同样的请求体时不再执行，返回第一次涉及的 ID（written 取当前内容），配不同请求体返回 409 idempotency_key_reused。用户关闭记忆或还没看过说明时返回 409 memory_disabled。不存在或不属于本人的 ID 不报错，列在 ignored 里。', write_memories_args, {'Idempotency-Key': 'header'}, MemoryWriteResult, body=MemoryWriteRequest, content_source='memory'),
 }
