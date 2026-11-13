@@ -39,18 +39,24 @@ MVP（0013/0014）和运行时基础改造（0024，PR #106）之后，Agent 已
 **形态：Java 持有授权记录（grant），Agent 只存引用。** 不把令牌本身落库。
 
 - Java 新增 `agent_task_grant` 表（Java Flyway，`biz` schema，记录属于 Java）：
-  `grant_id`（uuid）、`user_id`、`task_id`、`scopes`、`not_after`、`revoked_at`、`created_at`。
+  `grant_id`（uuid）、`user_id`、`task_id`、`delegation_jti`（唯一约束）、`scopes`、`not_after`、`revoked_at`、`created_at`。
 - **签发（换取）**：沿用现有流程，浏览器用登录 JWT 向 Java 要 10 分钟委托交给 Agent。委托新增 `lexp` 声明
   （签发时登录 JWT 的到期时间）和 `jti`。Agent 创建任务时用该委托调
   `POST /internal/agent/task-grants`（只接受委托，不接受登录 JWT、任务令牌）换取 grant：
   `not_after = lexp`（所以绝不超过签发时登录 JWT 的剩余寿命，当前登录 TTL 12 小时）；
   scope 取任务实际需要的子集，限于 `read`、`memory`，**不含 `propose`、交易和确认**；
-  同一个委托 `jti` 只能换一次 grant。Java 返回 `grant_id` 和第一枚任务令牌。
+  Java 返回 `grant_id` 和第一枚任务令牌。
+  **换取对同一 `jti` 幂等**：同一 `jti` 且 `task_id` 相同，返回已有 grant 并签发新的任务令牌；`task_id` 不同返回 409。
+  防重放记录在 grant 表的 `delegation_jti` 唯一约束里，随数据库持久，Java 重启不丢。
+  为让重试能命中同一 grant，带 `Idempotency-Key` 的任务其 `task_id` 由 `(user_id, key)` 确定性派生（uuid5），
+  不带 key 的请求没有重试语义，每次新建。任务创建事务失败或回滚时，Agent 调撤销接口清理孤儿 grant，
+  清理失败的也会在 `not_after` 到期后由 Java 定时清理。
 - **任务令牌**：Java 用与委托相同的 RSA 私钥和 JWKS 签发，`aud` 为专用受众 `agent-task`，声明含
   `sub`（user_id）、`task_id`、`grant_id`、`scope`。有效期 `min(30 分钟, grant.not_after - now)`，
   单枚令牌同样不会超过登录寿命。内部只读/记忆接口按 scope 接受它；签发委托、换取 grant、交易、确认、
-  P4 的 propose 接口都拒绝它（`AccessControlIT` 补用例）。Java 校验时检查 grant 未撤销（按主键查询，
-  带 5 秒内存缓存；实现 PR 实测性能，不行就只依赖短寿命，撤销在下一次续签时生效）。
+  P4 的 propose 接口都拒绝它（`AccessControlIT` 补用例）。Java 校验每个请求时都检查 grant 未撤销（按主键查询，
+  带最长 5 秒的内存缓存），**撤销最迟 5 秒后对所有内部接口生效**；这是硬要求，不以「依赖短寿命」作退路，
+  性能不足时优化查询或缓存，不放宽撤销延迟。
 - **续签**：`POST /internal/agent/task-grants/{grant_id}/renew`，凭服务令牌 + `grant_id` 调用，Java 按
   grant 记录里的 user_id 签发新令牌，`exp ≤ min(now + 30 分钟, not_after)`，grant 已撤销或已过期返回 401。
   续签发生在令牌过期前或重启恢复时。`not_after` 不会因续签延长，续签链的上限就是原登录 JWT 的到期时间。
@@ -59,10 +65,12 @@ MVP（0013/0014）和运行时基础改造（0024，PR #106）之后，Agent 已
   残余风险：同时攻陷 Agent 进程（持有服务令牌）和数据库的攻击者，能在 `not_after`（≤12 小时）内以
   该用户的只读身份读数据；这与 Agent 进程运行期间内存里持有任务令牌的风险同级，不扩大 scope。
 - **撤销**：任务进入终态（完成、失败、取消、`interrupted` 判定为不可恢复）、会话删除、用户取消时，
-  Agent 调 `DELETE /internal/agent/task-grants/{grant_id}`；Java 侧也在用户账号停用时批量撤销。
+  Agent 调 `DELETE /internal/agent/task-grants/{grant_id}`；Java 侧提供按 `user_id` 批量撤销，在账号停用、管理员强制下线、以及将来加入改密/登出使登录失效的功能时调用。
+  现状：登录是无状态 JWT，服务端没有登出和改密使旧 JWT 失效的机制，grant 的上限（`lexp`）因此与登录 JWT 本身的暴露窗口一致，
+  不比它更长；若以后登录增加服务端失效机制，必须同步触发按用户撤销（F1 验收里留测试占位）。
   到期的 grant 由 Java 定时清理。
-- **过期**：恢复或运行中续签失败（401，grant 过期/撤销）统一以 `auth_expired` 结束任务：不重试、不降级、
-  保留已产生的部分回答与事件，并撤销 grant。任务 deadline 不得超过 `grant.not_after`，创建时校验。
+- **过期**：恢复或运行中续签失败（401，grant 过期/撤销）统一以 `failed`、原因码 `auth_expired` 结束任务（`auth_expired` 是原因码，不是独立状态）：不重试、不降级、
+  保留已产生的部分回答与事件，并撤销 grant。只有 Java 返回 401（grant 过期/撤销）才算；5xx、超时等临时故障按可重试处理（见第 5 条判定）。任务 deadline 不得超过 `grant.not_after`，创建时校验。
 
 ### 3. checkpoint
 
@@ -77,20 +85,22 @@ MVP（0013/0014）和运行时基础改造（0024，PR #106）之后，Agent 已
 - **日志才是权威，checkpoint 是加速。** saver 写入使用自己的连接，无法与事件日志写入在同一事务内带 epoch 条件。
   所以：每次 `put` 之后，在带 epoch 校验的事务里追加一条 `checkpoint_committed(checkpoint_id, epoch, attempt)` 事件；
   恢复时**只信任被该事件引用的 checkpoint**，其余（旧 epoch 的迟到写入、写了 checkpoint 但没写事件）一律忽略。
+  恢复必须用事件里的 `checkpoint_id` **精确加载**，不读 saver 的 thread latest 指针（旧进程的迟到写入可能污染它）；
+  验收包含「latest 被旧 epoch 污染时仍能恢复」用例。未被引用的 checkpoint 与 pending writes 随 thread 一起清理。
 - **thread 与清理**：thread_id = `task_id`。任务进入终态后立即删除其 thread（`adelete_thread`）；
   未终态的任务 thread 与 0024 的 1 天业务快照保留期对齐，到期删除；会话删除在「取消并等待活动任务」之后
   级联删除其下所有任务的 thread；每分钟的清理任务同时扫描孤儿 thread（任务行已不存在）。
 - **业务/行情数据的新鲜度**：工具结果会进入 checkpoint（持仓、余额、行情）。遵循 0024：保留不超过 1 天，
   且**恢复后不复用**。建议做法：恢复时保留对话与推理结构，但把 checkpoint 里全部业务、行情、记忆类工具结果
   按 `context_policy` 替换为「结果已过期，需重新查询」占位符，系统提示要求模型对依赖这些数据的结论重新调用工具；
-  恢复额外获得一份与原上限等量的工具调用额度（计入任务总 token 预算，不放宽预算）。
+  恢复后允许额外的工具调用**次数**（与原上限等量），但任务总 token 预算不放宽，额外调用产生的 token 仍计入并受其约束。
   这样不会出现「用重启前的持仓算重启后的结论」。
 
 ### 4. 持久用户额度
 
-- 用户日 token / 任务用量搬进 `agent_runtime.usage_daily(user_id, day, tokens)`，与 `usage` 事件在同一事务里累加，
-  准入读数据库；重启后不再清零。进程内的频率限制和熔断仍留在内存（短周期、重启归零可接受）。
-- **模型调用前预留、调用后结算。** 发起调用前按单次响应上限预留，记 `attempt` 为 open；结算时用实际用量替换。
+- 用户日 token 搬进 `agent_runtime.usage_daily(user_id, day, tokens, reserved_tokens)`，只存用户日额度；任务用量存在任务行上。
+  两者都与 `usage` 事件在同一事务里累加，准入读 `tokens + reserved_tokens`，因此并发调用不会超发；重启后不再清零。进程内的频率限制和熔断仍留在内存（短周期、重启归零可接受）。
+- **模型调用前预留、调用后结算。** 发起调用前在同一事务里把单次响应上限加进 `reserved_tokens`，记 `attempt` 为 open；结算时扣掉预留、加上实际用量。
   恢复发现 open 的 attempt（用量未知）时，**按预留的上限计入**日额度和任务预算，并把同一数额计入月预算，
   宁可多记，不会少记。
 - 全站月预算保持 `MonthlyBudget` 文件（单实例），不在本篇迁移；usage 事件可用于对账。共享月预算是多 worker 的前置条件，
@@ -100,6 +110,7 @@ MVP（0013/0014）和运行时基础改造（0024，PR #106）之后，Agent 已
 
 **持久化先于执行。** 任务创建事务内先落库：原始用户消息事件、会话版本（上下文起点）、预算（任务 token/输出/工具/墙钟）、
 `deadline_at`、`grant_id`、模型与提示词版本指纹、`epoch`、`attempt`、`recover_count`。
+`Idempotency-Key` 记录与任务行在**同一事务**提交；重试命中时返回已提交的 taskId，不重复建任务、不重复换 grant、不重复计费。
 202 在这笔事务提交之后才返回；未提交就崩溃的任务不存在，客户端用 `Idempotency-Key` 重试即可。
 
 **epoch。** 每次实例获得租约时把全部未终态任务的 `epoch` 加 1（同一事务），之后该进程所有写事件、更新任务行、
@@ -110,12 +121,18 @@ epoch 是抵御「旧进程迟到写入」和后续多 worker 的防线。
 返回时写 `attempt_close`（成功/失败、用量）；调用 Java 时把它放进 `X-Agent-Attempt` 头，便于对账。
 重试和恢复使用新的 attempt。
 
-**interrupted 与可恢复的判定。** 启动并获得租约后，扫描 `queued`/`running` 任务，**同时满足**才恢复，否则标
-`interrupted` 并写明原因码：
+**interrupted 与可恢复的判定。** 启动并获得租约后，扫描 `queued`/`running` 任务。
+
+**第 0 步：短路。** 已有 `final` 事件的任务不走下面任何判断（不续签、不查 checkpoint、不查预算），
+只补写终态并撤销 grant（窗口 10）。
+
+其余任务**同时满足**下列条件才恢复；不满足时按原因分别结束：条件 1 为 `cancelled`，条件 3 的 401 为
+`failed(auth_expired)`，其余为 `interrupted` 并写明原因码：
 
 1. 没有取消请求，会话未删除（取消标志也持久化，停机期间的取消在启动时生效为 `cancelled`）；
 2. 未超过 `deadline_at`，且任务年龄在 1 天业务快照保留期内；
-3. grant 未撤销且 `not_after` 未到，能成功续签（否则 `auth_expired`，不是 `interrupted`）；
+3. grant 未撤销且 `not_after` 未到，能成功续签；续签返回 401 才是 `failed(auth_expired)`；Java 5xx/超时则按退避重试，
+   最多重试 5 分钟，仍失败标 `interrupted(auth_unavailable)`，不当成永久失败；
 4. 存在被 `checkpoint_committed` 引用且能按允许列表反序列化的 checkpoint，或者尚无 checkpoint 但原始输入完整
    （此时从头开始新 attempt）；
 5. 模型与提示词版本指纹兼容（不兼容时不恢复，避免换了提示词后接着旧状态跑）；
@@ -143,7 +160,7 @@ epoch 是抵御「旧进程迟到写入」和后续多 worker 的防线。
 | 11 | 写工具请求已记录，结果未知 | 请求事件无结果 | 不重放；标 `interrupted(write_in_doubt)`（第 6 条） |
 | 12 | 停机期间收到取消或会话删除 | 取消标志已持久 | 启动时按取消/删除处理，不恢复 |
 | 13 | 旧进程在租约丢失后仍在写 | epoch 已加 1 | 带 epoch 的写全部失败，旧进程退出 |
-| 14 | grant 到期/撤销 | 续签 401 | `failed(auth_expired)`，不重试 |
+| 14 | grant 到期/撤销 | 续签 401 | `failed`，原因码 `auth_expired`，不重试 |
 | 15 | usage 已落库，月预算文件未更新 | 日额度已计，月预算偏低 | 启动时用 usage 事件对账补记月预算 |
 
 ### 6. 写工具恢复时不得重放
@@ -163,8 +180,8 @@ P4 写工具（propose 等）在未来出现时：请求发出前先落 `tool_wr
 | 阶段 | PR | 内容 | 验收条件 | 估算 |
 |---|---|---|---|---|
 | 0 | 本 ADR PR | ADR、计划、索引同步 | 文档评审通过；只改文档，不跑 CI | 0.5 天 |
-| 1 | 任务级令牌（Java + Agent） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌执行任务、自动续签、`auth_expired` | 任务令牌不能调交易、确认、签发、换取、propose 接口；`exp` 不超过登录剩余寿命；续签不延长 `not_after`；撤销后续签失败；委托 `jti` 只能换一次；数据库与日志中无令牌原文；`AccessControlIT` 与 Agent 单测覆盖 | 4–5 天 |
-| 2 | checkpoint 与恢复协议 | 迁移入口执行 saver DDL；`AsyncPostgresSaver`、允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与判定；恢复时数据过期占位；清理与删除级联 | 第 5 条故障窗口表 15 项各有测试，窗口 3–11 用 kill 注入真实 PG + FakeModel 验证；恢复后最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；会话删除与到期清理删除 checkpoint；迁移空库、升级两种路径 | 7–9 天 |
+| 1 | 任务级令牌（Java + Agent） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌执行任务、自动续签、`auth_expired` | 任务令牌不能调交易、确认、签发、换取、propose 接口；`exp` 不超过登录剩余寿命；续签不延长 `not_after`；撤销后续签失败；委托 `jti` 换取幂等（同 task 返回同一 grant、异 task 409），任务创建回滚后同 `Idempotency-Key` 重试成功且不重复换 grant；撤销在 5 秒内对内部接口生效，用户取消后令牌不可再用；数据库与日志中无令牌原文；`AccessControlIT` 与 Agent 单测覆盖 | 4–5 天 |
+| 2 | checkpoint 与恢复协议 | 迁移入口执行 saver DDL；`AsyncPostgresSaver`、允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与判定；恢复时数据过期占位；清理与删除级联 | 第 5 条故障窗口表 15 项各有测试，窗口 3–10 用 kill 注入真实 PG + FakeModel 验证，窗口 11 用合成写工具验证「不重放」规则（真实写工具留到 P4）；恢复后最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；会话删除与到期清理删除 checkpoint；迁移空库、升级两种路径 | 7–9 天 |
 | 3 | 持久额度与长程 e2e 门禁 | `usage_daily`、预留/结算与未知用量按上限计入；月预算对账；长程 e2e 加「运行中重启」场景并纳入发布门禁；文档与部署说明 | 重启后日额度不清零；崩溃循环被 `recover_count` 截断；`--suite longrun --require-suite longrun` 含重启用例通过；AGENTS.md 完整本地 CI 通过并记录费用 | 4–6 天 |
 
 阶段 1 → 2 → 3 顺序依赖（恢复需要令牌；额度结算依赖 attempt）。合计约 15–21 人日，
@@ -188,7 +205,7 @@ P4 写工具（propose 等）在未来出现时：请求发出前先落 `tool_wr
 - 代价：Java 新增 grant 表与三个内部接口，任务运行期间 Java 成为恢复的依赖；
   checkpoint 增加一份短期业务数据存储面（终态即删，未终态 ≤1 天），备份与账号权限要求同 0024。
 - 取舍：恢复后重查数据会多花 token；`recover_count` 上限和 `interrupted` 判定宁可保守，用户看到 `interrupted` 时重新提问。
-- 文档同步：[database.md](../database.md#L150) 里「Agent 的待确认操作、审计日志、用量统计放 `biz`」仍指 Java 拥有的数据；
+- 文档同步：[database.md](../database.md)「规划中的表」一节 里「Agent 的待确认操作、审计日志、用量统计放 `biz`」仍指 Java 拥有的数据；
   `usage_daily` 与 checkpoint 属于 `agent_runtime`，P4 落地时再统一表述。
 - 后续跟进：多 worker 租约转移与共享月预算（另开 ADR）；P4 写工具的写幂等键与确认流；
   LangGraph 升级时的 checkpoint 兼容策略（先跑恢复测试，不兼容就让存量任务 `interrupted`）。
