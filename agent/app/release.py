@@ -21,16 +21,17 @@ class ReleaseProfile:
     providers: tuple[str, ...]
     rag: bool
     memory: bool
+    writes: bool = False
 
     @property
     def settings(self) -> dict[str, str]:
         return {
             "RAG_ENABLED": str(self.rag).lower(),
             "MEMORY_ENABLED": str(self.memory).lower(),
-            # 确认卡片尚未接入前端，发布配置不开放写工具。任务暂保留在专项评测里。
-            "AGENT_WRITE_TOOLS_ENABLED": "false",
+            # 写工具仅在具名证据配置开启；任务路径仍只读。
+            "AGENT_WRITE_TOOLS_ENABLED": str(self.writes).lower(),
             "AGENT_TASKS_ENABLED": str(self.rag).lower(),
-            "AGENT_WRITES_ENABLED": "false",
+            "AGENT_WRITES_ENABLED": str(self.writes).lower(),
             "MODEL_NAME": "deepseek-flash",
             "OPENCODE_MODEL": "deepseek-v4.1-flash",
             "EVAL_JUDGE_MODEL": "deepseek-flash",
@@ -47,6 +48,7 @@ class ReleaseProfile:
 
 
 PROFILES = {
+    "write-proof": ReleaseProfile("write-proof", ("opencode-go", "deepseek"), rag=False, memory=True, writes=True),
     "production": ReleaseProfile("production", ("deepseek",), rag=True, memory=True),
     "candidate-go": ReleaseProfile("candidate-go", ("opencode-go", "deepseek"), rag=True, memory=True),
     # 只验证核心对话链路，不代表生产验收。实际配置的供应商会进入指纹，不能混用基线。
@@ -113,9 +115,10 @@ def manifest(env: Mapping[str, str] | None = None) -> dict[str, Any] | None:
     providers = [name for name, key in (("opencode-go", go), ("deepseek", deepseek)) if key and key.strip()]
     if not providers:
         raise ValueError("发布评测至少需要一个模型供应商")
+    prompt_names = ("system", "system_write", "memory_extract") if profile.writes else ("system", "memory_extract")
     prompt_versions = {name: {"ref": (prompt := prompts.load(name)).ref,
                               "sha256": hashlib.sha256(prompt.text.encode()).hexdigest()}
-                       for name in ("system", "memory_extract")}
+                       for name in prompt_names}
     limits = {}
     for name, default in (("AGENT_MAX_TOOL_CALLS", "8"), ("AGENT_MODEL_MAX_TOKENS", "4096"),
                           ("AGENT_TASK_MAX_OUTPUT_TOKENS", ""), ("AGENT_TASK_MAX_TOKENS", ""),

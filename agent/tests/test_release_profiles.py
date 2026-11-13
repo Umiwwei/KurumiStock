@@ -67,3 +67,14 @@ def test_invalid_profile_does_not_echo_secret_inputs():
                  DEEPSEEK_API_KEY="sensitive-model-key", RAG_TOP_K=6)
     assert "sensitive-service-token" not in str(caught.value)
     assert "sensitive-model-key" not in str(caught.value)
+
+
+def test_write_proof_is_named_and_fingerprints_the_actual_write_prompt():
+    from app.release import profile_environment
+    env = profile_environment(environment("write-proof"))
+    assert env["AGENT_WRITE_TOOLS_ENABLED"] == env["AGENT_WRITES_ENABLED"] == "true"
+    assert env["MEMORY_ENABLED"] == "true"
+    assert env["RAG_ENABLED"] == env["AGENT_TASKS_ENABLED"] == "false"
+    record = manifest(environment("write-proof"))
+    assert "system_write" in record["prompts"]
+    assert record["fingerprint"] != manifest(environment("smoke"))["fingerprint"]
