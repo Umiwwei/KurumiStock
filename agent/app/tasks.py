@@ -206,6 +206,8 @@ class TaskRegistry:
         self._semaphore = asyncio.Semaphore(concurrency)
         self._journal = journal
         self._grants = grants
+        # 正在进程内撤销授权的任务（可能还在等记忆抽取）：清扫任务不能抢在前面撤销
+        self._revoking: set[str] = set()
         self._renew_margin_s = renew_margin_s
         self._renew_backoff_s = renew_backoff_s
         if journal is not None:
@@ -523,6 +525,8 @@ class TaskRegistry:
         if self._grants is None or self._journal is None:
             return
         for task_id, grant_id in await self._journal.acall("unrevoked_grants"):
+            if task_id in self._revoking:
+                continue  # 刚进入终态，正在等后台的记忆抽取做完，由 _revoke_grant 自己撤销
             try:
                 await self._grants.revoke(grant_id)
             except Exception as exc:  # noqa: BLE001
@@ -697,11 +701,18 @@ class TaskRegistry:
             asyncio.get_running_loop()
         except RuntimeError:
             return  # 没有事件循环（同步测试路径）：留给清扫任务
+        self._revoking.add(task.id)
         finalizer = asyncio.create_task(self._revoke_grant(task))
         self._finalizers.add(finalizer)
         finalizer.add_done_callback(self._finalizers.discard)
 
     async def _revoke_grant(self, task: Task) -> None:
+        try:
+            await self._revoke_grant_now(task)
+        finally:
+            self._revoking.discard(task.id)
+
+    async def _revoke_grant_now(self, task: Task) -> None:
         grant_id = task._grant_id
         if grant_id is None:
             return

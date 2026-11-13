@@ -543,3 +543,39 @@ async def test_concurrent_replays_share_one_grant_and_do_not_revoke_the_running_
     finally:
         await env.registries[-1].shutdown()
         await journal.aclose()
+
+
+# ---- 审阅意见 #3：清扫不能抢在记忆抽取之前撤销 ----
+
+
+async def test_sweep_does_not_revoke_a_grant_that_is_waiting_for_memory_extraction(env, state_db):
+    release = asyncio.Event()
+
+    class Memories:
+        async def load(self, user, *, deadline=None):
+            return None
+
+        def schedule(self, *args, **kwargs):
+            pass
+
+        async def wait_idle(self, user_id, *, timeout=None):
+            await release.wait()
+
+    journal = TurnJournal(state_db)
+    try:
+        tasks = env.registry(FakeModel(reply("好")), journal=journal)
+        tasks._runner.memories = Memories()
+        task, _ = await tasks.create(user_of(), "问", None)
+        await task._worker
+        grant_id, _ = only_grant(env.java)
+        await wait_for(lambda: task.id in tasks._revoking)
+        # 终态已写入、授权还在等抽取：每分钟的清扫跑一轮也不能撤销它
+        await tasks.sweep_grants()
+        assert not env.java.grants[grant_id]["revoked"]
+        release.set()
+        await wait_for(lambda: env.java.grants[grant_id]["revoked"])
+        await wait_for(lambda: task.id not in tasks._revoking)
+    finally:
+        release.set()
+        await env.registries[-1].shutdown()
+        await journal.aclose()
