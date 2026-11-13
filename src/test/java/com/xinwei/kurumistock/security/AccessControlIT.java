@@ -74,6 +74,17 @@ class AccessControlIT extends IntegrationTest {
     String bobToken;
     String adminToken;
 
+    @Test
+    void quoteStreamRequiresLoginAndCannotMutateAnotherUsersData() throws Exception {
+        var before = jdbc.queryForList("SELECT * FROM user_assets WHERE user_id = ?", bob);
+        mvc.perform(get("/api/market/quotes/stream").param("symbols", "000001"))
+                .andExpect(status().isUnauthorized());
+        // 报价是公开市场数据，无用户归属参数；无效订阅会拒绝，且不改用户资产。
+        mvc.perform(get("/api/market/quotes/stream").param("symbols", "bad!")
+                .header("Authorization", "Bearer " + aliceToken)).andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForList("SELECT * FROM user_assets WHERE user_id = ?", bob)).isEqualTo(before);
+    }
+
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();

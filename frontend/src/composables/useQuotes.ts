@@ -55,5 +55,8 @@ export function useQuotes() {
   const nameOf = (code: string) => quotes.get(code)?.name;
   const priceOf = (code: string) => quotes.get(code)?.price ?? null;
 
-  return { refresh, nameOf, priceOf };
+  const updatePrice = (code: string, price: number) => {
+    entry(code).price = price;
+  };
+  return { refresh, nameOf, priceOf, updatePrice };
 }
