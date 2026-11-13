@@ -13,7 +13,7 @@
               ? "正在恢复上次的回答…"
               : sending
               ? "正在回答…"
-              : "在线 · 只查询，不代你下单"
+              : "在线 · 操作需你核对并确认"
           }}
         </span>
       </div>
@@ -117,6 +117,8 @@
       </div>
     </div>
 
+    <PendingActionCards :refresh="pendingRefresh" />
+
     <form class="assistant__composer" @submit.prevent="send">
       <el-input
         v-model="newMessageText"
@@ -152,6 +154,7 @@ import { Collection, Promotion } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import KcAvatar from '@/components/ui/KcAvatar.vue'
 import MemoryScope from '@/views/assistant/MemoryScope.vue'
+import PendingActionCards from '@/views/assistant/PendingActionCards.vue'
 import {
   acknowledgeMemoryNotice,
   deleteMemory,
@@ -253,11 +256,13 @@ const MEMORY_POLL_RETRIES = 2
 
 export default defineComponent({
   name: 'AIStockAssistant',
-  components: { KcAvatar, MemoryScope },
+  components: { KcAvatar, MemoryScope, PendingActionCards },
   setup() {
     const messages = ref<AIMessage[]>([])
     const newMessageText = ref('')
     const sending = ref(false)
+    const pendingRefresh = ref(0)
+    watch(sending, busy => { if (!busy) pendingRefresh.value++ })
     // 用户发出这条消息的时刻；收到首个 delta 后清空。恢复上次的任务时不算：那不是这次等待的时间
     let firstDeltaStartedAt: number | null = null
     const markFirstDelta = () => {
@@ -1066,6 +1071,7 @@ export default defineComponent({
 
     return {
       messages,
+      pendingRefresh,
       newMessageText,
       sending,
       restoring,
