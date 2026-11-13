@@ -1,10 +1,10 @@
 # 长程任务实现计划（v1.2，已按 Codex 审阅修订）
 
 - 状态：**MVP（M0–M3）已完成**；运行时基础改造已合并（[ADR 0024](../adr/0024-agent-runtime-event-log-and-delegation.md)，[runtime-foundation-plan](runtime-foundation-plan.md)）；
-  Full 阶段范围已于 2026-11-14 确认为「单实例跨重启恢复」，决策见 [ADR 0029](../adr/0029-agent-single-instance-recovery.md)，分四个 PR 实现（见 §6「Full 阶段」）。以下 §0–§5 保留制定计划时的原文，与 ADR 0024/0029 冲突处以 ADR 为准
+  Full 阶段范围已于 2026-11-14 确认为「单实例跨重启恢复」，决策见 [ADR 0029](../adr/0029-agent-single-instance-recovery.md)，分四个 PR 实现（见 §6「Full 阶段」）。§0–§5 未整体重写，其中 D2/D4/D5/D6/D9 与 §4 已按 ADR 0029 更新；与 ADR 0024/0029 冲突处以 ADR 为准
 - 审阅：Codex（gpt-6.1-sol，read-only）2026-10-31，完整意见见 [Codex 审阅记录](long-horizon-plan-codex-review.md)
-- 基线：**origin/main `6355652`**（M0 / PR #36 合并后；计划制定时的旧基线是 `2c37967`）
-- 当前工作区：从 `6355652` 新建 `docs/agent-decisions-d1d2d3` 记录 D1–D3 确认；随后从最新 main 新建 M1 分支。除计划/审阅文档外不改代码
+- 基线（计划制定时的历史基线，非当前 main）：**origin/main `6355652`**（M0 / PR #36 合并后；计划制定时的旧基线是 `2c37967`）
+- 当时的工作区（历史）：从 `6355652` 新建 `docs/agent-decisions-d1d2d3` 记录 D1–D3 确认；随后从最新 main 新建 M1 分支。除计划/审阅文档外不改代码
 - 相关：[设计摘要](design.md)、[ADR 0002](../../docs/adr/0002-python-agent-service.md)、[ADR 0003](../../docs/adr/0003-typed-internal-api-mcp-external-only.md)、[ADR 0013](../../docs/adr/0013-long-horizon-mvp-in-process-tasks.md)、[ADR 0014](../../docs/adr/0014-long-horizon-d1-d3-confirmed.md)、[agent/README.md](../../agent/README.md)
 
 ## 0. 结论与分档
@@ -179,8 +179,8 @@ SSE 约定：
 | 阶段 | PR | 内容 | 验收条件 | 估算 |
 |---|---|---|---|---|
 | F0 | 本 ADR PR（docs/agent-full-recovery-adr） | ADR 0029、本计划与索引同步 | 文档评审通过；只改文档不跑 CI | 0.5 天 |
-| F1 | 任务级令牌（Java + Agent） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌并自动续签 | 任务令牌不能调交易/确认/签发/换取/propose；`exp` 不超过登录剩余寿命，续签不延长 `not_after`；撤销后续签失败；委托 `jti` 只换一次；库与日志无令牌原文；过期为 `auth_expired` 且不重试 | 4–5 天 |
-| F2 | checkpoint 与恢复协议 | 迁移入口执行 saver DDL；`AsyncPostgresSaver` + 允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与 interrupted/可恢复判定；恢复时业务数据过期占位；清理与删除级联 | ADR 故障窗口表 15 项各有测试，窗口 3–11 用 kill 注入（真实 PG + FakeModel）；最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；删除/到期级联清理 checkpoint；空库与升级迁移 | 7–9 天 |
+| F1 | 任务级令牌（Java + Agent） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌并自动续签 | 任务令牌不能调交易/确认/签发/换取/propose；`exp` 不超过登录剩余寿命，续签不延长 `not_after`；撤销后续签失败；委托 `jti` 换取幂等，任务创建回滚后重试不重复换 grant；撤销 5 秒内生效；库与日志无令牌原文；过期为 `auth_expired` 且不重试 | 4–5 天 |
+| F2 | checkpoint 与恢复协议 | 迁移入口执行 saver DDL；`AsyncPostgresSaver` + 允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与 interrupted/可恢复判定；恢复时业务数据过期占位；清理与删除级联 | ADR 故障窗口表 15 项各有测试，窗口 3–10 用 kill 注入（真实 PG + FakeModel），窗口 11 用合成写工具验证不重放；最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；删除/到期级联清理 checkpoint；空库与升级迁移 | 7–9 天 |
 | F3 | 持久额度与长程 e2e 门禁 | `usage_daily`、预留/结算、未知用量按上限计入、月预算对账；长程 e2e 增加「运行中重启」并入发布门禁；文档与部署 | 重启后日额度不清零；`recover_count` 截断崩溃循环；`--suite longrun --require-suite longrun` 含重启用例通过；AGENTS.md 完整本地 CI 通过并记录费用 | 4–6 天 |
 
 F1 → F2 → F3 顺序依赖。每个 PR 按 AGENTS.md 走 DeepSeek 审阅一轮、本地完整 CI（含 e2e 冒烟）后合并。
