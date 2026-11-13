@@ -36,6 +36,7 @@ from .providers import build_models, resolve_providers, with_failover
 from .quota import DailyTokenBudget, QuotaConfig, RateLimiter
 from .retrieval_client import build_retriever
 from .task_api import router as task_router
+from .task_grants import TaskGrantClient
 from .tasks import TaskRegistry
 from .tools.registry import ToolExecutor
 from .trace_context import TRACE_ID_HEADER, TRACEPARENT_HEADER, TraceContextMiddleware
@@ -155,7 +156,14 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 event_max=s.task_event_max,
                 sse_max_per_user=s.task_sse_max_per_user,
                 journal=journal,
+                grants=TaskGrantClient(kurumi),
             )
+            # 启动时补撤销：上次进程退出前没撤销成功的任务授权，以及重启后被标成 interrupted 的任务的授权
+            try:
+                await app.state.tasks.sweep_grants()
+            except Exception:
+                logging.getLogger(__name__).warning("启动时清扫任务授权失败，将在定时清扫里重试")
+
             async def clean_journal() -> None:
                 while True:
                     await asyncio.sleep(60)
@@ -163,6 +171,10 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                         await journal.acall("purge")
                     except Exception:
                         logging.getLogger(__name__).warning("交互日志过期清理失败，将重试")
+                    try:
+                        await app.state.tasks.sweep_grants()
+                    except Exception:
+                        logging.getLogger(__name__).warning("任务授权清扫失败，将重试")
 
             cleaner = asyncio.create_task(clean_journal()) if journal is not None else None
             try:

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app.logs import configure_logging
 from app.main import create_app
 from app.trace_context import current_trace_id, current_traceparent, from_traceparent
-from tests.conftest import FakeModel, make_token, reply
+from tests.conftest import FakeModel, GrantJava, make_token, reply
 
 TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 INCOMING = f"00-{TRACE_ID}-00f067aa0ba902b7-01"
@@ -109,7 +109,7 @@ def test_background_task_worker_keeps_trace_id(settings):
     java = RecordingJava()
     model = FakeModel(reply("", ("get_positions", {})), reply("好"))
     task_settings = settings.model_copy(update={"tasks_enabled": True})
-    with TestClient(create_app(task_settings, transport=httpx.MockTransport(java), model=model)) as c:
+    with TestClient(create_app(task_settings, transport=httpx.MockTransport(GrantJava(java)), model=model)) as c:
         created = c.post("/v1/tasks", json={"message": "hi"}, headers={**auth(), "traceparent": INCOMING})
         assert created.status_code in (200, 201, 202), created.text
         deadline = time.monotonic() + 5

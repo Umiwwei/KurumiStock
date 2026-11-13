@@ -51,7 +51,7 @@ class TurnJournal:
             if not self._conn.execute("select pg_try_advisory_lock(%s)", (_LEASE,)).fetchone()[0]:
                 raise RuntimeError("交互状态库已由另一个 Agent 实例使用；本版本不支持多实例租约转移")
             row = self._conn.execute("select version from agent_runtime.schema_migration order by version desc limit 1")
-            if row.fetchone() != (1,):
+            if row.fetchone() != (2,):
                 raise RuntimeError("交互状态库版本不匹配，请先运行 app.journal_migrate")
             self.purge()
         except BaseException:
@@ -128,10 +128,10 @@ class TurnJournal:
                 raise ValueError("task_limit_exceeded")
             self._conn.execute("insert into agent_runtime.task_projection "
                                "(task_id,user_id,conversation_id,owner_id,status,request_hash,"
-                               "idempotency_hash,snapshot) "
-                               "values (%s,%s,%s,%s,%s,%s,%s,%s)",
+                               "idempotency_hash,snapshot,grant_id,grant_not_after) "
+                               "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,to_timestamp(%s))",
                                (task.id, task.user_id, task.conversation_id, self.owner_id, task.status,
-                                fingerprint, key, Jsonb(task.snapshot())))
+                                fingerprint, key, Jsonb(task.snapshot()), task._grant_id, task._grant_not_after))
             self.append(task.id, "user.message", {"text": task.message, "user_id": task.user_id,
                                                  "conversation_id": task.conversation_id,
                                                  "created_at": task.created_at}, source="user")
@@ -151,6 +151,25 @@ class TurnJournal:
             if snapshot is not None:
                 self._conn.execute("update agent_runtime.task_projection set status=%s,snapshot=%s where task_id=%s",
                                    (snapshot["status"], Jsonb(snapshot), task_id))
+
+    def task_exists(self, task_id: str) -> bool:
+        return self._conn.execute("select 1 from agent_runtime.task_projection where task_id=%s",
+                                  (task_id,)).fetchone() is not None
+
+    def unrevoked_grants(self) -> list[tuple[str, str]]:
+        """终态但授权引用还在的任务：撤销没成功（Java 不可用）或进程在撤销前退出。清扫任务据此补撤销。"""
+        return self._conn.execute("select task_id,grant_id from agent_runtime.task_projection "
+                                  "where grant_id is not null and status not in ('queued','running') "
+                                  "order by created_at limit 100").fetchall()
+
+    def conversation_grants(self, user_id: int, conversation_id: str) -> list[tuple[str, str]]:
+        return self._conn.execute("select task_id,grant_id from agent_runtime.task_projection "
+                                  "where user_id=%s and conversation_id=%s and grant_id is not null",
+                                  (user_id, conversation_id)).fetchall()
+
+    def clear_grant(self, task_id: str) -> None:
+        """授权已撤销：不再保留引用。任务行已经删除时什么也不做。"""
+        self._conn.execute("update agent_runtime.task_projection set grant_id=null where task_id=%s", (task_id,))
 
     def snapshots(self, *, active_only: bool = False) -> list[tuple[int, dict]]:
         return self._conn.execute("select user_id,snapshot from agent_runtime.task_projection "

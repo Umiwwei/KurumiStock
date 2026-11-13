@@ -91,6 +91,19 @@ class ToolExecutor:
     def __init__(self, client: KurumiClient):
         self._client = client
 
+    async def _call(self, name: str, args, user: CurrentUser, body=None):
+        """调 Java。后台任务的令牌被拒绝（401）时先续签确认授权：还有效（令牌只是过期或轮换）就用新令牌重试一次；
+        已撤销或过期则任务在下一个边界以 auth_expired 结束，这次调用照常返回错误。"""
+        try:
+            return await self._client.call(name, args, user.bearer, body)
+        except KurumiApiError as e:
+            credentials = user.credentials
+            if e.status != 401 or credentials is None or credentials.refresh is None:
+                raise
+            if not await credentials.refresh():
+                raise
+            return await self._client.call(name, args, user.bearer, body)
+
     async def execute(self, name: str, args: dict[str, Any], user: CurrentUser,
                       origin: WriteOrigin | None = None) -> ToolResult:
         """执行一次工具调用。用户身份只来自 user（JWT），args 里的任何字段都不能改变它。
@@ -109,7 +122,7 @@ class ToolExecutor:
             problems = [{"param": ".".join(str(p) for p in err["loc"]), "msg": err["msg"]} for err in e.errors()]
             return _error("invalid_arguments", problems=problems)
         try:
-            result = await self._client.call(name, parsed, user.token)
+            result = await self._call(name, parsed, user)
         except KurumiApiError as e:
             return _error(e.code)
         return ToolResult(True, result.raw)
@@ -131,7 +144,7 @@ class ToolExecutor:
                                           "X-Agent-Conversation-Id": origin.conversation_id,
                                           "X-Agent-Prompt-Ref": origin.prompt_ref})
         try:
-            result = await self._client.call(name, headers, user.token, body)
+            result = await self._call(name, headers, user, body)
         except KurumiApiError as e:
             return _error(e.code)
         return ToolResult(True, result.raw)

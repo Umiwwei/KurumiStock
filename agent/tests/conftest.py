@@ -100,3 +100,93 @@ def reply(text="", *calls, input_tokens=100, output_tokens=20, finish_reason=Non
     tool_calls = [ModelToolCall(f"call_{i}", name, json.dumps(args)) for i, (name, args) in enumerate(calls)]
     return ModelResponse(text, tool_calls, ModelUsage(input_tokens, output_tokens, 0),
                          finish_reason or ("tool_calls" if calls else "stop"))
+
+
+class GrantJava:
+    """模拟 Java 的任务授权接口（ADR 0029），其余请求转给 inner。
+
+    令牌是 `task-token-N` 形式的假串，Java 的内部接口模拟看到它和看到委托一样用。
+    授权的 not_after 默认取委托里的 lexp（没有就取 exp），和 Java 一致；`not_after_in` 可以固定成现在起多少秒。
+    测试可以改 `create_status`、`renew_status`（None = 正常）模拟 Java 故障，
+    读 `grants`（grant_id → 状态）、`calls`（method path）断言交互。
+    """
+
+    def __init__(self, inner=None, *, ttl_s: float = 1800, not_after_in: float | None = None):
+        import itertools
+
+        self.inner = inner
+        self.ttl_s = ttl_s
+        self.not_after_in = not_after_in
+        self.create_status: int | None = None
+        self.create_code = "internal"
+        self.renew_status: int | None = None
+        self.revoke_status: int | None = None
+        self.grants: dict[str, dict] = {}
+        self.calls: list[str] = []
+        self.created = 0
+        self.renewed = 0
+        self.tokens_seen: list[str] = []
+        self._ids = itertools.count(1)
+        self._tokens = itertools.count(1)
+
+    @staticmethod
+    def _problem(status: int, code: str):
+        import httpx
+
+        return httpx.Response(status, json={"type": "about:blank", "title": code, "status": status, "code": code})
+
+    def _grant(self, grant_id: str):
+        import httpx
+
+        grant = self.grants[grant_id]
+        import time
+
+        return httpx.Response(200, json={
+            "grantId": grant_id, "token": f"task-token-{next(self._tokens)}", "notAfter": int(grant["not_after"]),
+            "expiresAt": int(min(time.time() + self.ttl_s, grant["not_after"]))})
+
+    def __call__(self, request):
+        import json
+        import time
+
+        import httpx
+
+        path = request.url.path
+        auth = request.headers.get("authorization", "")
+        if auth.startswith("Bearer task-token-"):
+            self.tokens_seen.append(auth.removeprefix("Bearer "))
+        if not path.startswith("/internal/agent/task-grants"):
+            return self.inner(request) if self.inner is not None else httpx.Response(404)
+        self.calls.append(f"{request.method} {path}")
+        if request.method == "POST" and path == "/internal/agent/task-grants":
+            if self.create_status is not None:
+                return self._problem(self.create_status, self.create_code)
+            body = json.loads(request.content)
+            self.created += 1
+            grant_id = f"00000000-0000-4000-8000-{next(self._ids):012d}"
+            import jwt
+
+            claims = jwt.decode(auth.removeprefix("Bearer "), options={"verify_signature": False})
+            not_after = (time.time() + self.not_after_in if self.not_after_in is not None
+                         else float(claims.get("lexp", claims["exp"])))
+            self.grants[grant_id] = {"task_id": body["taskId"], "scopes": body["scopes"], "revoked": False,
+                                     "not_after": not_after,
+                                     "delegation": auth.removeprefix("Bearer ")}
+            return self._grant(grant_id)
+        grant_id = path.split("/")[4]
+        if request.method == "POST" and path.endswith("/renew"):
+            if self.renew_status is not None:
+                code = "task_grant_inactive" if self.renew_status == 401 else "internal"
+                return self._problem(self.renew_status, code)
+            grant = self.grants.get(grant_id)
+            if grant is None or grant["revoked"] or grant["not_after"] <= time.time():
+                return self._problem(401, "task_grant_inactive")
+            self.renewed += 1
+            return self._grant(grant_id)
+        if request.method == "DELETE":
+            if self.revoke_status is not None:
+                return self._problem(self.revoke_status, "internal")
+            if grant_id in self.grants:
+                self.grants[grant_id]["revoked"] = True
+            return httpx.Response(200, json={"grantId": grant_id, "revoked": True})
+        return httpx.Response(404)
