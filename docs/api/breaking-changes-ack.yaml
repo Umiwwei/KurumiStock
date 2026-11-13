@@ -1,0 +1,19 @@
+# 接口契约破坏性变更的确认清单，由 scripts/check_api_compat.py 读取（说明见 docs/development.md「接口文档」）。
+#
+# PR 里的 docs/api/*.yaml 和 base 对比，发现破坏性变更就会失败；要放行，必须在下面逐条写明。
+# 每条的字段（一个都不能少）：
+#   file      契约文件名，如 openapi.yaml
+#   id        脚本输出里「[破坏性]」那一行的变更 ID，原样复制
+#   reason    为什么可以破坏兼容（谁受影响、怎么处理的）
+#   approver  确认人
+#   date      确认日期，YYYY-MM-DD
+#
+# 示例（有真实确认时，删掉下面的 `[]`，把条目写成列表）：
+#   - file: openapi.yaml
+#     id: "response-property-removed:#/components/schemas/Article.legacyField"
+#     reason: 前端 v2.3 起不再读取，已随前端同一版本发布
+#     approver: umiwwei
+#     date: 2026-11-13
+#
+# 变更合并进 main 之后，base 上已经带着这个变更，对应条目会变成「已不对应任何破坏性变更」的警告：合并后随手删掉。
+[]
