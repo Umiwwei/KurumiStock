@@ -10,27 +10,31 @@ const BACKEND_API_URL: string = import.meta.env.VITE_APP_API_URL || "http://loca
 // 登录 JWT 只发给 Java。委托凭据只存在内存里，换账号后不能复用。
 let delegation: { login: string; token: string; expiresAt: number } | null = null;
 let delegationRequest: { login: string; promise: Promise<string> } | null = null;
-const agentToken = async (): Promise<string> => {
+const fetchDelegation = async (login: string): Promise<string> => {
+  const response = await fetch(`${BACKEND_API_URL.replace(/\/$/, "")}/api/v1/agent/delegations`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${login}`, [TRACEPARENT_HEADER]: newTraceparent() },
+  });
+  if (!response.ok) throw new AgentServiceError(
+    response.status === 429 ? "too_many_requests" : response.status === 401 ? "unauthenticated" : "unavailable",
+    response.status
+  );
+  const body = await response.json();
+  if (typeof body.token !== "string" || typeof body.expiresAt !== "number" || JwtService.getToken() !== login) {
+    throw new AgentServiceError("unauthenticated", 401);
+  }
+  delegation = { login, token: body.token, expiresAt: body.expiresAt };
+  return body.token as string;
+};
+// fresh：创建后台任务（POST /v1/tasks）每次都换新的委托。Java 的任务授权按委托 jti 防重放，
+// 同一个委托只能换给一个任务（ADR 0029），复用缓存的委托创建第二个任务会得到 409 task_grant_conflict。
+const agentToken = async (fresh = false): Promise<string> => {
   const login = JwtService.getToken() ?? "";
   if (!login) throw new AgentServiceError("unauthenticated", 401);
+  if (fresh) return fetchDelegation(login);
   if (delegation?.login === login && delegation.expiresAt > Date.now() / 1000 + 30) return delegation.token;
   if (delegationRequest?.login === login) return delegationRequest.promise;
-  const promise = (async () => {
-    const response = await fetch(`${BACKEND_API_URL.replace(/\/$/, "")}/api/v1/agent/delegations`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${login}`, [TRACEPARENT_HEADER]: newTraceparent() },
-    });
-    if (!response.ok) throw new AgentServiceError(
-      response.status === 429 ? "too_many_requests" : response.status === 401 ? "unauthenticated" : "unavailable",
-      response.status
-    );
-    const body = await response.json();
-    if (typeof body.token !== "string" || typeof body.expiresAt !== "number" || JwtService.getToken() !== login) {
-      throw new AgentServiceError("unauthenticated", 401);
-    }
-    delegation = { login, token: body.token, expiresAt: body.expiresAt };
-    return body.token as string;
-  })();
+  const promise = fetchDelegation(login);
   const pending = { login, promise };
   delegationRequest = pending;
   try {
@@ -370,9 +374,9 @@ export const isTerminalTaskStatus = (
   status: AgentTaskStatus | string
 ): boolean => TERMINAL_TASK_STATUSES.indexOf(status as AgentTaskStatus) >= 0;
 
-const jsonHeaders = async (): Promise<Record<string, string>> => ({
+const jsonHeaders = async (fresh = false): Promise<Record<string, string>> => ({
   Accept: "application/json",
-  Authorization: `Bearer ${await agentToken()}`,
+  Authorization: `Bearer ${await agentToken(fresh)}`,
   [TRACEPARENT_HEADER]: newTraceparent(),
 });
 
@@ -404,6 +408,8 @@ interface JsonRequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  // 换一个新的委托（创建后台任务用，见 agentToken）
+  freshDelegation?: boolean;
 }
 
 const requestJson = async <T>(
@@ -415,7 +421,7 @@ const requestJson = async <T>(
     response = await fetch(`${AGENT_API_URL}${path}`, {
       method: options.method ?? "GET",
       headers: {
-        ...await jsonHeaders(),
+        ...await jsonHeaders(options.freshDelegation),
         ...(options.body === undefined
           ? {}
           : { "Content-Type": "application/json" }),
@@ -458,6 +464,7 @@ export async function createTask(
     headers,
     body: conversationId ? { message, conversationId } : { message },
     signal: options.signal,
+    freshDelegation: true,
   });
 }
 
