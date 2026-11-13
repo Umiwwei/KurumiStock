@@ -529,6 +529,10 @@ class TaskRegistry:
                 continue  # 刚进入终态，正在等后台的记忆抽取做完，由 _revoke_grant 自己撤销
             try:
                 await self._grants.revoke(grant_id)
+            except GrantUnavailable:
+                # Java 不可用：后面的也会失败（每个还要重试几次、等超时），这一轮到此为止
+                log.warning("清扫任务授权时 Java 不可用，稍后重试")
+                return
             except Exception as exc:  # noqa: BLE001
                 log.warning("清扫任务授权失败，稍后重试 error=%s", type(exc).__name__)
                 continue

@@ -579,3 +579,68 @@ async def test_sweep_does_not_revoke_a_grant_that_is_waiting_for_memory_extracti
         release.set()
         await env.registries[-1].shutdown()
         await journal.aclose()
+
+
+# ---- 审阅意见 #6：Java 不可用时清扫尽快放弃，不拖慢启动 ----
+
+
+async def test_sweep_gives_up_for_this_round_when_java_is_unavailable(env, state_db):
+    from app.tasks import Task
+
+    journal = TurnJournal(state_db)
+    try:
+        for index in range(5):
+            task = Task(uuid.uuid4().hex, 1001, uuid.uuid4().hex, "旧任务", status="completed",
+                        _grant_id=f"00000000-0000-4000-8000-0000000001{index:02d}")
+            journal.create(task, None, 99)
+        tasks = env.registry(FakeModel(reply("好")), journal=journal)
+        env.java.revoke_status = 503
+        await tasks.sweep_grants()
+        # 第一条重试了几次就放弃这一轮：不是 5 条 × 每条重试
+        assert len([c for c in env.java.calls if c.startswith("DELETE")]) == 3
+        env.java.revoke_status = None
+        await tasks.sweep_grants()
+        assert rows(state_db, "select count(*) from agent_runtime.task_projection where grant_id is not null") == [(0,)]
+    finally:
+        await env.registries[-1].shutdown()
+        await journal.aclose()
+
+
+# ---- 整个应用：启动清扫、HTTP 创建与会话删除 ----
+
+
+def test_app_sweeps_leftover_grants_at_startup_and_revokes_on_conversation_delete(state_db, settings):
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from app.main import create_app
+    from app.tasks import Task
+
+    java = GrantJava(Business())
+    leftover = "00000000-0000-4000-8000-0000000002aa"
+    java.grants[leftover] = {"task_id": "x", "scopes": ["read"], "revoked": False, "not_after": time.time() + 3600,
+                             "delegation": "d", "jti": "j"}
+    journal = TurnJournal(state_db)
+    journal.create(Task(uuid.uuid4().hex, 1001, uuid.uuid4().hex, "旧任务", status="completed", _grant_id=leftover),
+                   None, 99)
+    journal.close()
+    configured = settings.model_copy(update={"agent_db_url": SecretStr(state_db), "tasks_enabled": True})
+    app = create_app(configured, model=FakeModel(reply("回答")), transport=httpx.MockTransport(java))
+    headers = {"Authorization": f"Bearer {make_token(1001)}"}
+
+    def wait(predicate):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not predicate():
+            time.sleep(0.02)
+        assert predicate()
+
+    with TestClient(app) as client:
+        wait(lambda: java.grants[leftover]["revoked"])  # 启动后的第一轮清扫
+        created = client.post("/v1/tasks", json={"message": "问题"}, headers=headers)
+        assert created.status_code == 202
+        task_id, conversation = created.json()["taskId"], created.json()["conversationId"]
+        wait(lambda: client.get(f"/v1/tasks/{task_id}", headers=headers).json()["status"] == "completed")
+        wait(lambda: len(java.grants) == 2 and all(g["revoked"] for g in java.grants.values()))
+        assert client.delete(f"/v1/conversations/{conversation}", headers=headers).status_code == 204
+        remaining = client.get("/v1/tasks?status=all", headers=headers).json()["items"]
+        assert task_id not in [item["taskId"] for item in remaining]

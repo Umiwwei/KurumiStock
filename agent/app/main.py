@@ -158,23 +158,23 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 journal=journal,
                 grants=TaskGrantClient(kurumi),
             )
-            # 启动时补撤销：上次进程退出前没撤销成功的任务授权，以及重启后被标成 interrupted 的任务的授权
-            try:
-                await app.state.tasks.sweep_grants()
-            except Exception:
-                logging.getLogger(__name__).warning("启动时清扫任务授权失败，将在定时清扫里重试")
+            async def sweep_grants() -> None:
+                try:
+                    await app.state.tasks.sweep_grants()
+                except Exception:
+                    logging.getLogger(__name__).warning("任务授权清扫失败，将重试")
 
             async def clean_journal() -> None:
+                # 启动后马上补撤销一次（上次进程退出前没撤销成功的、重启后被标成 interrupted 的任务的授权）。
+                # 放在后台：Java 不可用时不能拖住启动
+                await sweep_grants()
                 while True:
                     await asyncio.sleep(60)
                     try:
                         await journal.acall("purge")
                     except Exception:
                         logging.getLogger(__name__).warning("交互日志过期清理失败，将重试")
-                    try:
-                        await app.state.tasks.sweep_grants()
-                    except Exception:
-                        logging.getLogger(__name__).warning("任务授权清扫失败，将重试")
+                    await sweep_grants()
 
             cleaner = asyncio.create_task(clean_journal()) if journal is not None else None
             try:
