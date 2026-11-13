@@ -72,8 +72,8 @@ RENEW_BACKOFF_START_S = 1.0
 RENEW_BACKOFF_MAX_S = 30.0
 # 任务正常结束后撤销授权前最多等多久，让后台的记忆抽取（用任务令牌写记忆）做完
 MEMORY_DRAIN_S = 20.0
-# 续签协程两次续签之间至少隔这么久，避免令牌有效期比续签余量还短时空转
-RENEW_MIN_INTERVAL_S = 0.5
+# 续签协程两次续签之间至少隔这么久，避免两边时钟偏差、令牌有效期比续签余量还短时空转
+RENEW_MIN_INTERVAL_S = 5.0
 
 
 class TaskNotFound(Exception):
@@ -187,7 +187,8 @@ class TaskRegistry:
                  sse_max_per_user: int = 5, clock: Callable[[], float] = time.monotonic,
                  wall_clock: Callable[[], float] = time.time, journal: TurnJournal | None = None,
                  grants: TaskGrantClient | None = None, renew_margin_s: float = RENEW_MARGIN_S,
-                 renew_backoff_s: float = RENEW_BACKOFF_START_S):
+                 renew_backoff_s: float = RENEW_BACKOFF_START_S,
+                 renew_min_interval_s: float = RENEW_MIN_INTERVAL_S):
         self._runner = runner
         self._enabled = enabled
         self._concurrency = concurrency
@@ -210,6 +211,7 @@ class TaskRegistry:
         self._revoking: set[str] = set()
         self._renew_margin_s = renew_margin_s
         self._renew_backoff_s = renew_backoff_s
+        self._renew_min_interval_s = renew_min_interval_s
         if journal is not None:
             for user_id, snapshot in journal.snapshots(active_only=True):
                 task = self._restore(user_id, snapshot)
@@ -668,7 +670,8 @@ class TaskRegistry:
             elif credentials.expires_at >= credentials.not_after:
                 return
             else:
-                wait = max(RENEW_MIN_INTERVAL_S, credentials.expires_at - self._wall_clock() - self._renew_margin_s)
+                remaining = credentials.expires_at - self._wall_clock()
+                wait = max(self._renew_min_interval_s, remaining - self._renew_margin_s)
             await asyncio.sleep(wait)
             try:
                 grant = await self._grants.renew(credentials.grant_id)

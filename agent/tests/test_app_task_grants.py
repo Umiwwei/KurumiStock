@@ -66,7 +66,7 @@ class Env:
 
     def registry(self, model, *, journal=None, grants: GrantJava | None = None, **kwargs) -> TaskRegistry:
         options = {"enabled": True, "concurrency": 4, "max_per_user": 2, "journal": journal,
-                   "renew_margin_s": 300.0, "renew_backoff_s": 0.05}
+                   "renew_margin_s": 300.0, "renew_backoff_s": 0.05, "renew_min_interval_s": 0.05}
         options.update(kwargs)
         client = KurumiClient(self.http, TEST_SERVICE_TOKEN)
         runner = TurnRunner(model=model, tools=ToolExecutor(client), memory=journal or ConversationStore(),
@@ -644,3 +644,15 @@ def test_app_sweeps_leftover_grants_at_startup_and_revokes_on_conversation_delet
         assert client.delete(f"/v1/conversations/{conversation}", headers=headers).status_code == 204
         remaining = client.get("/v1/tasks?status=all", headers=headers).json()["items"]
         assert task_id not in [item["taskId"] for item in remaining]
+
+
+# ---- 审阅意见 #8：续签有最小间隔，不会空转 ----
+
+
+async def test_renewal_respects_the_minimum_interval_when_margin_exceeds_token_lifetime(env):
+    env.java.ttl_s = 2
+    # 续签余量比令牌寿命还长（比如两边时钟偏差很大）：每次都「该续签了」，也只能按最小间隔来
+    tasks = env.registry(SlowModel(1.3, reply("好")), renew_margin_s=1000, renew_min_interval_s=0.4)
+    task, _ = await tasks.create(user_of(), "问", None)
+    await task._worker
+    assert 1 <= env.java.renewed <= 3
