@@ -473,15 +473,46 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
 - CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
 - 新接口怎么设计（路径、错误、分页、幂等、兼容性）和「先契约、后实现」的流程见 [api-style.md](api-style.md)。
 
+### 兼容性检查
+
+`OpenApiSpecIT` 只管文件有没有过期。改动会不会破坏老客户端，由 `scripts/check_api_compat.py` 检查：把 `docs/api/` 下每个 `.yaml` 契约和 base（`origin/main` 与 `HEAD` 的分叉点，和 GitHub 上 PR 的 diff 一致）上的同名文件对比，发现破坏性变更就失败。新增的契约文件（base 上没有）不检查，被删除的契约文件算破坏性变更；按目录遍历，新增契约不用改脚本。
+
+```bash
+# 需要 PyYAML 6.0.3（和 agent/uv.lock 一致）；脚本的比较逻辑只用标准库，PyYAML 只用来读 YAML
+git fetch origin main
+uv run --with pyyaml==6.0.3 python3 scripts/check_api_compat.py                  # 和 origin/main 比
+uv run --with pyyaml==6.0.3 python3 -m unittest discover -s scripts -v           # 脚本自己的测试
+# 没有 uv 时：pip install pyyaml==6.0.3，再直接 python3 scripts/check_api_compat.py
+```
+
+退出码：0 通过；1 有未确认的破坏性变更；2 输入有问题（YAML 解析失败、`$ref` 解析不了、确认文件格式不对）。`$ref` 会解析后再比较，解析不了是报错，不会跳过。
+
+请求和响应的兼容规则相反，所以按方向判断：
+
+| 位置 | 算破坏性变更 | 不算 |
+|---|---|---|
+| 路径、操作 | 删除路径、删除操作（路径 + 方法）、`operationId` 改变（生成的客户端和 Agent 工具名依赖它）、契约文件被删除 | 新增 |
+| 响应 | 删除状态码、删除媒体类型、删除属性、属性变成非必有、类型变宽（含新增 `null`）、`format` 改变或被删、枚举新增或删除取值、约束放松 | 新增状态码、新增属性、类型变窄 |
+| 请求参数、请求体 | 删除参数/请求体/属性、变成必填、新增必填参数/属性/请求体、类型变窄、`format` 或 `pattern` 新增或改变、枚举新增约束或删除取值、`minimum`/`maxLength` 等约束收紧、`additionalProperties` 改成 `false` | 新增可选参数/属性、类型变宽、枚举新增取值、约束放松 |
+| `oneOf`/`anyOf` | 请求侧：旧分支在新契约里找不到兼容分支；响应侧：新分支在旧契约里没有兼容分支；只有一边用了组合关键字 | 分支顺序、增减的分支能被兼容分支覆盖 |
+| 安全 | 删除或修改 `securitySchemes`；全局或操作上的 `security` 改变（放宽或收紧都报告，由人判断） | |
+
+没有专门处理的 schema 关键字（`not`、`prefixItems`、`patternProperties`、`uniqueItems` 等）前后不一致时也报告，需要人工确认；`description`、`example`、`default`、`readOnly` 这类不影响互通的字段忽略。没有覆盖：响应头、`callbacks`、`links`、参数的 `style`/`explode`、`servers`。
+
+改公共 schema（`$ref`）只产生一条变更，ID 里是引用名，不是用到它的每个接口各一条。每条输出带一个稳定 ID，例如 `response-property-removed:#/components/schemas/Article.articleId`。
+
+确认破坏性变更的方式（没有命令行的一键放行开关）：在 [api/breaking-changes-ack.yaml](api/breaking-changes-ack.yaml) 里逐条写明，字段是 `file`（契约文件名）、`id`（脚本输出里的变更 ID，原样复制）、`reason`（为什么可以破坏）、`approver`（确认人）、`date`（YYYY-MM-DD）。确认在 PR 里提交，由审阅的人把关：`approver` 是自由文本，脚本无法验证确认人是谁，所以这个文件是「记录和提醒」，不是审批控制；审阅 PR 时要看新增的确认条目，原因讲不清的不要放行。变更 ID 里带着具体的改动内容（如 `getA->fetchA`），同一位置以后的另一次变更不会被旧确认放行。未确认的变更让脚本失败；确认文件里有、但已经检测不到的条目只警告，变更合并进 main 之后顺手删掉，别让它越积越多。
+
 ## CI
 
-GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。四个 Job：
+GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。Job 如下：
 
 | Job | 内容 |
 |---|---|
 | 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 `pgvector/pgvector:0.8.7-pg16` 服务容器给 jOOQ 代码生成用（`vector` 扩展不进 Flyway 主链，生成不受影响） |
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
+| 接口契约兼容性 | `scripts/` 的单元测试，加上 `scripts/check_api_compat.py` 和 base 对比契约（需要完整 git 历史和 PyYAML） |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
 | Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`，两个都没配时跳过 |
 
