@@ -14,7 +14,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
@@ -24,13 +26,15 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 
 /**
  * /internal/** 的安全链，排在普通接口的链前面。两层鉴权（ADR 0003）：
  * <ol>
  *     <li>服务令牌：请求头 {@code X-Service-Token} 必须等于 {@code app.agent.service-token}（环境变量 AGENT_SERVICE_TOKEN），
  *     证明调用方是 Agent 服务。没配置时整组接口一律拒绝。</li>
- *     <li>用户身份：Agent 转发 Java 签发的短期 RSA 委托，受众、用途和 scope 都由 Java 验证，userId 只从 sub 取。</li>
+ *     <li>用户身份：Agent 转发 Java 签发的短期 RSA 委托（或任务级授权换来的任务令牌，ADR 0029），
+ *     受众、用途和 scope 都由 Java 验证，任务令牌还要查授权没被撤销，userId 只从 sub 取。</li>
  * </ol>
  * 所有拒绝都返回 Problem Details，和接口本身的错误格式一致。
  */
@@ -39,6 +43,7 @@ public class AgentSecurityConfig {
 
     private static final Logger log = LoggerFactory.getLogger(AgentSecurityConfig.class);
     private static final int MIN_TOKEN_BYTES = 32;
+    private static final String TOKEN_USE_AUTHORITY_PREFIX = "TOKEN_USE_";
 
     private final byte[] serviceToken;
 
@@ -55,7 +60,9 @@ public class AgentSecurityConfig {
     @Bean
     @Order(1)
     public SecurityFilterChain agentInternalSecurityFilterChain(HttpSecurity http,
-                                                                AgentDelegationService delegations) throws Exception {
+                                                                AgentDelegationService delegations,
+                                                                AgentTaskGrantService grants) throws Exception {
+        var internalDecoder = new AgentInternalJwtDecoder(delegations.decoder(), delegations.taskDecoder(), grants);
         http
                 .securityMatcher("/internal/**")
                 .csrf(csrf -> csrf.disable())
@@ -63,6 +70,12 @@ public class AgentSecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new ServiceTokenFilter(serviceToken), BearerTokenAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        // 任务授权：换取只收委托（任务令牌没有这个 authority）；续签、撤销凭服务令牌 + grant_id，
+                        // 不需要用户身份（服务令牌已经在前面的过滤器里验过了）
+                        .requestMatchers(HttpMethod.POST, AgentApi.TASK_GRANTS_PATH)
+                        .hasAuthority(TOKEN_USE_AUTHORITY_PREFIX + "agent-delegation")
+                        .requestMatchers(HttpMethod.POST, AgentApi.TASK_GRANTS_PATH + "/*/renew").permitAll()
+                        .requestMatchers(HttpMethod.DELETE, AgentApi.TASK_GRANTS_PATH + "/*").permitAll()
                         .requestMatchers(HttpMethod.GET, AgentApi.PREFIX + "/memories").hasAuthority("SCOPE_agent:memory")
                         .requestMatchers(HttpMethod.GET, AgentApi.PREFIX + "/**").hasAuthority("SCOPE_agent:read")
                         .requestMatchers(HttpMethod.POST, AgentApi.PREFIX + "/memories").hasAuthority("SCOPE_agent:memory")
@@ -70,13 +83,28 @@ public class AgentSecurityConfig {
                         .hasAuthority("SCOPE_agent:propose")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs
-                        .jwt(jwt -> jwt.decoder(delegations.decoder())
-                                .jwtAuthenticationConverter(new JwtAuthenticationConverter()))
+                        .jwt(jwt -> jwt.decoder(internalDecoder)
+                                .jwtAuthenticationConverter(authenticationConverter()))
                         .authenticationEntryPoint((req, res, e) -> writeProblem(res, AgentError.UNAUTHENTICATED)))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> writeProblem(res, AgentError.UNAUTHENTICATED))
                         .accessDeniedHandler((req, res, ex) -> writeProblem(res, AgentError.FORBIDDEN)));
         return http.build();
+    }
+
+    /** scope 照常转成 SCOPE_xxx；再加一个 TOKEN_USE_xxx，区分委托和任务令牌（换取任务授权只收委托）。 */
+    private static JwtAuthenticationConverter authenticationConverter() {
+        var scopes = new JwtGrantedAuthoritiesConverter();
+        var converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+            var authorities = new ArrayList<>(scopes.convert(jwt));
+            String use = jwt.getClaimAsString("token_use");
+            if (use != null) {
+                authorities.add(new SimpleGrantedAuthority(TOKEN_USE_AUTHORITY_PREFIX + use));
+            }
+            return authorities;
+        });
+        return converter;
     }
 
     /** 不是 Spring Bean，免得被 Spring Boot 注册成全局的 Servlet 过滤器。 */

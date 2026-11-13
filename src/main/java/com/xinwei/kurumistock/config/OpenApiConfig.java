@@ -68,7 +68,7 @@ public class OpenApiConfig {
     public GroupedOpenApi agentInternalApi() {
         return GroupedOpenApi.builder()
                 .group(AGENT_INTERNAL_GROUP)
-                .pathsToMatch(AgentApi.PREFIX + "/**")
+                .pathsToMatch(AgentApi.PREFIX + "/**", AgentApi.TASK_GRANTS_PATH, AgentApi.TASK_GRANTS_PATH + "/**")
                 .addOperationCustomizer((operation, handler) -> {
                     var source = handler.getMethodAnnotation(com.xinwei.kurumistock.agent.AgentContentSource.class);
                     if (source == null) {
@@ -85,7 +85,9 @@ public class OpenApiConfig {
                                 .title("KurumiStock Agent 内部接口")
                                 .version("v1")
                                 .description("只给 Python Agent 服务调用，不对外暴露。每个请求都要同时带服务令牌（"
-                                        + AgentApi.SERVICE_TOKEN_HEADER + "）和受限 RSA 委托；校验受众与 scope，用户只从 sub 取，接口没有 userId 参数。"
+                                        + AgentApi.SERVICE_TOKEN_HEADER + "）和受限 RSA 委托（或任务级授权换来的任务令牌）；"
+                                        + "校验受众与 scope，用户只从 sub 取，接口没有 userId 参数。"
+                                        + "任务授权接口（/internal/agent/task-grants）不在 v1 前缀下：换取带委托，续签和撤销只带服务令牌。"
                                         + "错误一律是 RFC 9457 Problem Details，code 字段是机器可读的错误码。"
                                         + "operationId 就是 Agent 的工具名。不兼容的变更只能走 v2。"))
                         .components(new Components()
@@ -155,6 +157,20 @@ public class OpenApiConfig {
                 .filter(operation -> "write_memories".equals(operation.getOperationId()))
                 .forEach(operation -> operation.getResponses().addApiResponse("409", new ApiResponse()
                         .description("写入被拒绝（memory_disabled、idempotency_key_reused），不要重试").content(content))));
+        // 任务授权：换取可能 403（scope 超出委托）和 409（同一委托换给别的任务、授权已撤销）；
+        // 续签的 401 是 task_grant_inactive，Agent 据此以 auth_expired 结束任务
+        openApi.getPaths().values().forEach(path -> path.readOperations().forEach(operation -> {
+            if ("create_task_grant".equals(operation.getOperationId())) {
+                operation.getResponses().addApiResponse("403", new ApiResponse()
+                        .description("请求的 scope 超出委托范围（forbidden）").content(content));
+                operation.getResponses().addApiResponse("409", new ApiResponse()
+                        .description("委托已换给另一个任务，或授权已被撤销（task_grant_conflict、task_grant_revoked），不要重试").content(content));
+            }
+            if ("renew_task_grant".equals(operation.getOperationId())) {
+                operation.getResponses().addApiResponse("401", new ApiResponse()
+                        .description("授权已撤销、已过期或不存在（task_grant_inactive），不重试，任务以 auth_expired 结束").content(content));
+            }
+        }));
     }
 
     private static SecurityScheme bearerScheme() {

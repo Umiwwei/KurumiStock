@@ -1,8 +1,9 @@
 openapi: 3.1.0
 info:
-  description: 只给 Python Agent 服务调用，不对外暴露。每个请求都要同时带服务令牌（X-Service-Token）和受限 RSA 委托；校验受众与
-    scope，用户只从 sub 取，接口没有 userId 参数。错误一律是 RFC 9457 Problem Details，code 字段是机器可读的错误码。operationId
-    就是 Agent 的工具名。不兼容的变更只能走 v2。
+  description: 只给 Python Agent 服务调用，不对外暴露。每个请求都要同时带服务令牌（X-Service-Token）和受限 RSA 委托（或任务级授权换来的任务令牌）；校验受众与
+    scope，用户只从 sub 取，接口没有 userId 参数。任务授权接口（/internal/agent/task-grants）不在 v1 前缀下：换取带委托，续签和撤销只带服务令牌。错误一律是
+    RFC 9457 Problem Details，code 字段是机器可读的错误码。operationId 就是 Agent 的工具名。不兼容的变更只能走
+    v2。
   title: KurumiStock Agent 内部接口
   version: v1
 servers:
@@ -14,10 +15,171 @@ tags:
 - description: 只生成待确认记录，用户在界面上确认后才执行
   name: Agent：待确认操作
 - description: Agent 服务自己调用，不是模型工具
+  name: Agent：任务授权
+- description: Agent 服务自己调用，不是模型工具
   name: Agent：记忆
 - description: 当前登录用户自己的数据
   name: Agent：账户
 paths:
+  /internal/agent/task-grants:
+    post:
+      description: 只接受委托（不接受登录 JWT 和任务令牌）。授权的 not_after 等于签发委托时登录 JWT 的到期时间；scope
+        限于 read、memory。对同一个委托 jti 幂等：同一任务返回同一条授权和新令牌，换给另一个任务或另一组 scope 返回 409 task_grant_conflict，授权已被撤销返回
+        409 task_grant_revoked。
+      operationId: create_task_grant
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskGrantRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskGrant"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 服务令牌或用户令牌缺失、无效（service_unauthorized、unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 请求的 scope 超出委托范围（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 资源不存在（account_not_found、stock_not_found、quote_not_found）
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 委托已换给另一个任务，或授权已被撤销（task_grant_conflict、task_grant_revoked），不要重试
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 服务内部错误（internal），读接口可以重试一次
+      summary: 用委托换取任务级授权和第一枚任务令牌
+      tags:
+      - Agent：任务授权
+      x-agent-content-source: system
+      x-agent-tool: "false"
+  /internal/agent/task-grants/{grantId}:
+    delete:
+      description: 幂等，授权不存在或已撤销也返回 200。撤销最迟 5 秒后对所有内部接口生效。
+      operationId: revoke_task_grant
+      parameters:
+      - in: path
+        name: grantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskGrantRevoked"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 服务令牌或用户令牌缺失、无效（service_unauthorized、unauthenticated）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 资源不存在（account_not_found、stock_not_found、quote_not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 服务内部错误（internal），读接口可以重试一次
+      security:
+      - serviceToken: []
+      summary: 撤销任务级授权
+      tags:
+      - Agent：任务授权
+      x-agent-content-source: system
+      x-agent-tool: "false"
+  /internal/agent/task-grants/{grantId}/renew:
+    post:
+      description: "只需要服务令牌和 grant_id。令牌有效期 min(30 分钟, not_after - now)，不延长 not_after。\
+        授权已撤销、已过期或不存在统一返回 401 task_grant_inactive。"
+      operationId: renew_task_grant
+      parameters:
+      - in: path
+        name: grantId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskGrant"
+          description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 授权已撤销、已过期或不存在（task_grant_inactive），不重试，任务以 auth_expired 结束
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 资源不存在（account_not_found、stock_not_found、quote_not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+          description: 服务内部错误（internal），读接口可以重试一次
+      security:
+      - serviceToken: []
+      summary: 续签任务令牌
+      tags:
+      - Agent：任务授权
+      x-agent-content-source: system
+      x-agent-tool: "false"
   /internal/agent/v1/account:
     get:
       operationId: get_account
@@ -1497,6 +1659,9 @@ components:
           - not_found
           - memory_disabled
           - idempotency_key_reused
+          - task_grant_conflict
+          - task_grant_revoked
+          - task_grant_inactive
           - insufficient_balance
           - insufficient_position
           - order_not_found
@@ -1584,6 +1749,53 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Stock"
+    TaskGrant:
+      type: object
+      properties:
+        expiresAt:
+          type: integer
+          format: int64
+          description: "令牌到期时间，epoch 秒；不超过 min(30 分钟, notAfter)"
+        grantId:
+          type: string
+          description: 授权 ID。Agent 只存这个引用，续签和撤销都凭它
+        notAfter:
+          type: integer
+          format: int64
+          description: 授权的最晚有效期，epoch 秒，等于签发委托时登录 JWT 的到期时间；续签不会延长它
+        token:
+          type: string
+          description: 任务令牌（aud=agent-task，只读/记忆）。只在内存里使用，不落库、不写日志
+    TaskGrantRequest:
+      type: object
+      properties:
+        scopes:
+          type: array
+          description: 任务实际需要的 scope，必须是委托 scope 的子集且包含 read；不含 propose
+          items:
+            type: string
+            enum:
+            - read
+            - memory
+          maxItems: 2
+          minItems: 0
+        taskId:
+          type: string
+          description: Agent 侧的任务 ID（32 位十六进制）。同一个委托只能换给同一个任务，换给别的任务返回 409
+          minLength: 1
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+      required:
+      - scopes
+      - taskId
+    TaskGrantRevoked:
+      type: object
+      properties:
+        grantId:
+          type: string
+          description: 已撤销的授权 ID
+        revoked:
+          type: boolean
+          description: 恒为 true；授权不存在或已撤销时同样返回，撤销是幂等的
     Trade:
       type: object
       description: 一笔成交记录
