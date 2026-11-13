@@ -156,6 +156,11 @@ class TurnJournal:
         return self._conn.execute("select 1 from agent_runtime.task_projection where task_id=%s",
                                   (task_id,)).fetchone() is not None
 
+    def grant_of(self, task_id: str) -> str | None:
+        row = self._conn.execute("select grant_id from agent_runtime.task_projection where task_id=%s",
+                                 (task_id,)).fetchone()
+        return row[0] if row else None
+
     def unrevoked_grants(self) -> list[tuple[str, str]]:
         """终态但授权引用还在的任务：撤销没成功（Java 不可用）或进程在撤销前退出。清扫任务据此补撤销。"""
         return self._conn.execute("select task_id,grant_id from agent_runtime.task_projection "

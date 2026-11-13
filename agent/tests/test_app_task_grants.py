@@ -494,3 +494,52 @@ async def test_exchange_retries_transient_failures_with_the_same_request():
     assert len(seen) == 3 and set(seen) == {"Bearer the-delegation"}
     assert (credentials.grant_id, credentials.token) == ("g", "t")
     assert "the-delegation" not in repr(credentials) and "t" != repr(credentials)
+
+
+# ---- 审阅意见 #2：同一委托的重放与并发 ----
+
+
+async def test_replay_with_the_same_key_and_delegation_returns_the_original_task_without_a_new_grant(env):
+    delegated = delegation()
+    tasks = env.registry(FakeModel(reply("好")))
+    first, _ = await tasks.create(user_of(delegated), "问", None, idempotency_key="same-key")
+    await first._worker
+    again, created = await tasks.create(user_of(delegated), "问", None, idempotency_key="same-key")
+    assert not created and again.id == first.id and env.java.created == 1
+
+
+async def test_one_delegation_cannot_start_a_second_task(env):
+    # ADR 0029：同一个委托只能换给一个任务，前端每次创建任务都要换新委托
+    delegated = delegation()
+    tasks = env.registry(FakeModel(reply("好"), reply("好")))
+    await tasks.create(user_of(delegated), "问", None)
+    with pytest.raises(TaskRejected, match="task_grant_conflict"):
+        await tasks.create(user_of(delegated), "另一个问题", None)
+
+
+async def test_concurrent_replays_share_one_grant_and_do_not_revoke_the_running_task(env, state_db):
+    journal = TurnJournal(state_db)
+    try:
+        delegated = delegation()
+
+        class SlowStart(FakeModel):
+            async def stream(self, messages, tools, max_tokens):
+                await asyncio.sleep(0.4)
+                async for item in super().stream(messages, tools, max_tokens):
+                    yield item
+
+        tasks = env.registry(SlowStart(reply("好")), journal=journal)
+        results = await asyncio.gather(*(tasks.create(user_of(delegated), "问", None, idempotency_key="race-key")
+                                         for _ in range(3)))
+        assert len({task.id for task, _ in results}) == 1 and sum(created for _, created in results) == 1
+        assert env.java.created == 1 and len(env.java.grants) == 1
+        # 落库的任务正在用这份授权：重放的请求不能把它当孤儿撤销
+        grant_id, grant = only_grant(env.java)
+        assert not grant["revoked"]
+        task = results[0][0]
+        await task._worker
+        assert (task.status, task.error_code) == ("completed", None)
+        await wait_for(lambda: env.java.grants[grant_id]["revoked"])
+    finally:
+        await env.registries[-1].shutdown()
+        await journal.aclose()

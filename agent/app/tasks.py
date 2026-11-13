@@ -295,8 +295,16 @@ class TaskRegistry:
                 await self._revoke_orphan(credentials)
                 raise
             if existing is not None:
-                await self._revoke_orphan(credentials)
+                # 并发重放：两个请求都在对方落库前派生到同一个 task_id，同一个委托换到的是同一份授权。
+                # 已经落库的任务正在用它，不能当孤儿撤销
+                await self._revoke_orphan(credentials, keep=await self._grant_of(existing["taskId"]))
                 return self._tasks.get(existing["taskId"]) or self._restore(user.user_id, existing), False
+        elif idempotency_key is not None:
+            # 没有持久日志（只有测试用的进程内注册表）时，换授权期间可能已经有同键的任务登记了
+            entry = self._idempotency.get((user.user_id, idempotency_key))
+            if entry is not None and entry.message == text and entry.conversation_id == conversation_id:
+                await self._revoke_orphan(credentials, keep=entry.task._grant_id)
+                return entry.task, False
         self._tasks[task.id] = task
         self._trim_tasks()
         if idempotency_key is not None:
@@ -329,9 +337,16 @@ class TaskRegistry:
             raise TaskRejected("auth_expired")
         return credentials
 
-    async def _revoke_orphan(self, credentials: TaskCredentials | None) -> None:
-        """创建没有成功时撤销刚换来的授权。撤销失败也不影响返回：授权会在 not_after 到期后由 Java 清理。"""
-        if credentials is None or self._grants is None:
+    async def _grant_of(self, task_id: str) -> str | None:
+        task = self._tasks.get(task_id)
+        if task is not None and task._grant_id is not None:
+            return task._grant_id
+        return await self._journal.acall("grant_of", task_id) if self._journal is not None else None
+
+    async def _revoke_orphan(self, credentials: TaskCredentials | None, *, keep: str | None = None) -> None:
+        """创建没有成功时撤销刚换来的授权。撤销失败也不影响返回：授权会在 not_after 到期后由 Java 清理。
+        keep：已落库的任务正在用的授权（和刚换来的是同一份）不撤销。"""
+        if credentials is None or self._grants is None or credentials.grant_id == keep:
             return
         try:
             await self._grants.revoke(credentials.grant_id)

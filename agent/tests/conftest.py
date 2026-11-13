@@ -59,12 +59,15 @@ def make_token(user_id: int = 1001, username: str = "eval_alice", admin: bool = 
                secret: str = TEST_JWT_SECRET, issuer: str = "kurumistock", expires_in: int = 600, **extra) -> str:
     """按 Java TokenService 的格式签一个 JWT。"""
     import time
+    import uuid
 
     import jwt
 
     now = int(time.time())
-    claims = {"iss": issuer, "sub": str(user_id), "iat": now, "exp": now + expires_in, "username": username,
-              "aud": ["kurumistock-agent", "kurumistock-internal"], "token_use": "agent-delegation",
+    # jti：和 Java 签发的委托一样每个令牌唯一（任务授权按它防重放）
+    claims = {"jti": uuid.uuid4().hex, "iss": issuer, "sub": str(user_id), "iat": now, "exp": now + expires_in,
+              "username": username, "aud": ["kurumistock-agent", "kurumistock-internal"],
+              "token_use": "agent-delegation",
               "scope": "agent:read agent:memory agent:propose",
               "roles": ["USER", "ADMIN"] if admin else ["USER"], **extra}
     return jwt.encode(claims, TEST_RSA_KEY if secret == TEST_JWT_SECRET else TEST_OTHER_RSA_KEY, algorithm="RS256")
@@ -162,16 +165,26 @@ class GrantJava:
             if self.create_status is not None:
                 return self._problem(self.create_status, self.create_code)
             body = json.loads(request.content)
-            self.created += 1
-            grant_id = f"00000000-0000-4000-8000-{next(self._ids):012d}"
+            # 和 Java 一样：同一个委托（jti）同任务返回同一份授权，换给别的任务 409
             import jwt
 
-            claims = jwt.decode(auth.removeprefix("Bearer "), options={"verify_signature": False})
+            delegation = auth.removeprefix("Bearer ")
+            claims = jwt.decode(delegation, options={"verify_signature": False})
+            jti = claims.get("jti", delegation)
+            for existing_id, existing in self.grants.items():
+                if existing["jti"] == jti:
+                    if existing["task_id"] != body["taskId"]:
+                        return self._problem(409, "task_grant_conflict")
+                    if existing["revoked"]:
+                        return self._problem(409, "task_grant_revoked")
+                    return self._grant(existing_id)
+            self.created += 1
+            grant_id = f"00000000-0000-4000-8000-{next(self._ids):012d}"
             not_after = (time.time() + self.not_after_in if self.not_after_in is not None
                          else float(claims.get("lexp", claims["exp"])))
             self.grants[grant_id] = {"task_id": body["taskId"], "scopes": body["scopes"], "revoked": False,
                                      "not_after": not_after,
-                                     "delegation": auth.removeprefix("Bearer ")}
+                                     "delegation": delegation, "jti": jti}
             return self._grant(grant_id)
         grant_id = path.split("/")[4]
         if request.method == "POST" and path.endswith("/renew"):
