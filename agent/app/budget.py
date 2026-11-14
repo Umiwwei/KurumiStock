@@ -122,6 +122,9 @@ class MonthlyBudget:
         self.saved_at: float | None = None
         self._load()
         self._probe()
+        if self._file is not None and not self._file.is_file():
+            # 第一次启动就把空账本落盘：saved_at 是启动对账的起点，没有它就没法判断哪些用量事件还没记进来
+            self._persist()
 
     # ---- 状态 ----
 
