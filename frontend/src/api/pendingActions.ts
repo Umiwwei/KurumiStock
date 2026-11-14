@@ -13,12 +13,14 @@ export interface PendingAction {
   limitPrice?: number;
   referencePrice?: number;
   latestPrice?: number;
+  latestPriceTime?: string;
   estimatedAmount?: number;
   targetOrderId?: number;
   errorCode?: string;
   executedPrice?: number;
   executedAmount?: number;
   createdOrderId?: number;
+  createdAt: string;
   expiresAt: string;
   serverTime: string;
 }
@@ -26,7 +28,7 @@ const base = "/api/v1/pending-actions";
 export const listPendingActions = () =>
   axios
     .get<{ items: PendingAction[] }>(base, {
-      params: { status: "pending", limit: 20 },
+      params: { limit: 20 },
     })
     .then((r) => r.data.items);
 export const getPendingAction = (id: string) =>

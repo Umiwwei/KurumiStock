@@ -4,6 +4,7 @@
     class="pending-actions"
     aria-label="待确认操作"
   >
+    <h3>最近20条操作</h3>
     <p v-if="error" role="alert">
       {{ error }} <button type="button" @click="load">重试加载</button>
     </p>
@@ -12,11 +13,29 @@
         {{ labels[item.actionType] || "待确认操作" }} · {{ item.stockName }}
         {{ item.stockNumber }}
       </h3>
-      <p v-if="item.quantity != null">
-        {{ item.side === "buy" ? "买入" : "卖出" }} {{ item.quantity }} 股 ·
-        {{ item.orderType === "limit" ? `限价 ${item.limitPrice} 元` : "市价" }}
+      <p>
+        创建于
+        {{
+          new Date(item.createdAt).toLocaleString("zh-CN", { hour12: false })
+        }}
       </p>
-      <p v-if="item.targetOrderId">挂单编号：{{ item.targetOrderId }}</p>
+      <p v-if="item.quantity != null">
+        {{ item.side === "buy" ? "买入" : "卖出" }} {{ item.quantity }} 股
+        <template v-if="item.actionType === 'place_order'">
+          ·
+          {{
+            item.orderType === "limit" ? `限价 ${item.limitPrice} 元` : "市价"
+          }}</template
+        >
+      </p>
+      <p v-if="item.targetOrderId">
+        挂单编号：{{ item.targetOrderId }}，原限价 {{ item.limitPrice }} 元
+      </p>
+      <p v-if="item.latestPrice != null">
+        当前报价：{{ item.latestPrice }} 元/股<span v-if="item.latestPriceTime"
+          >（{{ item.latestPriceTime.replace("T", " ") }} 北京时间）</span
+        >
+      </p>
       <p v-if="item.estimatedAmount != null">
         预估金额：{{ item.estimatedAmount }} 元，以确认时实际结果为准
       </p>
@@ -37,9 +56,7 @@
         }}
       </p>
       <p v-if="item.executedAmount != null">
-        成交金额：{{ item.executedAmount }} 元，成交价：{{
-          item.executedPrice
-        }}
+        成交金额：{{ item.executedAmount }} 元，成交价：{{ item.executedPrice }}
         元
       </p>
       <p v-if="item.createdOrderId">已生成挂单：{{ item.createdOrderId }}</p>
@@ -161,7 +178,7 @@ async function act(item: PendingAction, confirm: boolean) {
     error.value = "";
   } catch {
     if (!disposed) {
-      error.value = "操作未完成，请核对最新状态后重试。";
+      error.value = "暂时无法确认本次响应，请以卡片的最新状态为准。";
       try {
         const latest = await getPendingAction(item.id);
         if (!disposed)
