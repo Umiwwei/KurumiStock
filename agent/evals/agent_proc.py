@@ -81,13 +81,13 @@ class Supervisor:
             signal.signal(sig, lambda *_: setattr(self, "stop_requested", True))
         try:
             if not self._start_until_ready():
-                return 1
+                return 0 if self.stop_requested else 1  # 启动阶段被要求停止是正常退出
             while not self.stop_requested:
                 if self.restart_requested:
                     self.restart_requested = False
                     self._kill()
                     if not self._start_until_ready():
-                        return 1
+                        return 0 if self.stop_requested else 1
                 elif self.child.poll() is not None:
                     return self.child.returncode or 1  # 不是被我们杀的：Agent 自己退出了，不掩盖
                 time.sleep(0.1)
