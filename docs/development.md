@@ -175,7 +175,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_HEARTBEAT_S` | 任务事件 SSE 的空闲心跳间隔（秒），发 `: ping` 注释行 | `15` |
 | `AGENT_TASK_SSE_MAX_PER_USER` | 每用户同时打开的任务事件 SSE 连接上限 | `5` |
 | `AGENT_TOOL_RESULT_MAX_CHARS` | 单次工具结果交给模型前的字符上限；不设表示不限制（默认保持 P1 行为），下限 512（低于则启动失败，太小基本只剩压缩元数据）。超限时按字段做有界投影：保留对象键、列表只留前若干条并记录省略条数、截短过长文本，附加 `_compacted` 元数据和重新调用提示，不会硬截断 JSON | 不设 |
-| `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
+| `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度（输入 + 输出，北京时间自然日）。持久化在 `agent_runtime.usage_daily`，重启不清零；每次模型调用前预留、调用后结算（[runtime-operations.md](agent/runtime-operations.md#用户日额度)） | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
 | `MEMORY_ENABLED` | 打开长期记忆（P3）：每轮开始前注入本人记忆，`done` 之后后台抽取并保存。关闭时不调记忆接口、提示词不变 | `false` |
@@ -454,6 +454,28 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
 ```
 
 评测框架见 [agent/README.md](../agent/README.md)。压测见 [load/README.md](../load/README.md)。
+
+### 长程 e2e 门禁（含运行中重启）
+
+ADR 0029 F3 的发布门禁：真实模型、真实 Java 和 PostgreSQL，长程用例走 `POST /v1/tasks`（带任务授权和 checkpoint，和线上长任务同一条路径），
+其中 `portfolio-review-restart-001` 在任务收到第一个工具结果后对 Agent 进程组发 `SIGKILL`、再拉起，客户端按事件游标重连。
+前提和冒烟一样：仓库根目录 `./mvnw -B -DskipTests package` 出 jar，`EVAL_DB_URL` 指向有 CREATEDB 权限的 PostgreSQL，`OPENCODE_API_KEY` / `DEEPSEEK_API_KEY` 至少一个。
+
+```bash
+cd agent
+AGENT_RELEASE_PROFILE=development \
+  evals/e2e.sh --suite longrun --require-suite longrun --timeout-s 600 --out longrun.json
+```
+
+- 必须用 `AGENT_RELEASE_PROFILE=development`（或 `production` / `candidate-go`）：`smoke` 配置关闭了任务接口，`e2e.sh` 会直接拒绝并提示。`development` 下 `e2e.sh` 自己打开 `AGENT_TASKS_ENABLED`。
+- 预计费用：2 条用例、每条约 3 次模型调用，输入 + 输出合计约 3 万 token。主供应商 OpenCode Go 是包月额度（报告里的「Go 额度」约 $0.001），走兜底 DeepSeek 官方时按 `MODEL_PRICE_*` 估算约 ¥0.1；耗时约 1 分钟。
+- 通过条件：`--require-suite longrun` 要求 2 条用例 100% 通过。重启用例断言的是恢复语义，不是模型质量：恰好恢复一次（`recoveries: 1`）、事件序号跨重启严格递增且终结事件唯一（`events_consistent`）、
+  任务状态 `completed`、`/v1/quota` 的增量不少于回答报告的用量也不超出 12000 token（`quota_overcount_max_tokens`，重启时未结算的调用按预留上限计入一次；重复计费会超出）。
+  质量断言（浮盈合计数字、工具调用、回答内容）和 token 上限在同一条用例里单独列出，门禁失败时报告里能分开看是质量问题还是恢复问题。
+- 故障用例单独报告：`fault-restart-001`（授权撤销、游标衔接、终结事件唯一、额度精确对账）用 FakeModel + 真实 PostgreSQL 的进程内驱动跑在 `uv run pytest` 里（`tests/test_faults.py`），
+  不花钱；`python -m evals.faults --agent evals.faults:create_fault_driver` 对真实服务跑同一个场景（需要 `EVAL_AGENT_CONTROL_DIR`，没有时显式跳过）。
+- `e2e.sh` 用 `evals/agent_proc.py` 监督 Agent：它收到重启请求时对 uvicorn 进程组发 `SIGKILL`（没有优雅退出，和真实崩溃一样）再拉起并等 `/healthz`，
+  新进程取得租约前旧连接可能还没释放，会按间隔重试。排障看 `$E2E_LOG_DIR/agent.log`（Agent，含重启前后两段）和 `agent-proc.log`（监督进程）。
 
 ## 接口文档
 

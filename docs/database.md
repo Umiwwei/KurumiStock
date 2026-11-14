@@ -160,6 +160,21 @@ Agent 侧只有引用：`agent_runtime.task_projection.grant_id`、`grant_not_af
 - **LangGraph saver 的表**（`checkpoints`、`checkpoint_blobs`、`checkpoint_writes`、`checkpoint_migrations`）：DDL 含 `CREATE INDEX CONCURRENTLY`，只能由 `journal_migrate` 调 saver 自己的 `setup()` 在自动提交连接上创建，**不是 Flyway 或事务脚本**。运行账号只授 DML（见 `deploy/app/seed/runtime_grants.sql`），启动时校验 `checkpoint_migrations` 的版本与锁定的 `langgraph-checkpoint-postgres` 一致，不一致拒绝启动、不自动升级。审计账号不授权：checkpoint 里有业务数据快照。
 - **保留与清理**：thread_id 就是 task_id。任务进入终态的同一事务里删除其 thread；未终态任务的 thread 与 1 天业务快照保留期对齐，到期由每分钟的清理任务删除；任务行已不存在的孤儿 thread 一并删；删除会话时在同一事务里级联删除其下所有任务的 thread。
 
+## Agent 的用户日额度（`agent_runtime.usage_daily`，V4）
+
+仍由 `python -m app.journal_migrate` 迁移（[ADR 0029](adr/0029-agent-single-instance-recovery.md) F3）。主键 `(user_id, day)`：
+
+| 列 | 含义 |
+|---|---|
+| `day` | 北京时间（Asia/Shanghai，固定 +08:00）的自然日，由 Agent 算好传入，不用数据库时区 |
+| `tokens` | 已结算的 token（输入 + 输出） |
+| `reserved_tokens` | 模型调用前预留、还没结算的单次响应上限 |
+
+- **预留与结算**：每次模型调用前，一条条件 `UPDATE`（行锁）判断 `tokens + reserved_tokens < 额度` 并加上预留，没有余量就不发请求；调用后同一条 `UPDATE` 扣掉预留、加上实际用量。并发的调用在行锁上逐个判断，不会一起越过上限；只差一点的最后一笔最多越过额度一个预留量（输入 token 调用前未知）。准入读 `tokens + reserved_tokens`。
+- **未结算的预留**：进程在调用中间死掉，预留会留在库里。新实例取得租约后（此刻不会有别的实例）统一把 `reserved_tokens` 按上限转成 `tokens`，宁可多记；所以重启后不清零，也不会重复计。
+- **保留与清理**：只存用户日额度，任务用量在任务快照和 `attempt_close` 事件里。超过 7 天的行由每分钟的清理任务删除；行不属于任何会话，删除会话不会清零额度。运行账号授 DML，审计账号不授权。
+- 只在 Agent 配了 `AGENT_DB_URL` 时用这张表；没有持久库的测试应用用进程内计数。频率限制（10 次/分钟）和熔断仍在进程内存里，重启归零。
+
 ## 规划中的表（P1 起）
 
-Agent 的待确认操作、审计日志、用量统计也放在 `biz` schema，因为真正执行写操作的是 Java。表结构见 [agent/design.md](agent/design.md)。
+Agent 的待确认操作、审计日志也放在 `biz` schema，因为真正执行写操作的是 Java。表结构见 [agent/design.md](agent/design.md)。用户日 token 额度不在此列，它属于 `agent_runtime`（见上）。

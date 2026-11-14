@@ -31,7 +31,8 @@ AGENT_MIGRATION_DB_URL=... uv run python -m app.journal_migrate
 V3 增加恢复协议的任务行字段和唯一约束（`epoch`、`recover_count`、`cancel_requested`、`deadline_at`、`fingerprint` 等，见
 [database.md](../database.md)），并且**在迁移账号下、自动提交连接上**调用锁定版本的 LangGraph saver 的 `setup()`
 创建 checkpoint 表（含 `CREATE INDEX CONCURRENTLY`，所以不进任何事务脚本）。
-Agent 启动时校验状态库版本为 3、saver 表的迁移版本与锁定的 `langgraph-checkpoint-postgres` 一致，先迁移再启动新版本；
+V4 新增 `usage_daily`（用户日额度，见下文「用户日额度」）。
+Agent 启动时校验状态库版本为 4、saver 表的迁移版本与锁定的 `langgraph-checkpoint-postgres` 一致，先迁移再启动新版本；
 运行账号没有建表权限，启动不会自己建表或升级。升级 `langgraph` / `langgraph-checkpoint(-postgres)` 任何一个，都要同步
 `agent/app/checkpointing.py` 的 `PINNED_VERSIONS` 和 `pyproject.toml`，先重跑 `tests/test_app_recovery.py`；
 checkpoint 不兼容时，让存量任务按 `interrupted` 结束，不要放宽反序列化允许列表。
@@ -40,10 +41,10 @@ Java 的 `agent_task_grant`（V15）由 Java 自己的 Flyway 迁移。
 排障时看日志里的「撤销」「清扫任务授权」警告（只有错误类型，没有令牌）。
 
 `AGENT_DB_URL` 是运行账号，只需 `agent_runtime` 的 USAGE、两张版本表 SELECT、投影表 DML（含新增列）、事件表
-SELECT/INSERT/DELETE、checkpoint 三张表（`checkpoints`、`checkpoint_blobs`、`checkpoint_writes`）DML，
+SELECT/INSERT/DELETE、checkpoint 三张表（`checkpoints`、`checkpoint_blobs`、`checkpoint_writes`）DML、`usage_daily` DML，
 不需要 CREATE 或历史事件 UPDATE（`turn.completed` 的覆盖用先删后插）。部署 compose 的 `runtime-init` 和 `runtime-grants`
 自动执行迁移与授权，均不进入 Java 的迁移链；已有部署升级时重跑 `runtime-init`、`runtime-grants`（授权脚本幂等）。
-审计账号不授权 checkpoint 表。
+审计账号不授权 checkpoint 表和 `usage_daily`。
 
 独立检索进程需要 `RAG_DB_URL`、`RETRIEVAL_SERVICE_TOKEN`；Agent API 需要 `AGENT_DB_URL`、
 `RETRIEVAL_URL`、同一个检索令牌、`KURUMI_API_URL`、`AGENT_SERVICE_TOKEN` 和当前发布配置要求的模型 Key。
@@ -91,13 +92,35 @@ LangGraph 步骤后写 checkpoint，并追加 `checkpoint_committed` 事件。�
 - **业务、行情、长期记忆类工具结果恢复后不复用**，换成「结果已过期」占位，系统消息要求模型对依赖这些数据的结论重新调用工具；
   恢复后允许再调与原上限等量的工具，总 token 预算不放宽。
 - **未结算的模型调用**（`attempt_open` 没有 close）：用量未知，按当时预留的上限计入月预算（启动时对所有未终态任务统一结算，
-  不管任务最后能不能恢复）、日额度（进程内）和恢复后的任务用量，宁可多记。这笔预留计入总 token 预算和计费，但**不占任务输出预算**（否则默认配置下单次响应上限等于任务输出上限，
+  不管任务最后能不能恢复）、日额度（取得租约时统一把库里未结算的预留按上限转成用量，见下文）和恢复后的任务用量，宁可多记。这笔预留计入总 token 预算和计费，但**不占任务输出预算**（否则默认配置下单次响应上限等于任务输出上限，
   恢复后任务马上没有输出额度）。`AGENT_TASK_MAX_TOKENS` 设得很小时，这笔预留可能让恢复后的任务立刻 `task_budget_exhausted`。
 - **月预算对账**：模型调用的用量在 `attempt_close` 落库之后才记月预算，已记账的 attempt id 随 `budget.json` 保存；启动时把
   `budget.json` 的 `saved_at`（再往前 2 分钟）之后落库、文件里还没有的 attempt 补记。
 - **清理**：终态同一事务删 thread；未终态超过 1 天的、任务行已不存在的孤儿 thread、被删除会话下的 thread，由每分钟的清理任务和删除接口删。
 - 排障：事件表里 `kind in ('checkpoint_committed','attempt_open','attempt_close','task_recovered','final')` 是恢复判定的全部依据；
-  Java 的访问日志里 `X-Agent-Attempt` 头能和 `attempt_open` 对上。用户日额度（进程内）重启后仍会清零，持久化在 ADR 0029 F3。
+  Java 的访问日志里 `X-Agent-Attempt` 头能和 `attempt_open` 对上。用户日额度在 `usage_daily`，重启不清零。
+
+## 用户日额度
+
+ADR 0029 F3。每用户每日 token（输入 + 输出）额度（普通 200k、管理员 1M，`AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN`，
+按北京时间自然日）持久化在 `agent_runtime.usage_daily`（表结构见 [database.md](../database.md#agent-的用户日额度agent_runtimeusage_dailyv4)），重启后不清零。
+
+- **准入**：`POST /v1/chat`、`POST /v1/tasks` 读 `已结算 + 已预留`，达到额度返回 429 `daily_quota_exceeded`；恢复时同样检查（`interrupted(quota_exhausted)`）。
+- **每次模型调用前预留、调用后结算**：预留单次响应上限（`min(AGENT_MODEL_MAX_TOKENS, 任务输出预算余量, 总 token 预算余量)`），额度已经没有余量时这次调用不发出，
+  任务（或 chat 这一轮）以 `daily_quota_exceeded` 结束，已产生的回答保留在事件里。**行为变化**：以前一轮开始时有余量就能跑完整轮，现在额度在轮中用完会在下一次模型调用前停下。
+- **结算口径**：成功的调用按实际用量；失败的调用（模型报错、超时）没有用量，按 0 结算、释放预留；被取消的调用（用户取消、客户端断开、停机）有没有计费未知，按预留上限计入（宁可多记）。
+  以前被取消的调用不计入。
+- **崩溃与重启**：进程死在调用中间留下的预留，由新实例取得租约后统一按上限转成用量。恢复任务里这笔未结算 attempt 只记月预算和任务预算，**不再**记日额度（避免双倍）。
+  预留和结算是各自独立的事务，不和 `attempt_open` / `attempt_close` 事件同一事务；任何崩溃窗口只会让日额度偏多（预留当用量），不会偏少，且最多多一个预留量。
+- **没有持久化的**：频率限制（每用户 10 次/分钟）和熔断（60 秒）仍在进程内存，窗口只有几十秒，重启归零可以接受；全站月预算仍是 `AGENT_STATE_DIR/budget.json`（单实例文件，启动时按 attempt 对账）。
+- 排障：`select * from agent_runtime.usage_daily where user_id = :id order by day desc`；`reserved_tokens` 长时间不为 0 说明有调用在进行或结算失败（日志里「日额度结算失败」），重启后会转成用量。
+
+## 长程 e2e 门禁（含运行中重启）
+
+真实模型的长程用例走 `/v1/tasks`，其中 `longrun/portfolio-review-restart-001` 在任务做到第一个工具结果后对 Agent 进程组发 `SIGKILL` 再拉起，
+客户端按事件游标重连。命令、预计费用、报告怎么读见 [development.md](../development.md#长程-e2e-门禁含运行中重启)；
+断言的是恢复语义（恰好恢复一次、事件序号严格递增且终结事件唯一、日额度不漏记不重复计），质量断言（数字、工具调用）和故障断言在同一条用例里分开列出。
+运行在 `fault-restart-001`（`python -m evals.faults`，进程内驱动在 `tests/test_faults.py`）里另有授权撤销、游标衔接的专项断言。
 
 ## 发布配置与基线
 
