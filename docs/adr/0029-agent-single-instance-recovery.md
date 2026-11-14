@@ -216,6 +216,7 @@ F2（checkpoint 与恢复协议）按上文实现，细节上做了下面这些�
 
 - **恢复的是带任务授权的任务**：`/v1/chat` 的任务没有 grant，重启后没有可用身份，仍标 `interrupted(no_grant)`；它们也不做 checkpoint 和 attempt 记录，事件量不变。
 - **优雅停机也走恢复**：能恢复的任务在停机时只停止 worker，状态留在 `running`、授权不撤销，下次启动按恢复协议处理（和崩溃一致）；无法恢复的任务停机时仍标 `interrupted`。
+- **写工具与 checkpoint 的先后**：除了「有请求没有结果」，写工具请求出现在所选 checkpoint 之后（哪怕结果也已落库）同样按 `interrupted(write_in_doubt)`：从那个 checkpoint 恢复会再执行一遍写工具，恢复路径永远不重放写调用。
 - **窗口 9 的判定**：图已经跑完、只差终态事件的 checkpoint（没有后续节点）不作为恢复点，退回上一个还有后续节点的，重新生成最终回答。同一任务的 `turn.completed` 在重新生成时覆盖旧的（先删后插，运行账号没有 UPDATE 权限），重新生成的任务读历史时排除自己。
 - **attempt 不单独建列**：任务行没有 `attempt` 计数，attempt 以 `attempt_open` / `attempt_close` 事件为准（事件是权威）。
 - **未结算 attempt 的计入**：按预留上限计入任务用量、进程内日额度和月预算；计入的部分不占任务输出预算（见 `ModelUsage.carried_output_tokens`），否则默认配置下恢复后的任务没有输出额度。预留只在 attempt 打开时写入事件，`usage_daily` 的持久预留与结算仍属 F3。

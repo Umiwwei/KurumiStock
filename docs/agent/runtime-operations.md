@@ -75,7 +75,7 @@ LangGraph 步骤后写 checkpoint，并追加 `checkpoint_committed` 事件。�
 | 授权 `not_after` 已过，或续签返回 401 | `failed(auth_expired)` | 不重试；Java 5xx/超时按退避重试最多 5 分钟，仍失败 `interrupted(auth_unavailable)` |
 | 模型与提示词指纹不一致 | `interrupted(version_mismatch)` | 不接着旧状态跑新提示词 |
 | 已自动恢复 2 次 | `interrupted(recover_limit)` | 防崩溃循环 |
-| 有写工具请求没有结果 | `interrupted(write_in_doubt)` | 永远不重放写调用 |
+| 有写工具请求没有结果，或写工具请求出现在所选 checkpoint 之后 | `interrupted(write_in_doubt)` | 永远不重放写调用（后一种情况从那个 checkpoint 恢复会把写工具再执行一遍） |
 | 没有一个被引用的 checkpoint 能读出来（含允许列表之外的类型） | `interrupted(checkpoint_unusable)` | |
 | 日额度或全站月预算用尽 | `interrupted(quota_exhausted)` | |
 
@@ -90,8 +90,8 @@ LangGraph 步骤后写 checkpoint，并追加 `checkpoint_committed` 事件。�
   退回上一个被引用的。图已经跑完、只差终态事件的 checkpoint 不从那里恢复（窗口 9）：退回上一个还有后续节点的，重新生成最终回答。
 - **业务、行情、长期记忆类工具结果恢复后不复用**，换成「结果已过期」占位，系统消息要求模型对依赖这些数据的结论重新调用工具；
   恢复后允许再调与原上限等量的工具，总 token 预算不放宽。
-- **未结算的模型调用**（`attempt_open` 没有 close）：用量未知，按当时预留的上限计入任务用量、日额度（进程内）和月预算，
-  宁可多记。这笔预留计入总 token 预算和计费，但**不占任务输出预算**（否则默认配置下单次响应上限等于任务输出上限，
+- **未结算的模型调用**（`attempt_open` 没有 close）：用量未知，按当时预留的上限计入月预算（启动时对所有未终态任务统一结算，
+  不管任务最后能不能恢复）、日额度（进程内）和恢复后的任务用量，宁可多记。这笔预留计入总 token 预算和计费，但**不占任务输出预算**（否则默认配置下单次响应上限等于任务输出上限，
   恢复后任务马上没有输出额度）。`AGENT_TASK_MAX_TOKENS` 设得很小时，这笔预留可能让恢复后的任务立刻 `task_budget_exhausted`。
 - **月预算对账**：模型调用的用量在 `attempt_close` 落库之后才记月预算，已记账的 attempt id 随 `budget.json` 保存；启动时把
   `budget.json` 的 `saved_at`（再往前 2 分钟）之后落库、文件里还没有的 attempt 补记。
