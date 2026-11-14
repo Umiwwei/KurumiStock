@@ -145,6 +145,16 @@ ts,symbol,seq,price,size,side
 - 已发布的行按 `app.messaging.rocketmq.published-retention`（默认 7 天）由发布器顺手删掉；`pending` 行不会被清理，积压要靠指标和日志看。
 - 事件体是跨进程契约：字段只增不改，`schemaVersion` 随事件发出去。不要往 `outbox_event` 手工插业务事件来「补数据」——事件应该由业务事务产生。
 
+## 股票搜索词（V16）
+
+`search_stocks` 按代码、名称、别名、拼音搜索股票，决策和排序规则见 [ADR 0030](adr/0030-stock-search-terms-and-pg-trgm.md)。
+
+- `stock_search_term(stock_number, kind, term)`：`kind` 是 `alias`（俗称、简称）、`pinyin`（名称全拼）、`initials`（拼音首字母）。`term` 入库前要归一化：NFKC、小写、去空白，和 `StockSearchQuery` 对查询词做的处理一致，否则匹配不上。
+- 删除 `stock_info` 里的股票时，它的搜索词跟着删除（外键 `ON DELETE CASCADE`）。
+- 没有搜索词的股票仍然能按代码和名称查到。
+- **pg_trgm 扩展**装在 `public`。SQL 里要写全名：`public.gin_trgm_ops`、`public.similarity(...)`、`OPERATOR(public.%)`，因为运行时的 `search_path` 只有 `biz`。库的所有者可以直接安装（trusted 扩展），不需要超级用户。
+- **数据库的 `lc_ctype` 不能是 `C` / `POSIX`**：那样中文字符不产生三元组，中文错别字的模糊匹配会失效。用 `SELECT datctype FROM pg_database WHERE datname = current_database()` 查看。
+
 ## Agent 任务授权（V15）
 
 `agent_task_grant`（`biz` schema，Java 拥有）记录「某个 Agent 任务被授权读某个用户的数据到什么时候」（[ADR 0029](adr/0029-agent-single-instance-recovery.md)）：`grant_id`、`user_id`、`task_id`、`delegation_jti`（唯一约束，同时是委托换取的防重放记录）、`scopes`（只会是 `agent:read`、`agent:memory` 的子集）、`not_after`（签发委托时登录 JWT 的到期时间）、`revoked_at`、`created_at`。表里没有任何令牌。到期的行每分钟由 `AgentTaskGrantService` 清理。

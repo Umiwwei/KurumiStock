@@ -33,5 +33,6 @@
 | [0027](0027-kafka-quotes-stream-and-capacity.md) | Kafka 独立报价消费组推送 SSE，限额进入默认单机部署 | 待维护者确认 |
 | [0028](0028-api-first-conventions.md) | 接口契约先行：新接口的设计约定、兼容性规则和存量迁移路线 | 提议中 |
 | [0029](0029-agent-single-instance-recovery.md) | Agent 单实例跨重启恢复：任务级令牌（Java 持有 grant、Agent 只存引用）、checkpoint、恢复协议与持久额度 | 已接受（分四个 PR 实现；F1 任务级令牌、F2 checkpoint 与恢复已实现） |
+| [0030](0030-stock-search-terms-and-pg-trgm.md) | 股票搜索用搜索词表（别名、拼音）+ pg_trgm 分档排序，不用向量检索 | 已接受 |
 
 新增时复制 [template.md](template.md)，编号顺延。
