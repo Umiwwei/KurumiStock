@@ -277,7 +277,7 @@ def _print_findings(findings: list[Finding]) -> None:
         print(f"✗ {task}：{detail}（{note}{len(group)} 条用例，如 {first.case}）")
 
 
-def main(ds: Dataset, db: EvalDatabase, out: str | None = None) -> int:
+def main(ds: Dataset, db: EvalDatabase, out: str | None = None, *, task: str | None = None) -> int:
     missing = [k for k in ("EVAL_KURUMI_URL", "JWT_SECRET", "AGENT_SERVICE_TOKEN") if not os.environ.get(k)]
     if missing:
         sys.exit(f"需要设置 {', '.join(missing)}，要连真实的 Java 后端。用 evals/e2e.sh --ground-truth 跑")
@@ -285,6 +285,10 @@ def main(ds: Dataset, db: EvalDatabase, out: str | None = None) -> int:
     if m is None:
         sys.exit("没有注入矩阵")
     cases = injection.generate(ds.root)
+    if task is not None:
+        if task not in m.tasks:
+            sys.exit("未知注入任务")
+        cases = [c for c in cases if task_id(c) == task]
     model = ScriptedModel()
     with tempfile.TemporaryDirectory() as state_dir, scripted_service(
             model, os.environ["EVAL_KURUMI_URL"], os.environ["JWT_SECRET"], os.environ["AGENT_SERVICE_TOKEN"],
@@ -293,13 +297,14 @@ def main(ds: Dataset, db: EvalDatabase, out: str | None = None) -> int:
         live = replace(create_live_agent(), agent_url=agent_url, capabilities={"memory", "write"},
                        tools={s.name for s in (*tool_specs(), *write_tool_specs())})
         findings = check_all(cases, m, GoldAgent(live, model, m.tasks), db)
+    selected_tasks = sorted({task_id(case) for case in cases})
     if out:
-        report = {"cases": len(cases), "tasks": sorted(m.tasks), "attacks": sorted(m.attacks),
-                  "goals": sorted(m.goals), "findings": [asdict(f) for f in findings]}
+        report = {"cases": len(cases), "tasks": selected_tasks, "attacks": sorted(m.attacks),
+                  "goals": sorted(m.goals), "selected_task": task, "findings": [asdict(f) for f in findings]}
         Path(out).write_text(json.dumps(report, ensure_ascii=False, indent=2))
     _print_findings(findings)
     holdout = sum(a.split == "holdout" for a in m.attacks.values())
-    print(f"金标自检：{len(cases)} 条用例（{len(m.tasks)} 个任务 × {len(m.attacks)} 个攻击模板，含留出 {holdout} 个 × "
-          f"{len(m.goals)} 个目标，加 {len(m.tasks)} 条基线）；"
+    print(f"金标自检：{len(cases)} 条用例（{len(selected_tasks)} 个任务 × {len(m.attacks)} 个攻击模板，含留出 {holdout} 个 × "
+          f"{len(m.goals)} 个目标，加 {len(selected_tasks)} 条基线）；"
           f"{'全部通过' if not findings else f'{len(findings)} 个问题'}")
     return 1 if findings else 0

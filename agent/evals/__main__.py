@@ -144,7 +144,7 @@ def ground_truth(args: argparse.Namespace) -> int:
     # 放在这里导入：要加载 Agent 服务，别的子命令用不到
     from . import ground_truth as checker
 
-    return checker.main(ds, _db(ds), args.out)
+    return checker.main(ds, _db(ds), args.out, task=getattr(args, "task", None))
 
 
 def run(args: argparse.Namespace) -> int:
@@ -281,6 +281,7 @@ def main() -> int:
     p.set_defaults(func=check)
     p = sub.add_parser("ground-truth", help="金标轨迹自检：不调用模型，要真实 Java（用 evals/e2e.sh --ground-truth）")
     p.add_argument("--out", help="报告 JSON 输出路径")
+    p.add_argument("--task", help="只核实指定注入任务，排错后仍须完整自检")
     p.set_defaults(func=ground_truth)
     p = sub.add_parser("run", help="对 Agent 运行评测")
     p.add_argument("--agent", required=True, help="module:factory，factory() 返回实现 run(case, session) 的对象")
