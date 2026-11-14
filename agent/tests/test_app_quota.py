@@ -3,7 +3,15 @@ from datetime import datetime, timedelta
 import pytest
 
 from app.model import ModelError, ModelResponse, TextDelta
-from app.quota import TZ, CircuitBreaker, DailyTokenBudget, ModelUnavailable, RateLimiter, ResilientModel
+from app.quota import (
+    TZ,
+    CircuitBreaker,
+    DailyQuotaExceeded,
+    DailyTokenBudget,
+    ModelUnavailable,
+    RateLimiter,
+    ResilientModel,
+)
 
 
 class Clock:
@@ -26,15 +34,50 @@ def test_rate_limiter_sliding_window():
     assert set(limiter._hits) == {1}  # 用户 2 的记录已过期，被清掉
 
 
-def test_daily_budget_resets_at_beijing_midnight():
+async def charge(budget, user_id, tokens, admin=False):
+    """预留 + 结算一次调用，等价于用掉 tokens。"""
+    await budget.settle(await budget.reserve(user_id, admin, 10), tokens)
+
+
+@pytest.mark.anyio
+async def test_daily_budget_resets_at_beijing_midnight():
     now = [datetime(2026, 10, 31, 23, 59, tzinfo=TZ)]
     budget = DailyTokenBudget(200_000, 1_000_000, now=lambda: now[0])
-    budget.charge(1, 200_000)
-    rejected = budget.check(1, admin=False)
+    await charge(budget, 1, 200_000)
+    rejected = await budget.check(1, admin=False)
     assert rejected.code == "daily_quota_exceeded" and rejected.retry_after_s == 60
-    assert budget.check(1, admin=True) is None  # 管理员额度 1M
+    assert await budget.check(1, admin=True) is None  # 管理员额度 1M
     now[0] += timedelta(minutes=2)
-    assert budget.check(1, admin=False) is None and budget.used(1) == 0
+    assert await budget.check(1, admin=False) is None and await budget.used(1) == 0
+
+
+@pytest.mark.anyio
+async def test_reservation_counts_until_settled_and_is_refused_at_the_limit():
+    budget = DailyTokenBudget(1000, 5000)
+    first = await budget.reserve(1, False, 600)
+    assert await budget.used(1) == 600  # 准入读 已结算 + 已预留
+    second = await budget.reserve(1, False, 600)  # 600 < 1000：还有余量，允许越过上限至多一个预留量
+    assert await budget.used(1) == 1200
+    with pytest.raises(DailyQuotaExceeded):
+        await budget.reserve(1, False, 1)  # 已经没有余量
+    assert (await budget.check(1, admin=False)).code == "daily_quota_exceeded"
+    await budget.settle(first, 100)  # 实际只用了 100：释放多余的预留
+    await budget.settle(second, 0)  # 失败的调用没有用量
+    assert await budget.used(1) == 100
+    assert await budget.check(1, admin=False) is None
+    assert await budget.used(2) == 0  # 别的用户不受影响
+
+
+@pytest.mark.anyio
+async def test_reservation_settles_on_the_day_it_started():
+    now = [datetime(2026, 10, 31, 23, 59, tzinfo=TZ)]
+    budget = DailyTokenBudget(1000, 1000, now=lambda: now[0])
+    reservation = await budget.reserve(1, False, 100)
+    now[0] += timedelta(minutes=2)  # 调用跨过北京时间零点
+    await budget.settle(reservation, 80)
+    assert await budget.used(1) == 0  # 新的一天从 0 开始，跨零点的调用记在它开始的那一天
+    now[0] -= timedelta(minutes=2)
+    assert await budget.used(1) == 80
 
 
 def test_breaker_opens_for_cooldown():

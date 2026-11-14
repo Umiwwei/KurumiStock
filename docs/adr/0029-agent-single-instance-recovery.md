@@ -1,6 +1,6 @@
 # 0029. Agent 单实例跨重启恢复：任务级令牌、checkpoint、恢复协议与持久额度
 
-- 状态：已接受（决策范围由维护者于 2026-11-14 确认；实现分四个 PR，本 PR 只含文档）
+- 状态：已接受（决策范围由维护者于 2026-11-14 确认；实现分四个 PR：F0 文档、F1 任务级令牌 #116、F2 checkpoint 与恢复 #118、F3 持久额度与长程 e2e 门禁，F3 的取舍见文末「F3 实现记录」）
 - 日期：2026-11-14
 - 部分取代：[0024](0024-agent-runtime-event-log-and-delegation.md) 第 3 条「不自动恢复执行」中关于恢复的部分（单实例租约、不持久化登录令牌、不重放写工具仍然有效）
 - 补充：[0013](0013-long-horizon-mvp-in-process-tasks.md)、[0014](0014-long-horizon-d1-d3-confirmed.md) 里留给 Full 阶段的 D2/D4/D5/D6/D9
@@ -219,9 +219,24 @@ F2（checkpoint 与恢复协议）按上文实现，细节上做了下面这些�
 - **写工具与 checkpoint 的先后**：除了「有请求没有结果」，写工具请求出现在所选 checkpoint 之后（哪怕结果也已落库）同样按 `interrupted(write_in_doubt)`：从那个 checkpoint 恢复会再执行一遍写工具，恢复路径永远不重放写调用。
 - **窗口 9 的判定**：图已经跑完、只差终态事件的 checkpoint（没有后续节点）不作为恢复点，退回上一个还有后续节点的，重新生成最终回答。同一任务的 `turn.completed` 在重新生成时覆盖旧的（先删后插，运行账号没有 UPDATE 权限），重新生成的任务读历史时排除自己。
 - **attempt 不单独建列**：任务行没有 `attempt` 计数，attempt 以 `attempt_open` / `attempt_close` 事件为准（事件是权威）。
-- **未结算 attempt 的计入**：按预留上限计入任务用量、进程内日额度和月预算；计入的部分不占任务输出预算（见 `ModelUsage.carried_output_tokens`），否则默认配置下恢复后的任务没有输出额度。预留只在 attempt 打开时写入事件，`usage_daily` 的持久预留与结算仍属 F3。
-- **窗口 15 与月预算对账**：只做到「月预算文件」这一层：用量在 `attempt_close` 落库之后才记月预算，已记账 attempt 随 `budget.json` 保存，启动时按 `saved_at` 对账补记。用户日额度仍在进程内存里，重启清零，属于 F3。
+- **未结算 attempt 的计入**：按预留上限计入任务用量、进程内日额度和月预算；计入的部分不占任务输出预算（见 `ModelUsage.carried_output_tokens`），否则默认配置下恢复后的任务没有输出额度。预留只在 attempt 打开时写入事件，`usage_daily` 的持久预留与结算在 F3 完成（见文末「F3 实现记录」）。
+- **窗口 15 与月预算对账**：只做到「月预算文件」这一层：用量在 `attempt_close` 落库之后才记月预算，已记账 attempt 随 `budget.json` 保存，启动时按 `saved_at` 对账补记。用户日额度当时仍在进程内存里、重启清零，F3 已持久化。
 - **thread 清理走 SQL**：终态、到期、孤儿、会话删除的 thread 删除用和日志同一连接的 `DELETE`（与 saver 的 `adelete_thread` 等价，保证和终态写入同一事务），不通过异步 saver 调用。
 - **恢复时不复用 pending writes**：恢复前清掉所选 checkpoint 上挂着的 pending writes，同一步里已完成节点的结果（含旧的工具结果）不复用，从该 checkpoint 起整个节点重新执行。
 - **新增 SSE 事件**：`recovered`、`answer_reset`（任务事件流，Agent README 记录），前端（`AgentService.ts`、`AssistantPage.vue`）已处理：`answer_reset` 清空已显示的回答，`recovered` 在状态栏提示；重连时 seq 不超过 snapshot 边界的回放事件（含 `answer_reset`）不再分发，以 `snapshot.partialAnswer` 为准；终态以 `done.answer` 为准。
 - **运行时开关**：`AGENT_RECOVERY_ENABLED`（默认开），关闭后回到「重启即 `interrupted`」，用于紧急回退。
+
+## F3 实现记录（补充与取舍）
+
+F3（持久额度与长程 e2e 门禁）按第 4、8 条实现，决策本身没有改，下面是落地时的取舍：
+
+- **表与迁移**：`agent_runtime.usage_daily(user_id, day, tokens, reserved_tokens)`，迁移 V4（`python -m app.journal_migrate`），运行账号授 DML，审计账号不授权。`day` 是北京时间（固定 +08:00，与 `app.quota.TZ` 一致）的自然日，由 Agent 传入，不用数据库时区；跨零点的调用记在它开始的那一天。
+- **预留是条件更新**：每次模型调用前一条 `UPDATE ... WHERE tokens + reserved_tokens < 额度` 加上预留（单次响应上限），行锁让并发预留逐个判断，没有余量就不发请求；只差一点的最后一笔可能越过额度至多一个预留量（输入 token 调用前未知，预留只覆盖输出上限），之后全部拒绝。并发测试用多个独立连接同时预留，断言成功数和总预留量精确。
+- **轮中用尽的行为变化**：以前轮开始时有余量就能跑完整轮，现在额度在轮中用完时，下一次模型调用前任务以 `daily_quota_exceeded` 结束（已产生的回答保留）。这是「不超卖」的直接结果，不是单独的新规则。
+- **结算口径**：成功按实际用量；失败（模型报错、超时）没有用量，按 0 结算；被取消的调用（用户取消、客户端断开、停机）有没有计费未知，按预留上限计入。第三条是与 F3 之前的偏差（以前被取消的调用不记日额度）。
+- **预留与结算不和事件同一事务**（偏离第 4 条「与 usage 事件在同一事务里累加」的字面写法）：F2 没有给任务行加用量列，`/v1/chat` 的调用也没有 attempt 事件，所以预留和结算是各自独立的事务。取而代之的是单向的对账规则：取得租约后（此刻不会有别的实例）把库里所有残留的 `reserved_tokens` 按上限转成 `tokens`。任何崩溃窗口（预留后未开始、调用中、attempt_close 已写未结算）都只会让日额度偏多，不会偏少，且最多多一个预留量。
+- **和 F2 对账逻辑的衔接**：恢复任务里未结算的 attempt 仍在 `TaskRegistry._settle_open_attempts` 里作废并记月预算、计入任务预算（`carried_output_tokens`），但**不再**记日额度——启动时的统一转换已经计入，重复记会双倍。不能恢复的任务同理，所以窗口 3 里「按预留上限计入日额度」只发生一次。
+- **保留与清理**：超过 7 天的行由 `purge` 删除（只有当天的行会被读，更早的只留作排障）；行不属于任何会话，删除会话不改变额度。
+- **没有持久化的**（ADR 没有要求，保持不变）：频率限制（10 次/分钟）、熔断（60 秒）；全站月预算仍是 `budget.json`。没有 `AGENT_DB_URL` 的测试应用用进程内计数，接口相同。
+- **门禁**：`evals` 的用例支持 `transport: tasks`（`POST /v1/tasks` + 事件流 + `Last-Event-ID` 重连）和 `restart`（收到第 N 个 `tool_result` 后 `SIGKILL` Agent 进程组再拉起），Agent 由 `evals/agent_proc.py` 监督。`longrun/portfolio-review-restart-001` 断言恰好恢复一次、事件序号跨重启严格递增且终结事件唯一、`/v1/quota` 的增量不少于回答报告的用量也不超出太多（`quota_overcount_max_tokens`）。`fault-restart-001` 不再是「MVP 跳过」：进程内驱动（FakeModel + 真实 PG，重启 uvicorn）断言恢复一次并完成、游标衔接、终结事件唯一、授权撤销、日额度精确等于报告的用量；真实服务驱动在有重启控制时同样执行，没有时显式跳过。
+- **不在本阶段**：多 worker、租约转移、共享月预算；审计账号对 `usage_daily` 的读取。

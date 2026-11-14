@@ -1,6 +1,6 @@
 # 长程任务实现计划（v1.2，已按 Codex 审阅修订）
 
-- 状态：**MVP（M0–M3）已完成**；运行时基础改造已合并（[ADR 0024](../adr/0024-agent-runtime-event-log-and-delegation.md)，[runtime-foundation-plan](runtime-foundation-plan.md)）；
+- 状态：**MVP（M0–M3）已完成；Full 阶段（单实例跨重启恢复）F0–F3 已全部实现，单实例范围完成**（F3 持久用户额度与长程 e2e 门禁见 §6 的 F3 行）；运行时基础改造已合并（[ADR 0024](../adr/0024-agent-runtime-event-log-and-delegation.md)，[runtime-foundation-plan](runtime-foundation-plan.md)）；
   Full 阶段范围已于 2026-11-14 确认为「单实例跨重启恢复」，决策见 [ADR 0029](../adr/0029-agent-single-instance-recovery.md)，分四个 PR 实现（见 §6「Full 阶段」）。§0–§5 未整体重写，其中 D2/D4/D5/D6/D9 与 §4 已按 ADR 0029 更新；与 ADR 0024/0029 冲突处以 ADR 为准
 - 审阅：Codex（gpt-6.1-sol，read-only）2026-10-31，完整意见见 [Codex 审阅记录](long-horizon-plan-codex-review.md)
 - 基线（计划制定时的历史基线，非当前 main）：**origin/main `6355652`**（M0 / PR #36 合并后；计划制定时的旧基线是 `2c37967`）
@@ -41,7 +41,7 @@
 | 16k 字是**每次构造模型输入时**的历史裁剪，不是会话存储容量；会话只保留最近 10 轮 | [chat.py:64](../../agent/app/chat.py#L64)、[memory.py:32](../../agent/app/memory.py#L32) |
 | 模型 60s 是 SDK 客户端超时配置，不是任务 deadline；Java 10s 且 GET 会重试一次 | [model.py:96](../../agent/app/model.py#L96)、[config.py:22](../../agent/app/config.py#L22)、[client.py:60](../../agent/app/kurumi/client.py#L60) |
 | 无 checkpointer，断线即取消；无后台任务/队列/调度 | [turn.py:148](../../agent/app/graph/turn.py#L148)、[chat.py:102](../../agent/app/chat.py#L102)、[api.py:48](../../agent/app/api.py#L48) |
-| 会话、用户日额度、频率、熔断在进程内；全站月预算在文件里（单实例） | [memory.py:32](../../agent/app/memory.py#L32)、[quota.py:76](../../agent/app/quota.py#L76)、`origin/main:agent/app/budget.py` |
+| 会话、用户日额度、频率、熔断在进程内；全站月预算在文件里（单实例）。**（MVP 基线；Full F3 起用户日额度在 `agent_runtime.usage_daily`，重启不清零）** | [memory.py:32](../../agent/app/memory.py#L32)、[quota.py:76](../../agent/app/quota.py#L76)、`origin/main:agent/app/budget.py` |
 | 只有 9 个只读工具；P4 写操作未实现 | [契约](../../docs/api/agent-internal-v1.yaml)、[v1.md](../../agent/app/prompts/system/v1.md#L13) |
 | 每次工具调用都要转发用户 JWT；后台恢复没有可用身份 | [auth.py:20](../../agent/app/auth.py#L20)、[registry.py:82](../../agent/app/tools/registry.py#L82) |
 
@@ -85,6 +85,7 @@ agent.task(task_id uuid PK, conversation_id uuid, user_id bigint,
 agent.task_event(task_id uuid, seq bigint, kind text, payload jsonb, created_at,
                  PRIMARY KEY(task_id, seq))
 agent.usage_daily(user_id bigint, day date, tokens bigint, PRIMARY KEY(user_id, day))
+-- F3 实际落地：agent_runtime.usage_daily(user_id, day, tokens, reserved_tokens)，见 ADR 0029 与 database.md
 ```
 
 约束：
@@ -126,7 +127,7 @@ SSE 约定：
 
 ### M0 评测与故障测试底座（3–4 人日）
 
-- 状态：**代码完成，真实服务 e2e 待验证**（2026-11-01）：schema/runner 扩展（longrun、超时、失败用量、分 suite 汇总/门禁）、流式 `eval_adapter`（断线/会话级重连/取消）、FakeModel + 真实 PostgreSQL 故障驱动（断线/重连/取消/预算耗尽，重启显式跳过）；质量与故障报告分开。
+- 状态：**代码完成，真实服务 e2e 待验证**（2026-11-01）：schema/runner 扩展（longrun、超时、失败用量、分 suite 汇总/门禁）、流式 `eval_adapter`（断线/会话级重连/取消）、FakeModel + 真实 PostgreSQL 故障驱动（断线/重连/取消/预算耗尽；重启场景当时显式跳过，F3 起改为真正断言恢复语义）；质量与故障报告分开。
 
 - 扩展 [schema.py](../../agent/evals/schema.py)：`suite` 增加 `longrun`（或先用 tag 分组）；`Transcript` 增加 task status、turn 结果、恢复次数、事件一致性、部分费用；`Expect` 增加 stop 原因、任务状态、用量上限等断言。
 - 扩展 [runner.py](../../agent/evals/runner.py)：超时、失败时的用量、分 suite 汇总与门禁。
@@ -181,7 +182,7 @@ SSE 约定：
 | F0 | 本 ADR PR（docs/agent-full-recovery-adr） | ADR 0029、本计划与索引同步 | 文档评审通过；只改文档不跑 CI | 0.5 天 |
 | F1 | 任务级令牌（Java + Agent，已实现，PR `feature/agent-task-grants`） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌并自动续签 | 任务令牌不能调交易/确认/签发/换取/propose；`exp` 不超过登录剩余寿命，续签不延长 `not_after`；撤销后续签失败；委托 `jti` 换取幂等，任务创建回滚后重试不重复换 grant；撤销 5 秒内生效；库与日志无令牌原文；过期为 `auth_expired` 且不重试 | 4–5 天 |
 | F2 | checkpoint 与恢复协议（已实现，PR `feature/agent-checkpoint-recovery`） | 迁移入口执行 saver DDL；`AsyncPostgresSaver` + 允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与 interrupted/可恢复判定；恢复时业务数据过期占位；清理与删除级联 | ADR 故障窗口表 15 项各有测试，窗口 3–10 用 kill 注入（真实 PG + FakeModel），窗口 11 用合成写工具验证不重放；最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；删除/到期级联清理 checkpoint；空库与升级迁移 | 7–9 天 |
-| F3 | 持久额度与长程 e2e 门禁 | `usage_daily`、预留/结算、未知用量按上限计入、月预算对账；长程 e2e 增加「运行中重启」并入发布门禁；文档与部署 | 重启后日额度不清零；`recover_count` 截断崩溃循环；`--suite longrun --require-suite longrun` 含重启用例通过；AGENTS.md 完整本地 CI 通过并记录费用 | 4–6 天 |
+| F3 | 持久额度与长程 e2e 门禁（已实现，PR `feature/agent-durable-quota`） | `usage_daily`、预留/结算、未知用量按上限计入、月预算对账；长程 e2e 增加「运行中重启」并入发布门禁；文档与部署 | 重启后日额度不清零；`recover_count` 截断崩溃循环；`--suite longrun --require-suite longrun` 含重启用例通过；AGENTS.md 完整本地 CI 通过并记录费用 | 4–6 天 |
 
 F1 → F2 → F3 顺序依赖。每个 PR 按 AGENTS.md 走 DeepSeek 审阅一轮、本地完整 CI（含 e2e 冒烟）后合并。
 
@@ -200,7 +201,8 @@ F1 → F2 → F3 顺序依赖。每个 PR 按 AGENTS.md 走 DeepSeek 审阅一�
 ## 8. 测试与评测
 
 - **质量**：`longrun` 用例（多步分析、长报告、多轮 10+ 轮）；期望值仍由 SQL 从 fixture 算出；LLM judge 没有实现前不能算通过（`judge=None` 目前记为跳过，要改成显式失败/不计入通过率）。
-- **故障**：FakeModel + 真实 PG + 受控进程，覆盖断线、重连、取消、预算耗尽、重启（MVP 只断言 `interrupted`）。
+- **故障**：FakeModel + 真实 PG + 受控进程，覆盖断线、重连、取消、预算耗尽、重启（MVP 只断言 `interrupted`；F3 起 `fault-restart-001` 断言恢复语义：恢复一次、游标衔接、终结事件唯一、授权撤销、日额度不重复计）。
+- **长程门禁（F3）**：真实模型的 `longrun` 用例走 `/v1/tasks`，含「运行中 SIGKILL Agent 再拉起」的 `portfolio-review-restart-001`，命令见 [development.md](../development.md#长程-e2e-门禁含运行中重启)。
 - **回归**：`/v1/chat` 事件顺序/错误码不变；基线为 `2c37967` 上设 `EVAL_DB_URL` 的 181 passed，不设 DB 时 175 passed / 6 skipped（e2e 未跑）。
 - **CI**：`.github/workflows/ci.yml` 已有 `agent-e2e` job；按 [AGENTS.md](../../AGENTS.md) 的 e2e 步骤（需要后端 jar + `DEEPSEEK_API_KEY`，冒烟一次约 30 轮对话）在本机跑并记录费用；长程 e2e 不要假设 nightly 已存在，需另加调度或手动运行。
 

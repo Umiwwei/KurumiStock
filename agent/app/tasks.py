@@ -298,10 +298,6 @@ class TaskRegistry:
                 self._to_recover.append((task, row, view))
                 continue
             status, code, reason = verdict
-            daily = getattr(self._runner, "budget", None)
-            if daily is not None and carry.total:
-                # 不恢复的任务没有后续的 runner 来记日额度（恢复的任务由 runner 结束时按 meter 记）
-                daily.charge(task.user_id, carry.total)
             error = {"type": "error", "code": code or CANCELLED}
             if reason:
                 error["reason"] = reason
@@ -310,7 +306,8 @@ class TaskRegistry:
 
     def _settle_open_attempts(self, task: Task, view: dict) -> ModelUsage:
         """把没有 close 的模型 attempt 作废：先落带预留用量的 attempt_close，再记月预算（按 attempt 幂等）。
-        返回按上限计入的用量，任务恢复时一并计入任务预算。"""
+        返回按上限计入的用量，任务恢复时一并计入任务预算。
+        用户日额度不在这里记：日志在取得租约时已经把所有未结算的预留按上限转成用量（TurnJournal），重复记会双倍计入。"""
         carry = ModelUsage()
         budget = getattr(getattr(self._runner, "model", None), "budget", None)
         for opened in view["open_attempts"]:
@@ -825,7 +822,7 @@ class TaskRegistry:
         if any(seq > resume_seq for seq in view["write_request_seqs"]):
             await self._ainterrupt(task, "write_in_doubt")
             return None
-        rejection = self._admission(task, row)
+        rejection = await self._admission(task, row)
         if rejection is not None:
             await self._ainterrupt(task, "quota_exhausted")
             return None
@@ -839,9 +836,9 @@ class TaskRegistry:
             await self._journal.acall("drop_pending_writes", task.id, checkpoint_id)
         return _RecoveryPlan(checkpoint_id, carry, view["text"])
 
-    def _admission(self, task: Task, row: dict):
+    async def _admission(self, task: Task, row: dict):
         budget = getattr(self._runner, "budget", None)
-        rejection = budget.check(task.user_id, bool(row["is_admin"])) if budget is not None else None
+        rejection = await budget.check(task.user_id, bool(row["is_admin"])) if budget is not None else None
         monthly = getattr(getattr(self._runner, "model", None), "budget", None)
         return rejection or (monthly.check() if monthly is not None else None)
 

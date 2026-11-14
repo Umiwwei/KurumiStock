@@ -496,7 +496,7 @@ def test_metric_failures_do_not_break_the_turn_or_skip_billing(settings):
     with TestClient(create_app(settings, transport=httpx.MockTransport(RecordingJava()), model=FakeModel(reply("好")),
                                telemetry=broken)) as c:
         response = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
-        used = c.app.state.budget.used(1001)
+        used = c.get('/v1/quota', headers=auth()).json()['usedTokens']
     assert response.status_code == 200 and "event: done" in response.text
     # 预算记账在记录指标之后，指标出错不能把它跳过
     assert used == 120

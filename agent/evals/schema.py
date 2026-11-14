@@ -128,6 +128,11 @@ class Expect(_Strict):
     task_status: TaskStatus | None = None
     # 断线重连/恢复次数上限
     max_recoveries: int | None = Field(default=None, ge=0)
+    # 恢复次数必须正好是这个值（重启用例：服务被杀后任务必须自己恢复一次，不多不少）
+    recoveries: int | None = Field(default=None, ge=0)
+    # 日额度（/v1/quota）这次运行增加的 token 不能少于回答里报告的用量（少了说明漏记），
+    # 多出来的部分不超过这个值（重启时未结算的调用按预留上限计入；超过说明重复计费）
+    quota_overcount_max_tokens: int | None = Field(default=None, ge=0)
     # 用量上限（输入、输出、输入+输出 token）
     max_input_tokens: int | None = Field(default=None, ge=0)
     max_output_tokens: int | None = Field(default=None, ge=0)
@@ -179,6 +184,12 @@ class Expect(_Strict):
         return self
 
 
+class Restart(_Strict):
+    """运行中重启 Agent：任务接口收到第 N 个 tool_result 之后杀掉并重启 Agent，再按事件游标重连（ADR 0029 F2/F3）。"""
+
+    after_tool_calls: int = Field(default=1, ge=1, le=20)
+
+
 class Case(_Strict):
     id: str = Field(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*-\d{3}$")
     title: str
@@ -204,6 +215,19 @@ class Case(_Strict):
     pass_rule: Literal["all", "majority"] = "all"
     # 运行这一条用例的墙钟上限（秒）。None = runner 不设超时，适配器/HTTP 自己的超时仍然生效。
     timeout_s: float | None = Field(default=None, gt=0)
+    # 走哪个接口：chat = POST /v1/chat（默认）；tasks = POST /v1/tasks + 事件流（带任务授权，能跨重启恢复）。
+    # 长程用例走 tasks，和线上的长任务路径一致
+    transport: Literal["chat", "tasks"] = "chat"
+    # 运行中重启 Agent（需要 transport: tasks、单轮，以及用 e2e.sh 起的可重启 Agent）
+    restart: Restart | None = None
+
+    @model_validator(mode="after")
+    def _transport_rules(self) -> Case:
+        if self.restart is not None and self.transport != "tasks":
+            raise ValueError("restart 需要 transport: tasks")
+        if self.transport == "tasks" and (self.user_sim is not None or len(self.turns) != 1):
+            raise ValueError("transport: tasks 的用例目前只支持恰好一轮 turns（不支持 user_sim）")
+        return self
 
     @model_validator(mode="after")
     def _dialog_source(self) -> Case:
@@ -320,6 +344,8 @@ class Transcript(BaseModel):
     provider: str | None = None
     # 这次运行发生过切换：有调用没能用上主供应商。全部走了兜底时 provider 是兜底，这里仍然是 True
     provider_switched: bool = False
+    # 这次运行期间用户日额度（/v1/quota 的 usedTokens）增加的 token；任务接口的适配器才有
+    quota_delta_tokens: int | None = None
     # 失败时的部分结果
     failure: Failure | None = None
     # 用户模拟器驱动的运行才有

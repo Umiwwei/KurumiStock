@@ -15,7 +15,7 @@ def reject(status_code: int, rejection: Rejection) -> JSONResponse:
                         headers={"Retry-After": str(rejection.retry_after_s)})
 
 
-def admission(request: Request, user: CurrentUser) -> JSONResponse | None:
+async def admission(request: Request, user: CurrentUser) -> JSONResponse | None:
     breaker = request.app.state.breaker
     if breaker.is_open:
         return reject(status.HTTP_503_SERVICE_UNAVAILABLE, Rejection(AGENT_UNAVAILABLE, breaker.retry_after_s()))
@@ -23,13 +23,13 @@ def admission(request: Request, user: CurrentUser) -> JSONResponse | None:
     if exhausted:
         return reject(status.HTTP_503_SERVICE_UNAVAILABLE, exhausted)
     rejection = (request.app.state.limiter.acquire(user.user_id)
-                 or request.app.state.budget.check(user.user_id, user.admin))
+                 or await request.app.state.budget.check(user.user_id, user.admin))
     return reject(status.HTTP_429_TOO_MANY_REQUESTS, rejection) if rejection else None
 
 
 async def submit(request: Request, user: CurrentUser, text: str, conversation_id: str | None, *,
                  idempotency_key: str | None = None, internal: bool = False) -> Task | JSONResponse:
-    rejected = admission(request, user)
+    rejected = await admission(request, user)
     if rejected is not None:
         return rejected
     try:

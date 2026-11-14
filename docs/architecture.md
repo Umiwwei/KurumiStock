@@ -81,7 +81,8 @@ Python Agent（agent/，:8000）── 模型服务（DeepSeek / OpenCode Go）�
 - **已实现**：M0 评测与故障底座（代码完成，真实服务 e2e 待验证）；M1 任务级限额、预算、纯文本续写、工具结果压缩；M2 进程内任务注册表（`agent/app/tasks.py`）和任务接口（`agent/app/task_api.py`）：`POST /v1/tasks`、`GET /v1/tasks`、`GET /v1/tasks/{taskId}`、`GET /v1/tasks/{taskId}/events`（SSE，`Last-Event-ID` / `after` 游标重连）、`DELETE /v1/tasks/{taskId}`。任务在客户端断开后继续跑，同会话同时只有一个活动任务。
 - **默认关闭**：`AGENT_TASKS_ENABLED=false`，关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled`。`POST /v1/chat` 的一轮对话仍和 HTTP 连接绑定，断开即取消。
 - **持久化（ADR 0024）**：配了 `AGENT_DB_URL` 时，交互事件和任务投影写进独立的 `agent_runtime` schema（迁移入口 `python -m app.journal_migrate`，不进 Java 的 Flyway / jOOQ）；发布配置 `production` / `candidate-go` 必须配置它。重启后可以查看历史、回放任务；带任务授权的 `/v1/tasks` 任务会按 checkpoint 自动恢复（ADR 0029 F2，条件和原因码见 [runtime-operations.md](agent/runtime-operations.md#重启后的任务恢复)），其余运行中的任务标为 `interrupted`；不持久化任何用户或委托令牌。没有配置 `AGENT_DB_URL` 的开发环境，会话和任务仍只在进程内存里。
-- **没有实现**：多实例（租约转移、共享预算）；用户日额度仍在进程内存里（持久化是 ADR 0029 F3）。
+- **用户日额度持久化（ADR 0029 F3）**：每次模型调用前在 `agent_runtime.usage_daily` 预留、调用后结算，重启后不清零；频率限制和熔断仍在进程内存。
+- **没有实现**：多实例（租约转移、共享月预算）。
 - **M3**（任务级观测、长程质量用例、e2e 任务模式与文档）在 PR #48 里，还没有合并。
 - 预算复用全站 `MonthlyBudget`，增加任务级预算和 per-call 准入；取消只承诺本地停止。
 
