@@ -31,7 +31,8 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Iterator, Sequence
+import uuid
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -42,6 +43,7 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+from evals.agent_proc import restarter_from_env
 from evals.runner import RunFailed, Session
 from evals.schema import Case, Citation, Failure, StreamEvent, ToolCall, Transcript, TurnRecord, Usage
 from evals.user_sim import Simulator, drive
@@ -56,6 +58,10 @@ ADMIN_ROLE_MIN = 1  # user_role_mapping.role_id：0 = 用户，其他 = 管理�
 
 # 收到就表示这一轮结束的事件
 TERMINAL_KINDS = frozenset({"done", "error"})
+# 任务终态里评测框架认识的几种（evals/schema.py 的 TaskStatus）
+TASK_STATUSES = frozenset({"completed", "cancelled", "failed", "interrupted"})
+# 重启后重连事件流：这么久没有任何进展（含 Agent 一直起不来）就放弃
+TASK_RESUME_TIMEOUT_S = 180.0
 # 客户端主动关闭连接时 Failure 的错误码
 CLIENT_DISCONNECTED = "client_disconnected"
 
@@ -259,6 +265,8 @@ class LiveClient:
     # 请求已经发出、还没读完（响应头可能还没到，这时 _active_response 还是 None）
     _requesting: bool = field(default=False, init=False, repr=False, compare=False)
     _aborted: bool = field(default=False, init=False, repr=False, compare=False)
+    # 最近一次 converse_task 的运行证据（见 converse_task）
+    task_evidence: dict[str, Any] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def __enter__(self) -> LiveClient:
         return self
@@ -280,7 +288,14 @@ class LiveClient:
         return self._requesting
 
     def converse(self, case: Case, *, conversation_id: str | None = None,
-                 stop_after_events: int | None = None) -> Transcript:
+                 stop_after_events: int | None = None, restart: Callable[[], None] | None = None) -> Transcript:
+        if case.transport == "tasks":
+            if len(case.turns) != 1:
+                raise ValueError("transport: tasks 的用例目前只支持单轮")
+            if case.restart is not None and restart is None:
+                raise TurnFailed("这条用例要在运行中重启 Agent，但没有配置重启控制（EVAL_AGENT_CONTROL_DIR）")
+            return self.converse_task(case.turns[0].user, conversation_id=conversation_id, restart=restart,
+                                      restart_after_tool_calls=case.restart.after_tool_calls if case.restart else 1)
         return self.converse_messages([turn.user for turn in case.turns], conversation_id=conversation_id,
                                       stop_after_events=stop_after_events,
                                       new_conversation=[turn.new_conversation for turn in case.turns])
@@ -449,6 +464,189 @@ class LiveClient:
                           latency_ms=elapsed_ms(), prompt_version=prompt, turns=turns, events=events,
                           **_billing(usage))
 
+    # ---- 任务接口（/v1/tasks）：长程用例与重启恢复 ----
+
+    def quota_used(self) -> int | None:
+        """GET /v1/quota 的 usedTokens；读不到时返回 None（评测据此判断用量有没有被持久计入）。"""
+        try:
+            response = self.http.get(f"{self.agent_url}/v1/quota", headers={"Authorization": f"Bearer {self.token}"})
+            return int(response.json()["usedTokens"]) if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
+
+    def task_log(self, task_id: str) -> list[SSEEvent]:
+        """从头回放一个已结束任务的全部事件（after=0），不含 snapshot（没有 seq）。"""
+        events: list[SSEEvent] = []
+        with self.http.stream("GET", f"{self.agent_url}/v1/tasks/{task_id}/events", params={"after": 0},
+                              headers={"Authorization": f"Bearer {self.token}"}) as response:
+            if response.status_code != 200:
+                return events
+            events.extend(e for e in iter_sse(response) if e.kind != "snapshot")
+        return events
+
+    def converse_task(self, message: str, *, conversation_id: str | None = None,
+                      restart: Callable[[], None] | None = None, restart_after_tool_calls: int = 1,
+                      resume_timeout_s: float = TASK_RESUME_TIMEOUT_S) -> Transcript:
+        """用任务接口发一条消息并读到终态，返回 Transcript。
+
+        POST /v1/tasks 建任务，再用事件流读；断线（含 Agent 被杀）后用最后收到的 seq 作 Last-Event-ID 重连，
+        直到终态。restart 给了就在收到第 restart_after_tool_calls 个 tool_result 之后调用它（调用方负责杀掉并重启
+        Agent、等它恢复健康），然后按游标重连——这是「运行中重启」场景。
+
+        运行证据留在 self.task_evidence（只放计数、布尔值和 id，不放业务内容）：
+        task_id、recovered_events、final_events（从头回放的日志里终结事件的条数）、cursor_resume（重连后的事件
+        从游标之后紧接着开始、严格递增、没有重复）、reconnects、quota_delta_tokens。
+        """
+        if self.http.is_closed or self._aborted:
+            raise TurnFailed("连接已被中止，不能再发请求")
+        headers = {"Authorization": f"Bearer {self.token}"}
+        started = time.perf_counter()
+        self.task_evidence = {}
+        quota_before = self.quota_used()
+        cid = conversation_id if conversation_id is not None else self.conversation_id
+        body = {"message": message, **({"conversationId": cid} if cid else {})}
+        events: list[StreamEvent] = []
+        answer = ""
+        pending: list[ToolCall] = []
+        calls: list[ToolCall] = []
+        done: dict[str, Any] | None = None
+        error_code: str | None = None
+        last_seq = 0
+        tool_results = 0
+        recovered = 0
+        reconnects = 0
+        cursor: int | None = None  # 重启后重连用的游标
+        after_cursor: list[int] = []  # 重连之后收到的 seq
+        restart_pending = restart is not None
+        prompt: str | None = None
+
+        def elapsed_ms() -> float:
+            return (time.perf_counter() - started) * 1000
+
+        def partial(code: str, stage: str) -> Transcript:
+            failure = Failure(code=code, stage=stage, partial_answer=answer, events_received=len(events),
+                              elapsed_ms=elapsed_ms())
+            turn = TurnRecord(user=message, answer=answer, stop=code, tool_calls=list(calls), error=code,
+                              latency_ms=elapsed_ms())
+            return Transcript(answer=answer, tool_calls=list(calls), latency_ms=elapsed_ms(), prompt_version=prompt,
+                              turns=[turn], events=list(events), recoveries=recovered, failure=failure)
+
+        self._requesting = True
+        try:
+            if self._aborted:
+                raise TurnFailed("连接已被中止，不能再发请求")
+            try:
+                created = self.http.post(f"{self.agent_url}/v1/tasks", json=body,
+                                         headers={**headers, "Idempotency-Key": uuid.uuid4().hex})
+            except httpx.HTTPError as e:
+                raise TurnFailed(f"创建任务失败：{type(e).__name__}", partial(type(e).__name__, "connect")) from e
+            if created.status_code != 202:
+                code = _error_code(created) or f"http_{created.status_code}"
+                raise TurnFailed(f"创建任务被拒绝 HTTP {created.status_code} code={code}", partial(code, "connect"))
+            task_id = str(created.json()["taskId"])
+            self.conversation_id = str(created.json().get("conversationId") or cid or "") or None
+            deadline = time.monotonic() + resume_timeout_s
+            while done is None and error_code is None:
+                self._check_task_deadline(deadline, partial)
+                restart_now = False
+                try:
+                    with self.http.stream("GET", f"{self.agent_url}/v1/tasks/{task_id}/events",
+                                          params={"after": last_seq}, headers=headers) as response:
+                        self._active_response = response
+                        if self._aborted:
+                            raise TurnFailed("连接已被中止，不能再发请求")
+                        if response.status_code != 200:
+                            code = _error_code(response) or f"http_{response.status_code}"
+                            if response.status_code in (404, 429) or response.status_code < 500:
+                                raise TurnFailed(f"事件流被拒绝 HTTP {response.status_code} code={code}",
+                                                 partial(code, "stream"))
+                            raise httpx.TransportError(f"HTTP {response.status_code}")
+                        for event in iter_sse(response):
+                            if event.kind == "snapshot":
+                                continue
+                            if event.seq is not None:
+                                last_seq = max(last_seq, event.seq)
+                                if cursor is not None:
+                                    after_cursor.append(event.seq)
+                            events.append(StreamEvent(kind=event.kind, seq=event.seq, terminal=event.terminal))
+                            deadline = time.monotonic() + resume_timeout_s  # 有进展就续期
+                            if event.kind == "meta":
+                                prompt = str(event.data.get("prompt") or prompt or "") or None
+                            elif event.kind == "delta":
+                                answer += str(event.data.get("text") or "")
+                            elif event.kind == "answer_reset":
+                                answer = ""
+                            elif event.kind == "recovered":
+                                recovered += 1
+                            elif event.kind == "tool_call":
+                                call = ToolCall(name=str(event.data.get("name") or ""),
+                                                args=dict(event.data.get("args") or {}))
+                                calls.append(call)
+                                pending.append(call)
+                            elif event.kind == "tool_result":
+                                _apply_tool_result(pending, event.data)
+                                tool_results += 1
+                                if restart_pending and tool_results >= restart_after_tool_calls:
+                                    restart_now = True
+                                    break
+                            elif event.kind == "error":
+                                error_code = str(event.data.get("code") or "error")
+                            elif event.kind == "done":
+                                done = event.data
+                            if event.terminal:
+                                break
+                except (httpx.HTTPError, httpx.StreamError) as e:
+                    if self._aborted or self.http.is_closed:
+                        raise TurnFailed("运行已被中止", partial(type(e).__name__, "stream")) from e
+                    reconnects += 1
+                    time.sleep(1.0)  # Agent 正在重启：等一会儿再按游标重连
+                    continue
+                finally:
+                    self._active_response = None
+                if restart_now:
+                    restart_pending = False
+                    cursor = last_seq
+                    restart()  # 杀掉并重启 Agent，返回时已经健康
+                    reconnects += 1
+            try:
+                final_events = sum(e.terminal for e in self.task_log(task_id))
+                status = self.http.get(f"{self.agent_url}/v1/tasks/{task_id}", headers=headers).json().get("status")
+            except (httpx.HTTPError, ValueError) as e:
+                raise TurnFailed(f"读取任务终态失败：{type(e).__name__}", partial(type(e).__name__, "stream")) from e
+        finally:
+            self._requesting = False
+        quota_after = self.quota_used()
+        self.task_evidence = {
+            "task_id": task_id, "recovered_events": recovered, "final_events": final_events, "reconnects": reconnects,
+            "cursor_resume": (None if cursor is None else bool(after_cursor) and after_cursor[0] == cursor + 1
+                              and all(a < b for a, b in zip(after_cursor, after_cursor[1:], strict=False))),
+            "quota_delta_tokens": (quota_after - quota_before
+                                   if quota_after is not None and quota_before is not None else None),
+        }
+        if error_code is not None:
+            failed = partial(error_code, "event")
+            failed.task_status = status if status in TASK_STATUSES else None
+            failed.quota_delta_tokens = self.task_evidence["quota_delta_tokens"]
+            raise TurnFailed(f"Agent 返回错误 {error_code}", failed)
+        usage = _usage(done.get("usage") or {})
+        turn_calls = [ToolCall(name=str(c.get("name") or ""), args=dict(c.get("args") or {}),
+                               ok=bool(c.get("ok", True)), error=c.get("error")) for c in done.get("toolCalls") or []]
+        final_answer = str(done.get("answer") or "")
+        turn = TurnRecord(user=message, answer=final_answer, stop=str(done.get("stop") or "answered"), usage=usage,
+                          tool_calls=list(turn_calls), citations=_citations(done.get("citations")),
+                          latency_ms=elapsed_ms())
+        return Transcript(answer=final_answer, tool_calls=turn_calls,
+                          pending_actions=[dict(a) for a in done.get("pendingActions") or []], usage=usage,
+                          latency_ms=elapsed_ms(), prompt_version=prompt, turns=[turn], events=events,
+                          task_status=status if status in TASK_STATUSES else None, recoveries=recovered,
+                          quota_delta_tokens=self.task_evidence["quota_delta_tokens"], **_billing(usage))
+
+    def _check_task_deadline(self, deadline: float, partial: Callable[[str, str], Transcript]) -> None:
+        if self._aborted:
+            raise TurnFailed("运行已被中止", partial("aborted", "stream"))
+        if time.monotonic() >= deadline:
+            raise TurnFailed("等待任务事件超时", partial("task_stream_timeout", "timeout"))
+
     def delete_conversation(self, conversation_id: str | None = None) -> int:
         """清空一个会话，返回 HTTP 状态码（正常是 204）。"""
         cid = conversation_id or self.conversation_id
@@ -473,6 +671,9 @@ class LiveAgent:
     service_token: str
     timeout_s: float = 180.0
     jwt_issuer: str = "kurumistock"
+    # 运行中重启 Agent（杀掉进程并等它恢复健康）的控制：e2e.sh 用 evals/agent_proc.py 起 Agent 时才有；
+    # None 时带 restart 的用例以明确的错误失败，不静默跳过
+    restarter: Callable[[], None] | None = None
     # 评测框架据此跳过需要写工具的用例（P1 只有只读工具）
     tools: set[str] = field(default_factory=lambda: {s.name for s in tool_specs()})
     # 可选能力：RAG_ENABLED=true 时才声明 "rag"、MEMORY_ENABLED=true 时才声明 "memory"，
@@ -487,7 +688,7 @@ class LiveAgent:
     def run(self, case: Case, session: Session) -> Transcript:
         with self.open(session) as client:
             try:
-                return client.converse(case)
+                return client.converse(case, restart=self.restarter)
             finally:
                 if "memory" in self.capabilities:
                     self._settle_memory(client)
@@ -664,6 +865,7 @@ def create() -> LiveAgent:
         service_token=env["AGENT_SERVICE_TOKEN"],
         capabilities=capabilities,
         tools={s.name for s in (*tool_specs(), *(write_tool_specs() if write_on else ()))},
+        restarter=restarter_from_env(env),
     )
 
 
