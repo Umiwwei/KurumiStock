@@ -1,5 +1,6 @@
 import JwtService from "@/core/services/JwtService";
 import { TRACEPARENT_HEADER, newTraceparent } from "@/core/services/traceparent";
+import { routeTaskEvent } from "@/core/services/agent-task-events.mjs";
 
 // 智能助手服务（agent/），接口说明见 agent/README.md「对话接口」和「任务接口（M2）」。
 // 用户身份只靠登录拿到的 JWT（Authorization 头），请求体里不带 userId。
@@ -105,6 +106,10 @@ export interface AgentHandlers {
   }) => void;
   // 任务事件流（/v1/tasks/{id}/events）的进度事件；/v1/chat 不会发
   onProgress?: (data: AgentTaskProgress) => void;
+  // 服务重启后任务被恢复（ADR 0029 F2）：只用来提示用户，不改回答
+  onRecovered?: (data: { count: number; fromCheckpoint: boolean }) => void;
+  // 恢复时重启前推送的部分回答作废：清空已显示的回答，之后的 delta 从空开始累积
+  onAnswerReset?: () => void;
   onDone?: (data: AgentDone) => void;
   // code 是错误码，文案由 agentMessages.ts 映射
   onError?: (code: string) => void;
@@ -126,6 +131,12 @@ const dispatch = (event: string, data: any, h: AgentHandlers): boolean => {
       return false;
     case "progress":
       h.onProgress?.(data);
+      return false;
+    case "recovered":
+      h.onRecovered?.(data);
+      return false;
+    case "answer_reset":
+      h.onAnswerReset?.();
       return false;
     case "done":
       h.onDone?.(data);
@@ -296,6 +307,8 @@ export interface AgentTaskDetail {
   startedAt: number | null;
   finishedAt: number | null;
   cancelRequested: boolean;
+  /** interrupted 的原因码（write_in_doubt、recover_limit ……），其他状态为 null；旧服务端没有这个字段。 */
+  reason?: string | null;
 }
 
 /** GET /v1/tasks 的列表项（不含回答正文）。 */
@@ -594,8 +607,16 @@ export async function streamTaskEvents(
     }
     if (parsed.id !== null) {
       result.lastEventSeq = Math.max(result.lastEventSeq, parsed.id);
-      // 重连去重：snapshot.partialAnswer 已包含这些回放事件渲染出的内容，重复分发会重复追加
-      if (snapshotSeq >= 0 && parsed.id <= snapshotSeq) return;
+    }
+    // 重连去重：snapshot.partialAnswer 已包含 seq <= 边界的回放事件渲染出的内容，重复分发会重复追加
+    // （含 answer_reset：它的效果已经在 snapshot 里）；回放里的 recovered 只提示，任务已终态就不提示了
+    const route = routeTaskEvent(parsed.event, parsed.id, snapshotSeq);
+    if (route === "skip") return;
+    if (route === "notice") {
+      if (!result.snapshot || !isTerminalTaskStatus(result.snapshot.status)) {
+        handlers.onRecovered?.(parsed.data);
+      }
+      return;
     }
     options.onEvent?.(parsed.event, parsed.data);
     if (dispatch(parsed.event, parsed.data, handlers)) {
