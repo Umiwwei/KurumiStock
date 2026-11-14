@@ -614,8 +614,13 @@ class LiveClient:
                 if restart_now:
                     restart_pending = False
                     cursor = last_seq
-                    restart()  # 杀掉并重启 Agent，返回时已经健康
+                    try:
+                        restart()  # 杀掉并重启 Agent，返回时已经健康
+                    except (TimeoutError, OSError) as e:
+                        raise TurnFailed(f"重启 Agent 失败：{type(e).__name__}",
+                                         partial("restart_failed", "stream")) from e
                     reconnects += 1
+                    deadline = time.monotonic() + resume_timeout_s  # 重启耗时不算「没有进展」
             try:
                 final_events = sum(e.terminal for e in self.task_log(task_id))
                 status = self.http.get(f"{self.agent_url}/v1/tasks/{task_id}", headers=headers).json().get("status")
