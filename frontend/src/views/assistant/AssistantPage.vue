@@ -183,6 +183,7 @@ import type {
   AgentTaskSnapshot,
   AgentTaskStreamResult,
 } from '@/core/services/AgentService'
+import { RECOVERY_NOTICE } from '@/core/services/agent-task-events.mjs'
 import { renderSafeMarkdown } from '@/core/helpers/safeMarkdown'
 import JwtService from '@/core/services/JwtService'
 import {
@@ -543,6 +544,8 @@ export default defineComponent({
     ): Promise<TaskStreamOutcome> => {
       let seq = after
       let reconnects = 0
+      // 服务重启后任务被恢复（ADR 0029 F2）：到第一段新内容出现之前，状态栏一直提示，不被 progress 冲掉
+      let recovered = false
       for (;;) {
         let result: AgentTaskStreamResult
         try {
@@ -556,10 +559,22 @@ export default defineComponent({
                 saveStoredTask(taskIdValue, data.conversationId)
               },
               onProgress: (data) => {
-                setReplyStatus(reply, progressText(data))
+                setReplyStatus(reply, recovered ? RECOVERY_NOTICE : progressText(data))
+              },
+              onRecovered: () => {
+                recovered = true
+                setReplyStatus(reply, RECOVERY_NOTICE)
+              },
+              // 重启前推送过的部分回答作废：清空已显示的文字，之后的 delta 从空开始累积（最终回答以 done 为准）
+              onAnswerReset: () => {
+                writer.discard()
+                reply.text = ''
+                recovered = true
+                setReplyStatus(reply, RECOVERY_NOTICE)
               },
               onDelta: (delta) => {
                 markFirstDelta()
+                recovered = false
                 setReplyStatus(reply, '')
                 writer.append(delta)
               },
