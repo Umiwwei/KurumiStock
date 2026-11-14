@@ -223,5 +223,5 @@ F2（checkpoint 与恢复协议）按上文实现，细节上做了下面这些�
 - **窗口 15 与月预算对账**：只做到「月预算文件」这一层：用量在 `attempt_close` 落库之后才记月预算，已记账 attempt 随 `budget.json` 保存，启动时按 `saved_at` 对账补记。用户日额度仍在进程内存里，重启清零，属于 F3。
 - **thread 清理走 SQL**：终态、到期、孤儿、会话删除的 thread 删除用和日志同一连接的 `DELETE`（与 saver 的 `adelete_thread` 等价，保证和终态写入同一事务），不通过异步 saver 调用。
 - **恢复时不复用 pending writes**：恢复前清掉所选 checkpoint 上挂着的 pending writes，同一步里已完成节点的结果（含旧的工具结果）不复用，从该 checkpoint 起整个节点重新执行。
-- **新增 SSE 事件**：`recovered`、`answer_reset`（任务事件流，Agent README 记录），前端目前忽略未知事件，不会因此出错，但也还没有 `answer_reset` 的展示处理；终态以 `done.answer` 为准。
+- **新增 SSE 事件**：`recovered`、`answer_reset`（任务事件流，Agent README 记录），前端（`AgentService.ts`、`AssistantPage.vue`）已处理：`answer_reset` 清空已显示的回答，`recovered` 在状态栏提示；重连时 seq 不超过 snapshot 边界的回放事件（含 `answer_reset`）不再分发，以 `snapshot.partialAnswer` 为准；终态以 `done.answer` 为准。
 - **运行时开关**：`AGENT_RECOVERY_ENABLED`（默认开），关闭后回到「重启即 `interrupted`」，用于紧急回退。
