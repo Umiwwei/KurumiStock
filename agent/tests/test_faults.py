@@ -1420,7 +1420,8 @@ def test_task_transport_without_restart_matches_quota_to_usage(runtime_db, auth,
     try:
         with httpx.Client(timeout=30.0) as http:
             client = LiveClient(http=http, agent_url=agent.base_url, token=auth[0])
-            transcript = client.converse(case)
+            # 环境提供了重启控制，但这条用例没有 restart：不能被拿去重启（以前的实现会）
+            transcript = client.converse(case, restart=lambda: pytest.fail("没有 restart 的用例不应该重启 Agent"))
     finally:
         agent.stop()
     assert all(c.passed for c in run_checks(case, transcript))

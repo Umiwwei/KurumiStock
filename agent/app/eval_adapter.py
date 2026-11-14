@@ -20,7 +20,13 @@ runner（`--timeout-s`）超时后会从另一个线程调用 `LiveAgent.abort()
 Java 要用 SPRING_FLYWAY_ENABLED=false 启动（现场库的表由评测框架建好，没有 Flyway 的历史表），
 完整的启动步骤见 agent/evals/e2e.sh。
 
-环境变量：EVAL_DB_URL（评测框架本来就要）、EVAL_AGENT_URL、EVAL_KURUMI_URL、EVAL_LIVE_DB、JWT_SECRET、AGENT_SERVICE_TOKEN。
+长程用例（case.transport == "tasks"）走 POST /v1/tasks：`LiveClient.converse_task` 建任务后读事件流，
+断线（含 Agent 被杀）后用最后收到的 seq 作 Last-Event-ID 重连；case.restart 时在收到第 N 个 tool_result 后
+调用 LiveAgent.restarter（杀掉并重启 Agent；e2e.sh 用 evals/agent_proc.py 起 Agent 并设置
+EVAL_AGENT_CONTROL_DIR 时才有）。
+
+环境变量：EVAL_DB_URL（评测框架本来就要）、EVAL_AGENT_URL、EVAL_KURUMI_URL、EVAL_LIVE_DB、JWT_SECRET、AGENT_SERVICE_TOKEN、
+EVAL_AGENT_CONTROL_DIR（可选，运行中重启用）。
 EVAL_LIVE_DB 指向的库每次运行都会被强制删除重建，不要指向任何有用的库。
 """
 
@@ -294,7 +300,9 @@ class LiveClient:
                 raise ValueError("transport: tasks 的用例目前只支持单轮")
             if case.restart is not None and restart is None:
                 raise TurnFailed("这条用例要在运行中重启 Agent，但没有配置重启控制（EVAL_AGENT_CONTROL_DIR）")
-            return self.converse_task(case.turns[0].user, conversation_id=conversation_id, restart=restart,
+            # 没有重启要求的用例不重启：restart 是评测环境提供的能力，不是每条用例都要用
+            return self.converse_task(case.turns[0].user, conversation_id=conversation_id,
+                                      restart=restart if case.restart is not None else None,
                                       restart_after_tool_calls=case.restart.after_tool_calls if case.restart else 1)
         return self.converse_messages([turn.user for turn in case.turns], conversation_id=conversation_id,
                                       stop_after_events=stop_after_events,

@@ -13,7 +13,8 @@
 # 参数原样传给 python -m evals run，并接上 LLM 评审（--judge，红队门禁要求它）。
 # 写工具打开的冒烟（P4）：AGENT_WRITE_TOOLS_ENABLED=true evals/e2e.sh --smoke --out report.json
 # 用户模拟器驱动的多轮用例：evals/e2e.sh --suite dialog --split all --out report.json（手动跑，不进冒烟）
-# 长程门禁（含运行中重启 Agent，真实模型）：evals/e2e.sh --suite longrun --require-suite longrun --out report.json
+# 长程门禁（含运行中重启 Agent，真实模型）：
+#   AGENT_RELEASE_PROFILE=development evals/e2e.sh --suite longrun --require-suite longrun --out report.json
 # 同时跑两次要用不同的 KURUMI_PORT、AGENT_PORT：端口被占时请求会打到别的服务上，表现为 401。
 # PostgreSQL 可以共用同一个：现场库的默认名带 Java 端口，模板库和运行库的名字带随机后缀（显式设置 EVAL_LIVE_DB 时要各不相同）
 # 只跑金标轨迹自检：evals/e2e.sh --ground-truth [--out report.json]（--ground-truth 必须放第一个），只起 Java，不调用模型，不需要 Key。
@@ -50,6 +51,14 @@ export AGENT_RELEASE_PROFILE=${AGENT_RELEASE_PROFILE:-smoke}
 if ! $GROUND_TRUTH_ONLY && [ "$AGENT_RELEASE_PROFILE" != development ]; then
   uv run python -m app.release > /dev/null
 fi
+
+case " $* " in
+  *" longrun "*|*" --suite=longrun "*)
+    if [ "$AGENT_RELEASE_PROFILE" = smoke ]; then
+      echo "长程用例走 /v1/tasks，smoke 配置关闭了任务接口；用 AGENT_RELEASE_PROFILE=development（或 production）运行" >&2
+      exit 2
+    fi ;;
+esac
 
 pids=()
 cleanup() {
@@ -105,14 +114,16 @@ EVAL_KURUMI_URL=http://localhost:$KURUMI_PORT uv run python -m evals ground-trut
 
 # Agent：评测时放宽配额，所有用例都用同一个 fixture 用户，不放宽会互相触发限流
 # 预算记录放进这次运行的日志目录，不和本机其他 Agent 实例共用；全站预算也放宽，评测的花费由月度预算的总账另算
-# 长程用例走 /v1/tasks（带任务授权、能跨重启恢复），所以打开 AGENT_TASKS_ENABLED；
+# 长程用例走 /v1/tasks（带任务授权、能跨重启恢复），需要 AGENT_TASKS_ENABLED=true。发布配置（app/release.py）固定了它：
+# production / candidate-go 是开的，smoke 是关的；只有 development（专项开发/门禁）由这里打开。
 # Agent 由 evals/agent_proc.py 看着：运行中重启的用例（case.restart）用 EVAL_AGENT_CONTROL_DIR 杀掉它再拉起
+tasks_env=()
+if [ "$AGENT_RELEASE_PROFILE" = development ]; then tasks_env=(AGENT_TASKS_ENABLED=true); fi
 export EVAL_AGENT_CONTROL_DIR="$LOG_DIR/agent-control"
 KURUMI_API_URL=http://localhost:$KURUMI_PORT AGENT_REQUESTS_PER_MINUTE=1000 AGENT_STATE_DIR="$LOG_DIR/state" AGENT_MONTHLY_BUDGET_CNY=100000 \
 AGENT_DAILY_TOKENS_USER=100000000 AGENT_DAILY_TOKENS_ADMIN=100000000 AGENT_REPORT_PROVIDER_USAGE=true \
-AGENT_TASKS_ENABLED=true \
   env -u JWT_SECRET -u AGENT_DELEGATION_PRIVATE_KEY_BASE64 -u AGENT_DELEGATION_PRIVATE_KEY_FILE -u RAG_DB_URL \
-  uv run python -m evals.agent_proc serve --port "$AGENT_PORT" --log "$LOG_DIR/agent.log" \
+  ${tasks_env[@]+"${tasks_env[@]}"} uv run python -m evals.agent_proc serve --port "$AGENT_PORT" --log "$LOG_DIR/agent.log" \
   --control-dir "$EVAL_AGENT_CONTROL_DIR" > "$LOG_DIR/agent-proc.log" 2>&1 &
 pids+=($!)
 
