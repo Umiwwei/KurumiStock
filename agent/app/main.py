@@ -34,7 +34,7 @@ from .metrics import MeteredModel
 from .model import ChatModel, OpenAICompatibleModel, close_model
 from .otel import Telemetry, create_telemetry
 from .providers import build_models, resolve_providers, with_failover
-from .quota import DailyTokenBudget, QuotaConfig, RateLimiter
+from .quota import DailyTokenBudget, JournalUsageStore, QuotaConfig, RateLimiter
 from .retrieval_client import build_retriever
 from .task_api import router as task_router
 from .task_grants import TaskGrantClient
@@ -98,7 +98,6 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             app.state.limiter = RateLimiter(q.requests_per_minute)
             # 前端上报单独限流：不占用户发消息的额度
             app.state.telemetry_limiter = RateLimiter(q.requests_per_minute)
-            app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
             app.state.monthly_budget = monthly_budget or MonthlyBudget(
                 s.monthly_budget_cny, Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny),
                 s.state_dir / "budget.json")
@@ -122,6 +121,10 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             if s.release_profile in ("production", "candidate-go") and s.agent_db_url is None:
                 raise ValueError("发布配置必须配置 AGENT_DB_URL，不能以进程内历史代替持久日志")
             journal = TurnJournal(s.agent_db_url.get_secret_value()) if s.agent_db_url is not None else None
+            # 用户日额度（ADR 0029 F3）：有持久库时存在 agent_runtime.usage_daily，重启后不清零；
+            # 没有库（只有测试应用）用进程内计数
+            app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin,
+                                                store=JournalUsageStore(journal) if journal is not None else None)
             # LangGraph checkpoint（ADR 0029）：只在有持久库且开启恢复时打开。saver 的表由 app.journal_migrate 建，
             # 这里不建表、不升级，版本已经在 TurnJournal 启动时校验过
             saver = None

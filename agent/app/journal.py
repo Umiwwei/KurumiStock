@@ -10,6 +10,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
+from datetime import date
 from functools import partial
 from typing import Any
 
@@ -23,11 +24,40 @@ from .memory import Message
 
 _active_turn: ContextVar[tuple[TurnJournal, str] | None] = ContextVar("journal_turn", default=None)
 _LEASE = 642_912_407
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 TERMINAL_STATUSES = ("completed", "failed", "cancelled", "interrupted")
 # 业务快照（工具结果、检索命中）保留期，也是未终态任务 checkpoint 的保留期（ADR 0024、0029）
 SNAPSHOT_RETENTION = "1 day"
 _CHECKPOINT_TABLES = ("checkpoint_writes", "checkpoint_blobs", "checkpoints")
+
+
+# 用户日额度（usage_daily）的保留天数：只有当天的行会被读，更早的只留作对账和排障，到期由 purge 清理。
+# 它不属于任何会话，删除会话不会清零额度
+USAGE_RETENTION_DAYS = 7
+
+
+def reserve_usage(conn: psycopg.Connection, user_id: int, day: date, tokens: int, limit: int) -> bool:
+    """原子预留：这一天还有余量（已结算 + 已预留 < limit）才加上 tokens，否则不动并返回 False。
+
+    余量判断和累加是同一条 UPDATE，行锁保证并发的预留逐个判断，不会都看到「还有余量」而一起通过；
+    只差一点的最后一笔会越过 limit 至多一个预留量（输入 token 在调用前未知，预留只覆盖输出上限），
+    之后的预留都被拒绝。
+    """
+    with conn.transaction():
+        conn.execute("insert into agent_runtime.usage_daily (user_id, day) values (%s, %s) "
+                     "on conflict do nothing", (user_id, day))
+        row = conn.execute("update agent_runtime.usage_daily set reserved_tokens = reserved_tokens + %s "
+                           "where user_id=%s and day=%s and tokens + reserved_tokens < %s returning 1",
+                           (tokens, user_id, day, limit)).fetchone()
+    return row is not None
+
+
+def settle_usage(conn: psycopg.Connection, user_id: int, day: date, reserved: int, actual: int) -> None:
+    """结算：扣掉预留、加上实际用量（同一条 UPDATE）。预留若已被启动时的孤儿结算转成用量，预留量不会减成负数。"""
+    conn.execute("insert into agent_runtime.usage_daily (user_id, day) values (%s, %s) on conflict do nothing",
+                 (user_id, day))
+    conn.execute("update agent_runtime.usage_daily set reserved_tokens = greatest(reserved_tokens - %s, 0), "
+                 "tokens = tokens + %s where user_id=%s and day=%s", (reserved, max(actual, 0), user_id, day))
 
 
 class EpochLost(RuntimeError):
@@ -122,6 +152,7 @@ class TurnJournal:
             # checkpoint_committed 引用的是「产生这个 checkpoint 的那次调用」
             self._last_attempt: dict[str, str] = {}
             self._take_epochs()
+            self._settle_orphan_reservations()
             self.purge()
         except BaseException:
             self._conn.close()
@@ -134,6 +165,27 @@ class TurnJournal:
         rows = self._conn.execute("update agent_runtime.task_projection set epoch=epoch+1 "
                                   "where status in ('queued','running') returning task_id,epoch").fetchall()
         self._epochs.update(rows)
+
+    def _settle_orphan_reservations(self) -> None:
+        """取得租约后把所有还没结算的预留转成已用量（ADR 0029 第 4 条：未结算的调用按预留上限计入，宁可多记）。
+
+        租约保证此刻没有别的实例，所以库里残留的预留都来自已经死掉的进程：调用有没有计费未知，按上限算。
+        恢复任务的未结算 attempt 在任务注册表里再作废并记月预算，但**不再**重复记日额度（这里已经计入）。
+        """
+        self._conn.execute("update agent_runtime.usage_daily set tokens = tokens + reserved_tokens, "
+                           "reserved_tokens = 0 where reserved_tokens > 0")
+
+    def usage_used(self, user_id: int, day: date) -> int:
+        row = self._conn.execute("select tokens + reserved_tokens from agent_runtime.usage_daily "
+                                 "where user_id=%s and day=%s", (user_id, day)).fetchone()
+        return int(row[0]) if row else 0
+
+    def usage_reserve(self, user_id: int, day: date, tokens: int, limit: int) -> bool:
+        return reserve_usage(self._conn, user_id, day, tokens, limit)
+
+    def usage_settle(self, user_id: int, day: date, reserved: int, actual: int) -> None:
+        with self._conn.transaction():
+            settle_usage(self._conn, user_id, day, reserved, actual)
 
     def epoch_of(self, task_id: str) -> int | None:
         return self._epochs.get(task_id)
@@ -164,6 +216,10 @@ class TurnJournal:
         with self._conn.transaction():
             self._conn.execute("delete from agent_runtime.turn_event where expires_at <= now()")
             self._conn.execute("delete from agent_runtime.task_projection where expires_at <= now()")
+            # 北京时间（固定 +08:00）的今天往前 USAGE_RETENTION_DAYS 天之前的日额度行
+            self._conn.execute("delete from agent_runtime.usage_daily where day < "
+                               "((now() at time zone 'UTC') + interval '8 hours')::date - %s::int",
+                               (USAGE_RETENTION_DAYS,))
             self._conn.execute("update agent_runtime.task_projection set idempotency_hash=null "
                                "where created_at < now()-interval '1 day' and idempotency_hash is not null")
             # checkpoint 只留给「未终态且不超过快照保留期」的任务：终态、到期、任务行已不存在（孤儿）的 thread 一并清掉

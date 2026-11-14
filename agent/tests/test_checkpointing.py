@@ -4,6 +4,7 @@ import asyncio
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import psycopg
@@ -22,6 +23,7 @@ from app.checkpointing import (
 from app.journal import TurnJournal
 from app.journal_migrate import migrate
 from app.model import ModelUsage
+from app.quota import TZ
 from app.tasks import Task
 
 pytestmark = pytest.mark.anyio
@@ -133,7 +135,7 @@ def test_migration_on_empty_database_creates_runtime_and_saver_tables(state_db):
         saver_version = conn.execute("select max(v) from agent_runtime.checkpoint_migrations").fetchone()[0]
     assert {"task_projection", "turn_event", "checkpoints", "checkpoint_blobs", "checkpoint_writes",
             "checkpoint_migrations"} <= tables
-    assert versions == [1, 2, 3] and saver_version == expected_saver_version()
+    assert versions == [1, 2, 3, 4] and saver_version == expected_saver_version()
 
 
 def test_migration_upgrades_a_v2_database_keeping_its_rows(eval_db):
@@ -179,6 +181,12 @@ def test_runtime_role_cannot_create_tables_but_can_run_the_journal_and_saver(sta
         try:
             task = Task(uuid.uuid4().hex, 7, uuid.uuid4().hex, "问题")
             journal.create(task, None, 2)
+            # 用户日额度：预留、结算、读取、过期清理都只需要 DML
+            today = datetime.now(TZ).date()
+            assert journal.usage_reserve(7, today, 100, 1000)
+            journal.usage_settle(7, today, 100, 40)
+            assert journal.usage_used(7, today) == 40
+            journal.purge()
 
             async def exercise():
                 saver = await open_saver(runtime_url)

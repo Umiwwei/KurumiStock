@@ -10,6 +10,7 @@ import contextlib
 import json
 import time
 import uuid
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -20,10 +21,11 @@ from app.auth import CurrentUser
 from app.budget import BudgetedModel, MonthlyBudget, Prices
 from app.checkpointing import open_saver
 from app.graph.turn import EXPIRED_RESULT, RECOVERY_NOTICE, TurnLimits
-from app.journal import EpochLost, TurnJournal
+from app.journal import USAGE_RETENTION_DAYS, EpochLost, TurnJournal
 from app.kurumi.client import KurumiClient
 from app.model import ModelUsage, TextDelta
 from app.prompts import Prompt
+from app.quota import TZ, DailyTokenBudget, JournalUsageStore
 from app.runner import TurnRunner
 from app.task_grants import TaskGrantClient
 from app.tasks import Task, TaskRegistry
@@ -95,8 +97,10 @@ class Rig:
     """一个「Agent 进程」：日志、saver、runner、任务注册表。"""
 
     def __init__(self, url: str, model, java: Java, *, budget_file=None, limits: TurnLimits | None = None,
-                 **registry):
+                 quota: tuple[int, int] | None = None, **registry):
         self.url, self.model, self.java = url, model, java
+        # (普通用户日额度, 管理员日额度)：给了就用持久的日额度（usage_daily），和正式服务一样
+        self.quota = quota
         self.budget = (MonthlyBudget(Decimal(100), Prices(Decimal(2), Decimal("0.04"), Decimal(8)), budget_file)
                        if budget_file else None)
         self.limits = limits or TurnLimits(max_tool_calls=8, max_output_tokens=4096)
@@ -118,6 +122,8 @@ class Rig:
         self.runner = TurnRunner(model=model, tools=ToolExecutor(client), memory=self.journal,
                                  prompt=Prompt("system", 2, "测试"), tracer=NoopTracer(), limits=self.limits,
                                  checkpointer=self.saver)
+        if self.quota is not None:
+            self.runner.budget = DailyTokenBudget(*self.quota, store=JournalUsageStore(self.journal))
         self.tasks = TaskRegistry(self.runner, journal=self.journal, grants=TaskGrantClient(client, retry_delay_s=0),
                                   **self.registry_options)
         return self
@@ -283,7 +289,8 @@ async def reboot(rig: Rig, model, java: Java | None = None, **kwargs) -> tuple[R
     # 同一个事件循环里旧连接刚关、新连接马上拿到同一个 fd 号时，旧连接被取消的等待留下的 remove_reader
     # 回调可能晚到并摘掉新连接的监听（真实重启是新进程，没有这个问题），所以等几轮事件循环再起新的
     await asyncio.sleep(0.1)
-    new = Rig(rig.url, model, java or rig.java, **{"budget_file": getattr(rig, "budget_file", None), **kwargs})
+    new = Rig(rig.url, model, java or rig.java, **{"budget_file": getattr(rig, "budget_file", None),
+                                                    "quota": rig.quota, **kwargs})
     await new.start()
     debug_rigs.append(new)
     new.tasks.start_recovery()
@@ -1120,3 +1127,128 @@ async def test_duplicate_terminal_event_is_neither_broadcast_nor_numbered(rigs, 
     assert task.last_event_seq == before and queue.empty()
     assert kinds(state_db, task.id).count("final") == 1
     assert [e["answer"] for e in event_payloads(state_db, task.id, "final")] == ["先到的"]
+
+
+# ---------------------------------------------------------------------------------------------------------
+# F3：持久用户日额度（usage_daily）。预留在模型调用前、结算在调用后；未结算的调用按预留上限计入，重启后不清零、不重复计
+
+
+QUOTA = (200_000, 1_000_000)
+TODAY = lambda: datetime.now(TZ).date()  # noqa: E731
+
+
+def used_today(url: str, user_id: int = 1001) -> tuple[int, int]:
+    """(已结算, 已预留)：直接读库，不经过 Agent。"""
+    found = rows(url, "select tokens, reserved_tokens from agent_runtime.usage_daily where user_id=%s and day=%s",
+                 user_id, TODAY())
+    return found[0] if found else (0, 0)
+
+
+async def wait_attempt(url: str, task: Task) -> None:
+    for _ in range(200):
+        if event_payloads(url, task.id, "attempt_open"):
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("模型调用没有发起")
+
+
+async def test_quota_is_reserved_before_the_call_and_settled_with_actual_usage(rigs, state_db):
+    model = ScriptedModel(HANG)
+    rig = await rigs(model, quota=QUOTA)
+    task = await rig.submit()
+    await wait_attempt(state_db, task)
+    # 调用进行中：预留的单次响应上限已经计入准入读数，还没有已结算用量
+    assert used_today(state_db) == (0, 4096)
+    assert await rig.runner.budget.used(1001) == 4096
+    await rig.kill()
+
+    new, tasks = await reboot(rig, ScriptedModel(reply("好的", input_tokens=50, output_tokens=10)))
+    await finished(tasks._tasks[task.id])
+    # 重启前未结算的调用按预留上限计入一次（4096），重新调用的实际用量（60）结算一次；不重复、没有残留预留
+    assert used_today(state_db) == (4096 + 60, 0)
+    assert tasks._tasks[task.id].usage["outputTokens"] == 4096 + 10
+
+
+async def test_settled_usage_survives_a_restart(rigs, state_db):
+    rig = await rigs(ScriptedModel(reply("你好", input_tokens=100, output_tokens=20)), quota=QUOTA)
+    task = await rig.submit()
+    await finished(task)
+    assert used_today(state_db) == (120, 0)
+    await rig.stop()
+    new, _ = await reboot(rig, ScriptedModel())
+    assert await new.runner.budget.used(1001) == 120  # 重启后不清零
+    assert used_today(state_db) == (120, 0)
+
+
+async def test_unrecoverable_task_open_attempt_is_counted_once_in_the_daily_quota(rigs, state_db):
+    rig = await rigs(ScriptedModel(HANG), quota=QUOTA)
+    task = await rig.submit()
+    await wait_attempt(state_db, task)
+    await rig.kill()
+    with psycopg.connect(state_db, autocommit=True) as conn:
+        conn.execute("update agent_runtime.task_projection set fingerprint='旧版本' where task_id=%s", (task.id,))
+    new, tasks = await reboot(rig, ScriptedModel(reply("不应该被调用")))
+    assert tasks._tasks[task.id].reason == "version_mismatch"
+    assert used_today(state_db) == (4096, 0)  # 不能恢复的任务也按上限计入，且只计一次
+
+
+async def test_recovery_is_refused_when_the_unsettled_attempt_exhausts_the_daily_quota(rigs, state_db):
+    rig = await rigs(ScriptedModel(HANG), quota=(3000, 3000))
+    task = await rig.submit()
+    await wait_attempt(state_db, task)
+    await rig.kill()
+    model = ScriptedModel(reply("不应该被调用"))
+    new, tasks = await reboot(rig, model)
+    restored = tasks._tasks[task.id]
+    await finished(restored)
+    assert (restored.status, restored.reason) == ("interrupted", "quota_exhausted") and model.calls == []
+    assert used_today(state_db) == (4096, 0)
+
+
+async def test_quota_runs_out_between_calls_and_the_task_ends_with_its_own_code(rigs, state_db):
+    # 额度 100：第一次调用时还有余量（0 < 100），用掉 120；第二次调用前预留被拒绝，不发请求
+    model = ScriptedModel(reply("", ("get_positions", {}), input_tokens=100, output_tokens=20), reply("不应该被调用"))
+    rig = await rigs(model, quota=(100, 100))
+    task = await rig.submit()
+    await finished(task)
+    assert (task.status, task.error_code) == ("failed", "daily_quota_exceeded") and len(model.calls) == 1
+    assert used_today(state_db) == (120, 0)
+
+
+async def test_failed_call_releases_its_reservation_without_charging(rigs, state_db):
+    from app.model import ModelError
+
+    rig = await rigs(ScriptedModel(ModelError("boom", transient=False)), quota=QUOTA)
+    task = await rig.submit()
+    await finished(task)
+    assert task.status == "failed" and used_today(state_db) == (0, 0)
+
+
+async def test_cancelled_call_is_charged_at_the_reserved_limit(rigs, state_db):
+    rig = await rigs(ScriptedModel(HANG), quota=QUOTA)
+    task = await rig.submit()
+    await wait_attempt(state_db, task)
+    await rig.tasks.cancel(1001, task.id)
+    await finished(task)
+    # 取消时调用有没有计费未知：按预留上限计入，释放预留；进程还活着，不留着等重启
+    assert used_today(state_db) == (4096, 0)
+
+
+async def test_deleting_the_conversation_does_not_reset_the_quota(rigs, state_db):
+    rig = await rigs(ScriptedModel(reply("你好", input_tokens=100, output_tokens=20)), quota=QUOTA)
+    task = await rig.submit()
+    await finished(task)
+    assert rig.journal.delete(1001, task.conversation_id)
+    assert used_today(state_db) == (120, 0)
+
+
+async def test_old_usage_rows_are_purged_but_recent_ones_stay(rigs, state_db):
+    rig = await rigs(ScriptedModel(), quota=QUOTA)
+    today = TODAY()
+    with psycopg.connect(state_db, autocommit=True) as conn:
+        for age in (0, USAGE_RETENTION_DAYS, USAGE_RETENTION_DAYS + 1, 30):
+            conn.execute("insert into agent_runtime.usage_daily (user_id, day, tokens) values (7, %s, 1)",
+                         (today - timedelta(days=age),))
+    rig.journal.purge()
+    left = {r[0] for r in rows(state_db, "select day from agent_runtime.usage_daily where user_id=7")}
+    assert left == {today, today - timedelta(days=USAGE_RETENTION_DAYS)}

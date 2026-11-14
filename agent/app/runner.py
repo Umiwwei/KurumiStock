@@ -67,7 +67,7 @@ from .metrics import AgentMetrics, noop_metrics
 from .model import ChatModel, ModelError, ModelUsage, model_session
 from .prompts import Prompt
 from .providers import conversation_session
-from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
+from .quota import AGENT_UNAVAILABLE, DailyQuotaExceeded, DailyTokenBudget, ModelUnavailable
 from .tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
 from .tools.write_gate import has_write_intent
 from .trace_context import use_parent
@@ -236,7 +236,7 @@ class TurnRunner:
                               writes_on=writes_on,
                               write_specs=write_tool_specs() if write_intent else (),
                               write_origin=WriteOrigin(cid, self.prompt.ref) if write_intent else None,
-                              stats=stats, recovery=recovery)
+                              stats=stats, recovery=recovery, quota=self.budget)
             if resume:
                 meter.add(checkpoint.carry_usage)
             final: TurnState = {}
@@ -301,6 +301,9 @@ class TurnRunner:
         except BudgetExhausted as e:
             outcome = {"level": "WARNING", "status_message": e.code}
             done = {"type": "error", "code": e.code}
+        except DailyQuotaExceeded as e:
+            outcome = {"level": "WARNING", "status_message": e.code}
+            done = {"type": "error", "code": e.code}
         except ModelUnavailable:
             outcome = {"level": "WARNING", "status_message": AGENT_UNAVAILABLE}
             done = {"type": "error", "code": AGENT_UNAVAILABLE}
@@ -324,9 +327,7 @@ class TurnRunner:
                                      time_to_first_delta_s=first_delta_s, model_calls=stats.model_calls,
                                      tool_calls=stats.tool_calls, continuations=stats.continuations,
                                      turn_index=turn_index)
-            # 出错的轮次也要记账：失败前的模型调用已经消耗了 token
-            if self.budget is not None:
-                self.budget.charge(user.user_id, meter.total)
+            # 日额度在每次模型调用前后预留、结算（app/graph/turn.py），出错、取消的轮次也已经记过账，这里不再记
         try:
             yield done
         finally:

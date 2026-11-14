@@ -105,7 +105,7 @@ async def delete_conversation(conversation_id: Annotated[str, Path(pattern=CONVE
 @router.get("/quota")
 async def quota(request: Request, user: User) -> dict[str, int]:
     budget: DailyTokenBudget = request.app.state.budget
-    return {"usedTokens": budget.used(user.user_id), "limitTokens": budget.limit(user.admin)}
+    return {"usedTokens": await budget.used(user.user_id), "limitTokens": budget.limit(user.admin)}
 
 
 @router.get("/budget")

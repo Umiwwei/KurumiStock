@@ -151,6 +151,8 @@ class TurnContext:
     stats: TurnStats = field(default_factory=TurnStats)
     # 从 checkpoint 恢复的任务才有（见 Recovery）；None = 正常执行
     recovery: Recovery | None = None
+    # 用户日额度（app/quota.py DailyTokenBudget）：每次模型调用前预留、调用后结算；None = 不限（测试、评测里的直接调用）
+    quota: Any = None
 
 
 # answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
@@ -317,6 +319,18 @@ async def _model_events(ctx: TurnContext, messages: list[dict[str, Any]], tools:
         raise TaskLimitExceeded(TASK_TIMEOUT) from None
 
 
+async def _settle_quota(ctx: TurnContext, reservation: Any, actual: int | None) -> None:
+    """日额度结算。actual=None 表示调用被取消、有没有计费未知：按预留上限计入（宁可多记，ADR 0029 第 4 条）；
+    模型报错、超时等失败没有用量，按 0 结算（释放预留）。结算本身失败不能盖住原来的异常，
+    没结算成功的预留留在库里，下次启动按上限转成用量。"""
+    if reservation is None:
+        return
+    try:
+        await ctx.quota.settle(reservation, reservation.tokens if actual is None else actual)
+    except Exception:  # noqa: BLE001
+        log.exception("日额度结算失败，预留留到下次启动按上限计入")
+
+
 async def _run_tool(ctx: TurnContext, name: str, args: dict[str, Any]) -> ToolResult:
     """单次工具调用；配置了墙钟时，工具执行本身也受 deadline 约束。"""
     if ctx.deadline is None:
@@ -391,6 +405,10 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         remaining = _output_remaining(ctx, usage)
         if remaining is None:
             return _result(base_messages, answer, usage, "output_limit", call_text)
+        # 日额度：调用前预留单次响应上限，没有余量就在这里结束（不发请求）。放在统计和追踪之前，
+        # 没发出去的调用不算一次模型调用
+        reservation = (await ctx.quota.reserve(ctx.user.user_id, ctx.user.admin, remaining)
+                       if ctx.quota is not None else None)
         ctx.stats.model_calls += 1
         generation = ctx.span.child("model", "generation", model=ctx.model.name,
                                     input=redact_tool_results(call_messages),
@@ -415,12 +433,14 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
                 att.close(usage=_usage_payload(response.usage), finish_reason=response.finish_reason)
         except BaseException as e:
             generation.end(level="ERROR", status_message=type(e).__name__)
+            await _settle_quota(ctx, reservation, None if isinstance(e, asyncio.CancelledError) else 0)
             raise
         # attempt_close 已经落库，月预算才记账；这个顺序让「用量已落库、预算文件没更新」的崩溃窗口可以靠事件对账
         settle = getattr(ctx.model, "settle", None)
         if settle is not None and att.id is not None:
             settle(att.id, response.usage)
         ctx.meter.add(response.usage)
+        await _settle_quota(ctx, reservation, response.usage.total)
         # 发生过切换时，开始这段时记的 model 是主模型，实际的供应商以这里为准
         generation.end(output=response.text or None,
                        usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens,

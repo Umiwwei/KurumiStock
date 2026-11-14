@@ -145,7 +145,7 @@ async def test_cancelled_turn_still_ends_the_span_and_charges_used_tokens(http):
     assert {k: tracer.ended[-1][k] for k in ("level", "status_message")} == {"level": "WARNING",
                                                                              "status_message": CANCELLED}
     assert tracer.ended[-1]["metadata"]["stop"] == CANCELLED
-    assert budget.used(USER.user_id) == 120
+    assert await budget.used(USER.user_id) == 120
 
 
 async def test_chat_service_turn_delegates_to_turn_runner(http, monkeypatch):
@@ -185,4 +185,4 @@ async def test_client_disconnect_still_ends_the_span_and_charges_tokens(http):
     assert {k: tracer.ended[-1][k] for k in ("level", "status_message")} == {"level": "WARNING",
                                                                              "status_message": "client_disconnected"}
     assert tracer.ended[-1]["metadata"]["stop"] == "client_disconnected"
-    assert budget.used(USER.user_id) == 120
+    assert await budget.used(USER.user_id) == 120
