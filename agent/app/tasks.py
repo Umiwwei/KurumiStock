@@ -1091,8 +1091,9 @@ class TaskRegistry:
             try:
                 if event.get("type") in ("done", "error"):
                     # 终结事件和 final 同一事务，(task_id,'final') 唯一，重复收尾不会出现第二条
-                    self._journal.append_final(task.id, stored, source=self._event_source(event),
-                                               snapshot=task.snapshot())
+                    if not self._journal.append_final(task.id, stored, source=self._event_source(event),
+                                                      snapshot=task.snapshot()):
+                        return self._drop_unpersisted(task, stored)
                 else:
                     self._journal.append(task.id, "stream.event", stored, source=self._event_source(event),
                                          snapshot=task.snapshot())
@@ -1105,14 +1106,23 @@ class TaskRegistry:
             queue.put_nowait(stored)
         return stored
 
+    @staticmethod
+    def _drop_unpersisted(task: Task, stored: dict[str, Any]) -> dict[str, Any]:
+        """已经有 final 了（重复收尾）：这条终结事件没有落库，也不广播、不占 seq，实时流和回放保持一致。"""
+        task.last_event_seq -= 1
+        if task.events and task.events[-1] is stored:
+            task.events.pop()
+        return stored
+
     async def _aappend_event(self, task: Task, event: dict[str, Any]) -> dict[str, Any]:
         if self._journal is None:
             return self._append_event(task, event)
         stored = self._prepare_event(task, event)
         try:
             if event.get("type") in ("done", "error"):
-                await self._journal.acall("append_final", task.id, stored, source=self._event_source(event),
-                                          snapshot=task.snapshot())
+                if not await self._journal.acall("append_final", task.id, stored,
+                                                 source=self._event_source(event), snapshot=task.snapshot()):
+                    return self._drop_unpersisted(task, stored)
             else:
                 await self._journal.acall("append", task.id, "stream.event", stored,
                                           source=self._event_source(event), snapshot=task.snapshot())

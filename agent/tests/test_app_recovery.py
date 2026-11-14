@@ -1103,3 +1103,20 @@ async def test_write_completed_after_the_chosen_checkpoint_is_not_replayed(rigs,
     restored = tasks._tasks[task.id]
     await finished(restored)
     assert (restored.status, restored.reason) == ("interrupted", "write_in_doubt") and model.calls == []
+
+
+async def test_duplicate_terminal_event_is_neither_broadcast_nor_numbered(rigs, state_db):
+    rig = await rigs(ScriptedModel(HANG))
+    task = await rig.submit()
+    for _ in range(200):
+        if event_payloads(state_db, task.id, "attempt_open"):
+            break
+        await asyncio.sleep(0.02)
+    queue = rig.tasks.subscribe(task)
+    assert rig.journal.append_final(task.id, {"seq": 900, "type": "done", "answer": "先到的"}, source="assistant",
+                                    snapshot=task.snapshot())
+    before = task.last_event_seq
+    await rig.tasks._aappend_event(task, {"type": "error", "code": "internal"})
+    assert task.last_event_seq == before and queue.empty()
+    assert kinds(state_db, task.id).count("final") == 1
+    assert [e["answer"] for e in event_payloads(state_db, task.id, "final")] == ["先到的"]
