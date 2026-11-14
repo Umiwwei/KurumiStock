@@ -4,6 +4,8 @@ import com.xinwei.kurumistock.mapper.TradeOrderMapper;
 import com.xinwei.kurumistock.mapper.TradeRecordMapper;
 import com.xinwei.kurumistock.messaging.BusinessEventRecorder;
 import com.xinwei.kurumistock.model.*;
+import com.xinwei.kurumistock.web.ApiError;
+import com.xinwei.kurumistock.web.ApiException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -62,6 +64,14 @@ public class TradeOrderService {
         }
     }
 
+    /** 市价单成交的结果：落库后的订单（状态已是 EXECUTED，带创建时间）和对应的成交记录。 */
+    public record MarketFill(TradeOrder order, TradeRecord record) {
+    }
+
+    /** 限价单挂出的结果：落库后的订单（状态 PENDING，带创建时间）和对应的挂单 ID（撤单用）。 */
+    public record LimitPlaced(TradeOrder order, int pendingOrderId) {
+    }
+
     /**
      * 市价单：按服务端取到的最新价立即成交（{@link QuoteService}），不接受客户端传来的价格。
      * 没有行情或行情已过期时 409；余额、持仓不足或没有资产账户时 422，此时不写入任何数据。
@@ -70,10 +80,16 @@ public class TradeOrderService {
      */
     @Transactional
     public TradeRecord handleMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side) {
+        return placeMarketOrder(userId, symbol, quantity, side).record();
+    }
+
+    /** 同 {@link #handleMarketOrder}，另外把落库后的订单一起返回（交易页接口响应里要订单号）。 */
+    @Transactional
+    public MarketFill placeMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side) {
         SettlementService.requireValidOrder(symbol, quantity);
         QuoteService.Quote quote = quoteService.latest(symbol)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "暂无 " + symbol + " 的行情，不能按市价成交"));
-        return fillMarketOrder(userId, symbol, quantity, side, quote, null);
+                .orElseThrow(() -> new ApiException(ApiError.QUOTE_UNAVAILABLE, "这只股票暂无行情，不能按市价成交"));
+        return fillMarket(userId, symbol, quantity, side, quote, null);
     }
 
     /**
@@ -86,10 +102,15 @@ public class TradeOrderService {
     @Transactional
     public TradeRecord fillMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side,
                                        QuoteService.Quote quote, String idempotencyKey) {
+        return fillMarket(userId, symbol, quantity, side, quote, idempotencyKey).record();
+    }
+
+    private MarketFill fillMarket(Integer userId, String symbol, BigDecimal quantity, Side side,
+                                  QuoteService.Quote quote, String idempotencyKey) {
         SettlementService.requireValidOrder(symbol, quantity);
         // 放在这里而不是 handleMarketOrder：助手确认的市价单也走这个方法
         if (!quoteService.isFresh(quote)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, symbol + " 的行情已过期，不能按市价成交");
+            throw new ApiException(ApiError.QUOTE_STALE, "行情已过期，不能按市价成交");
         }
         BigDecimal price = quote.price();
 
@@ -126,7 +147,7 @@ public class TradeOrderService {
         businessEventRecorder.recordOrderFilled(order.getOrderId(), null, userId, symbol,
                 side == Side.BUY ? "buy" : "sell", "market", quantity, price);
         log.info("市价单成交：用户 {} {} {} {} @ {}（{}）", userId, side, symbol, quantity, price, quote.source());
-        return tradeRecord;
+        return new MarketFill(tradeOrderMapper.findByOrderId(order.getOrderId()), tradeRecord);
     }
 
     /**
@@ -147,6 +168,13 @@ public class TradeOrderService {
     @Transactional
     public int handleLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal limitPrice,
                                 String idempotencyKey) {
+        return placeLimitOrder(userId, symbol, quantity, side, limitPrice, idempotencyKey).pendingOrderId();
+    }
+
+    /** 同 {@link #handleLimitOrder}，另外把落库后的订单一起返回（交易页接口响应里要订单号）。 */
+    @Transactional
+    public LimitPlaced placeLimitOrder(Integer userId, String symbol, BigDecimal quantity, Side side,
+                                       BigDecimal limitPrice, String idempotencyKey) {
         // 创建挂单记录（含参数校验），写入 pending_orders 表
         PendingOrder pendingOrder = new PendingOrder();
         pendingOrder.setUserId(userId);
@@ -191,7 +219,7 @@ public class TradeOrderService {
         // 三张表和关联都写好了才记下单事件：消费者看到 OrderPlaced 时订单确实存在
         businessEventRecorder.recordOrderPlaced(order.getOrderId(), pendingOrder.getPendingOrderId(), userId, symbol,
                 side == Side.BUY ? "buy" : "sell", "limit", quantity, limitPrice);
-        return pendingOrder.getPendingOrderId();
+        return new LimitPlaced(tradeOrderMapper.findByOrderId(order.getOrderId()), pendingOrder.getPendingOrderId());
     }
 
     private TradeOrder createMarketOrder(Integer userId, String symbol, BigDecimal quantity, Side side, BigDecimal price) {

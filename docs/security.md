@@ -57,6 +57,35 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 `/users/{userId}` 返回完整资料（邮箱、登录时间等），只有本人和管理员能看。仪表盘就用它取本人资料，只有管理员才请求全部用户列表（`/api/v1/user-management`）。`User.password` 是只写字段，不会出现在任何响应里。
 
+## 错误响应（`/api/**`）
+
+`/api/**` 的错误一律是 Problem Details（`application/problem+json`），`code` 是稳定的机器可读错误码，客户端按 `code` 分支；`detail` 给人看，不要拿来判断。实现在 `web` 包（`ApiProblemHandler`、`ApiError`、`ApiProblems`），401 / 403 在 `ApiProblemSecurityHandlers`。
+
+```json
+{"type":"urn:kurumistock:api:insufficient_balance","title":"可用资金不足","status":422,
+ "detail":"余额不足","instance":"/api/orders/market","code":"insufficient_balance","message":"余额不足"}
+```
+
+`message` 和 `detail` 相同，只是为了兼容前端原来的读法（`response.data.message`），新代码读 `detail`。状态码不变，只是响应体和 `Content-Type`（原来是 Spring Boot 默认的 `application/json`，字段 `timestamp`、`status`、`error`、`path`，没有 `message`）变了。
+
+| 来源 | 状态码 | `code` |
+|---|---|---|
+| 没带令牌、令牌无效或过期（`WWW-Authenticate` 头照旧） | 401 | `unauthenticated` |
+| 归属校验、`@PreAuthorize`、管理员路径规则 | 403 | `forbidden` |
+| `CurrentUser.requireOwned`（不存在和不是你的一样）、路径不存在 | 404 | `not_found` |
+| 参数校验失败、类型不对、缺必填参数、请求体不是合法 JSON | 400 | `invalid_argument` |
+| 不支持的方法、请求体类型、响应类型 | 405 / 415 / 406 | `method_not_allowed` / `unsupported_media_type` / `not_acceptable` |
+| 下单：没有行情、行情已过期 | 409 | `quote_unavailable` / `quote_stale` |
+| 下单：没有资产账户、资金不足、持仓不足 | 422 | `no_account` / `insufficient_balance` / `insufficient_position` |
+| 其他 `ResponseStatusException` | 原状态码 | 按状态码归类（`conflict`、`too_many_requests`、`service_unavailable` 等） |
+| 未预期的异常 | 500 | `internal`，`detail` 固定为「服务内部错误」 |
+
+- 要给某类错误一个专门的 `code`：抛 `ApiException(ApiError.XXX, "固定说明")`（它是 `ResponseStatusException` 的子类，老的捕获照常工作），并在 `ApiError` 里加枚举值。
+- `detail` 只能是代码里写死的说明，**不回显请求体**（含字段值、解析器的原始消息），不带堆栈、类名、SQL；异常和堆栈只写日志。校验失败只报字段名和规则。
+- 不在这套格式里的：`/api/` 以外的路径（保持 Spring Boot 默认响应，`ApiProblems.PATH_PREFIX` 控制范围）；`/internal/agent/**` 和待确认操作（`/api/v1/pending-actions`，在 `agent` 包里）用 `AgentProblemHandler`，错误码是 `AgentError`，`AgentProblemHandler` 的顺序更靠前；控制器自己返回 `ResponseEntity.status(500)` 的（不是抛异常）原样不动；SSE 连接已建立后的错误不能再往流里写 JSON。
+- 契约：`OpenApiConfig.addApiProblemResponses` 给 `/api/**` 的每个操作声明 401、403、500，有参数的声明 400，有资源 ID 的声明 404，引用公共的 `ProblemDetail` schema（`code` 取值集合在里面）。有专门错误码的在控制器方法上用 `@ApiResponse(responseCode = "...", description = "...", content = @Content)` 声明，`ApiErrorContractIT` 守着。
+- 测试：`ApiErrorFormatIT`（各类错误的格式和 `code`）、`ApiErrorContractIT`（契约）。
+
 ## Agent 内部接口
 
 `/internal/agent/v1/*` 只给 Python Agent 服务调用（[ADR 0003](adr/0003-typed-internal-api-mcp-external-only.md)），走单独的安全链 `AgentSecurityConfig`，排在普通接口前面：
@@ -189,6 +218,7 @@ MCP 客户端，安全要求：
 - [ ] 返回的是 RAG 资料或外部内容？按「RAG 检索资料」当数据注入，不执行其中的指令。
 - [ ] 是消息消费者写的表？消费者不是用户，不能顺带放宽接口权限；对外读取仍按上面的规则（`/api/notifications` 只返回本人通知，`/api/stats/me/trade-daily` 只返回 JWT 里那个用户的统计，路径和参数里都没有 userId）。
 - [ ] 是长连接或推送接口？仍要 JWT（`/api/notifications/stream` 没有加进 `SecurityConfig` 的放行名单），推送按连接建立时 JWT 里的用户过滤，不信任客户端传来的人是谁；超时要设上界，见「实时推送」。
+- [ ] 有专门的失败原因（业务拒绝）？抛 `ApiException` 带稳定的 `code`，在方法上用 `@ApiResponse` 声明，见「错误响应」；`detail` 里不要拼请求里的内容。
 - [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
 - [ ] 接口的路径、错误体、分页、幂等声明等设计问题，过 [api-style.md 的检查清单](api-style.md#新增接口检查清单)（这里只管安全，不重复）。
 

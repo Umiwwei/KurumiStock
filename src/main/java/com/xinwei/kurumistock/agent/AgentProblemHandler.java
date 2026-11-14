@@ -2,6 +2,8 @@ package com.xinwei.kurumistock.agent;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -20,8 +22,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.util.stream.Collectors;
 
-/** 只作用于 Agent 内部接口：所有错误都返回 Problem Details（application/problem+json）。 */
+/**
+ * 只作用于 agent 包里的控制器（内部接口和待确认操作）：所有错误都返回 Problem Details（application/problem+json）。
+ * 顺序最靠前，先于通用的 {@code web.ApiProblemHandler}（它管 /api/** 的其他控制器），错误码仍是 {@link AgentError}。
+ */
 @RestControllerAdvice(basePackageClasses = AgentProblemHandler.class)
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class AgentProblemHandler {
 
     private static final Logger log = LoggerFactory.getLogger(AgentProblemHandler.class);

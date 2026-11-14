@@ -494,6 +494,7 @@ AGENT_RELEASE_PROFILE=development \
   ```
 
 - CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
+- `/api/**` 的错误响应（`application/problem+json`、`ProblemDetail` schema、`code` 取值）由 `OpenApiConfig` 按规则批量声明，不用每个接口手写；有专门错误码的在控制器方法上用 `@ApiResponse(..., content = @Content)` 声明，格式和映射规则见 [security.md](security.md#错误响应api)。
 - 新接口怎么设计（路径、错误、分页、幂等、兼容性）和「先契约、后实现」的流程见 [api-style.md](api-style.md)。
 
 ### 兼容性检查

@@ -39,6 +39,24 @@ paths:
                 items:
                   $ref: "#/components/schemas/Feedback"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
     post:
@@ -56,6 +74,30 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
   /api/feedback/export:
@@ -68,6 +110,24 @@ paths:
               schema:
                 type: string
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
   /api/feedback/stats:
@@ -80,6 +140,24 @@ paths:
               schema:
                 type: string
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
   /api/feedback/user/{userId}:
@@ -101,6 +179,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/Feedback"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
   /api/feedback/{feedbackId}:
@@ -120,6 +222,36 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
     put:
@@ -144,6 +276,36 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - feedback-controller
   /api/market/quotes/stream:
@@ -165,12 +327,40 @@ paths:
                 type: string
           description: SSE event:quotes；data 是 QuoteUpdate 数组，包含 symbol/ts/seq/price/size
         "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 须指定 1～50 个合法代码
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 没有有效的用户 JWT
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
         "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 连接数达到上限
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
         "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 初始报价快照暂不可用
       summary: 订阅指定股票的最新报价；重连恢复当前快照，不回补逐笔
       tags:
@@ -207,6 +397,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/NotificationDto"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - notification-controller
   /api/notifications/read-all:
@@ -219,6 +433,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/ReadAllResult"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - notification-controller
   /api/notifications/stream:
@@ -232,10 +464,34 @@ paths:
                 type: string
           description: text/event-stream：连上就一直开着，直到客户端断开或超时
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 没有有效的 JWT
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
         "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 这个用户的实时推送连接数已达上限
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
         "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 实时推送已关闭（app.notification.stream.enabled=false）
       summary: 订阅本站内通知的实时推送（SSE 长连接，只能收到 JWT 里那个用户的通知）
       tags:
@@ -250,6 +506,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/UnreadCount"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - notification-controller
   /api/notifications/{notificationId}/read:
@@ -265,8 +539,36 @@ paths:
       responses:
         "200":
           description: 已标记为已读（重复标记也成功）
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 通知不存在或不属于当前用户
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - notification-controller
   /api/orders/execute/{orderId}:
@@ -282,6 +584,36 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-order-controller
   /api/orders/limit:
@@ -298,8 +630,39 @@ paths:
           content:
             '*/*':
               schema:
-                type: string
-          description: OK
+                $ref: "#/components/schemas/OrderResponse"
+          description: 已挂单，返回订单（状态 pending，pendingOrderId 用来撤单）
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有资产账户或可用资金不足（买单按限价冻结资金）（no_account、insufficient_balance）；不写入任何数据
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
+      summary: 限价单：挂单等待撮合，返回订单
       tags:
       - trade-order-controller
   /api/orders/market:
@@ -316,8 +679,45 @@ paths:
           content:
             '*/*':
               schema:
-                type: string
-          description: OK
+                $ref: "#/components/schemas/OrderResponse"
+          description: 已成交，返回订单（状态 executed，price 是成交价）
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 这只股票没有行情，或行情已过期，不能按市价成交（quote_unavailable、quote_stale）；稍后再试
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有资产账户、可用资金不足或持仓不足（no_account、insufficient_balance、insufficient_position）；不写入任何数据
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
+      summary: 市价单：按服务端最新价立即成交，返回订单
       tags:
       - trade-order-controller
   /api/pending-orders:
@@ -332,6 +732,24 @@ paths:
                 items:
                   $ref: "#/components/schemas/PendingOrder"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - pending-order-controller
     post:
@@ -345,6 +763,30 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - pending-order-controller
   /api/pending-orders/user/{userId}:
@@ -366,6 +808,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/PendingOrder"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - pending-order-controller
   /api/pending-orders/{pendingOrderId}:
@@ -381,6 +847,36 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - pending-order-controller
     get:
@@ -399,6 +895,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/PendingOrder"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - pending-order-controller
   /api/pending-orders/{pendingOrderId}/status:
@@ -419,6 +945,36 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - pending-order-controller
   /api/stats/me/trade-daily:
@@ -447,8 +1003,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/TradeStatDto"
           description: 本人每日交易统计，按日期倒序
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 未登录
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 我的每日交易统计：下单/成交/撤单笔数和成交量、成交额，默认最近 7 天
       tags:
       - trade-stat-controller
@@ -468,6 +1046,36 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - stock-info-controller
   /api/trade-records:
@@ -482,6 +1090,30 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
   /api/trade-records/export:
@@ -504,6 +1136,30 @@ paths:
                 type: string
                 format: byte
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
   /api/trade-records/print:
@@ -525,6 +1181,30 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
   /api/trade-records/user/{userId}:
@@ -546,6 +1226,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/TradeRecord"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
   /api/trade-records/{tradeId}:
@@ -561,6 +1265,36 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
     get:
@@ -579,6 +1313,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/TradeRecord"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
     put:
@@ -599,6 +1363,36 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - trade-record-controller
   /api/user_pick_stock:
@@ -617,6 +1411,30 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-pick-stock-controller
   /api/user_pick_stock/export/{userId}:
@@ -636,6 +1454,30 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-pick-stock-controller
   /api/user_pick_stock/stats/{userId}:
@@ -655,6 +1497,30 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-pick-stock-controller
   /api/user_pick_stock/user/{userId}:
@@ -676,6 +1542,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/UserPickStock"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-pick-stock-controller
   /api/user_pick_stock/{stockNumber}:
@@ -700,6 +1590,36 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-pick-stock-controller
   /api/user_pick_stock/{stockNumber}/{userId}:
@@ -724,6 +1644,36 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-pick-stock-controller
   /api/user_positions:
@@ -743,6 +1693,30 @@ paths:
                 type: integer
                 format: int32
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-position-controller
   /api/user_positions/export/{userId}:
@@ -763,6 +1737,30 @@ paths:
                 type: string
                 format: byte
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-position-controller
   /api/user_positions/user/{userId}:
@@ -784,6 +1782,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/UserPosition"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-position-controller
   /api/user_positions/{positionId}:
@@ -804,6 +1826,36 @@ paths:
                 type: integer
                 format: int32
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-position-controller
     put:
@@ -829,6 +1881,36 @@ paths:
                 type: integer
                 format: int32
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-position-controller
   /api/v1/agent/delegations:
@@ -851,6 +1933,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/Delegation"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 换取太频繁（too_many_requests），按 Retry-After 头等待后重试
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 换取十分钟以内的 Agent 委托凭据
       tags:
       - agent-delegation-controller
@@ -870,6 +1982,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/Article"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - article-controller
   /api/v1/articles/export/{userId}:
@@ -889,6 +2025,30 @@ paths:
               schema:
                 type: string
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - article-controller
   /api/v1/articles/user/{userId}:
@@ -910,6 +2070,30 @@ paths:
                 items:
                   $ref: "#/components/schemas/Article"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - article-controller
   /api/v1/articles/{articleId}:
@@ -925,6 +2109,36 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - article-controller
     put:
@@ -949,6 +2163,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/Article"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - article-controller
   /api/v1/memories:
@@ -957,6 +2201,24 @@ paths:
       responses:
         "204":
           description: No Content
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 清空我的全部记忆（硬删除），不改变开关
       tags:
       - 记忆
@@ -979,6 +2241,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/MemoryList"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 我的全部记忆：画像在前，其余按更新时间倒序
       tags:
       - 记忆
@@ -992,6 +2278,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/MemorySettings"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 记录我已经看过记忆说明；之后助手才会开始记（D4：先告知、后保存）。重复调用保留第一次的时间
       tags:
       - 记忆
@@ -1005,6 +2309,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/MemorySettings"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 我的记忆设置：是否开启、是否看过记忆说明
       tags:
       - 记忆
@@ -1023,6 +2345,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/MemorySettings"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 开启或关闭记忆；关闭时可以同时删除全部记忆（deleteAll=true）
       tags:
       - 记忆
@@ -1039,6 +2385,36 @@ paths:
       responses:
         "204":
           description: No Content
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 资源不存在，或不是当前用户的（not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 删除我的一条记忆（硬删除）；不存在或不是自己的返回 404
       tags:
       - 记忆
@@ -1071,6 +2447,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/PendingActionList"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 我的待确认操作，最新的在前
       tags:
       - 待确认操作
@@ -1091,6 +2491,36 @@ paths:
               schema:
                 $ref: "#/components/schemas/PendingActionView"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有这条待确认操作，或不是自己的（pending_action_not_found）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 一条待确认操作，确认卡片的内容都从这里取
       tags:
       - 待确认操作
@@ -1120,6 +2550,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/PendingActionView"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有这条待确认操作，或不是自己的（pending_action_not_found）
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 已处理、已过期或 argsHash 不符（pending_action_not_pending、pending_action_expired、args_hash_mismatch）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 助手的写操作已关闭（agent_writes_disabled）
       summary: 确认并执行
       tags:
       - 待确认操作
@@ -1141,6 +2613,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/PendingActionView"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有这条待确认操作，或不是自己的（pending_action_not_found）
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 已经执行、作废或过期（pending_action_not_pending、pending_action_expired）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       summary: 拒绝
       tags:
       - 待确认操作
@@ -1156,6 +2664,24 @@ paths:
                 items:
                   $ref: "#/components/schemas/User"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-management-controller
     post:
@@ -1173,6 +2699,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/User"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-management-controller
   /api/v1/user-management/export:
@@ -1186,6 +2736,24 @@ paths:
                 type: string
                 format: byte
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-management-controller
   /api/v1/user-management/{userId}:
@@ -1201,6 +2769,30 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-management-controller
     put:
@@ -1225,6 +2817,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/User"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-management-controller
   /api/v1/user-role/add:
@@ -1250,6 +2866,30 @@ paths:
               schema:
                 type: object
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-role-controller
   /api/v1/user-role/all:
@@ -1264,6 +2904,24 @@ paths:
                 items:
                   $ref: "#/components/schemas/UserRoleMapping"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-role-controller
   /api/v1/user-role/export:
@@ -1276,6 +2934,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/Resource"
           description: OK
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-role-controller
   /api/v1/user-role/user/{userId}:
@@ -1295,6 +2971,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/UserRoleMapping"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-role-controller
     put:
@@ -1319,6 +3019,30 @@ paths:
               schema:
                 $ref: "#/components/schemas/UserRoleMapping"
           description: OK
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 参数不合法（invalid_argument）
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 没有有效的 JWT（unauthenticated）
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
       tags:
       - user-role-controller
   /assets:
@@ -5713,6 +7437,67 @@ components:
         userId:
           type: integer
           format: int32
+    OrderResponse:
+      type: object
+      description: 下单后的订单。市价单立即成交，限价单挂出等待撮合
+      properties:
+        createTime:
+          type: string
+          format: date-time
+          description: 下单时间（服务端时间，不带时区）
+        limitPrice:
+          type:
+          - number
+          - "null"
+          description: 限价：只有限价单有，市价单为 null
+        orderId:
+          type: integer
+          format: int32
+          description: 订单 ID（trade_orders.order_id）
+        orderType:
+          type: string
+          description: 订单类型
+          enum:
+          - market
+          - limit
+        pendingOrderId:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: "挂单 ID，撤单（DELETE /api/pending-orders/{id}）用；只有限价单有，市价单为 null"
+        price:
+          type:
+          - number
+          - "null"
+          description: 成交价：市价单是服务端取的成交价；限价单成交前为 null，撮合后才有
+        quantity:
+          type: number
+          description: 数量（股）
+        side:
+          type: string
+          description: 方向
+          enum:
+          - buy
+          - sell
+        status:
+          type: string
+          description: 状态：市价单下单即 executed；限价单下单时 pending，之后撮合成 executed 或撤成 cancelled
+          enum:
+          - pending
+          - executed
+          - cancelled
+        symbol:
+          type: string
+          description: 股票代码
+      required:
+      - createTime
+      - orderId
+      - orderType
+      - quantity
+      - side
+      - status
+      - symbol
     PagePublicProfile:
       type: object
       properties:
@@ -6059,6 +7844,91 @@ components:
         userId:
           type: integer
           format: int32
+    ProblemDetail:
+      type: object
+      description: |-
+        RFC 9457 Problem Details，Content-Type 是 application/problem+json。客户端按 code 分支，detail 只给人看；message 和 detail 相同，只是为了兼容老的前端读法，新代码读 detail。不会回显请求体，也没有堆栈、SQL。
+
+        | code | HTTP | 含义 |
+        |---|---|---|
+        | invalid_argument | 400 | 参数不合法 |
+        | unauthenticated | 401 | 未登录，或令牌无效、已过期 |
+        | forbidden | 403 | 没有权限 |
+        | not_found | 404 | 资源不存在 |
+        | method_not_allowed | 405 | 不支持这个请求方法 |
+        | not_acceptable | 406 | 不支持请求的响应类型 |
+        | conflict | 409 | 和资源当前的状态冲突 |
+        | unsupported_media_type | 415 | 不支持的请求体类型 |
+        | unprocessable | 422 | 请求内容无法处理 |
+        | too_many_requests | 429 | 请求太频繁 |
+        | client_error | 400 | 请求有误 |
+        | service_unavailable | 503 | 服务暂不可用 |
+        | internal | 500 | 服务内部错误 |
+        | quote_unavailable | 409 | 这只股票暂无行情，不能按市价成交 |
+        | quote_stale | 409 | 行情已过期，不能按市价成交 |
+        | no_account | 422 | 没有资产账户 |
+        | insufficient_balance | 422 | 可用资金不足 |
+        | insufficient_position | 422 | 持仓数量不足 |
+        | pending_action_not_found | 404 | 没有这条待确认操作 |
+        | pending_action_not_pending | 409 | 这条操作已经处理过了 |
+        | pending_action_expired | 409 | 这条操作已经过期 |
+        | args_hash_mismatch | 409 | 确认的内容和记录不一致 |
+        | agent_writes_disabled | 503 | 助手的写操作已关闭 |
+      properties:
+        code:
+          type: string
+          description: 机器可读的错误码
+          enum:
+          - invalid_argument
+          - unauthenticated
+          - forbidden
+          - not_found
+          - method_not_allowed
+          - not_acceptable
+          - conflict
+          - unsupported_media_type
+          - unprocessable
+          - too_many_requests
+          - client_error
+          - service_unavailable
+          - internal
+          - quote_unavailable
+          - quote_stale
+          - no_account
+          - insufficient_balance
+          - insufficient_position
+          - pending_action_not_found
+          - pending_action_not_pending
+          - pending_action_expired
+          - args_hash_mismatch
+          - agent_writes_disabled
+        detail:
+          type: string
+          description: 这一次错误的说明，给人看，不要拿来做判断
+        instance:
+          type: string
+          description: 请求路径
+        message:
+          type: string
+          deprecated: true
+          description: 和 detail 相同，兼容老的前端读法
+        status:
+          type: integer
+          format: int32
+          description: HTTP 状态码
+        title:
+          type: string
+          description: 这类错误的简短说明
+        type:
+          type: string
+          description: urn:kurumistock:api:<code>；待确认操作（/api/v1/pending-actions）的错误是
+            urn:kurumistock:agent:<code>
+      required:
+      - code
+      - detail
+      - status
+      - title
+      - type
     ProjectTodo:
       type: object
       properties:
