@@ -611,6 +611,8 @@ class LiveClient:
                     continue
                 finally:
                     self._active_response = None
+                if not restart_now and done is None and error_code is None:
+                    time.sleep(1.0)  # 流正常结束却没有终态：退避后按游标重连，不空转
                 if restart_now:
                     restart_pending = False
                     cursor = last_seq
