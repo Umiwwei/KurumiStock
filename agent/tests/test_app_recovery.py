@@ -313,9 +313,11 @@ async def test_checkpoints_are_referenced_by_events_and_deleted_at_terminal(rigs
 
 
 async def test_grant_less_task_is_not_checkpointed(rigs, state_db):
+    """/v1/chat 和没有任务授权的任务：运行器带着 saver，但这些任务没有 thread_id，必须正常完成而不是报错。"""
     rig = await rigs(ScriptedModel(reply("你好")))
     task, _ = await rig.tasks.create(rig.user(), "问候", None, internal=True)
     await finished(task)
+    assert task.status == "completed" and task.answer == "你好"
     assert "checkpoint_committed" not in kinds(state_db, task.id)
     assert "attempt_open" not in kinds(state_db, task.id)
 

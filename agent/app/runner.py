@@ -135,7 +135,10 @@ class TurnRunner:
     checkpointer: Any = None
 
     def __post_init__(self) -> None:
-        self._graph = build_graph(self.checkpointer)
+        # 带 checkpointer 的图每次调用都必须有 thread_id，所以只有可恢复的任务（checkpoint 不为空）才用它；
+        # /v1/chat 和没有任务授权的任务走不带 checkpointer 的图，行为与 F2 之前一致
+        self._graph = build_graph()
+        self._checkpoint_graph = build_graph(self.checkpointer) if self.checkpointer is not None else None
         self._specs = tool_specs()
 
     @property
@@ -149,7 +152,7 @@ class TurnRunner:
     async def is_resumable(self, thread_id: str, checkpoint_id: str) -> bool:
         """这个 checkpoint 之后还有节点要执行。图已经跑完的 checkpoint（只差终态事件没写）不从那里恢复：
         回到上一个还有后续节点的 checkpoint，重新生成最终回答（ADR 0029 窗口 9），不沿用重启前算出来的答案。"""
-        state = await self._graph.aget_state({"configurable": {
+        state = await self._checkpoint_graph.aget_state({"configurable": {
             "thread_id": thread_id, "checkpoint_ns": "", "checkpoint_id": checkpoint_id}})
         return bool(state.next)
 
@@ -205,7 +208,7 @@ class TurnRunner:
             writes_on = self.write_tools and allow_writes
             if resume:
                 # 从 checkpoint 恢复：对话内容、检索命中等都在状态里，不重新检索、不重新读历史和记忆
-                state = (await self._graph.aget_state(config)).values
+                state = (await self._checkpoint_graph.aget_state(config)).values
                 meta = state.get("meta") or {}
                 hits = [StoredHit(**hit) for hit in meta.get("hits", [])]
                 context_sources = list(meta.get("context_sources", []))
@@ -237,7 +240,8 @@ class TurnRunner:
             if resume:
                 meter.add(checkpoint.carry_usage)
             final: TurnState = {}
-            async for mode, chunk in self._graph.astream(
+            graph = self._checkpoint_graph if checkpoint is not None else self._graph
+            async for mode, chunk in graph.astream(
                 graph_input, context=ctx, stream_mode=["custom", "values"], config=config,
                 **({"durability": "sync"} if checkpoint is not None else {}),
             ):
