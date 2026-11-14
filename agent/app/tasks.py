@@ -283,7 +283,10 @@ class TaskRegistry:
                     self._finish(task, "completed")
                 else:
                     code = final.get("code", INTERNAL)
-                    self._finish(task, "cancelled" if code == CANCELLED else "failed", code)
+                    if code == INTERRUPTED:
+                        self._finish(task, "interrupted", INTERRUPTED, final.get("reason"))
+                    else:
+                        self._finish(task, "cancelled" if code == CANCELLED else "failed", code)
                 continue
             verdict = self._verdict(task, row, view)
             if verdict is None:

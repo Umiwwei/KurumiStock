@@ -1023,3 +1023,15 @@ async def test_small_total_budget_is_exhausted_by_an_unsettled_attempt(rigs, sta
     await finished(restored)
     # 预留上限是 3000（剩余预算），计入后总预算用尽：宁可多记，不放宽
     assert restored.status == "failed" and restored.error_code == "task_budget_exhausted" and model.calls == []
+
+
+async def test_final_error_interrupted_short_circuit_keeps_interrupted_and_reason(rigs, state_db):
+    """final 已落库（error interrupted）、任务行还是 running：启动短路补写终态时不能变成 failed，原因码保留。"""
+    rig = await rigs(ScriptedModel())
+    task = make_active_task(rig)
+    rig.journal.append_final(task.id, {"seq": 2, "type": "error", "code": "interrupted", "reason": "write_in_doubt"},
+                             source="system", snapshot=task.snapshot())
+    await rig.kill_quiet()
+    new, tasks = await reboot(rig, ScriptedModel())
+    restored = tasks._tasks[task.id]
+    assert (restored.status, restored.error_code, restored.reason) == ("interrupted", "interrupted", "write_in_doubt")
