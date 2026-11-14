@@ -32,6 +32,6 @@
 | [0026](0026-default-outbox-in-process-consumers.md) | 业务事件默认 Outbox + 进程内消费，缺少完整来源时不提供统计重建 | 已接受 |
 | [0027](0027-kafka-quotes-stream-and-capacity.md) | Kafka 独立报价消费组推送 SSE，限额进入默认单机部署 | 待维护者确认 |
 | [0028](0028-api-first-conventions.md) | 接口契约先行：新接口的设计约定、兼容性规则和存量迁移路线 | 提议中 |
-| [0029](0029-agent-single-instance-recovery.md) | Agent 单实例跨重启恢复：任务级令牌（Java 持有 grant、Agent 只存引用）、checkpoint、恢复协议与持久额度 | 已接受（分四个 PR 实现） |
+| [0029](0029-agent-single-instance-recovery.md) | Agent 单实例跨重启恢复：任务级令牌（Java 持有 grant、Agent 只存引用）、checkpoint、恢复协议与持久额度 | 已接受（分四个 PR 实现；F1 任务级令牌、F2 checkpoint 与恢复已实现） |
 
 新增时复制 [template.md](template.md)，编号顺延。

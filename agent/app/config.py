@@ -177,6 +177,9 @@ class Settings(RagSettings, MemorySettings, WriteToolSettings):
     # M2 进程内后台任务（app/tasks.py，docs/agent/long-horizon-plan.md §6 M2）。默认关闭灰度；
     # 开启后 /v1/tasks 才可用（HTTP 层按 tasks_enabled 决定是否暴露，见 app/task_api.py）。
     tasks_enabled: bool = Field(default=False, alias="AGENT_TASKS_ENABLED")
+    # 重启后自动恢复满足条件的 /v1/tasks 任务（ADR 0029 F2）。关掉后任务不再做 checkpoint，
+    # 重启时未完成的任务和 F2 之前一样标 interrupted（紧急回退用）
+    recovery_enabled: bool = Field(default=True, alias="AGENT_RECOVERY_ENABLED")
     # 同时执行的 worker 数（排队中的任务状态保持 queued）
     task_concurrency: int = Field(default=4, ge=1, alias="AGENT_TASK_CONCURRENCY")
     # 每个用户同时 queued/running 的任务上限

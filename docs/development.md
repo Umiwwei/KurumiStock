@@ -167,6 +167,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_TASK_MAX_TOKENS` | 一轮/单任务输入 + 输出 token 合计上限；不设表示不限（M2 任务接口按任务配置） | 不设 |
 | `AGENT_TASK_WALL_CLOCK_S` | 一轮/单任务墙钟上限（秒）；不设表示不限，超时以 SSE error `task_timeout` 结束 | 不设 |
 | `AGENT_TASKS_ENABLED` | M2 任务接口总开关（灰度）；关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled` | `false` |
+| `AGENT_RECOVERY_ENABLED` | 重启后自动恢复满足条件的 `/v1/tasks` 任务（ADR 0029 F2）。关闭后任务不做 checkpoint，重启时未完成的任务标 `interrupted`（紧急回退用） | `true` |
 | `AGENT_TASK_CONCURRENCY` | 同时执行的后台任务 worker 数（超出的任务排队，状态 `queued`） | `4` |
 | `AGENT_TASK_MAX_PER_USER` | 每个用户同时 queued/running 的任务上限 | `2` |
 | `AGENT_TASK_RETENTION_S` | 终态任务在内存里保留多久（秒），过期后在下一次 create/get/list 时清理 | `3600` |

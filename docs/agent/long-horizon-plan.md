@@ -159,7 +159,7 @@ SSE 约定：
 
 - `TurnRunner` 从 `ChatService` 中拆出，同步 `/v1/chat` 与后台任务共用同一执行逻辑。
 - 进程内任务注册表 + `asyncio` worker：任务不依赖 HTTP 生命周期；事件带 seq，进程存活期内支持重连；取消；任务发现；同会话单活动任务；`Idempotency-Key`。
-- 身份：任务运行期间在内存里持有本次请求的 JWT，**不落盘**，也不写入日志、异常、评测记录、Langfuse/追踪或崩溃转储；任务 deadline 不得超过 JWT 剩余有效期，JWT 过期即任务转 `failed`（错误码 `auth_expired`、不重试）；进入终态或取消后立即丢弃该 JWT 引用。进程崩溃后不承诺恢复；优雅关闭时尽力把 running 任务标 `interrupted` 并通知已连接客户端，崩溃后客户端重连按「任务已中断」处理（前端展示 interrupted 文案）。
+- 身份：任务运行期间在内存里持有本次请求的 JWT，**不落盘**，也不写入日志、异常、评测记录、Langfuse/追踪或崩溃转储；任务 deadline 不得超过 JWT 剩余有效期，JWT 过期即任务转 `failed`（错误码 `auth_expired`、不重试）；进入终态或取消后立即丢弃该 JWT 引用。进程崩溃后不承诺恢复；优雅关闭时尽力把 running 任务标 `interrupted` 并通知已连接客户端，崩溃后客户端重连按「任务已中断」处理（前端展示 interrupted 文案）。（MVP 口径；Full 阶段 F2 起带任务授权的任务跨重启恢复，停机不再写 `interrupted`，见 [runtime-operations.md](runtime-operations.md#重启后的任务恢复)。）
 - 前端（已合并的 `AgentService`）：任务创建、进度/工具步骤、事件 ID + 重连、取消、刷新后通过任务列表恢复；GET SSE 不能换成不带鉴权头的原生 EventSource。
 - **验收**：断开 3 秒后重连能看到 snapshot 并继续收到后续事件；取消 2 秒内停止发起新调用；跨用户 404；两个同会话任务被拒绝；JWT 过期后任务明确失败且不重试；`/v1/chat` 现有测试全过。
 
@@ -180,7 +180,7 @@ SSE 约定：
 |---|---|---|---|---|
 | F0 | 本 ADR PR（docs/agent-full-recovery-adr） | ADR 0029、本计划与索引同步 | 文档评审通过；只改文档不跑 CI | 0.5 天 |
 | F1 | 任务级令牌（Java + Agent，已实现，PR `feature/agent-task-grants`） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌并自动续签 | 任务令牌不能调交易/确认/签发/换取/propose；`exp` 不超过登录剩余寿命，续签不延长 `not_after`；撤销后续签失败；委托 `jti` 换取幂等，任务创建回滚后重试不重复换 grant；撤销 5 秒内生效；库与日志无令牌原文；过期为 `auth_expired` 且不重试 | 4–5 天 |
-| F2 | checkpoint 与恢复协议 | 迁移入口执行 saver DDL；`AsyncPostgresSaver` + 允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与 interrupted/可恢复判定；恢复时业务数据过期占位；清理与删除级联 | ADR 故障窗口表 15 项各有测试，窗口 3–10 用 kill 注入（真实 PG + FakeModel），窗口 11 用合成写工具验证不重放；最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；删除/到期级联清理 checkpoint；空库与升级迁移 | 7–9 天 |
+| F2 | checkpoint 与恢复协议（已实现，PR `feature/agent-checkpoint-recovery`） | 迁移入口执行 saver DDL；`AsyncPostgresSaver` + 允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与 interrupted/可恢复判定；恢复时业务数据过期占位；清理与删除级联 | ADR 故障窗口表 15 项各有测试，窗口 3–10 用 kill 注入（真实 PG + FakeModel），窗口 11 用合成写工具验证不重放；最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；删除/到期级联清理 checkpoint；空库与升级迁移 | 7–9 天 |
 | F3 | 持久额度与长程 e2e 门禁 | `usage_daily`、预留/结算、未知用量按上限计入、月预算对账；长程 e2e 增加「运行中重启」并入发布门禁；文档与部署 | 重启后日额度不清零；`recover_count` 截断崩溃循环；`--suite longrun --require-suite longrun` 含重启用例通过；AGENTS.md 完整本地 CI 通过并记录费用 | 4–6 天 |
 
 F1 → F2 → F3 顺序依赖。每个 PR 按 AGENTS.md 走 DeepSeek 审阅一轮、本地完整 CI（含 e2e 冒烟）后合并。

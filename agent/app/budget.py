@@ -24,19 +24,27 @@ import logging
 import os
 import tempfile
 import threading
-from collections.abc import AsyncIterator, Callable
+import time
+from collections import deque
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from .attempts import current_attempt
 from .model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from .providers import OPENCODE
 from .quota import TZ, Rejection
 from .tools.registry import ToolSpec
 
 log = logging.getLogger(__name__)
+
+# 已记账的 attempt ID 保留这么多条（对账去重用）。对账只看 saved_at 前 RECONCILE_SKEW_S 秒以内写下的 attempt，
+# 远小于这个数能装下的量
+SETTLED_KEEP = 4096
+RECONCILE_SKEW_S = 120.0
 
 BUDGET_DAILY_EXHAUSTED = "budget_daily_exhausted"
 BUDGET_MONTHLY_EXHAUSTED = "budget_monthly_exhausted"
@@ -108,8 +116,15 @@ class MonthlyBudget:
         self._month_failovers = self._month_quota_failovers = 0
         # 记账写不进文件时置位：重启会丢掉这段花费，所以按已用完处理，直到修好并重启
         self._persist_failed = False
+        # 恢复协议（ADR 0029 窗口 3、15）：按 attempt 记账时，已记过的 attempt ID 一起落盘，对账和重复结算都不会重复记。
+        # saved_at 是上一次成功写文件的时间（epoch 秒），启动对账只补这个时间之后写下的 attempt
+        self._settled: deque[str] = deque(maxlen=SETTLED_KEEP)
+        self.saved_at: float | None = None
         self._load()
         self._probe()
+        if self._file is not None and not self._file.is_file():
+            # 第一次启动就把空账本落盘：saved_at 是启动对账的起点，没有它就没法判断哪些用量事件还没记进来
+            self._persist()
 
     # ---- 状态 ----
 
@@ -123,6 +138,13 @@ class MonthlyBudget:
             if not (month_spent.is_finite() and day_spent.is_finite()) or month_spent < 0 or day_spent < 0:
                 raise ValueError("花费不是有限的非负数")
             self._month, self._day, self._month_spent, self._day_spent = month, day, month_spent, day_spent
+            try:
+                self._settled.extend(str(x) for x in data.get("settled", []))
+                saved_at = data.get("saved_at")
+                self.saved_at = float(saved_at) if saved_at is not None else None
+            except (ValueError, TypeError):
+                self._settled.clear()
+                self.saved_at = None
             # 这几项是后加的统计，旧文件没有；它们不影响限额，坏了也只是统计不准，不按额度用完处理
             try:
                 self._month_quota_usd = Decimal(str(data.get("month_quota_usd", "0")))
@@ -152,7 +174,8 @@ class MonthlyBudget:
         if self._file is None:
             return
         self._file.parent.mkdir(parents=True, exist_ok=True)
-        data = {"month": self._month, "day": self._day,
+        now = time.time()
+        data = {"month": self._month, "day": self._day, "settled": list(self._settled), "saved_at": now,
                 "month_spent": str(self._month_spent), "day_spent": str(self._day_spent),
                 "month_quota_usd": str(self._month_quota_usd), "month_failovers": self._month_failovers,
                 "month_quota_failovers": self._month_quota_failovers}
@@ -161,6 +184,7 @@ class MonthlyBudget:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f)
             os.replace(tmp, self._file)
+            self.saved_at = now
         finally:
             # replace 成功后临时文件已经不在了；失败时（磁盘满等）把它删掉，免得残留
             Path(tmp).unlink(missing_ok=True)
@@ -202,18 +226,32 @@ class MonthlyBudget:
             self._persist_failed = True
             log.exception("预算记录写入失败，AI 助手按本月额度已用完停用，修好状态目录后重启")
 
-    def charge(self, usage: ModelUsage) -> Decimal:
+    def charge(self, usage: ModelUsage, attempt_id: str | None = None) -> Decimal:
+        """记账。带 attempt_id 时按 attempt 幂等：同一个 attempt 只记一次（结算、恢复、启动对账都可能碰到它）。"""
         cost = usage_cost(usage, self.prices)
         quota = Decimal(str(sum(e.get("quotaUsd", 0) for e in usage.providers.values())))
-        if cost <= 0 and quota <= 0:
-            return cost
         with self._lock:
+            if attempt_id is not None:
+                if attempt_id in self._settled:
+                    return Decimal(0)
+                self._settled.append(attempt_id)
+            elif cost <= 0 and quota <= 0:
+                return cost
             self._roll()
             self._month_spent += cost
             self._day_spent += cost
             self._month_quota_usd += quota
             self._persist()
         return cost
+
+    def reconcile(self, settled: Iterable[tuple[str, ModelUsage]]) -> int:
+        """启动对账：事件日志里已落库、预算文件没来得及记的 attempt 补记（窗口 15）。返回补记了多少条。"""
+        count = 0
+        for attempt_id, usage in settled:
+            if attempt_id not in self._settled:
+                self.charge(usage, attempt_id)
+                count += 1
+        return count
 
     def record_failover(self, status: int | None) -> None:
         """切到下一个供应商时调用。429 单独统计：多半是 Go 额度（含 5 小时、一周的分段上限）用完。"""
@@ -241,6 +279,10 @@ class BudgetedModel:
         self.budget = budget
         self.name = inner.name
 
+    def settle(self, attempt_id: str, usage: ModelUsage) -> None:
+        """可恢复任务的用量在 attempt_close 落库之后才记账（见 app/graph/turn.py），按 attempt 幂等。"""
+        self.budget.charge(usage, attempt_id)
+
     async def aclose(self) -> None:
         aclose = getattr(self._inner, "aclose", None)
         if aclose is not None:
@@ -252,6 +294,7 @@ class BudgetedModel:
         if rejection:
             raise BudgetExhausted(rejection.code)
         async for event in self._inner.stream(messages, tools, max_tokens):
-            if isinstance(event, ModelResponse):
+            if isinstance(event, ModelResponse) and current_attempt.get() is None:
+                # 有 attempt 的调用由调用方在 attempt_close 之后 settle，这里不重复记
                 self.budget.charge(event.usage)
             yield event

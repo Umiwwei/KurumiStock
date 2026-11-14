@@ -28,13 +28,22 @@ AGENT_MIGRATION_DB_URL=... uv run python -m app.journal_migrate
 ```
 
 迁移 V2 给 `task_projection` 增加 `grant_id`、`grant_not_after`（任务级授权的引用，[ADR 0029](../adr/0029-agent-single-instance-recovery.md)）；
-Agent 启动时校验版本为 2，先迁移再启动新版本。Java 的 `agent_task_grant`（V15）由 Java 自己的 Flyway 迁移。
+V3 增加恢复协议的任务行字段和唯一约束（`epoch`、`recover_count`、`cancel_requested`、`deadline_at`、`fingerprint` 等，见
+[database.md](../database.md)），并且**在迁移账号下、自动提交连接上**调用锁定版本的 LangGraph saver 的 `setup()`
+创建 checkpoint 表（含 `CREATE INDEX CONCURRENTLY`，所以不进任何事务脚本）。
+Agent 启动时校验状态库版本为 3、saver 表的迁移版本与锁定的 `langgraph-checkpoint-postgres` 一致，先迁移再启动新版本；
+运行账号没有建表权限，启动不会自己建表或升级。升级 `langgraph` / `langgraph-checkpoint(-postgres)` 任何一个，都要同步
+`agent/app/checkpointing.py` 的 `PINNED_VERSIONS` 和 `pyproject.toml`，先重跑 `tests/test_app_recovery.py`；
+checkpoint 不兼容时，让存量任务按 `interrupted` 结束，不要放宽反序列化允许列表。
+Java 的 `agent_task_grant`（V15）由 Java 自己的 Flyway 迁移。
 任务授权依赖 Java：`/v1/tasks` 创建任务要 Java 在线（不可用时 503 `backend_unavailable`）；撤销失败的授权由每分钟的清扫补撤销，
 排障时看日志里的「撤销」「清扫任务授权」警告（只有错误类型，没有令牌）。
 
-`AGENT_DB_URL` 是运行账号，只需 `agent_runtime` 的 USAGE、版本表 SELECT、投影表 DML（含 `grant_id` 列）、事件表
-SELECT/INSERT/DELETE，不需要 CREATE 或历史事件 UPDATE。部署 compose 的 `runtime-init` 和 `runtime-grants`
-自动执行迁移与授权，均不进入 Java 的迁移链。
+`AGENT_DB_URL` 是运行账号，只需 `agent_runtime` 的 USAGE、两张版本表 SELECT、投影表 DML（含新增列）、事件表
+SELECT/INSERT/DELETE、checkpoint 三张表（`checkpoints`、`checkpoint_blobs`、`checkpoint_writes`）DML，
+不需要 CREATE 或历史事件 UPDATE（`turn.completed` 的覆盖用先删后插）。部署 compose 的 `runtime-init` 和 `runtime-grants`
+自动执行迁移与授权，均不进入 Java 的迁移链；已有部署升级时重跑 `runtime-init`、`runtime-grants`（授权脚本幂等）。
+审计账号不授权 checkpoint 表。
 
 独立检索进程需要 `RAG_DB_URL`、`RETRIEVAL_SERVICE_TOKEN`；Agent API 需要 `AGENT_DB_URL`、
 `RETRIEVAL_URL`、同一个检索令牌、`KURUMI_API_URL`、`AGENT_SERVICE_TOKEN` 和当前发布配置要求的模型 Key。
@@ -46,8 +55,49 @@ env -u JWT_SECRET -u AGENT_DELEGATION_PRIVATE_KEY_BASE64 -u AGENT_DELEGATION_PRI
   uv run uvicorn --factory app.main:create_app --port 8000
 ```
 
-本版本单实例。启动第二个使用同一状态库的 Agent 会失败；重启保留记录，未完成任务转为中断，不自动恢复执行。
-`/v1/chat` 也创建任务，断开后任务继续；同会话不能同时经 chat 和 tasks 启动两轮。
+本版本单实例。启动第二个使用同一状态库的 Agent 会失败。`/v1/chat` 也创建任务，断开后任务继续；
+同会话不能同时经 chat 和 tasks 启动两轮。
+
+## 重启后的任务恢复
+
+ADR 0029 F2。`AGENT_RECOVERY_ENABLED=true`（默认）且配置了 `AGENT_DB_URL` 时，`/v1/tasks` 创建的带任务授权的任务会在每个
+LangGraph 步骤后写 checkpoint，并追加 `checkpoint_committed` 事件。进程重启（崩溃、发布、优雅停机都一样）后，新实例取得租约，
+把所有未终态任务的 `epoch` +1，然后逐个判定：
+
+1. **短路**：已有 `final` 事件的任务，只补写终态并撤销授权，不续签、不查 checkpoint、不调模型。
+2. 其余按顺序检查，**全部满足才恢复**，否则按下表结束：
+
+| 条件不满足 | 结果 | 说明 |
+|---|---|---|
+| 取消请求（含停机期间收到的） | `cancelled` | 取消标志持久化 |
+| 超过 `deadline_at`，或任务已超过 1 天 | `interrupted(deadline_passed)` / `interrupted(expired)` | |
+| 没有任务授权（`/v1/chat` 的任务）、或关闭了恢复 | `interrupted(no_grant)` / `interrupted(recovery_disabled)` | 重启后没有可用身份 |
+| 授权 `not_after` 已过，或续签返回 401 | `failed(auth_expired)` | 不重试；Java 5xx/超时按退避重试最多 5 分钟，仍失败 `interrupted(auth_unavailable)` |
+| 模型与提示词指纹不一致 | `interrupted(version_mismatch)` | 不接着旧状态跑新提示词 |
+| 已自动恢复 2 次 | `interrupted(recover_limit)` | 防崩溃循环 |
+| 有写工具请求没有结果，或写工具请求出现在所选 checkpoint 之后 | `interrupted(write_in_doubt)` | 永远不重放写调用（后一种情况从那个 checkpoint 恢复会把写工具再执行一遍） |
+| 没有一个被引用的 checkpoint 能读出来（含允许列表之外的类型） | `interrupted(checkpoint_unusable)` | |
+| 日额度或全站月预算用尽 | `interrupted(quota_exhausted)` | |
+
+   没有任何 checkpoint 但原始输入完整的（例如刚创建就崩溃），从头开始，用新的 attempt。
+
+恢复成功会写 `task_recovered` 事件，任务 `recover_count` +1，并向订阅者发 `recovered` 和 `answer_reset`（见 [agent/README.md](../../agent/README.md)）；
+客户端按原来的事件游标（`Last-Event-ID`）重连即可继续收到事件，`taskId` 不变。
+
+- **优雅停机不再把任务写成 `interrupted`**：能恢复的任务在停机时只停止 worker，状态留在 `running`、授权不撤销，下次启动恢复；
+  不能恢复的任务（无授权）仍和以前一样标 `interrupted`。所以发布期间同一个任务最多被「自动恢复」2 次，超过要用户重新提问。
+- **恢复从被 `checkpoint_committed` 引用的 checkpoint 精确加载**，不读 thread 的 latest；写了 checkpoint 没写引用的（窗口 7）会被忽略，
+  退回上一个被引用的。图已经跑完、只差终态事件的 checkpoint 不从那里恢复（窗口 9）：退回上一个还有后续节点的，重新生成最终回答。
+- **业务、行情、长期记忆类工具结果恢复后不复用**，换成「结果已过期」占位，系统消息要求模型对依赖这些数据的结论重新调用工具；
+  恢复后允许再调与原上限等量的工具，总 token 预算不放宽。
+- **未结算的模型调用**（`attempt_open` 没有 close）：用量未知，按当时预留的上限计入月预算（启动时对所有未终态任务统一结算，
+  不管任务最后能不能恢复）、日额度（进程内）和恢复后的任务用量，宁可多记。这笔预留计入总 token 预算和计费，但**不占任务输出预算**（否则默认配置下单次响应上限等于任务输出上限，
+  恢复后任务马上没有输出额度）。`AGENT_TASK_MAX_TOKENS` 设得很小时，这笔预留可能让恢复后的任务立刻 `task_budget_exhausted`。
+- **月预算对账**：模型调用的用量在 `attempt_close` 落库之后才记月预算，已记账的 attempt id 随 `budget.json` 保存；启动时把
+  `budget.json` 的 `saved_at`（再往前 2 分钟）之后落库、文件里还没有的 attempt 补记。
+- **清理**：终态同一事务删 thread；未终态超过 1 天的、任务行已不存在的孤儿 thread、被删除会话下的 thread，由每分钟的清理任务和删除接口删。
+- 排障：事件表里 `kind in ('checkpoint_committed','attempt_open','attempt_close','task_recovered','final')` 是恢复判定的全部依据；
+  Java 的访问日志里 `X-Agent-Attempt` 头能和 `attempt_open` 对上。用户日额度（进程内）重启后仍会清零，持久化在 ADR 0029 F3。
 
 ## 发布配置与基线
 

@@ -71,6 +71,16 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
    - 残余风险：同时攻陷 Agent 进程（持有服务令牌）和数据库的攻击者，能在 `not_after`（≤ 登录 TTL，当前 12 小时）内以该用户的只读身份读数据；与 Agent 进程运行期间内存里持有任务令牌的风险同级，不扩大 scope。
 4. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
 
+### Agent 的 checkpoint 存储面（ADR 0029 F2）
+
+后台任务的执行状态（对话、工具结果里的持仓/余额/行情）会写进 `agent_runtime` 的 LangGraph checkpoint 表，这是新增的一份短期业务数据存储面：
+
+- **保留**：终态即删，未终态不超过 1 天；恢复后业务、行情、记忆类工具结果不复用，换成「已过期」占位让模型重查。备份与账号权限要求同事件日志。
+- **反序列化**：checkpoint 用显式类型允许列表序列化，**禁止 pickle 回退**；LangGraph 默认对允许列表之外的类型放行或还原成原始 dict，这里改成直接失败（`CheckpointUntrusted`），任务按 `interrupted(checkpoint_unusable)` 结束，不放宽列表。能写库的人因此无法借 checkpoint 触发代码执行。
+- **DDL 权限**：saver 建表只由迁移账号执行，运行账号没有 CREATE，启动只校验版本（测试：运行账号建表被拒绝，且授权足够跑完整条路径）。
+- **旧进程写入**：每次实例取得租约时任务行 `epoch` +1，所有状态、事件、`checkpoint_committed` 写入带 `WHERE epoch = :mine`，旧进程的迟到写入失败并退出；恢复按 `checkpoint_committed` 引用的 checkpoint_id 精确加载，不读 thread 的 latest。
+- **恢复不放大权限**：恢复用 `POST /internal/agent/task-grants/{grantId}/renew` 取得任务令牌（只读/记忆 scope，受 `not_after` 限制）；授权已撤销或到期（401）以 `failed(auth_expired)` 结束；任务令牌不含 propose，写工具不可达，且恢复路径永远不重放写调用（有 `tool_write_requested` 无结果的任务一律 `interrupted(write_in_doubt)`）。
+
 在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
 
 ### 长期记忆接口（P3）

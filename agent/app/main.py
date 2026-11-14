@@ -22,6 +22,7 @@ from .api import router
 from .auth import assert_runtime_environment
 from .budget import BudgetedModel, MonthlyBudget, Prices
 from .chat import ChatService
+from .checkpointing import open_saver
 from .config import Settings, get_settings
 from .graph.turn import TurnLimits
 from .journal import TurnJournal
@@ -121,6 +122,17 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             if s.release_profile in ("production", "candidate-go") and s.agent_db_url is None:
                 raise ValueError("发布配置必须配置 AGENT_DB_URL，不能以进程内历史代替持久日志")
             journal = TurnJournal(s.agent_db_url.get_secret_value()) if s.agent_db_url is not None else None
+            # LangGraph checkpoint（ADR 0029）：只在有持久库且开启恢复时打开。saver 的表由 app.journal_migrate 建，
+            # 这里不建表、不升级，版本已经在 TurnJournal 启动时校验过
+            saver = None
+            if journal is not None and s.recovery_enabled:
+                try:
+                    saver = await open_saver(s.agent_db_url.get_secret_value())
+                except BaseException:
+                    await journal.aclose()
+                    raise
+                saver.on_committed = lambda thread_id, checkpoint_id: journal.acall(
+                    "checkpoint_committed", thread_id, checkpoint_id)
             app.state.chat = ChatService(
                 model=budgeted,
                 tools=ToolExecutor(kurumi),
@@ -144,6 +156,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 metrics=observability.metrics,
                 write_tools=s.write_tools_enabled,
                 report_provider_usage=s.report_provider_usage,
+                checkpointer=saver,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
             # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。
@@ -157,7 +170,10 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 sse_max_per_user=s.task_sse_max_per_user,
                 journal=journal,
                 grants=TaskGrantClient(kurumi),
+                recovery_enabled=s.recovery_enabled,
             )
+            # 重启后自动恢复满足条件的任务（判定和短路已在构造时完成，这里拉起需要续签、读 checkpoint 的部分）
+            app.state.tasks.start_recovery()
             async def sweep_grants() -> None:
                 try:
                     await app.state.tasks.sweep_grants()
@@ -187,6 +203,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     await asyncio.gather(cleaner, return_exceptions=True)
                 if memories is not None:
                     await memories.aclose()
+                if saver is not None:
+                    await saver.conn.close()
                 if journal is not None:
                     await journal.aclose()
                 for chat_model in chat_models:

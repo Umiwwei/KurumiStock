@@ -235,7 +235,8 @@ async def test_http_delete_removes_owned_persistent_history_and_tasks(state_db, 
     other = {"Authorization": f"Bearer {make_token(1002)}"}
     with TestClient(app) as client:
         response = client.post("/v1/chat", json={"message": "问题"}, headers=owner)
-        assert response.status_code == 200
+        # 带 saver 的运行器上，/v1/chat 没有 thread_id 也必须正常完成（不是以 internal 错误结束）
+        assert response.status_code == 200 and "event: done" in response.text and "event: error" not in response.text
         tasks = client.get("/v1/tasks?status=all", headers=owner).json()["items"]
         conversation = tasks[0]["conversationId"]
         assert client.delete(f"/v1/conversations/{conversation}", headers=other).status_code == 204

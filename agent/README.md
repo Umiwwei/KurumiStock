@@ -59,7 +59,7 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | 接口 | 说明 |
 |---|---|
 | `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202）；登录已过期 401 `auth_expired`；同一个委托已换给别的任务或授权已撤销 409 `task_grant_conflict`（用新的委托重试）；Java 拒绝换取任务授权 502 `task_grant_rejected`；Java 暂时不可用 503 `backend_unavailable`（带 `Retry-After: 5`） |
-| `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`（时间戳是 epoch 秒） |
+| `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`、`reason`（`interrupted` 的原因码，其他状态为 null；时间戳是 epoch 秒） |
 | `GET /v1/tasks` | 任务发现：`status`（`queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` / `active` / `all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`。返回 `{"items": [summary...], "nextCursor": str 或 null}`；非法 status 400 `invalid_status`，非法 cursor 400 `invalid_cursor` |
 | `GET /v1/tasks/{taskId}/events` | 任务事件流（SSE，见下）。`after` query 或 `Last-Event-ID` 请求头指定从哪个 seq 之后开始；每用户并发连接数上限 429 `too_many_streams` |
 | `DELETE /v1/tasks/{taskId}` | 请求取消：活动任务 202 `{"taskId", "status": "cancelling"}`；已 cancelled/interrupted 幂等返回 200；completed/failed 409 `task_not_cancellable` |
@@ -75,7 +75,7 @@ queued ──(拿到并发名额)──→ running ──→ completed   runner 
                               │                  budget_* / task_budget_exhausted / task_timeout /
                               │                  auth_expired / internal），errorCode 是错误码
                               ├──→ cancelled     DELETE 取消（只承诺本地停止，见下）
-                              └──→ interrupted   进程优雅退出；MVP 不跨重启恢复
+                              └──→ interrupted   无法跨重启恢复的任务在进程退出/重启时（带 reason）
 ```
 
 **SSE 事件格式**（任务事件流；和 `/v1/chat` 的 wire 格式一致，只是多了 `id:` 行）：
@@ -94,7 +94,9 @@ data: {"text": "..."}
   的事件，再切实时。每条实时/回放事件都有 `id: <seq>`，seq 严格递增、不重复；`data` 去掉了内部字段
   `type`/`seq`，事件名就是 `event:` 行。
 - 事件类型：`progress`（状态/步骤/工具次数/elapsedMs 等）、`meta`、`delta`、`tool_call`、`tool_result`、
-  `done`、`error`。注意任务事件流的第一条带 seq 的事件是 registry 的 `progress`（seq=1），`meta` 是执行核心的
+  `done`、`error`；重启恢复（ADR 0029 F2）时还有 `recovered`（`count`、`fromCheckpoint`）和 `answer_reset`
+  （重启前已推送的 `delta` 不持久，收到后清空已显示的部分回答；随后会补发一条 checkpoint 时刻的 `delta`，
+  最终答案以 `done.answer` 为准）。旧客户端忽略未知事件即可，不影响终态。注意任务事件流的第一条带 seq 的事件是 registry 的 `progress`（seq=1），`meta` 是执行核心的
   第一个事件（seq=2），不要假设 `meta` 一定是第一条。
 - 空闲超过 `AGENT_HEARTBEAT_S` 发一条 SSE 注释 `: ping`。
 - 断线重连：把最后收到的 `id` 放进 `Last-Event-ID` 头（或 `?after=<seq>`，query 优先），服务端先发 snapshot
@@ -128,9 +130,14 @@ data: {"text": "..."}
 
 **存储边界**：正式服务使用持久交互事件与任务投影，事件与对话最多保留 14 天，业务工具原始快照 1 天。
 内存的 `AGENT_TASK_EVENT_MAX` 仅限制缓存，回放从持久事件读取；`AGENT_TASK_RETENTION_S` 仅控制终态缓存。
-重启后的未完成任务明确中断，不自动恢复；单实例租约防止两个进程同时接管。
+重启后，带任务授权的 `/v1/tasks` 任务按 LangGraph checkpoint 自动恢复（`AGENT_RECOVERY_ENABLED`，默认开）：
+`taskId` 不变，客户端用原来的 `Last-Event-ID` 重连，会收到 `recovered`、`answer_reset` 和后续事件，`final` 只有一条；
+不满足恢复条件的任务以 `interrupted` 结束，任务快照的 `reason` 给出原因码（`write_in_doubt`、`recover_limit`、
+`version_mismatch`、`checkpoint_unusable` 等，完整列表见 [runtime-operations.md](../docs/agent/runtime-operations.md#重启后的任务恢复)）。
+`/v1/chat` 的任务没有任务授权，重启后仍标 `interrupted(no_grant)`。单实例租约防止两个进程同时接管。
 
-> **当前边界**：chat 和 task 已共用任务准入与同会话互斥；重启保留记录，未完成任务标为中断，不自动恢复。正式运行仍是单实例。
+> **当前边界**：chat 和 task 已共用任务准入与同会话互斥；重启后 `/v1/tasks` 任务自动恢复，`/v1/chat` 的任务标为中断。
+> 正式运行仍是单实例；用户日额度仍在进程内存里，重启清零（持久化见 ADR 0029 F3）。
 
 ### 配额与降级
 

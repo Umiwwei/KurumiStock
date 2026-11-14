@@ -68,13 +68,15 @@ class ChatService:
     # AGENT_REPORT_PROVIDER_USAGE=true（只给评测）时 done.usage 带上按供应商分开的用量
     report_provider_usage: bool = False
     metrics: AgentMetrics = field(default_factory=noop_metrics)
+    # LangGraph checkpoint saver（ADR 0029）：只给带任务授权的后台任务用；None = 不做 checkpoint
+    checkpointer: Any = None
 
     def __post_init__(self) -> None:
         self._runner = TurnRunner(model=self.model, tools=self.tools, memory=self.memory,
                                   prompt=self.prompt, tracer=self.tracer, limits=self.limits,
                                   budget=self.budget, retriever=self.retriever, memories=self.memories,
                                   write_tools=self.write_tools, report_provider_usage=self.report_provider_usage,
-                                  metrics=self.metrics)
+                                  metrics=self.metrics, checkpointer=self.checkpointer)
 
     @property
     def runner(self) -> TurnRunner:

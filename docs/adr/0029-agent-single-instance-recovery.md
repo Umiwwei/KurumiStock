@@ -209,3 +209,19 @@ P4 写工具（propose 等）在未来出现时：请求发出前先落 `tool_wr
   `usage_daily` 与 checkpoint 属于 `agent_runtime`，P4 落地时再统一表述。
 - 后续跟进：多 worker 租约转移与共享月预算（另开 ADR）；P4 写工具的写幂等键与确认流；
   LangGraph 升级时的 checkpoint 兼容策略（先跑恢复测试，不兼容就让存量任务 `interrupted`）。
+
+## F2 实现记录（补充与取舍）
+
+F2（checkpoint 与恢复协议）按上文实现，细节上做了下面这些取舍，ADR 的决策本身没有改：
+
+- **恢复的是带任务授权的任务**：`/v1/chat` 的任务没有 grant，重启后没有可用身份，仍标 `interrupted(no_grant)`；它们也不做 checkpoint 和 attempt 记录，事件量不变。
+- **优雅停机也走恢复**：能恢复的任务在停机时只停止 worker，状态留在 `running`、授权不撤销，下次启动按恢复协议处理（和崩溃一致）；无法恢复的任务停机时仍标 `interrupted`。
+- **写工具与 checkpoint 的先后**：除了「有请求没有结果」，写工具请求出现在所选 checkpoint 之后（哪怕结果也已落库）同样按 `interrupted(write_in_doubt)`：从那个 checkpoint 恢复会再执行一遍写工具，恢复路径永远不重放写调用。
+- **窗口 9 的判定**：图已经跑完、只差终态事件的 checkpoint（没有后续节点）不作为恢复点，退回上一个还有后续节点的，重新生成最终回答。同一任务的 `turn.completed` 在重新生成时覆盖旧的（先删后插，运行账号没有 UPDATE 权限），重新生成的任务读历史时排除自己。
+- **attempt 不单独建列**：任务行没有 `attempt` 计数，attempt 以 `attempt_open` / `attempt_close` 事件为准（事件是权威）。
+- **未结算 attempt 的计入**：按预留上限计入任务用量、进程内日额度和月预算；计入的部分不占任务输出预算（见 `ModelUsage.carried_output_tokens`），否则默认配置下恢复后的任务没有输出额度。预留只在 attempt 打开时写入事件，`usage_daily` 的持久预留与结算仍属 F3。
+- **窗口 15 与月预算对账**：只做到「月预算文件」这一层：用量在 `attempt_close` 落库之后才记月预算，已记账 attempt 随 `budget.json` 保存，启动时按 `saved_at` 对账补记。用户日额度仍在进程内存里，重启清零，属于 F3。
+- **thread 清理走 SQL**：终态、到期、孤儿、会话删除的 thread 删除用和日志同一连接的 `DELETE`（与 saver 的 `adelete_thread` 等价，保证和终态写入同一事务），不通过异步 saver 调用。
+- **恢复时不复用 pending writes**：恢复前清掉所选 checkpoint 上挂着的 pending writes，同一步里已完成节点的结果（含旧的工具结果）不复用，从该 checkpoint 起整个节点重新执行。
+- **新增 SSE 事件**：`recovered`、`answer_reset`（任务事件流，Agent README 记录），前端（`AgentService.ts`、`AssistantPage.vue`）已处理：`answer_reset` 清空已显示的回答，`recovered` 在状态栏提示；重连时 seq 不超过 snapshot 边界的回放事件（含 `answer_reset`）不再分发，以 `snapshot.partialAnswer` 为准；终态以 `done.answer` 为准。
+- **运行时开关**：`AGENT_RECOVERY_ENABLED`（默认开），关闭后回到「重启即 `interrupted`」，用于紧急回退。
