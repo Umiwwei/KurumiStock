@@ -27,7 +27,12 @@ uv run python -m app.delegation_keys ../deploy/app/.env
 AGENT_MIGRATION_DB_URL=... uv run python -m app.journal_migrate
 ```
 
-`AGENT_DB_URL` 是运行账号，只需 `agent_runtime` 的 USAGE、版本表 SELECT、投影表 DML、事件表
+迁移 V2 给 `task_projection` 增加 `grant_id`、`grant_not_after`（任务级授权的引用，[ADR 0029](../adr/0029-agent-single-instance-recovery.md)）；
+Agent 启动时校验版本为 2，先迁移再启动新版本。Java 的 `agent_task_grant`（V15）由 Java 自己的 Flyway 迁移。
+任务授权依赖 Java：`/v1/tasks` 创建任务要 Java 在线（不可用时 503 `backend_unavailable`）；撤销失败的授权由每分钟的清扫补撤销，
+排障时看日志里的「撤销」「清扫任务授权」警告（只有错误类型，没有令牌）。
+
+`AGENT_DB_URL` 是运行账号，只需 `agent_runtime` 的 USAGE、版本表 SELECT、投影表 DML（含 `grant_id` 列）、事件表
 SELECT/INSERT/DELETE，不需要 CREATE 或历史事件 UPDATE。部署 compose 的 `runtime-init` 和 `runtime-grants`
 自动执行迁移与授权，均不进入 Java 的迁移链。
 

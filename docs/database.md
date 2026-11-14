@@ -145,6 +145,12 @@ ts,symbol,seq,price,size,side
 - 已发布的行按 `app.messaging.rocketmq.published-retention`（默认 7 天）由发布器顺手删掉；`pending` 行不会被清理，积压要靠指标和日志看。
 - 事件体是跨进程契约：字段只增不改，`schemaVersion` 随事件发出去。不要往 `outbox_event` 手工插业务事件来「补数据」——事件应该由业务事务产生。
 
+## Agent 任务授权（V15）
+
+`agent_task_grant`（`biz` schema，Java 拥有）记录「某个 Agent 任务被授权读某个用户的数据到什么时候」（[ADR 0029](adr/0029-agent-single-instance-recovery.md)）：`grant_id`、`user_id`、`task_id`、`delegation_jti`（唯一约束，同时是委托换取的防重放记录）、`scopes`（只会是 `agent:read`、`agent:memory` 的子集）、`not_after`（签发委托时登录 JWT 的到期时间）、`revoked_at`、`created_at`。表里没有任何令牌。到期的行每分钟由 `AgentTaskGrantService` 清理。
+
+Agent 侧只有引用：`agent_runtime.task_projection.grant_id`、`grant_not_after`（V2，`python -m app.journal_migrate`），撤销成功后 `grant_id` 置空。
+
 ## 规划中的表（P1 起）
 
 Agent 的待确认操作、审计日志、用量统计也放在 `biz` schema，因为真正执行写操作的是 Java。表结构见 [agent/design.md](agent/design.md)。

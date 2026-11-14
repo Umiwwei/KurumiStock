@@ -21,7 +21,8 @@ def test_agent_exposes_exactly_the_read_tools_of_the_catalog(ds):
 def test_service_operations_are_not_model_tools():
     from app.contract.generated import SERVICE_OPERATIONS
 
-    assert set(SERVICE_OPERATIONS) == {"get_memories", "write_memories"}
+    assert set(SERVICE_OPERATIONS) == {"get_memories", "write_memories", "create_task_grant", "renew_task_grant",
+                                       "revoke_task_grant"}
     assert not {s.name for s in tool_specs()} & set(SERVICE_OPERATIONS)
 
 

@@ -30,6 +30,7 @@ import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
@@ -44,10 +45,16 @@ public class AgentDelegationService {
     public static final List<String> AUDIENCES = List.of("kurumistock-agent", "kurumistock-internal");
     public static final List<String> MCP_AUDIENCES = List.of("kurumistock-mcp", "kurumistock-internal");
     public static final String SCOPES = "agent:read agent:memory agent:propose";
+    /** 任务令牌（ADR 0029）：专用受众，内部接口按 scope 接受，换取、签发委托、交易、确认、propose 一律拒绝。 */
+    public static final List<String> TASK_AUDIENCES = List.of("agent-task");
+    public static final String TASK_TOKEN_USE = "agent-task";
+    public static final Set<String> TASK_SCOPES = Set.of("agent:read", "agent:memory");
+    public static final Duration TASK_TOKEN_MAX_TTL = Duration.ofMinutes(30);
     private final RSAPrivateCrtKey privateKey;
     private final RSAPublicKey publicKey;
     private final String keyId;
     private final JwtDecoder decoder;
+    private final JwtDecoder taskDecoder;
     private final String issuer;
 
     public AgentDelegationService(@Value("${app.agent.delegation.private-key-file:}") String keyFile,
@@ -102,6 +109,30 @@ public class AgentDelegationService {
         verifier.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefaultWithIssuer(issuer), boundary));
         decoder = verifier;
+        NimbusJwtDecoder taskVerifier = NimbusJwtDecoder.withPublicKey(publicKey)
+                .signatureAlgorithm(SignatureAlgorithm.RS256).build();
+        OAuth2TokenValidator<Jwt> taskBoundary = jwt -> {
+            String scope = jwt.getClaimAsString("scope");
+            Set<String> scopes = scope == null ? Set.of() : Set.copyOf(List.of(scope.split("\\s+")));
+            Instant now = Instant.now();
+            boolean valid = TASK_AUDIENCES.equals(jwt.getAudience())
+                    && TASK_TOKEN_USE.equals(jwt.getClaimAsString("token_use"))
+                    && TASK_SCOPES.containsAll(scopes) && scopes.contains("agent:read")
+                    && notBlank(jwt.getClaimAsString("task_id")) && notBlank(jwt.getClaimAsString("grant_id"))
+                    && notBlank(jwt.getSubject())
+                    && jwt.getExpiresAt() != null && jwt.getIssuedAt() != null
+                    && !jwt.getIssuedAt().isAfter(now) && jwt.getExpiresAt().isAfter(now)
+                    && !jwt.getExpiresAt().isAfter(jwt.getIssuedAt().plus(TASK_TOKEN_MAX_TTL));
+            return valid ? OAuth2TokenValidatorResult.success()
+                    : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
+        };
+        taskVerifier.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer), taskBoundary));
+        taskDecoder = taskVerifier;
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
     }
 
     public record Delegation(String token, long expiresAt) { }
@@ -124,7 +155,9 @@ public class AgentDelegationService {
                     .jwtID(UUID.randomUUID().toString()).claim("token_use", "agent-delegation")
                     .claim("scope", readOnlyMcp ? "agent:read" : SCOPES)
                     .claim("username", login.getClaimAsString("username"))
-                    .claim("roles", login.getClaimAsStringList("roles")).build();
+                    .claim("roles", login.getClaimAsStringList("roles"))
+                    // 签发时登录 JWT 的到期时间：任务级授权的 not_after 取它，所以任务令牌不会比登录活得更久
+                    .claim("lexp", login.getExpiresAt().getEpochSecond()).build();
             var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256)
                     .type(JOSEObjectType.JWT).keyID(keyId).build(), claims);
             jwt.sign(new RSASSASigner(privateKey));
@@ -134,9 +167,36 @@ public class AgentDelegationService {
         }
     }
 
+    public record TaskToken(String token, Instant expiresAt) { }
+
+    /** 签发任务令牌：exp = min(now + 30 分钟, notAfter)。调用方保证授权有效且 notAfter 在未来。 */
+    public TaskToken issueTask(int userId, String taskId, UUID grantId, Set<String> scopes, Instant notAfter) {
+        Instant now = Instant.now();
+        Instant expiry = now.plus(TASK_TOKEN_MAX_TTL);
+        if (notAfter.isBefore(expiry)) expiry = notAfter;
+        if (!expiry.isAfter(now)) throw new IllegalArgumentException("授权已过期");
+        try {
+            var claims = new JWTClaimsSet.Builder().issuer(issuer).subject(String.valueOf(userId))
+                    .audience(TASK_AUDIENCES).issueTime(Date.from(now)).expirationTime(Date.from(expiry))
+                    .jwtID(UUID.randomUUID().toString()).claim("token_use", TASK_TOKEN_USE)
+                    .claim("scope", String.join(" ", new java.util.TreeSet<>(scopes)))
+                    .claim("task_id", taskId).claim("grant_id", grantId.toString()).build();
+            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256)
+                    .type(JOSEObjectType.JWT).keyID(keyId).build(), claims);
+            jwt.sign(new RSASSASigner(privateKey));
+            return new TaskToken(jwt.serialize(), expiry);
+        } catch (com.nimbusds.jose.JOSEException exception) {
+            throw new IllegalStateException("无法签发 Agent 任务令牌");
+        }
+    }
+
     public Map<String, Object> publicKeys() {
         return new JWKSet(new RSAKey.Builder(publicKey).keyID(keyId).algorithm(JWSAlgorithm.RS256).build()).toJSONObject();
     }
 
+    /** 只验委托（换取任务授权时要求调用方持有的就是委托）。 */
     public JwtDecoder decoder() { return decoder; }
+
+    /** 只验任务令牌的签名和边界；授权是否被撤销由 {@link AgentTaskGrantService} 查。 */
+    public JwtDecoder taskDecoder() { return taskDecoder; }
 }

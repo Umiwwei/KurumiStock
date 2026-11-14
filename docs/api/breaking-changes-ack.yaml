@@ -16,4 +16,18 @@
 #     date: 2026-11-13
 #
 # 变更合并进 main 之后，base 上已经带着这个变更，对应条目会变成「已不对应任何破坏性变更」的警告：合并后随手删掉。
-[]
+- file: agent-internal-v1.yaml
+  id: 'response-enum-value-added:#/components/schemas/Problem.code enum:"task_grant_conflict"'
+  reason: 任务级授权（ADR 0029 F1）新增的错误码；该内部接口只由 Agent 和 MCP 调用，Agent 已在同一 PR 处理，MCP 不使用任务令牌不会收到
+  approver: umiwwei
+  date: 2026-11-14
+- file: agent-internal-v1.yaml
+  id: 'response-enum-value-added:#/components/schemas/Problem.code enum:"task_grant_inactive"'
+  reason: 任务级授权（ADR 0029 F1）新增的错误码；该内部接口只由 Agent 和 MCP 调用，Agent 已在同一 PR 处理，MCP 不使用任务令牌不会收到
+  approver: umiwwei
+  date: 2026-11-14
+- file: agent-internal-v1.yaml
+  id: 'response-enum-value-added:#/components/schemas/Problem.code enum:"task_grant_revoked"'
+  reason: 任务级授权（ADR 0029 F1）新增的错误码；该内部接口只由 Agent 和 MCP 调用，Agent 已在同一 PR 处理，MCP 不使用任务令牌不会收到
+  approver: umiwwei
+  date: 2026-11-14

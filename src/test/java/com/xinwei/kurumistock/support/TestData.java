@@ -2,7 +2,10 @@ package com.xinwei.kurumistock.support;
 
 import com.xinwei.kurumistock.mapper.UserManagementMapper;
 import com.xinwei.kurumistock.model.User;
+import com.xinwei.kurumistock.agent.AgentTaskGrantModels.GrantScope;
+import com.xinwei.kurumistock.agent.AgentTaskGrantModels.TaskGrant;
 import com.xinwei.kurumistock.security.AgentDelegationService;
+import com.xinwei.kurumistock.security.AgentTaskGrantService;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -26,9 +29,11 @@ public class TestData {
     private final JdbcTemplate jdbc;
     private final AgentDelegationService delegations;
     private final JwtDecoder loginDecoder;
+    private final AgentTaskGrantService taskGrants;
 
     public TestData(UserManagementMapper userManagementMapper, JdbcTemplate jdbc,
-                    AgentDelegationService delegations, JwtDecoder loginDecoder) {
+                    AgentDelegationService delegations, JwtDecoder loginDecoder, AgentTaskGrantService taskGrants) {
+        this.taskGrants = taskGrants;
         this.userManagementMapper = userManagementMapper;
         this.jdbc = jdbc;
         this.delegations = delegations;
@@ -37,6 +42,12 @@ public class TestData {
 
     public String delegate(String loginToken) {
         return delegations.issue(loginDecoder.decode(loginToken)).token();
+    }
+
+    /** 用登录令牌换一个委托，再用委托换任务授权（和线上流程一样），返回授权和第一枚任务令牌。 */
+    public TaskGrant taskGrant(String loginToken, String taskId) {
+        var delegation = delegations.decoder().decode(delegate(loginToken));
+        return taskGrants.exchange(delegation, taskId, java.util.EnumSet.of(GrantScope.read, GrantScope.memory));
     }
 
     public User newUser() {

@@ -139,11 +139,11 @@ class AgentApiSecurityIT extends IntegrationTest {
     }
 
     /**
-     * 内部写接口只有记忆写入（P3）和生成待确认记录（P4）。新增写接口要先过 AGENTS.md 的人工确认，再改这里的清单。
+     * 内部写接口只有记忆写入（P3）、生成待确认记录（P4）和任务授权（ADR 0029）。新增写接口要先过 AGENTS.md 的人工确认，再改这里的清单。
      * 这里**不能出现确认接口**：确认只能由用户在前端发起，Agent 服务调不到（p4-write-plan D3）。
      */
     @Test
-    void internalWriteEndpointsAreExactlyMemoryWriteAndPendingActionCreation() {
+    void internalWriteEndpointsAreExactlyMemoryWritePendingActionCreationAndTaskGrants() {
         Set<String> writes = new TreeSet<>();
         handlerMapping.getHandlerMethods().forEach((info, method) -> info.getPathPatternsCondition().getPatternValues()
                 .stream().filter(path -> path.startsWith("/internal/"))
@@ -155,7 +155,11 @@ class AgentApiSecurityIT extends IntegrationTest {
                 "POST " + AgentApi.PREFIX + "/pending-actions/orders",
                 "POST " + AgentApi.PREFIX + "/pending-actions/order-cancellations",
                 "POST " + AgentApi.PREFIX + "/pending-actions/watchlist-additions",
-                "POST " + AgentApi.PREFIX + "/pending-actions/watchlist-removals");
+                "POST " + AgentApi.PREFIX + "/pending-actions/watchlist-removals",
+                // 任务级授权（ADR 0029）：换取、续签、撤销。它们只发令牌和管理授权，本身不读写业务数据
+                "POST " + AgentApi.TASK_GRANTS_PATH,
+                "POST " + AgentApi.TASK_GRANTS_PATH + "/{grantId}/renew",
+                "DELETE " + AgentApi.TASK_GRANTS_PATH + "/{grantId}");
     }
 
     @Test

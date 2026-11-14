@@ -88,11 +88,15 @@ def test_contract_has_no_operation_outside_the_tool_catalog(ds, operations):
     assert sorted(operations.keys() - ds.tools.keys()) == []
 
 
-def test_service_operations_are_exactly_the_memory_endpoints(ds):
+def test_service_operations_are_exactly_memory_and_task_grant_endpoints(ds):
     """不是模型工具的接口要显式列出：多出来的（尤其写接口）必须先过人工确认（AGENTS.md），再改这里。"""
     service = {name: where for name, (where, op) in _all_operations().items() if op.get("x-agent-tool") == "false"}
     assert service == {"get_memories": "GET /internal/agent/v1/memories",
-                       "write_memories": "POST /internal/agent/v1/memories"}
+                       "write_memories": "POST /internal/agent/v1/memories",
+                       # 任务级授权（ADR 0029）：只发令牌、管授权，不读写业务数据
+                       "create_task_grant": "POST /internal/agent/task-grants",
+                       "renew_task_grant": "POST /internal/agent/task-grants/{grantId}/renew",
+                       "revoke_task_grant": "DELETE /internal/agent/task-grants/{grantId}"}
     assert not service.keys() & ds.tools.keys()
 
 

@@ -179,7 +179,7 @@ SSE 约定：
 | 阶段 | PR | 内容 | 验收条件 | 估算 |
 |---|---|---|---|---|
 | F0 | 本 ADR PR（docs/agent-full-recovery-adr） | ADR 0029、本计划与索引同步 | 文档评审通过；只改文档不跑 CI | 0.5 天 |
-| F1 | 任务级令牌（Java + Agent） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌并自动续签 | 任务令牌不能调交易/确认/签发/换取/propose；`exp` 不超过登录剩余寿命，续签不延长 `not_after`；撤销后续签失败；委托 `jti` 换取幂等，任务创建回滚后重试不重复换 grant；撤销 5 秒内生效；库与日志无令牌原文；过期为 `auth_expired` 且不重试 | 4–5 天 |
+| F1 | 任务级令牌（Java + Agent，已实现，PR `feature/agent-task-grants`） | `agent_task_grant` 迁移；委托加 `lexp`/`jti`；换取、续签、撤销接口；Agent 用任务令牌并自动续签 | 任务令牌不能调交易/确认/签发/换取/propose；`exp` 不超过登录剩余寿命，续签不延长 `not_after`；撤销后续签失败；委托 `jti` 换取幂等，任务创建回滚后重试不重复换 grant；撤销 5 秒内生效；库与日志无令牌原文；过期为 `auth_expired` 且不重试 | 4–5 天 |
 | F2 | checkpoint 与恢复协议 | 迁移入口执行 saver DDL；`AsyncPostgresSaver` + 允许列表序列化；epoch/attempt/`checkpoint_committed`；启动扫描与 interrupted/可恢复判定；恢复时业务数据过期占位；清理与删除级联 | ADR 故障窗口表 15 项各有测试，窗口 3–10 用 kill 注入（真实 PG + FakeModel），窗口 11 用合成写工具验证不重放；最终答案只有一条；旧 epoch 写入被拒；pickle 回退被拒；运行账号不能建表；删除/到期级联清理 checkpoint；空库与升级迁移 | 7–9 天 |
 | F3 | 持久额度与长程 e2e 门禁 | `usage_daily`、预留/结算、未知用量按上限计入、月预算对账；长程 e2e 增加「运行中重启」并入发布门禁；文档与部署 | 重启后日额度不清零；`recover_count` 截断崩溃循环；`--suite longrun --require-suite longrun` 含重启用例通过；AGENTS.md 完整本地 CI 通过并记录费用 | 4–6 天 |
 

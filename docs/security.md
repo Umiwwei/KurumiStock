@@ -63,7 +63,13 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 1. **服务令牌**：请求头 `X-Service-Token` 必须等于 `AGENT_SERVICE_TOKEN`（常量时间比较）。没配置时整组接口拒绝所有请求。前端只有用户 JWT，进不来。
 2. **受限委托**：登录 JWT 只到 Java，换成最多十分钟的 RS256 委托再交给 Agent/MCP。内部接口校验受众、用途和 read / memory / propose scope，userId 只从 `sub` 取。登录 JWT 不能直接用于内部接口，委托也不能用于普通交易、确认或再次签发。
-3. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
+3. **任务级令牌**（[ADR 0029](adr/0029-agent-single-instance-recovery.md)，只用于 `/v1/tasks` 创建的后台任务）：登录 JWT 与委托都不落库。Agent 创建任务时用委托调 `POST /internal/agent/task-grants`（只收委托，登录 JWT、任务令牌都不行）换取 Java 持有的授权记录 `agent_task_grant`，之后任务只用任务令牌调内部接口，库里只存 `grant_id`。
+   - 授权的 `not_after` 取签发委托时登录 JWT 的到期时间（委托的 `lexp` 声明），续签不会延长它；任务令牌 `aud=agent-task`、scope 只有 `agent:read`、`agent:memory`，有效期 `min(30 分钟, not_after - now)`，用同一把 RSA 私钥签发、同一份 JWKS 验证。
+   - 任务令牌不能调交易、确认、签发委托、换取授权、propose（`AccessControlIT` 覆盖）；后台任务因此拿不到写工具。
+   - **撤销最迟 5 秒生效**：内部接口每次收到任务令牌都按 `grant_id` 主键查授权是否存在、归属一致、未撤销、未到期，结果最多缓存 5 秒（配置项只能调短，不能调长），本实例上的撤销立刻清缓存。任务进入终态、取消、会话删除时 Agent 调 `DELETE /internal/agent/task-grants/{grantId}`；`AgentTaskGrantService.revokeAllForUser` 是账号停用、强制下线、以及将来登录增加服务端失效机制（改密、登出）时的挂钩（`AgentTaskGrantIT` 留了占位测试）。到期的授权每分钟由 Java 清理。
+   - 续签与撤销只凭服务令牌 + `grant_id`，不需要用户身份；授权已撤销、已过期或不存在统一返回 401 `task_grant_inactive`，Agent 据此以 `failed` + `auth_expired` 结束任务，不重试。
+   - 残余风险：同时攻陷 Agent 进程（持有服务令牌）和数据库的攻击者，能在 `not_after`（≤ 登录 TTL，当前 12 小时）内以该用户的只读身份读数据；与 Agent 进程运行期间内存里持有任务令牌的风险同级，不扩大 scope。
+4. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
 
 在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
 

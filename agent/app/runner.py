@@ -118,6 +118,7 @@ class TurnRunner:
     async def run(self, user: CurrentUser, text: str, conversation_id: str | None, *,
                   is_cancelled: Callable[[], bool] | None = None,
                   auth_deadline: float | None = None,
+                  auth_failed: Callable[[], bool] | None = None,
                   allow_writes: bool = False) -> AsyncIterator[dict[str, Any]]:
         started = time.perf_counter()
         cid = conversation_id or self.memory.new_id()
@@ -189,7 +190,8 @@ class TurnRunner:
             messages += [*({"role": m.role, "content": m.content} for m in history),
                          {"role": "user", "content": text}]
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
-                              deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled,
+                              deadline=deadline, auth_deadline=auth_deadline, auth_failed=auth_failed,
+                              is_cancelled=is_cancelled,
                               writes_on=writes_on,
                               write_specs=write_tool_specs() if write_intent else (),
                               write_origin=WriteOrigin(cid, self.prompt.ref) if write_intent else None,

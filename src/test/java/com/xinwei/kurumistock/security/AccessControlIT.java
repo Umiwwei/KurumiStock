@@ -60,6 +60,7 @@ class AccessControlIT extends IntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired TokenService tokenService;
     @Autowired TestData data;
+    @org.springframework.beans.factory.annotation.Value("${app.agent.service-token}") String serviceToken;
     @Autowired JdbcTemplate jdbc;
     @Autowired RequestMappingHandlerMapping handlerMapping;
     @Autowired UserRoleController userRoleController;
@@ -111,6 +112,32 @@ class AccessControlIT extends IntegrationTest {
         mvc.perform(as(delegated, post("/api/v1/agent/delegations"))).andExpect(status().isUnauthorized());
         mvc.perform(json(aliceToken, post("/api/v1/agent/delegations"), "{\"userId\":" + bob + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.expiresAt").isNumber());
+    }
+
+    /** 任务令牌（ADR 0029）只能读和记忆：交易、确认、签发委托、换取授权、propose 一律拒绝。 */
+    @Test
+    void taskTokenCannotTradeConfirmMintDelegationExchangeOrPropose() throws Exception {
+        String taskToken = data.taskGrant(aliceToken, "a".repeat(32)).token();
+        mvc.perform(json(taskToken, post("/api/orders/market"),
+                        "{\"stockNumber\":\"000001\",\"side\":\"buy\",\"quantity\":100}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(json(taskToken, post("/api/v1/pending-actions/" + java.util.UUID.randomUUID() + "/confirm"),
+                        "{\"argsHash\":\"" + "a".repeat(64) + "\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(as(taskToken, post("/api/v1/agent/delegations"))).andExpect(status().isUnauthorized());
+        // 内部接口：不能再换授权（只收委托）、不能 propose；读和记忆是它的本职
+        var internal = (java.util.function.Function<MockHttpServletRequestBuilder, MockHttpServletRequestBuilder>) request ->
+                as(taskToken, request).header(com.xinwei.kurumistock.agent.AgentApi.SERVICE_TOKEN_HEADER, serviceToken);
+        mvc.perform(internal.apply(post(com.xinwei.kurumistock.agent.AgentApi.TASK_GRANTS_PATH))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"taskId\":\"" + "b".repeat(32) + "\",\"scopes\":[\"read\"]}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(internal.apply(post(com.xinwei.kurumistock.agent.AgentApi.PREFIX + "/pending-actions/watchlist-additions"))
+                        .contentType(MediaType.APPLICATION_JSON).header("Idempotency-Key", "k1")
+                        .content("{\"stockNumber\":\"000001\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(internal.apply(get(com.xinwei.kurumistock.agent.AgentApi.PREFIX + "/account")))
+                .andExpect(status().isNotFound());
     }
 
     @Test
