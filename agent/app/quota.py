@@ -120,7 +120,7 @@ class MemoryUsageStore:
         key = (user_id, day)
         self._reserved[key] = max(self._reserved.get(key, 0) - reserved, 0)
         self._tokens[key] = self._tokens.get(key, 0) + max(actual, 0)
-        for stale in [k for k in self._tokens if k[1] < day]:
+        for stale in [k for k in {*self._tokens, *self._reserved} if k[1] < day]:
             self._tokens.pop(stale, None)
             self._reserved.pop(stale, None)
 
