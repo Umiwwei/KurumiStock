@@ -306,26 +306,28 @@ class TurnJournal:
         """从事件日志里读恢复判定需要的事实：原始输入、终态、被引用的 checkpoint（新的在前）、
         未结算的 attempt、有请求没有结果的写工具调用。"""
         rows = self._conn.execute(
-            "select kind,payload from agent_runtime.turn_event where task_id=%s and kind in "
+            "select kind,payload,seq from agent_runtime.turn_event where task_id=%s and kind in "
             "('user.message','final','checkpoint_committed','attempt_open','attempt_close',"
             "'tool_write_requested','tool_write_result') order by seq", (task_id,)).fetchall()
         view: dict[str, Any] = {"text": None, "final": None, "checkpoints": [], "open_attempts": [],
-                                "write_in_doubt": []}
+                                "write_in_doubt": [], "checkpoint_seq": {}, "write_request_seqs": []}
         opened: dict[str, dict] = {}
         writes: dict[str, dict] = {}
-        for kind, payload in rows:
+        for kind, payload, seq in rows:
             if kind == "user.message":
                 view["text"] = payload.get("text")
             elif kind == "final":
                 view["final"] = payload
             elif kind == "checkpoint_committed":
                 view["checkpoints"].append(payload["checkpoint_id"])
+                view["checkpoint_seq"][payload["checkpoint_id"]] = seq
             elif kind == "attempt_open":
                 opened[payload["attempt_id"]] = payload
             elif kind == "attempt_close":
                 opened.pop(payload["attempt_id"], None)
             elif kind == "tool_write_requested":
                 writes[payload["call_id"]] = payload
+                view["write_request_seqs"].append(seq)
             elif kind == "tool_write_result":
                 writes.pop(payload["call_id"], None)
         view["checkpoints"].reverse()

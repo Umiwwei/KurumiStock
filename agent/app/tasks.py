@@ -819,6 +819,12 @@ class TaskRegistry:
         elif not view["text"]:
             await self._ainterrupt(task, "input_missing")
             return None
+        # 写工具的请求和结果都已落库、但落在所选 checkpoint 之后：从这个 checkpoint 恢复会把写工具再执行一遍，
+        # 恢复路径永远不重放写调用（第 6 条），所以同样按写入未决处理
+        resume_seq = view["checkpoint_seq"].get(checkpoint_id, 0) if checkpoint_id else 0
+        if any(seq > resume_seq for seq in view["write_request_seqs"]):
+            await self._ainterrupt(task, "write_in_doubt")
+            return None
         rejection = self._admission(task, row)
         if rejection is not None:
             await self._ainterrupt(task, "quota_exhausted")

@@ -1078,3 +1078,23 @@ async def test_unrecoverable_task_still_settles_its_open_model_attempt(rigs, sta
     expected = Prices(Decimal(2), Decimal("0.04"), Decimal(8)).cost(ModelUsage(0, 4096))
     assert Decimal(str(new.budget.snapshot()["monthSpent"])) == pytest.approx(expected, rel=Decimal("0.0001"))
     assert any(c.get("error") == "voided_on_recovery" for c in event_payloads(state_db, task.id, "attempt_close"))
+
+
+async def test_write_completed_after_the_chosen_checkpoint_is_not_replayed(rigs, state_db):
+    """写工具的请求和结果都已落库，但落在所选 checkpoint 之后：从那个 checkpoint 恢复会再执行一遍，一律按写入未决。"""
+    model1 = ScriptedModel(reply("", ("get_positions", {})), HANG)
+    rig = await rigs(model1)
+    task = await rig.submit()
+    for _ in range(300):
+        if len(model1.calls) == 2:
+            break
+        await asyncio.sleep(0.02)
+    # 合成：最后一个 checkpoint 之后，一次写调用已经有请求也有结果（真实的写工具留到 P4）
+    rig.journal.append(task.id, "tool_write_requested", {"name": "place_order", "call_id": "w2"}, source="business")
+    rig.journal.append(task.id, "tool_write_result", {"call_id": "w2", "ok": True}, source="business")
+    await rig.kill()
+    model = ScriptedModel(reply("不应该被调用"))
+    new, tasks = await reboot(rig, model)
+    restored = tasks._tasks[task.id]
+    await finished(restored)
+    assert (restored.status, restored.reason) == ("interrupted", "write_in_doubt") and model.calls == []
