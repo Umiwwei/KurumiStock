@@ -245,6 +245,7 @@ class TaskRegistry:
         self._recovery_auth_retry_s = recovery_auth_retry_s
         # 启动判定为「可以恢复」的任务，等 start_recovery() 在事件循环里逐个拉起
         self._to_recover: list[tuple[Task, dict, dict]] = []
+        self._carry: dict[str, ModelUsage] = {}
         if journal is not None:
             self._startup(journal)
 
@@ -288,16 +289,44 @@ class TaskRegistry:
                     else:
                         self._finish(task, "cancelled" if code == CANCELLED else "failed", code)
                 continue
+            # 未结算的模型调用不管任务能不能恢复都要结算：用量未知，按预留上限计入（宁可多记），
+            # 否则不能恢复的任务（中断、授权失效……）里已经发出的调用会永远漏记月预算
+            carry = self._settle_open_attempts(task, view)
             verdict = self._verdict(task, row, view)
             if verdict is None:
+                self._carry[task.id] = carry
                 self._to_recover.append((task, row, view))
                 continue
             status, code, reason = verdict
+            daily = getattr(self._runner, "budget", None)
+            if daily is not None and carry.total:
+                # 不恢复的任务没有后续的 runner 来记日额度（恢复的任务由 runner 结束时按 meter 记）
+                daily.charge(task.user_id, carry.total)
             error = {"type": "error", "code": code or CANCELLED}
             if reason:
                 error["reason"] = reason
             self._append_event(task, error)
             self._finish(task, status, code, reason)
+
+    def _settle_open_attempts(self, task: Task, view: dict) -> ModelUsage:
+        """把没有 close 的模型 attempt 作废：先落带预留用量的 attempt_close，再记月预算（按 attempt 幂等）。
+        返回按上限计入的用量，任务恢复时一并计入任务预算。"""
+        carry = ModelUsage()
+        budget = getattr(getattr(self._runner, "model", None), "budget", None)
+        for opened in view["open_attempts"]:
+            if opened.get("type") != "model":
+                continue
+            reserved = int(opened.get("reserved_tokens", 0))
+            usage = ModelUsage(output_tokens=reserved, carried_output_tokens=reserved)
+            self._journal.append(
+                task.id, "attempt_close",
+                {"attempt_id": opened["attempt_id"], "ok": False, "error": "voided_on_recovery",
+                 "usage": {"inputTokens": 0, "outputTokens": reserved, "cachedTokens": 0, "providers": {}}},
+                source="system")
+            if budget is not None:
+                budget.charge(usage, opened["attempt_id"])
+            carry.add(usage)
+        return carry
 
     def _verdict(self, task: Task, row: dict | None, view: dict) -> tuple[TaskStatus, str | None, str | None] | None:
         """不需要 I/O 就能定的恢复条件（ADR 0029 第 5 条的 1、2、3 前半、5、6、7）。
@@ -794,22 +823,8 @@ class TaskRegistry:
         if rejection is not None:
             await self._ainterrupt(task, "quota_exhausted")
             return None
-        # 未结算的模型调用（窗口 3）：用量未知，按预留上限计入，宁可多记。先落 attempt_close，再记月预算
-        carry = ModelUsage()
-        budget = getattr(self._runner.model, "budget", None)
-        for opened in view["open_attempts"]:
-            if opened.get("type") != "model":
-                continue
-            reserved = int(opened.get("reserved_tokens", 0))
-            usage = ModelUsage(output_tokens=reserved, carried_output_tokens=reserved)
-            await self._journal.acall(
-                "append", task.id, "attempt_close",
-                {"attempt_id": opened["attempt_id"], "ok": False, "error": "voided_on_recovery",
-                 "usage": {"inputTokens": 0, "outputTokens": reserved, "cachedTokens": 0, "providers": {}}},
-                source="system")
-            if budget is not None:
-                budget.charge(usage, opened["attempt_id"])
-            carry.add(usage)
+        # 未结算的模型调用已经在启动时作废并记了月预算（窗口 3），这里只把同一笔按上限计入任务预算
+        carry = self._carry.pop(task.id, None) or ModelUsage()
         if checkpoint_id is None:
             # 从头开始：thread 里可能留着没被引用的 checkpoint（旧进程的迟到写入），清空后再用
             await self._journal.acall("delete_thread", task.id)

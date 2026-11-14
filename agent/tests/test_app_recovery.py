@@ -1055,3 +1055,26 @@ async def test_epoch_lost_while_finishing_does_not_revoke_the_grant_the_new_inst
     assert kinds(state_db, task.id).count("final") == 1
     assert rows(state_db, "select status from agent_runtime.task_projection")[0][0] == "running"
     assert not any(g["revoked"] for g in rig.java.grant.grants.values())
+
+
+async def test_unrecoverable_task_still_settles_its_open_model_attempt(rigs, state_db, tmp_path):
+    """不能恢复的任务（这里是版本指纹不一致）里已经发出的模型调用也要按预留上限计入月预算，不能永远漏记。"""
+    budget_file = tmp_path / "budget.json"
+    rig = await rigs(ScriptedModel(HANG), budget_file=budget_file)
+    rig.budget_file = budget_file
+    task = await rig.submit()
+    for _ in range(200):
+        if event_payloads(state_db, task.id, "attempt_open"):
+            break
+        await asyncio.sleep(0.02)
+    await rig.kill()
+    with psycopg.connect(state_db, autocommit=True) as conn:
+        conn.execute("update agent_runtime.task_projection set fingerprint='旧版本' where task_id=%s", (task.id,))
+
+    model = ScriptedModel(reply("不应该被调用"))
+    new, tasks = await reboot(rig, model, budget_file=budget_file)
+    restored = tasks._tasks[task.id]
+    assert (restored.status, restored.reason) == ("interrupted", "version_mismatch") and model.calls == []
+    expected = Prices(Decimal(2), Decimal("0.04"), Decimal(8)).cost(ModelUsage(0, 4096))
+    assert Decimal(str(new.budget.snapshot()["monthSpent"])) == pytest.approx(expected, rel=Decimal("0.0001"))
+    assert any(c.get("error") == "voided_on_recovery" for c in event_payloads(state_db, task.id, "attempt_close"))
