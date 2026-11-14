@@ -78,3 +78,35 @@ def test_write_proof_is_named_and_fingerprints_the_actual_write_prompt():
     record = manifest(environment("write-proof"))
     assert "system_write" in record["prompts"]
     assert record["fingerprint"] != manifest(environment("smoke"))["fingerprint"]
+
+
+@pytest.mark.parametrize(("profile", "capabilities", "accepted"), [
+    ("production", {"memory"}, False),
+    ("candidate-go", {"memory", "write"}, False),
+    ("write-proof", {"memory"}, False),
+    ("write-proof", {"write"}, False),
+    ("write-proof", {"memory", "write"}, True),
+    ("production", {"rag", "memory"}, True),
+])
+def test_cli_requires_its_named_profile_capabilities(monkeypatch, profile, capabilities, accepted):
+    from types import SimpleNamespace
+
+    from evals import __main__ as cli
+
+    class ReachedJudge(Exception):
+        pass
+
+    def at_judge():
+        raise ReachedJudge
+
+    monkeypatch.setattr(cli, "manifest", lambda: {"profile": profile})
+    monkeypatch.setattr(cli.dataset, "load", lambda: SimpleNamespace())
+    monkeypatch.setattr(cli.dataset, "lint", lambda ds: [])
+    monkeypatch.setattr(cli, "load_agent", lambda _: SimpleNamespace(capabilities=capabilities))
+    monkeypatch.setattr(cli.judge, "from_env", at_judge)
+    args = SimpleNamespace(baseline=None, suite=None, agent="controlled:agent", judge=True)
+    if accepted:
+        with pytest.raises(ReachedJudge):
+            cli.run(args)
+    else:
+        assert cli.run(args) == 1

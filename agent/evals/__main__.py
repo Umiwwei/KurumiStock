@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from app.release import baseline_mismatch, manifest
+from app.release import baseline_mismatch, get_profile, manifest
 
 from . import dataset, judge, judge_calibration, memory, retrieval, user_sim
 from .checks import JudgeError
@@ -172,8 +172,9 @@ def run(args: argparse.Namespace) -> int:
     # 可选能力集合（例如 {"rag"}）：Agent 没声明 capabilities 属性时不按能力跳过（旧适配器行为不变）
     capabilities = getattr(agent, "capabilities", None)
     if release is not None and release["profile"] != "smoke":
-        if not {"rag", "memory"}.issubset(capabilities or set()):
-            print("发布评测必须启用 RAG 和记忆，不能跳过这两类用例")
+        required = get_profile(release["profile"]).required_capabilities
+        if not required.issubset(capabilities or set()):
+            print(f"发布评测必须启用配置声明的能力：{', '.join(sorted(required))}")
             return 1
     # 判定用例能不能运行和实际运行必须用同一个评审
     try:

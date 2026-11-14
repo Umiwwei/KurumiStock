@@ -24,6 +24,11 @@ class ReleaseProfile:
     writes: bool = False
 
     @property
+    def required_capabilities(self) -> frozenset[str]:
+        return frozenset(name for name, enabled in (
+            ("rag", self.rag), ("memory", self.memory), ("write", self.writes)) if enabled)
+
+    @property
     def settings(self) -> dict[str, str]:
         return {
             "RAG_ENABLED": str(self.rag).lower(),
@@ -80,7 +85,7 @@ def profile_environment(env: Mapping[str, Any]) -> dict[str, Any]:
     for key, expected in profile.settings.items():
         if key in env and not _same(env[key], expected):
             if key in ("RAG_ENABLED", "MEMORY_ENABLED") and expected == "true" and _same(env[key], "false"):
-                # 保留紧急关闭能力；实际关闭状态进入指纹，且发布门禁要求两项能力都运行。
+                # 保留紧急关闭能力；实际关闭状态进入指纹，且发布门禁要求配置声明的能力都运行。
                 result[key] = "false"
                 continue
             # 不打印传入值：环境变量即使配错，也不应该回显到日志。
