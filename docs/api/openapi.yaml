@@ -327,12 +327,40 @@ paths:
                 type: string
           description: SSE event:quotes；data 是 QuoteUpdate 数组，包含 symbol/ts/seq/price/size
         "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 须指定 1～50 个合法代码
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 没有有效的用户 JWT
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 不能访问别人的数据，或需要管理员（forbidden）
         "429":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 连接数达到上限
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+          description: 服务内部错误（internal）
         "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
           description: 初始报价快照暂不可用
       summary: 订阅指定股票的最新报价；重连恢复当前快照，不回补逐笔
       tags:
