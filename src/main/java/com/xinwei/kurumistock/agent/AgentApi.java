@@ -9,6 +9,11 @@ package com.xinwei.kurumistock.agent;
 public final class AgentApi {
 
     public static final String PREFIX = "/internal/agent/v1";
+    /**
+     * 任务级授权（ADR 0029）：只给 Agent 服务调用，不在 v1 前缀下，但和 v1 接口写在同一份契约里。
+     * 换取要带委托，续签和撤销只凭服务令牌 + grant_id。
+     */
+    public static final String TASK_GRANTS_PATH = "/internal/agent/task-grants";
     public static final String SERVICE_TOKEN_HEADER = "X-Service-Token";
     public static final String STOCK_NUMBER = "^\\d{6}$";
     /**

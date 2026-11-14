@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -47,6 +48,38 @@ def delegation_claims(token: str, *, issuer: str, public_key: str | None, jwks_u
     return claims
 
 
+class TaskCredentials:
+    """后台任务的凭据（ADR 0029）：Java 任务级授权的引用加当前的任务令牌，只在内存里，运行中由续签协程更新。
+
+    令牌不进 repr、日志、事件和追踪。``failed`` 表示 Java 明确告知授权已撤销或过期（401），任务在下一个
+    模型/工具边界以 auth_expired 结束；5xx、超时之类的临时故障不会置位。
+    ``refresh`` 由任务注册表设置：工具调用被 Java 以 401 拒绝时，马上续签一次确认授权是否还有效
+    （成功返回 True，工具调用可以用新令牌重试一次；授权已失效时置 failed 并返回 False）。
+    """
+
+    __slots__ = ("grant_id", "_token", "expires_at", "not_after", "failed", "refresh")
+
+    def __init__(self, grant_id: str, token: str, expires_at: float, not_after: float):
+        self.grant_id = grant_id
+        self._token = token
+        # 令牌的 exp 和授权的 not_after，都是 epoch 秒
+        self.expires_at = expires_at
+        self.not_after = not_after
+        self.failed = False
+        self.refresh: Callable[[], Awaitable[bool]] | None = None
+
+    @property
+    def token(self) -> str:
+        return self._token
+
+    def update(self, token: str, expires_at: float) -> None:
+        self._token = token
+        self.expires_at = expires_at
+
+    def __repr__(self) -> str:
+        return f"TaskCredentials(grant_id={self.grant_id!r}, not_after={self.not_after})"
+
+
 @dataclass(frozen=True)
 class CurrentUser:
     user_id: int
@@ -57,6 +90,13 @@ class CurrentUser:
     # JWT 的 exp（epoch 秒）。M2 后台任务用它推导「身份过期」的单调时钟 deadline；不参与比较和哈希
     # （同一个用户不同次登录的 token 过期时间不同，比较用户身份时不该受影响）
     expires_at: float | None = field(default=None, compare=False)
+    # 后台任务（/v1/tasks）用任务级授权的凭据代替委托调 Java；对话（/v1/chat）为 None，仍然用 token
+    credentials: TaskCredentials | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def bearer(self) -> str:
+        """调 Java 内部接口时带的令牌：任务有授权凭据时用当前的任务令牌，否则是请求带来的委托。"""
+        return self.credentials.token if self.credentials is not None else self.token
 
 
 class InvalidToken(Exception):

@@ -7,6 +7,12 @@
 不写日志、不进 snapshot/summary**。任务 deadline 不得超过 JWT 剩余有效期：到点后不再发起新的模型/工具
 调用，任务以 failed + error_code=auth_expired 结束。任务进入终态后立即丢弃 JWT 引用。
 
+任务级授权（ADR 0029，只用于 /v1/tasks 创建的后台任务；/v1/chat 是交互式短轮次，仍用请求带来的委托）：
+创建任务时用委托向 Java 换 grant，之后任务只持有任务令牌（内存）和 grant_id（任务行，只存引用）。
+令牌临近过期时由续签协程自动续签；Java 对续签返回 401（授权撤销/过期）时任务以 failed + auth_expired
+结束且不重试，5xx 之类的临时故障按退避重试。任务进入终态、被取消、会话删除时撤销 grant，创建事务失败时
+撤销刚换来的孤儿 grant。授权的 not_after 就是登录 JWT 的到期时间，所以任务 deadline 不会超过它。
+
 和 HTTP 层（app/task_api.py，task-3）的约定：
 
 - 事件：`task.events` 里每条是 `{"seq": int, "type": str, ...payload}`，seq 从 1 严格递增；事件超过
@@ -28,14 +34,15 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
-from .auth import CurrentUser
+from .auth import CurrentUser, TaskCredentials
 from .context_policy import tool_source
 from .graph.turn import CANCELLED
 from .journal import TurnJournal, recording
 from .runner import TurnRunner
+from .task_grants import GrantInactive, GrantRejected, GrantUnavailable, TaskGrantClient
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +59,21 @@ IDEMPOTENCY_TTL_S = 24 * 3600
 MAX_IDEMPOTENCY_ENTRIES = 4096
 # 进程内最多保留多少个任务；超了先淘汰最老的终态任务
 MAX_TASKS = 1000
+
+# 任务 ID 的 uuid5 命名空间：带 Idempotency-Key 的任务，task_id 由 (user_id, key) 确定性派生，
+# 创建失败后用同一个键重试会命中同一个 task_id（ADR 0029 第 2 条）
+TASK_ID_NAMESPACE = uuid.UUID("6f1c7d4e-2a5b-4c63-9b88-5d6d1f0f7a21")
+# 授权已经到期（not_after 不晚于现在）就不创建任务；没到期时任务 deadline 由 auth_deadline 卡在 not_after
+MIN_GRANT_REMAINING_S = 0.0
+# 令牌离过期不足这么多秒时续签（令牌有效期 ≤30 分钟）
+RENEW_MARGIN_S = 300.0
+# 续签遇到临时故障（5xx、超时）时的退避：起始、上限（秒）
+RENEW_BACKOFF_START_S = 1.0
+RENEW_BACKOFF_MAX_S = 30.0
+# 任务正常结束后撤销授权前最多等多久，让后台的记忆抽取（用任务令牌写记忆）做完
+MEMORY_DRAIN_S = 20.0
+# 续签协程两次续签之间至少隔这么久，避免两边时钟偏差、令牌有效期比续签余量还短时空转
+RENEW_MIN_INTERVAL_S = 5.0
 
 
 class TaskNotFound(Exception):
@@ -107,6 +129,10 @@ class Task:
     _subscribers: list[asyncio.Queue] = field(default_factory=list, repr=False, compare=False)
     # 进入终态时的可注入时钟读数（保留期清理用；finished_at 是 epoch 秒，不能和单调时钟混用）
     _finished_tick: float | None = field(default=None, repr=False, compare=False)
+    # 任务级授权：只有引用（grant_id）和 not_after 的副本会落库；凭据（令牌）只在内存里，终态后丢弃
+    _grant_id: str | None = field(default=None, repr=False, compare=False)
+    _grant_not_after: float | None = field(default=None, repr=False, compare=False)
+    _credentials: TaskCredentials | None = field(default=None, repr=False, compare=False)
 
     def snapshot(self) -> dict[str, Any]:
         """GET /v1/tasks/{id} 的响应体（不含任何身份信息）。"""
@@ -159,7 +185,10 @@ class TaskRegistry:
     def __init__(self, runner: TurnRunner, *, enabled: bool = False, concurrency: int = 4,
                  max_per_user: int = 2, retention_s: float = 3600.0, event_max: int = 5000,
                  sse_max_per_user: int = 5, clock: Callable[[], float] = time.monotonic,
-                 wall_clock: Callable[[], float] = time.time, journal: TurnJournal | None = None):
+                 wall_clock: Callable[[], float] = time.time, journal: TurnJournal | None = None,
+                 grants: TaskGrantClient | None = None, renew_margin_s: float = RENEW_MARGIN_S,
+                 renew_backoff_s: float = RENEW_BACKOFF_START_S,
+                 renew_min_interval_s: float = RENEW_MIN_INTERVAL_S):
         self._runner = runner
         self._enabled = enabled
         self._concurrency = concurrency
@@ -177,6 +206,12 @@ class TaskRegistry:
         # 限制同时执行的 worker 数；排队期间任务状态保持 queued
         self._semaphore = asyncio.Semaphore(concurrency)
         self._journal = journal
+        self._grants = grants
+        # 正在进程内撤销授权的任务（可能还在等记忆抽取）：清扫任务不能抢在前面撤销
+        self._revoking: set[str] = set()
+        self._renew_margin_s = renew_margin_s
+        self._renew_backoff_s = renew_backoff_s
+        self._renew_min_interval_s = renew_min_interval_s
         if journal is not None:
             for user_id, snapshot in journal.snapshots(active_only=True):
                 task = self._restore(user_id, snapshot)
@@ -240,15 +275,40 @@ class TaskRegistry:
                      if task.user_id == user.user_id and task.status in ACTIVE_STATUSES)
         if active >= self._max_per_user:
             raise TaskRejected("task_limit_exceeded")
-        task = Task(id=uuid.uuid4().hex, user_id=user.user_id, conversation_id=cid, message=text,
-                    created_at=self._wall_clock(), idempotency_key=idempotency_key, _user=user)
+        # 带 Idempotency-Key 的任务，task_id 由 (user_id, key) 派生：创建失败后同键重试命中同一个 task_id
+        task_id = await self._new_task_id(user.user_id, idempotency_key)
+        task_user, credentials = user, None
+        if self._grants is not None and not internal:
+            # 用委托换任务级授权：之后任务只持有任务令牌和 grant_id，不再持有委托
+            credentials = await self._exchange_grant(user, task_id)
+            credentials.refresh = lambda c=credentials: self._refresh(c)
+            task_user = replace(user, token=credentials.token, expires_at=credentials.not_after,
+                                credentials=credentials)
+        task = Task(id=task_id, user_id=user.user_id, conversation_id=cid, message=text,
+                    created_at=self._wall_clock(), idempotency_key=idempotency_key, _user=task_user,
+                    _grant_id=credentials.grant_id if credentials else None,
+                    _grant_not_after=credentials.not_after if credentials else None, _credentials=credentials)
         if self._journal is not None:
             try:
                 existing = await self._journal.acall("create", task, conversation_id, self._max_per_user)
             except ValueError as exc:
+                # 创建被拒绝（事务已回滚）：刚换来的授权成了孤儿，马上撤销
+                await self._revoke_orphan(credentials)
                 raise TaskRejected(str(exc)) from None
+            except Exception:
+                await self._revoke_orphan(credentials)
+                raise
             if existing is not None:
+                # 并发重放：两个请求都在对方落库前派生到同一个 task_id，同一个委托换到的是同一份授权。
+                # 已经落库的任务正在用它，不能当孤儿撤销
+                await self._revoke_orphan(credentials, keep=await self._grant_of(existing["taskId"]))
                 return self._tasks.get(existing["taskId"]) or self._restore(user.user_id, existing), False
+        elif idempotency_key is not None:
+            # 没有持久日志（只有测试用的进程内注册表）时，换授权期间可能已经有同键的任务登记了
+            entry = self._idempotency.get((user.user_id, idempotency_key))
+            if entry is not None and entry.message == text and entry.conversation_id == conversation_id:
+                await self._revoke_orphan(credentials, keep=entry.task._grant_id)
+                return entry.task, False
         self._tasks[task.id] = task
         self._trim_tasks()
         if idempotency_key is not None:
@@ -256,6 +316,46 @@ class TaskRegistry:
         task._worker = asyncio.create_task(self._run(task))
         task._worker.add_done_callback(lambda worker, t=task: self._on_worker_done(t, worker))
         return task, True
+
+    async def _new_task_id(self, user_id: int, idempotency_key: str | None) -> str:
+        if idempotency_key is None:
+            return uuid.uuid4().hex
+        derived = uuid.uuid5(TASK_ID_NAMESPACE, f"{user_id}:{idempotency_key}").hex
+        # 幂等键 24 小时后过期可以复用，但旧任务（保留期更长）还占着派生出来的 ID：这时退回随机 ID
+        taken = derived in self._tasks or (
+            self._journal is not None and await self._journal.acall("task_exists", derived))
+        return uuid.uuid4().hex if taken else derived
+
+    async def _exchange_grant(self, user: CurrentUser, task_id: str) -> TaskCredentials:
+        try:
+            credentials = await self._grants.exchange(user.token, task_id)
+        except GrantRejected as exc:
+            if exc.status == 401 and exc.code == "unauthenticated":
+                raise TaskRejected("auth_expired") from None
+            raise TaskRejected("task_grant_conflict" if exc.status == 409 else "task_grant_rejected") from None
+        except (GrantInactive, GrantUnavailable):
+            raise TaskRejected("backend_unavailable") from None
+        if credentials.not_after - self._wall_clock() <= MIN_GRANT_REMAINING_S:
+            # 授权已经到期：任务 deadline 不得超过 not_after，创建时就拒绝
+            await self._revoke_orphan(credentials)
+            raise TaskRejected("auth_expired")
+        return credentials
+
+    async def _grant_of(self, task_id: str) -> str | None:
+        task = self._tasks.get(task_id)
+        if task is not None and task._grant_id is not None:
+            return task._grant_id
+        return await self._journal.acall("grant_of", task_id) if self._journal is not None else None
+
+    async def _revoke_orphan(self, credentials: TaskCredentials | None, *, keep: str | None = None) -> None:
+        """创建没有成功时撤销刚换来的授权。撤销失败也不影响返回：授权会在 not_after 到期后由 Java 清理。
+        keep：已落库的任务正在用的授权（和刚换来的是同一份）不撤销。"""
+        if credentials is None or self._grants is None or credentials.grant_id == keep:
+            return
+        try:
+            await self._grants.revoke(credentials.grant_id)
+        except Exception as exc:  # noqa: BLE001 — 清理是尽力而为，只记类型，不带异常消息
+            log.warning("撤销孤儿任务授权失败，等 Java 到期清理 error=%s", type(exc).__name__)
 
     def get(self, user_id: int, task_id: str) -> Task | None:
         """按所有权取任务；不存在或别人的都返回 None（HTTP 层映射 404）。"""
@@ -403,8 +503,42 @@ class TaskRegistry:
             await asyncio.gather(*workers, return_exceptions=True)
         if self._finalizers:
             await asyncio.gather(*self._finalizers, return_exceptions=True)
+        await self._revoke_conversation_grants(user_id, conversation_id, tasks)
         for task in tasks:
             self._drop_task(task.id)
+
+    async def _revoke_conversation_grants(self, user_id: int, conversation_id: str, tasks: list[Task]) -> None:
+        """会话删除：这个会话下所有任务的授权都撤销（含终态后撤销失败、还留着引用的）。"""
+        if self._grants is None:
+            return
+        grants = {task._grant_id for task in tasks if task._grant_id}
+        if self._journal is not None:
+            rows = await self._journal.acall("conversation_grants", user_id, conversation_id)
+            grants.update(grant_id for _, grant_id in rows)
+        for grant_id in grants:
+            try:
+                await self._grants.revoke(grant_id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("会话删除时撤销任务授权失败，等 Java 到期清理 error=%s", type(exc).__name__)
+
+    async def sweep_grants(self) -> None:
+        """补撤销：终态任务的授权引用还在，说明撤销没成功（Java 不可用）或进程在撤销前退出。
+        启动时和每分钟跑一次；撤销幂等，和正在进行的撤销重复也没关系。"""
+        if self._grants is None or self._journal is None:
+            return
+        for task_id, grant_id in await self._journal.acall("unrevoked_grants"):
+            if task_id in self._revoking:
+                continue  # 刚进入终态，正在等后台的记忆抽取做完，由 _revoke_grant 自己撤销
+            try:
+                await self._grants.revoke(grant_id)
+            except GrantUnavailable:
+                # Java 不可用：后面的也会失败（每个还要重试几次、等超时），这一轮到此为止
+                log.warning("清扫任务授权时 Java 不可用，稍后重试")
+                return
+            except Exception as exc:  # noqa: BLE001
+                log.warning("清扫任务授权失败，稍后重试 error=%s", type(exc).__name__)
+                continue
+            await self._journal.acall("clear_grant", task_id)
 
     def subscribe(self, task: Task) -> asyncio.Queue:
         """订阅实时事件。已终态时队列里立刻有一个 None 哨兵。"""
@@ -483,9 +617,14 @@ class TaskRegistry:
             # 状态图里的 _check_auth 用 time.monotonic() 比较，所以这里也换算成真实单调时钟
             # （不用可注入的 self._clock：那个只服务于保留期，混用会让注入时钟的测试误判身份过期）
             auth_deadline = time.monotonic() + (user.expires_at - time.time())
+        credentials = task._credentials
+        # 任务令牌不含 propose：有授权的后台任务里写工具不可达（ADR 0029 第 6 条），不要把写工具交给模型
         stream = self._runner.run(user, task.message, task.conversation_id,
                                   is_cancelled=task._cancel_event.is_set, auth_deadline=auth_deadline,
-                                  allow_writes=True)
+                                  auth_failed=(lambda: credentials.failed) if credentials is not None else None,
+                                  allow_writes=credentials is None)
+        renewer = (asyncio.create_task(self._renew_loop(credentials))
+                   if credentials is not None and self._grants is not None else None)
         terminal: tuple[TaskStatus, str | None] | None = None
         try:
             async for event in stream:
@@ -507,9 +646,99 @@ class TaskRegistry:
         finally:
             # 硬取消时也要让 runner 的 finally（span.end、budget.charge）立刻执行完
             await stream.aclose()
+            if renewer is not None:
+                renewer.cancel()
+                await asyncio.gather(renewer, return_exceptions=True)
         if terminal is None:
             raise RuntimeError("runner 没有产出终结事件")
         await self._afinish(task, *terminal)
+
+    async def _renew_loop(self, credentials: TaskCredentials) -> None:
+        """令牌临近过期时自动续签（ADR 0029）。
+
+        - Java 返回 401 task_grant_inactive（授权撤销/过期）：置 failed，任务在下一个模型/工具边界以
+          auth_expired 结束，不重试；
+        - 5xx、超时等临时故障：按退避重试（1s 起步翻倍，上限 30s），令牌没过期前任务照常运行；
+        - 令牌的 exp 已经等于 not_after 时没有可延长的了，协程结束；
+        - 工具调用被 401 拒绝时不等这里，工具层直接调 ``credentials.refresh``（见 ToolExecutor._call）。
+        """
+        backoff = self._renew_backoff_s
+        retrying = False
+        while True:
+            if retrying:
+                wait = backoff
+            elif credentials.expires_at >= credentials.not_after:
+                return
+            else:
+                remaining = credentials.expires_at - self._wall_clock()
+                wait = max(self._renew_min_interval_s, remaining - self._renew_margin_s)
+            await asyncio.sleep(wait)
+            try:
+                grant = await self._grants.renew(credentials.grant_id)
+            except GrantInactive:
+                credentials.failed = True
+                return
+            except (GrantRejected, GrantUnavailable) as exc:
+                log.warning("任务令牌续签失败，稍后重试 error=%s", type(exc).__name__)
+                if retrying:
+                    backoff = min(backoff * 2, RENEW_BACKOFF_MAX_S)
+                retrying = True
+                continue
+            credentials.update(grant.token, float(grant.expiresAt))
+            retrying = False
+            backoff = self._renew_backoff_s
+
+    async def _refresh(self, credentials: TaskCredentials) -> bool:
+        """工具调用被 Java 以 401 拒绝时马上续签一次：还有效返回 True，已撤销/过期置 failed 返回 False。"""
+        try:
+            grant = await self._grants.renew(credentials.grant_id)
+        except GrantInactive:
+            credentials.failed = True
+            return False
+        except (GrantRejected, GrantUnavailable):
+            return False
+        credentials.update(grant.token, float(grant.expiresAt))
+        return True
+
+    def _schedule_revoke(self, task: Task) -> None:
+        """进入终态后撤销授权。放到后台：不拖慢终态通知，也不占着并发名额。"""
+        if task._grant_id is None or self._grants is None:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return  # 没有事件循环（同步测试路径）：留给清扫任务
+        self._revoking.add(task.id)
+        finalizer = asyncio.create_task(self._revoke_grant(task))
+        self._finalizers.add(finalizer)
+        finalizer.add_done_callback(self._finalizers.discard)
+
+    async def _revoke_grant(self, task: Task) -> None:
+        try:
+            await self._revoke_grant_now(task)
+        finally:
+            self._revoking.discard(task.id)
+
+    async def _revoke_grant_now(self, task: Task) -> None:
+        grant_id = task._grant_id
+        if grant_id is None:
+            return
+        memories = getattr(self._runner, "memories", None)
+        if task.status == "completed" and memories is not None:
+            # 正常结束的任务会在后台抽取记忆，抽取用任务令牌写记忆：等它做完（有上限）再撤销
+            await memories.wait_idle(task.user_id, timeout=MEMORY_DRAIN_S)
+        task._credentials = None
+        try:
+            await self._grants.revoke(grant_id)
+        except Exception as exc:  # noqa: BLE001 — 留着 grant_id，由清扫任务重试；只记类型
+            log.warning("任务终态后撤销授权失败，稍后重试 task=%s error=%s", task.id, type(exc).__name__)
+            return
+        task._grant_id = None
+        if self._journal is not None:
+            try:
+                await self._journal.acall("clear_grant", task.id)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("清除任务授权引用失败 task=%s error=%s", task.id, type(exc).__name__)
 
     def _on_worker_done(self, task: Task, worker: asyncio.Task[None]) -> None:
         """也处理 worker 在启动前被取消的情况；异步补写终态。"""
@@ -629,6 +858,7 @@ class TaskRegistry:
             task.events.clear()
         for queue in task._subscribers:
             queue.put_nowait(None)
+        self._schedule_revoke(task)
 
     def _finish(self, task: Task, status: TaskStatus, error_code: str | None = None) -> None:
         payload = self._begin_finish(task, status, error_code)

@@ -97,6 +97,9 @@ class TurnContext:
     # M2 后台任务的 JWT 过期时刻（单调时钟，由调用方从 user.expires_at 换算）；到点后不再发起新的
     # 模型/工具调用。None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
     auth_deadline: float | None = None
+    # 任务级授权（ADR 0029）：Java 明确告知授权已撤销/过期（续签 401）后返回 True，下一个边界按 auth_expired 结束。
+    # 和 is_cancelled 一样必须是内存里的非阻塞检查。None = 不检查
+    auth_failed: Callable[[], bool] | None = None
     # M2 后台任务的取消检查：每次发起模型调用/工具调用前调用，已取消则抛 TaskCancelled。
     # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
     # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
@@ -165,6 +168,8 @@ def _check_cancelled(ctx: TurnContext) -> None:
 
 def _check_auth(ctx: TurnContext) -> None:
     if ctx.auth_deadline is not None and time.monotonic() >= ctx.auth_deadline:
+        raise TaskAuthExpired()
+    if ctx.auth_failed is not None and ctx.auth_failed():
         raise TaskAuthExpired()
 
 
