@@ -19,6 +19,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from ..attempts import current_attempt
 from ..contract.generated import OPERATIONS, SERVICE_OPERATIONS, WRITE_OPERATIONS, Operation
 from ..trace_context import TRACEPARENT_HEADER, current_traceparent
 
@@ -26,6 +27,7 @@ log = logging.getLogger(__name__)
 
 SERVICE_TOKEN_HEADER = "X-Service-Token"
 IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
+ATTEMPT_HEADER = "X-Agent-Attempt"
 # 重试前等一小会儿：Java 抖动或重启时，立刻重试大概率再碰上同样的错误
 RETRY_DELAY_S = 0.2
 
@@ -109,6 +111,10 @@ class KurumiClient:
         traceparent = current_traceparent()
         if traceparent:
             headers[TRACEPARENT_HEADER] = traceparent
+        # 恢复协议的 attempt（app/attempts.py）：Java 日志里能和 Agent 的事件对账；Java 不读它，也不影响幂等
+        attempt = current_attempt.get()
+        if attempt:
+            headers[ATTEMPT_HEADER] = attempt
         content = None
         if body is not None:
             content = body.model_dump_json(by_alias=True, exclude_none=True).encode()
