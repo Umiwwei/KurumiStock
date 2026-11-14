@@ -301,6 +301,11 @@ async def test_checkpoints_are_referenced_by_events_and_deleted_at_terminal(rigs
     assert task.status == "completed"
     committed = event_payloads(state_db, task.id, "checkpoint_committed")
     assert len(committed) >= 3 and all(c["epoch"] == 1 for c in committed)
+    # 引用的是产生这个 checkpoint 的那次调用（节点结束后才写 checkpoint，那时 attempt 上下文已经退出）
+    opened_ids = {o["attempt_id"] for o in event_payloads(state_db, task.id, "attempt_open")}
+    referenced = [c["attempt"] for c in committed]
+    assert referenced[0] is None and referenced[-1] in opened_ids
+    assert all(a is None or a in opened_ids for a in referenced)
     assert kinds(state_db, task.id).count("final") == 1
     # 终态即删 thread：checkpoint、blob、pending writes 都不留
     for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):

@@ -118,6 +118,9 @@ class TurnJournal:
                 raise RuntimeError("交互状态库版本不匹配，请先运行 app.journal_migrate")
             check_saver_schema(self._conn)
             self._epochs: dict[str, int] = {}
+            # 每个任务最近一次发起的外部调用：checkpoint 在节点结束后才写，那时 attempt 上下文已经退出，
+            # checkpoint_committed 引用的是「产生这个 checkpoint 的那次调用」
+            self._last_attempt: dict[str, str] = {}
             self._take_epochs()
             self.purge()
         except BaseException:
@@ -264,8 +267,11 @@ class TurnJournal:
                                    (snapshot["status"], Jsonb(snapshot), task_id))
                 if snapshot["status"] in TERMINAL_STATUSES:
                     self._delete_threads([task_id])
+        if kind == "attempt_open":
+            self._last_attempt[task_id] = payload["attempt_id"]
         if snapshot is not None and snapshot["status"] in TERMINAL_STATUSES:
             self._epochs.pop(task_id, None)
+            self._last_attempt.pop(task_id, None)
 
     def append_final(self, task_id: str, event: dict[str, Any], *, source: str, snapshot: dict) -> bool:
         """追加终结事件（done/error）：流事件和 `final` 在同一事务里写，`(task_id,'final')` 唯一约束保证
@@ -282,7 +288,7 @@ class TurnJournal:
         """saver 写完一个 checkpoint 之后记一条引用（带 epoch 校验）。恢复只信任被引用的 checkpoint。"""
         self.append(task_id, "checkpoint_committed",
                     {"checkpoint_id": checkpoint_id, "epoch": self._epochs.get(task_id),
-                     "attempt": current_attempt.get()}, source="system")
+                     "attempt": current_attempt.get() or self._last_attempt.get(task_id)}, source="system")
 
     def set_cancel_requested(self, task_id: str) -> None:
         """取消标志落库：停机期间收到的取消在启动时生效为 cancelled。"""
