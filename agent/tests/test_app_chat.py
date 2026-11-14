@@ -229,7 +229,7 @@ async def test_tokens_are_charged_even_when_the_turn_fails(make_service):
                                      ModelError("boom")))
     service.budget = DailyTokenBudget(1000, 1000)
     events = await collect(service)
-    assert events[-1]["code"] == "model_error" and service.budget.used(USER.user_id) == 350
+    assert events[-1]["code"] == "model_error" and await service.budget.used(USER.user_id) == 350
 
 
 async def test_budget_exhausted_mid_turn_ends_with_its_own_code(make_service):

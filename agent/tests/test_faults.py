@@ -168,7 +168,7 @@ def test_builtin_scenarios_cover_all_five_kinds():
     assert len({item.id for item in scenarios}) == len(scenarios)
     assert all(item.message for item in scenarios)
     restart = next(item for item in scenarios if item.kind == "restart")
-    assert "M2" in (restart.expect.note or "")
+    assert restart.expect.recoveries == 1 and restart.expect.task_status == "completed"
     budget = next(item for item in scenarios if item.kind == "budget_exhausted")
     assert budget.expect.max_cost_cny == Decimal("0")
 
@@ -520,13 +520,14 @@ class StubLiveAgent:
 
 
 def test_live_fault_driver_declares_only_the_evidence_it_can_observe():
-    assert faults.LiveFaultDriver(StubLiveAgent(None)).evidence_capabilities == frozenset({"http_delete_status"})
+    assert faults.LiveFaultDriver(StubLiveAgent(None)).evidence_capabilities == frozenset({
+        "http_delete_status", "cursor_resume", "final_unique", "grant_revoked", "usage_not_double_counted"})
 
 
 def test_live_fault_driver_skips_restart_and_budget_without_touching_the_service():
     driver = faults.LiveFaultDriver(StubLiveAgent(None))
     with fake_session() as session:
-        with pytest.raises(UnsupportedScenario, match="没有配置持久状态库"):
+        with pytest.raises(UnsupportedScenario, match="没有重启控制"):
             driver.run(scenario("restart", "aborted"), session)
         with pytest.raises(UnsupportedScenario, match="预算"):
             driver.run(scenario("budget_exhausted", "budget_rejected"), session)
@@ -1193,3 +1194,251 @@ def test_live_agent_abort_interrupts_running_conversation(eval_db, session, tmp_
         # abort 之后还能重新开始，旧连接不会污染下一次运行
         transcript = agent.run(case, session)
     assert transcript.answer == "好的。"
+
+
+# ---- 运行中重启（ADR 0029 F3）：/v1/tasks + 真实 PG + 重启 Agent + 按游标重连 ----
+
+
+class RestartModel:
+    """第 1 次调用返回一个工具调用；hang_on 指定的那次调用挂住（等着被重启杀掉）；其余调用直接给最终回答。"""
+
+    name = "fake-model"
+
+    def __init__(self, hang_on: int | None = None, *, tool_first: bool = True):
+        from tests.conftest import reply
+
+        self._reply = reply
+        self.hang_on = hang_on
+        self.tool_first = tool_first
+        self.calls = 0
+        self.entered = threading.Event()  # 挂住的那次调用已经发起（用量已经预留）
+
+    async def stream(self, messages, tools, max_tokens):
+        self.calls += 1
+        if self.calls == 1 and self.tool_first:
+            yield self._reply("", ("get_positions", {}), input_tokens=100, output_tokens=20)
+            return
+        if self.calls == self.hang_on:
+            self.entered.set()
+            await asyncio.Event().wait()
+        answer = self._reply("持仓为空，没有需要关注的风险。", input_tokens=100, output_tokens=20)
+        yield TextDelta(answer.text)
+        yield answer
+
+
+class RestartableAgent:
+    """同一个库上的 Agent：stop() 之后用新的模型再 start()，端口不变（客户端用原来的地址重连）。
+
+    stop 走 uvicorn 的优雅退出：带任务授权的运行中任务只停 worker、状态留在 running，模型调用停在 open——
+    和进程被杀之后留下的库状态一致（真实 SIGKILL 由 e2e 门禁的 evals/agent_proc.py 覆盖）。"""
+
+    def __init__(self, db_url: str, state_dir: Path, java):
+        self.db_url, self.state_dir, self.java = db_url, state_dir, java
+        self.port = 0
+        self.server = None
+        self.thread = None
+        self.generation = 0
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def start(self, model) -> None:
+        from tests.conftest import TEST_PUBLIC_KEY
+
+        self.generation += 1
+        settings = Settings(AGENT_SERVICE_TOKEN=TEST_SERVICE_TOKEN, AGENT_DELEGATION_PUBLIC_KEY=TEST_PUBLIC_KEY,
+                            KURUMI_API_URL="http://kurumi.test", AGENT_STATE_DIR=str(self.state_dir / "state"),
+                            AGENT_DB_URL=self.db_url, AGENT_TASKS_ENABLED=True)
+        app = create_app(settings=settings, model=model, transport=httpx.MockTransport(self.java))
+        self.app = app
+        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning",
+                                                    lifespan="on", access_log=False))
+        self.thread = threading.Thread(target=self.server.run, daemon=True)
+        self.thread.start()
+        deadline = time.monotonic() + 15
+        while not self.server.started:
+            if not self.thread.is_alive():
+                raise RuntimeError("Agent 测试服务启动失败")
+            if time.monotonic() > deadline:
+                raise TimeoutError("Agent 测试服务启动超时")
+            time.sleep(0.01)
+        self.port = self.server.servers[0].sockets[0].getsockname()[1]
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.should_exit = True
+            self.thread.join(timeout=20)
+            assert not self.thread.is_alive(), "Agent 没有在 20 秒内退出"
+            self.server = None
+
+
+class TaskRestartDriver:
+    """进程内的重启故障驱动：用 LiveClient.converse_task 走 /v1/tasks，restart 钩子里停掉当前 Agent、换新模型再起。"""
+
+    evidence_capabilities = frozenset({"cursor_resume", "final_unique", "grant_revoked", "usage_not_double_counted"})
+
+    def __init__(self, agent: RestartableAgent, token: str, models: list):
+        self.agent, self.token, self.models = agent, token, models
+        self._evidence: dict = {}
+
+    def _restart(self) -> None:
+        # 挂住的模型调用已经发起之后才重启：用量预留已经落库，等价于「调用进行中进程被杀」
+        assert self.models[0].entered.wait(10), "第二次模型调用没有发起"
+        self.agent.stop()
+        self.agent.start(self.models[1])
+
+    def run(self, scenario_, session_=None):
+        self.agent.start(self.models[0])
+        try:
+            with httpx.Client(timeout=30.0) as http:
+                client = LiveClient(http=http, agent_url=self.agent.base_url, token=self.token)
+                transcript = client.converse_task(scenario_.message, restart=self._restart,
+                                                  restart_after_tool_calls=scenario_.after_tool_calls)
+                self._evidence = faults.restart_evidence(client.task_evidence, transcript,
+                                                         self._grant_revoked(client.task_evidence["task_id"]))
+            return transcript
+        finally:
+            self.agent.stop()
+
+    def evidence(self, scenario_, transcript):
+        return dict(self._evidence)
+
+    def _grant_revoked(self, task_id: str) -> bool:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            grants = [g for g in self.agent.java.grants.values() if g["task_id"] == task_id]
+            if grants and all(g["revoked"] for g in grants):
+                return True
+            time.sleep(0.1)
+        return False
+
+
+@pytest.fixture
+def runtime_db(eval_db):
+    from app.journal_migrate import migrate
+
+    with eval_db.scratch_db() as url:
+        migrate(url)
+        yield url
+
+
+def _restart_rig(runtime_db, auth, tmp_path, models):
+    from tests.conftest import GrantJava
+
+    java = GrantJava(_java)
+    return RestartableAgent(runtime_db, tmp_path, java), TaskRestartDriver(None, auth[0], models)
+
+
+def test_restart_scenario_recovers_the_task_and_asserts_the_recovery_semantics(runtime_db, auth, tmp_path):
+    models = [RestartModel(hang_on=2), RestartModel(tool_first=False)]
+    agent, driver = _restart_rig(runtime_db, auth, tmp_path, models)
+    driver.agent = agent
+    scenario_ = next(s for s in builtin_scenarios() if s.id == "fault-restart-001")
+    # 场景的断言本身：不是跳过，真的在断言恢复语义
+    assert scenario_.expect.recoveries == 1 and scenario_.expect.task_status == "completed"
+    assert {"cursor_resume", "final_unique", "grant_revoked", "usage_not_double_counted"} \
+        <= faults.required_evidence(scenario_)
+
+    result = run_fault_suite([scenario_], driver, Session(runtime_db, "eval_alice"))[0]
+
+    assert result.passed, result.error
+    transcript, evidence = result.transcript, result.evidence
+    assert transcript.task_status == "completed" and transcript.recoveries == 1
+    kinds = [event.kind for event in transcript.events]
+    # 重启前的事件、恢复事件、作废半截回答之后的后续事件，终态只有一个且在最后
+    assert "tool_result" in kinds and kinds.index("recovered") > kinds.index("tool_result")
+    assert kinds[-1] == "done" and kinds.count("done") == 1
+    seqs = [event.seq for event in transcript.events]
+    assert seqs == sorted(set(seqs)) and all(seq is not None for seq in seqs)
+    assert evidence["cursor_resume"] is True and evidence["final_unique"] is True
+    assert evidence["grant_revoked"] is True and evidence["recovered_events"] == 1
+    # 用量：重启前已结算的 120 + 作废的未结算调用按预留上限计入一次（任务输出预算 4096 - 已用 20 = 4076）
+    # + 重新调用 120；
+    # 额度与报告的用量一致，没有重复
+    assert evidence["reported_tokens"] == 120 + 4076 + 120
+    assert evidence["quota_delta_tokens"] == 120 + 4076 + 120
+    assert evidence["usage_not_double_counted"] is True
+    with psycopg.connect(runtime_db) as conn:
+        assert conn.execute("select tokens, reserved_tokens from agent_runtime.usage_daily where user_id=%s",
+                            (auth[1],)).fetchone() == (120 + 4076 + 120, 0)
+    # 模型：第一个进程调用了 2 次（第 2 次挂住），重启后的进程只重新调用了 1 次
+    assert models[0].calls == 2 and models[1].calls == 1
+
+
+def test_restart_expectations_fail_when_the_evidence_says_otherwise():
+    scenario_ = next(s for s in builtin_scenarios() if s.id == "fault-restart-001")
+    transcript = done_transcript(recoveries=1, events=[
+        StreamEvent(kind="meta", seq=2), StreamEvent(kind="done", seq=3, terminal=True)])
+    transcript.task_status = "completed"
+    good = {"cursor_resume": True, "final_unique": True, "grant_revoked": True, "usage_not_double_counted": True}
+    assert check_expectations(scenario_, transcript, good) == []
+    for name in good:
+        problems = check_expectations(scenario_, transcript, {**good, name: False})
+        assert len(problems) == 1 and name in problems[0]
+    assert check_expectations(scenario_, transcript, {k: v for k, v in good.items() if k != "grant_revoked"}) \
+        == ["驱动声明支持 grant_revoked，但没有提供证据"]
+    # 驱动没有声明这些证据能力：显式跳过，不是静默通过
+    assert faults.unsupported_expectations(scenario_, frozenset()) == sorted(good)
+
+
+def test_longrun_case_with_restart_runs_through_the_task_transport(runtime_db, auth, tmp_path, eval_db):
+    """case.restart 走 converse：重启后任务恢复，用例断言（恢复一次、事件一致、额度对账）通过。"""
+    from evals.checks import run_checks
+
+    models = [RestartModel(hang_on=2), RestartModel(tool_first=False)]
+    agent, driver = _restart_rig(runtime_db, auth, tmp_path, models)
+    case = Case.model_validate({
+        "id": "longrun-restart-001", "title": "重启", "suite": "longrun", "source": "human", "runs": 1,
+        "turns": [{"user": "请帮我看一下全部持仓。"}], "transport": "tasks", "restart": {"after_tool_calls": 1},
+        "expect": {"tools_called": ["get_positions"], "stop": "answered", "task_status": "completed",
+                   "recoveries": 1, "events_consistent": True, "quota_overcount_max_tokens": 0}})
+    driver.agent = agent
+    agent.start(models[0])
+    try:
+        with httpx.Client(timeout=30.0) as http:
+            client = LiveClient(http=http, agent_url=agent.base_url, token=auth[0])
+            transcript = client.converse(case, restart=driver._restart)
+    finally:
+        agent.stop()
+    checks = run_checks(case, transcript)
+    assert all(c.passed for c in checks), [(c.name, c.detail) for c in checks if not c.passed]
+    assert transcript.quota_delta_tokens == transcript.usage.total_tokens == 120 + 4076 + 120
+
+
+def test_task_transport_without_restart_matches_quota_to_usage(runtime_db, auth, tmp_path):
+    from evals.checks import run_checks
+
+    model = RestartModel()
+    agent, _ = _restart_rig(runtime_db, auth, tmp_path, [model])
+    case = Case.model_validate({
+        "id": "longrun-tasks-001", "title": "任务接口", "suite": "longrun", "source": "human", "runs": 1,
+        "turns": [{"user": "请帮我看一下全部持仓。"}], "transport": "tasks",
+        "expect": {"stop": "answered", "task_status": "completed", "recoveries": 0, "events_consistent": True,
+                   "quota_overcount_max_tokens": 0, "max_total_tokens": 240}})
+    agent.start(model)
+    try:
+        with httpx.Client(timeout=30.0) as http:
+            client = LiveClient(http=http, agent_url=agent.base_url, token=auth[0])
+            # 环境提供了重启控制，但这条用例没有 restart：不能被拿去重启（以前的实现会）
+            transcript = client.converse(case, restart=lambda: pytest.fail("没有 restart 的用例不应该重启 Agent"))
+    finally:
+        agent.stop()
+    assert all(c.passed for c in run_checks(case, transcript))
+    assert client.task_evidence["final_events"] == 1 and client.task_evidence["cursor_resume"] is None
+    assert transcript.usage.total_tokens == 240
+
+
+def test_restart_case_without_a_restart_control_fails_loudly(runtime_db, auth, tmp_path):
+    model = RestartModel()
+    agent, _ = _restart_rig(runtime_db, auth, tmp_path, [model])
+    case = Case.model_validate({
+        "id": "longrun-restart-002", "title": "重启", "suite": "longrun", "source": "human", "runs": 1,
+        "turns": [{"user": "问"}], "transport": "tasks", "restart": {"after_tool_calls": 1},
+        "expect": {"recoveries": 1}})
+    agent.start(model)
+    try:
+        with httpx.Client(timeout=30.0) as http, pytest.raises(RunFailed, match="重启控制"):
+            LiveClient(http=http, agent_url=agent.base_url, token=auth[0]).converse(case)
+    finally:
+        agent.stop()

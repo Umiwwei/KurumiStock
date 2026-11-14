@@ -134,4 +134,51 @@ def test_save_failure_fails_closed_and_leaves_no_temp_files(tmp_path, monkeypatc
     monkeypatch.setattr(json_module, "dump", disk_full)
     budget.charge(ModelUsage(input_tokens=1000))
     assert budget.check().code == BUDGET_MONTHLY_EXHAUSTED
-    assert [p.name for p in tmp_path.iterdir()] == []
+    # 启动时已经落了一份空账本（启动对账的起点）；写失败不留临时文件
+    assert [p.name for p in tmp_path.iterdir()] == ["budget.json"]
+
+
+# ---- 按 attempt 记账与启动对账（ADR 0029 窗口 15） ----
+
+
+def _attempt_budget(tmp_path, **kwargs):
+    from decimal import Decimal
+
+    from app.budget import MonthlyBudget, Prices
+
+    return MonthlyBudget(Decimal(100), Prices(Decimal(2), Decimal("0.04"), Decimal(8)), tmp_path / "budget.json",
+                         **kwargs)
+
+
+def test_charge_by_attempt_is_idempotent_and_survives_restart(tmp_path):
+    from app.model import ModelUsage
+
+    budget = _attempt_budget(tmp_path)
+    usage = ModelUsage(1000, 500)
+    assert budget.charge(usage, "a1") > 0
+    assert budget.charge(usage, "a1") == 0  # 同一个 attempt 只记一次
+    spent = budget.snapshot()["monthSpent"]
+    again = _attempt_budget(tmp_path)  # 重启：已记账的 attempt 随文件保留
+    assert again.charge(usage, "a1") == 0 and again.snapshot()["monthSpent"] == spent
+    assert again.saved_at is not None
+
+
+def test_reconcile_only_charges_attempts_not_yet_in_the_file(tmp_path):
+    from app.model import ModelUsage
+
+    budget = _attempt_budget(tmp_path)
+    budget.charge(ModelUsage(1000, 500), "a1")
+    spent = budget.snapshot()["monthSpent"]
+    assert budget.reconcile([("a1", ModelUsage(1000, 500)), ("a2", ModelUsage(1000, 500))]) == 1
+    assert budget.snapshot()["monthSpent"] == pytest.approx(spent * 2)
+    assert budget.reconcile([("a1", ModelUsage(1000, 500)), ("a2", ModelUsage(1000, 500))]) == 0
+
+
+def test_settled_ledger_is_bounded(tmp_path):
+    from app.budget import SETTLED_KEEP
+    from app.model import ModelUsage
+
+    budget = _attempt_budget(tmp_path)
+    for index in range(SETTLED_KEEP + 10):
+        budget.charge(ModelUsage(1, 1), f"a{index}")
+    assert len(budget._settled) == SETTLED_KEEP

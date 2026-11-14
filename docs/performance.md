@@ -20,7 +20,7 @@
 
 ## 消息与推送的观测边界（尚未纳入基线）
 
-阶段一的基线里消息链路是关着的（`app.messaging.*` 默认 `false`），所以那些数字不含任何 MQ 开销；打开之后会多出这些负载，测量时要单独说明开关状态：
+阶段一测量时消息链路关闭（当时 Kafka 与业务事件开关均为 `false`），所以那些数字不含任何 MQ 开销；打开之后会多出这些负载，测量时要单独说明开关状态：
 
 - 业务事件发布器每 `publish-delay-ms` 取一批（默认 1 秒一批、每批 100 条）在事务外发送，Kafka 消费并发固定为 1（单写入者约束），统计组与通知组各是一条独立消费链路。
 - 站内通知的实时推送是一条 SSE 长连接：每连接每 `heartbeat-ms`（20 秒）一个心跳注释帧，30 分钟到点重连。相比原来每 60 秒一次的列表轮询，它把「按用户重复查询」换成「常驻连接」，收益主要体现在通知延迟和查询次数上，代价是连接数受单进程内存限制（[ADR 0023](adr/0023-mq-closed-loop.md)）。
@@ -63,3 +63,92 @@
 
 验收：开发集选择方案，新测试集验证；能解释纯向量、混合检索、小模型等候选的收益和代价。
 包月额度消耗、按量费用分别记录，费用栏为零不能解释为零资源成本。
+
+## 2026-11-13：Kafka 双消费组与单写入者持续写入实验
+
+案例：[market-stream.md](cases/market-stream.md)，决策：[ADR 0027](adr/0027-kafka-quotes-stream-and-capacity.md)。
+这次测量补「第二方消费独立吗」和「单写入者在哪个速率积压」。原始逐秒样本
+[CSV](experiments/kafka-capacity-2026-11-13.csv)、[版本/环境/逐档账目与资源记录](experiments/kafka-capacity-2026-11-13.json) 均保留。
+
+### 环境与方法
+
+- 宿主机 Apple M2 / 24 GiB；Docker 虚拟机 4 vCPU / 6,197,444,608 B（约 5.77 GiB）。Java 和发包器在宿主机，
+  PostgreSQL/Kafka 在虚拟机。其他会话存在，未停止或控制。这不是目标整机 4核8GB 的容量验收。
+- PostgreSQL 16.15（pgvector:0.8.7-pg16），2 CPU、768 MiB 上限、shared_buffers=128MB；数据写独立宿主机挂载目录。
+  Kafka 4.2.2 使用默认部署同一套 512 MiB 限额配置（堆128–256/direct64/metaspace96 MiB），仅为宿主机客户端加回环 listener。
+  3 分区、1 副本、LZ4 发包；Java 21 堆256–512 MiB，写库 concurrency=1、max.poll.records=5000。
+- 500 个均匀合成 symbol/档，价格10.01、数量1，时间戳为发送时钟，每10ms一批节流；每档使用独立 CAP 前缀。
+  写库、报价两个真实消费组同时运行，无 SSE 浏览器连接、无 Agent 模型负载，定时业务任务关闭。
+- 使用 `load/kafka_capacity.py`（PEP723 固定 confluent-kafka2.16.1、psycopg3.3.9）。后台每秒读取 broker 高位点与两组
+  committed offsets，再读该档500个 latest_quote 的 `update_time-ts`。表中的延迟是这些**最新报价快照每秒 P99 的最大值**，
+  不是每一笔 tick 延迟的完整分布；入库时间取事务时钟，不能代替单笔提交结束时刻。
+- 停发后等待两组 lag=0；核对该档 market_tick 行数、分钟线和日线 sum(trade_count) 均等于 broker 确认的发送数。
+  8 档共 **15,600,000** 笔，逐档三项全部相等，没有用丢数据换吞吐。
+- 首轮4档各60s、边界补测2档各60s、预热复测2档各90s。未对每档系统重复三轮，未给统计置信区间；保留波动。
+  采集器提交为3bcdfb42/6ff17e6a，后端源代码与c9f8d5ca一致，详细提交和脚本摘要在结果 JSON。
+
+可复现命令（隔离 broker/库；不指向已有业务环境）：
+
+```bash
+# 固定实验环境快照，无部署密钥或模型依赖；端口55433/29092必须空闲。
+# 默认数据目录 load/results/kafka-capacity 已忽略，也可设置 KAFKA_CAPACITY_DATA_DIR 为独立绝对路径。
+docker compose -f load/kafka-capacity.compose.yml up -d
+docker compose -f load/kafka-capacity.compose.yml wait kafka-init
+./mvnw -B -DskipTests -Djooq.codegen.url=jdbc:postgresql://localhost:55433/kurumi package
+# 启动单个后端，连接迁移过的独立库；eval只用于生成实验委托钥匙，不装demo数据
+SPRING_PROFILES_ACTIVE=eval DB_URL='jdbc:postgresql://localhost:55433/kurumi?currentSchema=biz&stringtype=unspecified' \
+JWT_SECRET='<仅本次实验使用的32字节以上随机值>' SERVER_PORT=28181 MANAGEMENT_SERVER_PORT=28182 \
+SCHEDULING_ENABLED=false KAFKA_ENABLED=true KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:29092 KAFKA_PRODUCER_ENABLED=false \
+java -Xms256m -Xmx512m -jar target/Kurumistock-0.0.1-SNAPSHOT.jar --logging.level.root=WARN
+
+# 另一个终端；实验快照已提供127.0.0.1:29092 listener，默认部署仍不开放宿主机端口
+LOAD_DB_URL=postgresql://kurumi:kurumi@127.0.0.1:55433/kurumi \
+uv run load/kafka_capacity.py --bootstrap-server 127.0.0.1:29092 --rates 5000,15000,30000,60000 \
+  --seconds 60 --run-id capacity1 --out /tmp/capacity1.json
+# 等排空后补测，同一库保留前面的数据；需要全新复现时另起空的独立库/卷
+LOAD_DB_URL=postgresql://kurumi:kurumi@127.0.0.1:55433/kurumi \
+uv run load/kafka_capacity.py --bootstrap-server 127.0.0.1:29092 --rates 20000,25000 \
+  --seconds 60 --run-id refine1 --out /tmp/refine1.json
+LOAD_DB_URL=postgresql://kurumi:kurumi@127.0.0.1:55433/kurumi \
+uv run load/kafka_capacity.py --bootstrap-server 127.0.0.1:29092 --rates 30000,40000 \
+  --seconds 90 --run-id warmcheck --out /tmp/warmcheck.json
+```
+
+脚本保留 CAP 数据供核对，不会截断业务表。每秒采样保存为 CSV；JSON 保留版本、各档计数及派生摘要。
+生产者低于目标的档按**实际输入**解释，不把名义速率算作达到；首轮分类器对该点的派生判别已按当前版本重算，原始样本未改。
+
+### 结果：先坏在写库路径，预热后约30k到40k之间开始持续积压
+
+| 运行/目标 | 实际输入(条/s) | 发送+确认(s) | 写库lag斜率(条/s) | 停发时写库lag | 快照P99最大(s) | 排空/核对(s) |
+|---|---:|---:|---:|---:|---:|---:|
+| 首轮5k | 4,999.8 | 60.00 | -2.9 | 100 | 0.229 | 1.10 |
+| 首轮15k | 14,999.8 | 60.00 | 15.9 | 1,950 | 0.187 | 0.83 |
+| 首轮30k | **27,132.4** | **66.34** | **13,940.7** | **910,587** | **29.100** | 49.08 |
+| 首轮60k | 59,999.1 | 60.00 | **39,064.1** | **2,679,735** | **43.401** | 107.23 |
+| 补测20k | 19,999.3 | 60.00 | -40.6 | 2,127 | 0.333 | 1.77 |
+| 补测25k | 24,999.1 | 60.00 | -2.5 | 5,500 | 0.407 | 1.59 |
+| 预热30k | 29,999.0 | 90.00 | -13.6 | 14,400 | 0.885 | 2.44 |
+| 预热40k | 39,998.1 | 90.00 | **9,436.6** | **870,942** | **23.816** | 30.08 |
+
+两组在同一时间面对同一日志，所有档停止输入时**报价组 lag 均为0**，先累积的是写库消费组。
+活动 SQL 抽样看到了逐笔与K线合并 CTE 正在运行，但没有拆分 SQL、JSON 和 OTel 的 CPU 成本，不能把瓶颈断言为某一条语句。
+斜率按后半段样本线性拟合；判为持续积压需停发lag超过2秒实际输入量且斜率超过实际输入3%（至少100条/s），阈值只是实验分类规则。
+
+首轮约27k积压、预热后30k没有持续积压，说明不能给出一个固定精确上限；本次未分解预热、检查点、数据增长及背景负载的贡献。
+在这套记录的环境下，预热后稳定档与持续积压档落在约30k–40k之间。**20k/s只作为保守运行参考**，相当于稳定30k档的约2/3；
+不是SLA，也不能直接外推到目标整机。输入持续超过写库能力时，Kafka只能暂存积压，保留窗口也会耗尽，不能再启动第二写入者硬顶。
+需要更高持续量时先用相同方法复测真实源和整栈，再处理写入瓶颈或重新设计K线的并发写入顺序。
+
+### 默认内存限额、持久化和停源验证
+
+- 全程使用512 MiB broker硬限额，堆上限256 MiB；最终 `memory.peak=536883200 B`（约512 MiB），`memory.events max=758`，
+  有内存回收压力，`oom=0`、`oom_kill=0`、负载期间重启次数0。没有声称还留有充足余量，也没有验证1000条SSE连接和完整模型栈的8GB联合负载。
+  一次性建主题任务限256 MiB，退出后不常驻；本次新增常驻上限512 MiB、初始化期间合计768 MiB。
+- 保留日志卷强制重建 broker：三分区高位点 **5,461,008 / 5,123,106 / 5,018,886** 前后一致，
+  两个消费组各分区已提交位点也一致。新身份从每分区offset0读到先前 `CAP.preflight3.0.*` 报价及原时间戳，验证日志和位点确实持久化。
+  该实验不模拟磁盘损坏、保留期过期或整机断电；原始前后位点在结果 JSON。
+- 用同一后端显式设置 `TRADING_QUOTE_MAX_AGE=5s`，经Kafka送入10笔新报价。注册实验用户后即时市价单HTTP200，
+  停源6秒后同一请求HTTP409，订单仍1条、拒绝前后余额相同。5秒大于20k参考档的0.333s及预热30k档的0.885s快照P99和10ms更新节奏，
+  留出暂时抖动余量；这不是所有股票都必须每5秒成交的市场事实，稀疏源需要重新设定。
+- **新鲜度仍按入库时间。** 它能发现停止写入，不能发现积压中刚写入的旧事件，不能代替消费延迟门禁；这次没有改成交取价语义。
+  普通部署没有默认实时源，仍为0s；只有持续回放配置明确打开5s。没有Collector/自动告警，这一格继续标无。

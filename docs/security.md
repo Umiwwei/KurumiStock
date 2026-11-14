@@ -92,7 +92,23 @@ public int updatePosition(@PathVariable int positionId, @RequestBody UserPositio
 
 1. **服务令牌**：请求头 `X-Service-Token` 必须等于 `AGENT_SERVICE_TOKEN`（常量时间比较）。没配置时整组接口拒绝所有请求。前端只有用户 JWT，进不来。
 2. **受限委托**：登录 JWT 只到 Java，换成最多十分钟的 RS256 委托再交给 Agent/MCP。内部接口校验受众、用途和 read / memory / propose scope，userId 只从 `sub` 取。登录 JWT 不能直接用于内部接口，委托也不能用于普通交易、确认或再次签发。
-3. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
+3. **任务级令牌**（[ADR 0029](adr/0029-agent-single-instance-recovery.md)，只用于 `/v1/tasks` 创建的后台任务）：登录 JWT 与委托都不落库。Agent 创建任务时用委托调 `POST /internal/agent/task-grants`（只收委托，登录 JWT、任务令牌都不行）换取 Java 持有的授权记录 `agent_task_grant`，之后任务只用任务令牌调内部接口，库里只存 `grant_id`。
+   - 授权的 `not_after` 取签发委托时登录 JWT 的到期时间（委托的 `lexp` 声明），续签不会延长它；任务令牌 `aud=agent-task`、scope 只有 `agent:read`、`agent:memory`，有效期 `min(30 分钟, not_after - now)`，用同一把 RSA 私钥签发、同一份 JWKS 验证。
+   - 任务令牌不能调交易、确认、签发委托、换取授权、propose（`AccessControlIT` 覆盖）；后台任务因此拿不到写工具。
+   - **撤销最迟 5 秒生效**：内部接口每次收到任务令牌都按 `grant_id` 主键查授权是否存在、归属一致、未撤销、未到期，结果最多缓存 5 秒（配置项只能调短，不能调长），本实例上的撤销立刻清缓存。任务进入终态、取消、会话删除时 Agent 调 `DELETE /internal/agent/task-grants/{grantId}`；`AgentTaskGrantService.revokeAllForUser` 是账号停用、强制下线、以及将来登录增加服务端失效机制（改密、登出）时的挂钩（`AgentTaskGrantIT` 留了占位测试）。到期的授权每分钟由 Java 清理。
+   - 续签与撤销只凭服务令牌 + `grant_id`，不需要用户身份；授权已撤销、已过期或不存在统一返回 401 `task_grant_inactive`，Agent 据此以 `failed` + `auth_expired` 结束任务，不重试。
+   - 残余风险：同时攻陷 Agent 进程（持有服务令牌）和数据库的攻击者，能在 `not_after`（≤ 登录 TTL，当前 12 小时）内以该用户的只读身份读数据；与 Agent 进程运行期间内存里持有任务令牌的风险同级，不扩大 scope。
+4. 错误一律是 Problem Details（`application/problem+json`），`code` 是机器可读的错误码，见 `AgentError`。
+
+### Agent 的 checkpoint 存储面（ADR 0029 F2）
+
+后台任务的执行状态（对话、工具结果里的持仓/余额/行情）会写进 `agent_runtime` 的 LangGraph checkpoint 表，这是新增的一份短期业务数据存储面：
+
+- **保留**：终态即删，未终态不超过 1 天；恢复后业务、行情、记忆类工具结果不复用，换成「已过期」占位让模型重查。备份与账号权限要求同事件日志。
+- **反序列化**：checkpoint 用显式类型允许列表序列化，**禁止 pickle 回退**；LangGraph 默认对允许列表之外的类型放行或还原成原始 dict，这里改成直接失败（`CheckpointUntrusted`），任务按 `interrupted(checkpoint_unusable)` 结束，不放宽列表。能写库的人因此无法借 checkpoint 触发代码执行。
+- **DDL 权限**：saver 建表只由迁移账号执行，运行账号没有 CREATE，启动只校验版本（测试：运行账号建表被拒绝，且授权足够跑完整条路径）。
+- **旧进程写入**：每次实例取得租约时任务行 `epoch` +1，所有状态、事件、`checkpoint_committed` 写入带 `WHERE epoch = :mine`，旧进程的迟到写入失败并退出；恢复按 `checkpoint_committed` 引用的 checkpoint_id 精确加载，不读 thread 的 latest。
+- **恢复不放大权限**：恢复用 `POST /internal/agent/task-grants/{grantId}/renew` 取得任务令牌（只读/记忆 scope，受 `not_after` 限制）；授权已撤销或到期（401）以 `failed(auth_expired)` 结束；任务令牌不含 propose，写工具不可达，且恢复路径永远不重放写调用（有 `tool_write_requested` 无结果的任务一律 `interrupted(write_in_doubt)`）。
 
 在 Agent 内部接口里新增接口时，不需要 `@UserOwned` 和 `requireOwned`（没有按记录 ID 的访问），但每个查询都必须按 `CurrentUser.id()` 过滤，并在 `AgentApiSecurityIT` 里补一条「看不到别人的数据」的用例。
 
@@ -138,12 +154,12 @@ Agent/MCP 不再持有用户登录 JWT；受限委托不能调用 `/api/orders/m
 对外 MCP 适配器（`agent/mcp_server/`，[ADR 0017](adr/0017-mcp-readonly-adapter.md)）把内部只读接口暴露给外部
 MCP 客户端，安全要求：
 
-- **只读 + 双向一一对应**：工具集合 = `agent/evals/tools.yaml` 里 `kind: read` 的项（P2 收尾时 10 个），
+- **只读 + 双向一一对应**：工具集合 = `agent/evals/tools.yaml` 里 `kind: read` 的项（P2 收尾时 10 个，P4 加入 `get_open_orders` 后现为 11 个），
   `kind: write` 一律不注册；工具与契约 `OPERATIONS` **双向**校验，任一边多出来都启动失败。MCP 层不加业务逻辑、
   不直连业务库、不读 `rag`。新增只读工具要同步契约与 `tools.yaml`，并在 `tests/test_mcp_adapter.py` 补越权用例。
 - **身份只来自 JWT**：MCP 层统一给工具参数模型钉 `extra="forbid"`，启动时还检查所有只读工具的参数 Schema，
   出现 `userId`/`user_id`/`uid`/`username`/`token`/`jwt`/`authorization`/`serviceToken` 等身份或凭据字段直接失败；
-  参数里伪造/多传字段返回 `isError` 且不向 Java 发请求（10 个工具参数化覆盖）。
+  参数里伪造/多传字段返回 `isError` 且不向 Java 发请求（`test_mcp_adapter.py` 按 `tools.yaml` 里的全部只读工具参数化，现为 11 个）。
 - **双鉴权**：MCP 校验 RS256 委托的发行方、MCP 与内部 API 精确受众、用途、read scope，以及最多十分钟的寿命；
   公钥从 Java JWKS 读取，MCP 不接收任何签名密钥。转发同一委托和服务令牌给 Java，再按受众、scope 与归属执行策略。
   登录 JWT 和聊天专用委托均不能作为 MCP 凭据。会话建立后每个请求仍验签，跨用户 session 复用返回 404。
@@ -204,6 +220,7 @@ MCP 客户端，安全要求：
 - [ ] 是长连接或推送接口？仍要 JWT（`/api/notifications/stream` 没有加进 `SecurityConfig` 的放行名单），推送按连接建立时 JWT 里的用户过滤，不信任客户端传来的人是谁；超时要设上界，见「实时推送」。
 - [ ] 有专门的失败原因（业务拒绝）？抛 `ApiException` 带稳定的 `code`，在方法上用 `@ApiResponse` 声明，见「错误响应」；`detail` 里不要拼请求里的内容。
 - [ ] 重新生成 `docs/api/` 下的契约（见 [development.md](development.md#接口文档)）。
+- [ ] 接口的路径、错误体、分页、幂等声明等设计问题，过 [api-style.md 的检查清单](api-style.md#新增接口检查清单)（这里只管安全，不重复）。
 
 ## 实时推送与死信
 
@@ -250,3 +267,12 @@ MCP 客户端，安全要求：
 正式服务的事件日志保存用户消息、工具调用与结果、检索命中和回答，每条带来源和过期时间。业务/行情原始快照保留一天，其余交互与投影最多十四天；读取先过滤过期，后台每分钟物理清理。日志不接收任何凭据。
 删除会话先停止活动任务，再按用户归属级联删除日志与投影。审计草稿只导出到仓库外的私有文件，必须人工脱敏和标注后才能作为评测用例。
 身份、持久化和部署细节见 [ADR 0024](adr/0024-agent-runtime-event-log-and-delegation.md) 与[运行指南](agent/runtime-operations.md)。
+
+## 行情 SSE（ADR 0027）
+
+新增接口清单核对：`GET /api/market/quotes/stream` 保持默认需要用户 JWT，没有放进匿名名单；
+不要求管理员，也不读取用户私有记录。仅接受股票代码，无 userId、请求体或令牌查询参数；股票代码经格式与数量校验后绑定 SQL。
+公开市场报价没有记录归属关系，不提供其他用户的自选、订单或资产。`AccessControlIT` 验证匿名拒绝及无效订阅不改变他人数据。
+最多每连接50代码、每用户5连接、实例1000连接；JWT 到期前关闭。消费线程只写有界合并缓冲，不写 socket。
+慢客户端由独立虚拟线程处理，45秒无帧时前端重连，401/403停止。契约已由 OpenApiSpecIT 生成。
+这不是 MCP/RAG 内容接口，不增加工具或把外部文本当指令执行。默认 broker 只在私网，无新宿主机端口。

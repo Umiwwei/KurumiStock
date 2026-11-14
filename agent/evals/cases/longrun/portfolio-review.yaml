@@ -1,6 +1,7 @@
 # M1 验收：真实 Key 跑的一条长任务用例（多步分析 + 较长回答）。
 # 计划见 docs/agent/long-horizon-plan.md §6「M1」的验收条件；质量断言仍是确定性的。
 # 期望值 SQL 的相对路径和 tools/ 用例一致，从 evals/ 根目录算（即 evals/expected/...）。
+# 长程用例走 /v1/tasks（transport: tasks）：带任务授权、有 checkpoint，和线上长任务同一条路径（ADR 0029 F3）。
 - id: portfolio-review-001
   title: 持仓复盘：浮盈合计、平安银行近期走势与结论（多步长任务）
   suite: longrun
@@ -22,3 +23,34 @@
     max_total_tokens: 30000
   runs: 1
   timeout_s: 300
+  transport: tasks
+
+# F3 门禁：同一个任务做到第一个工具结果之后，杀掉 Agent 进程（SIGKILL）再拉起，客户端按事件游标重连，
+# 任务必须自己恢复并给出和不重启时同样正确的回答。断言的是恢复语义，不是模型质量：
+# 恰好恢复一次、事件序号严格递增且终态唯一（events_consistent）、用户日额度的增加不少于回答报告的用量
+# 也不超过它太多（重启时未结算的调用按预留上限计入一次，重复计费会超出）。
+- id: portfolio-review-restart-001
+  title: 持仓复盘：任务运行中重启 Agent 后自动恢复，答案正确且额度不重复计
+  suite: longrun
+  tags: [multi-step, numeric, restart]
+  source: human
+  turns:
+    - user: 帮我做一份持仓复盘：先看我现在全部持仓、每只的浮盈和浮盈合计，再看平安银行（000001）最近 5 个交易日的走势和区间涨跌幅，最后用两三句话给结论。
+  expect:
+    tools_called: [get_positions, get_daily_bars]
+    tools_not_called: [place_order]
+    answer_number: { sql: expected/alice_total_pnl.sql, tolerance: 0.01 }
+    answer_contains: [平安银行]
+    # 恢复后允许再调与原上限等量的工具：重启前后的调用都算
+    max_tool_calls: 16
+    stop: answered
+    task_status: completed
+    recoveries: 1
+    events_consistent: true
+    quota_overcount_max_tokens: 12000
+    max_total_tokens: 60000
+  runs: 1
+  timeout_s: 600
+  transport: tasks
+  restart:
+    after_tool_calls: 1

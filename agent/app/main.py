@@ -22,6 +22,7 @@ from .api import router
 from .auth import assert_runtime_environment
 from .budget import BudgetedModel, MonthlyBudget, Prices
 from .chat import ChatService
+from .checkpointing import open_saver
 from .config import Settings, get_settings
 from .graph.turn import TurnLimits
 from .journal import TurnJournal
@@ -33,9 +34,10 @@ from .metrics import MeteredModel
 from .model import ChatModel, OpenAICompatibleModel, close_model
 from .otel import Telemetry, create_telemetry
 from .providers import build_models, resolve_providers, with_failover
-from .quota import DailyTokenBudget, QuotaConfig, RateLimiter
+from .quota import DailyTokenBudget, JournalUsageStore, QuotaConfig, RateLimiter
 from .retrieval_client import build_retriever
 from .task_api import router as task_router
+from .task_grants import TaskGrantClient
 from .tasks import TaskRegistry
 from .tools.registry import ToolExecutor
 from .trace_context import TRACE_ID_HEADER, TRACEPARENT_HEADER, TraceContextMiddleware
@@ -96,7 +98,6 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             app.state.limiter = RateLimiter(q.requests_per_minute)
             # 前端上报单独限流：不占用户发消息的额度
             app.state.telemetry_limiter = RateLimiter(q.requests_per_minute)
-            app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin)
             app.state.monthly_budget = monthly_budget or MonthlyBudget(
                 s.monthly_budget_cny, Prices(s.price_input_cny, s.price_cached_input_cny, s.price_output_cny),
                 s.state_dir / "budget.json")
@@ -120,6 +121,21 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
             if s.release_profile in ("production", "candidate-go") and s.agent_db_url is None:
                 raise ValueError("发布配置必须配置 AGENT_DB_URL，不能以进程内历史代替持久日志")
             journal = TurnJournal(s.agent_db_url.get_secret_value()) if s.agent_db_url is not None else None
+            # 用户日额度（ADR 0029 F3）：有持久库时存在 agent_runtime.usage_daily，重启后不清零；
+            # 没有库（只有测试应用）用进程内计数
+            app.state.budget = DailyTokenBudget(q.daily_tokens_user, q.daily_tokens_admin,
+                                                store=JournalUsageStore(journal) if journal is not None else None)
+            # LangGraph checkpoint（ADR 0029）：只在有持久库且开启恢复时打开。saver 的表由 app.journal_migrate 建，
+            # 这里不建表、不升级，版本已经在 TurnJournal 启动时校验过
+            saver = None
+            if journal is not None and s.recovery_enabled:
+                try:
+                    saver = await open_saver(s.agent_db_url.get_secret_value())
+                except BaseException:
+                    await journal.aclose()
+                    raise
+                saver.on_committed = lambda thread_id, checkpoint_id: journal.acall(
+                    "checkpoint_committed", thread_id, checkpoint_id)
             app.state.chat = ChatService(
                 model=budgeted,
                 tools=ToolExecutor(kurumi),
@@ -143,6 +159,7 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 metrics=observability.metrics,
                 write_tools=s.write_tools_enabled,
                 report_provider_usage=s.report_provider_usage,
+                checkpointer=saver,
             )
             # M2 进程内任务注册表：与 /v1/chat 共用同一个 TurnRunner（状态图、会话记忆、预算、追踪）。
             # 默认关闭（AGENT_TASKS_ENABLED=false），HTTP 层按 tasks.enabled 决定是否暴露 /v1/tasks。
@@ -155,14 +172,28 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                 event_max=s.task_event_max,
                 sse_max_per_user=s.task_sse_max_per_user,
                 journal=journal,
+                grants=TaskGrantClient(kurumi),
+                recovery_enabled=s.recovery_enabled,
             )
+            # 重启后自动恢复满足条件的任务（判定和短路已在构造时完成，这里拉起需要续签、读 checkpoint 的部分）
+            app.state.tasks.start_recovery()
+            async def sweep_grants() -> None:
+                try:
+                    await app.state.tasks.sweep_grants()
+                except Exception:
+                    logging.getLogger(__name__).warning("任务授权清扫失败，将重试")
+
             async def clean_journal() -> None:
+                # 启动后马上补撤销一次（上次进程退出前没撤销成功的、重启后被标成 interrupted 的任务的授权）。
+                # 放在后台：Java 不可用时不能拖住启动
+                await sweep_grants()
                 while True:
                     await asyncio.sleep(60)
                     try:
                         await journal.acall("purge")
                     except Exception:
                         logging.getLogger(__name__).warning("交互日志过期清理失败，将重试")
+                    await sweep_grants()
 
             cleaner = asyncio.create_task(clean_journal()) if journal is not None else None
             try:
@@ -175,6 +206,8 @@ def create_app(settings: Settings | None = None, *, transport: httpx.AsyncBaseTr
                     await asyncio.gather(cleaner, return_exceptions=True)
                 if memories is not None:
                     await memories.aclose()
+                if saver is not None:
+                    await saver.conn.close()
                 if journal is not None:
                     await journal.aclose()
                 for chat_model in chat_models:

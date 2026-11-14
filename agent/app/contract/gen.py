@@ -232,7 +232,9 @@ def generate(contract: Path = CONTRACT) -> str:
     for op_id, method, path, op in sorted(ops):
         kind = _kind(op)
         source = op.get("x-agent-content-source")
-        if source not in TOOL_SOURCES:
+        # 服务接口（x-agent-tool: false）不进模型上下文，还可以声明 system（例如任务授权，返回的是令牌不是内容）
+        allowed_sources = TOOL_SOURCES | {"system"} if kind == "false" else TOOL_SOURCES
+        if source not in allowed_sources:
             raise ValueError(f"{op_id}: 必须声明有效的 x-agent-content-source")
         lines, where = _args_model(op_id, op, kind=kind)
         out += ["", *lines, ""]

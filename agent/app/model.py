@@ -63,11 +63,16 @@ class ModelUsage:
     # 按供应商分开的用量：{供应商: {inputTokens, outputTokens, cachedTokens, quotaUsd, calls}}。
     # 不经过供应商配置的模型（测试里的假模型）这里是空的
     providers: dict[str, dict[str, float]] = field(default_factory=dict)
+    # 其中有多少输出 token 是「恢复时按预留上限计入的未知用量」（ADR 0029 第 4 条）：计费、日额度、
+    # 总 token 预算都按上限算，但不占任务输出预算——否则单次响应上限等于任务输出上限的默认配置下，
+    # 恢复后的任务马上就没有输出额度了
+    carried_output_tokens: int = 0
 
     def add(self, other: ModelUsage) -> None:
         self.input_tokens += other.input_tokens
         self.output_tokens += other.output_tokens
         self.cached_tokens += other.cached_tokens
+        self.carried_output_tokens += other.carried_output_tokens
         merge_providers(self.providers, other.providers)
 
     @property

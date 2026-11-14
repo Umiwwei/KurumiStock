@@ -21,7 +21,7 @@ from app.memory import ConversationStore
 from app.metrics import AgentMetrics, MeteredModel, instrument_sse, model_operation
 from app.model import ModelError, ModelResponse, ModelUsage, TextDelta
 from app.otel import MAX_CONTENT_CHARS, OtelTracer, RequestTraceIdGenerator, Telemetry, create_telemetry
-from tests.conftest import FakeModel, make_token, reply
+from tests.conftest import FakeModel, GrantJava, make_token, reply
 
 pytestmark = pytest.mark.anyio
 
@@ -209,7 +209,7 @@ def test_task_worker_spans_keep_trace_id_and_parent(settings, telemetry, spans):
     java = RecordingJava()
     model = FakeModel(reply("", ("get_positions", {})), reply("好"))
     task_settings = settings.model_copy(update={"tasks_enabled": True})
-    with TestClient(create_app(task_settings, transport=httpx.MockTransport(java), model=model,
+    with TestClient(create_app(task_settings, transport=httpx.MockTransport(GrantJava(java)), model=model,
                                telemetry=telemetry)) as c:
         created = c.post("/v1/tasks", json={"message": "hi"}, headers={**auth(), "traceparent": INCOMING})
         deadline = time.monotonic() + 5
@@ -403,7 +403,7 @@ def test_chat_route_records_sse_stream(settings, telemetry, reader):
 
 def test_task_resume_is_counted(settings, telemetry, reader):
     task_settings = settings.model_copy(update={"tasks_enabled": True})
-    with TestClient(create_app(task_settings, transport=httpx.MockTransport(RecordingJava()),
+    with TestClient(create_app(task_settings, transport=httpx.MockTransport(GrantJava(RecordingJava())),
                                model=FakeModel(reply("好")), telemetry=telemetry)) as c:
         task_id = c.post("/v1/tasks", json={"message": "hi"}, headers=auth()).json()["taskId"]
         deadline = time.monotonic() + 5
@@ -496,7 +496,7 @@ def test_metric_failures_do_not_break_the_turn_or_skip_billing(settings):
     with TestClient(create_app(settings, transport=httpx.MockTransport(RecordingJava()), model=FakeModel(reply("好")),
                                telemetry=broken)) as c:
         response = c.post("/v1/chat", json={"message": "hi"}, headers=auth())
-        used = c.app.state.budget.used(1001)
+        used = c.get('/v1/quota', headers=auth()).json()['usedTokens']
     assert response.status_code == 200 and "event: done" in response.text
     # 预算记账在记录指标之后，指标出错不能把它跳过
     assert used == 120

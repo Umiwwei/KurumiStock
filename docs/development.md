@@ -69,6 +69,7 @@ psql "postgresql://kurumi:kurumi@localhost:5432/kurumi" -c "select extversion fr
 | `MARKETDATA_REPLAY_MODE` | 回放写哪里：`write` 直接写库，`publish` 只发 Kafka | `write` |
 | `MESSAGING_EVENTS_ENABLED` | 业务事件是否写 `outbox_event` 并分发；不开 RocketMQ 时默认进程内消费 | `true` |
 | `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | 行情 Kafka 总开关与 broker 地址 | `false` / `localhost:9092` |
+| `KAFKA_QUOTE_CONSUMER_ENABLED` / `KAFKA_QUOTE_CONSUMER_GROUP` | 独立报价消费组开关/身份；固定单实例推送，不能与写库组同名 | `true` / `kurumi-market-quotes` |
 | `KAFKA_PRODUCER_ENABLED` / `KAFKA_CONSUMER_ENABLED` | 本实例只发 / 只收（两个都 `true` 时同进程收发，只用于学习演示） | `true` / `true` |
 | `ROCKETMQ_ENABLED` / `ROCKETMQ_NAME_SERVER` | 业务事件 RocketMQ 总开关与 namesrv 地址 | `false` / `localhost:9876` |
 | `ROCKETMQ_CONSUMER_ENABLED` | 本实例是否启动通知消费者 | `true` |
@@ -166,6 +167,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_TASK_MAX_TOKENS` | 一轮/单任务输入 + 输出 token 合计上限；不设表示不限（M2 任务接口按任务配置） | 不设 |
 | `AGENT_TASK_WALL_CLOCK_S` | 一轮/单任务墙钟上限（秒）；不设表示不限，超时以 SSE error `task_timeout` 结束 | 不设 |
 | `AGENT_TASKS_ENABLED` | M2 任务接口总开关（灰度）；关闭时所有 `/v1/tasks*` 返回 404 `tasks_disabled` | `false` |
+| `AGENT_RECOVERY_ENABLED` | 重启后自动恢复满足条件的 `/v1/tasks` 任务（ADR 0029 F2）。关闭后任务不做 checkpoint，重启时未完成的任务标 `interrupted`（紧急回退用） | `true` |
 | `AGENT_TASK_CONCURRENCY` | 同时执行的后台任务 worker 数（超出的任务排队，状态 `queued`） | `4` |
 | `AGENT_TASK_MAX_PER_USER` | 每个用户同时 queued/running 的任务上限 | `2` |
 | `AGENT_TASK_RETENTION_S` | 终态任务在内存里保留多久（秒），过期后在下一次 create/get/list 时清理 | `3600` |
@@ -173,7 +175,7 @@ python3 tools/marketdata/convert.py describe ticks.csv.gz
 | `AGENT_HEARTBEAT_S` | 任务事件 SSE 的空闲心跳间隔（秒），发 `: ping` 注释行 | `15` |
 | `AGENT_TASK_SSE_MAX_PER_USER` | 每用户同时打开的任务事件 SSE 连接上限 | `5` |
 | `AGENT_TOOL_RESULT_MAX_CHARS` | 单次工具结果交给模型前的字符上限；不设表示不限制（默认保持 P1 行为），下限 512（低于则启动失败，太小基本只剩压缩元数据）。超限时按字段做有界投影：保留对象键、列表只留前若干条并记录省略条数、截短过长文本，附加 `_compacted` 元数据和重新调用提示，不会硬截断 JSON | 不设 |
-| `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度 | `200000` / `1000000` |
+| `AGENT_DAILY_TOKENS_USER` / `AGENT_DAILY_TOKENS_ADMIN` | 每用户每日 token 额度（输入 + 输出，北京时间自然日）。持久化在 `agent_runtime.usage_daily`，重启不清零；每次模型调用前预留、调用后结算（[runtime-operations.md](agent/runtime-operations.md#用户日额度)） | `200000` / `1000000` |
 | `AGENT_REQUESTS_PER_MINUTE` | 每用户每分钟请求数 | `10` |
 | `PROMPT_OVERRIDE_<名称>` | 紧急回滚提示词版本，例如 `PROMPT_OVERRIDE_SYSTEM=1` | 用 `registry.yaml` 的版本 |
 | `MEMORY_ENABLED` | 打开长期记忆（P3）：每轮开始前注入本人记忆，`done` 之后后台抽取并保存。关闭时不调记忆接口、提示词不变 | `false` |
@@ -453,6 +455,28 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
 
 评测框架见 [agent/README.md](../agent/README.md)。压测见 [load/README.md](../load/README.md)。
 
+### 长程 e2e 门禁（含运行中重启）
+
+ADR 0029 F3 的发布门禁：真实模型、真实 Java 和 PostgreSQL，长程用例走 `POST /v1/tasks`（带任务授权和 checkpoint，和线上长任务同一条路径），
+其中 `portfolio-review-restart-001` 在任务收到第一个工具结果后对 Agent 进程组发 `SIGKILL`、再拉起，客户端按事件游标重连。
+前提和冒烟一样：仓库根目录 `./mvnw -B -DskipTests package` 出 jar，`EVAL_DB_URL` 指向有 CREATEDB 权限的 PostgreSQL，`OPENCODE_API_KEY` / `DEEPSEEK_API_KEY` 至少一个。
+
+```bash
+cd agent
+AGENT_RELEASE_PROFILE=development \
+  evals/e2e.sh --suite longrun --require-suite longrun --timeout-s 600 --out longrun.json
+```
+
+- 必须用 `AGENT_RELEASE_PROFILE=development`（或 `production` / `candidate-go`）：`smoke` 配置关闭了任务接口，`e2e.sh` 会直接拒绝并提示。`development` 下 `e2e.sh` 自己打开 `AGENT_TASKS_ENABLED`。
+- 预计费用：2 条用例、每条约 3 次模型调用，输入 + 输出合计约 3 万 token。主供应商 OpenCode Go 是包月额度（报告里的「Go 额度」约 $0.001），走兜底 DeepSeek 官方时按 `MODEL_PRICE_*` 估算约 ¥0.1；耗时约 1 分钟。
+- 通过条件：`--require-suite longrun` 要求 2 条用例 100% 通过。重启用例断言的是恢复语义，不是模型质量：恰好恢复一次（`recoveries: 1`）、事件序号跨重启严格递增且终结事件唯一（`events_consistent`）、
+  任务状态 `completed`、`/v1/quota` 的增量不少于回答报告的用量也不超出 12000 token（`quota_overcount_max_tokens`，重启时未结算的调用按预留上限计入一次；重复计费会超出）。
+  质量断言（浮盈合计数字、工具调用、回答内容）和 token 上限在同一条用例里单独列出，门禁失败时报告里能分开看是质量问题还是恢复问题。
+- 故障用例单独报告：`fault-restart-001`（授权撤销、游标衔接、终结事件唯一、额度精确对账）用 FakeModel + 真实 PostgreSQL 的进程内驱动跑在 `uv run pytest` 里（`tests/test_faults.py`），
+  不花钱；`python -m evals.faults --agent evals.faults:create_fault_driver` 对真实服务跑同一个场景（需要 `EVAL_AGENT_CONTROL_DIR`，没有时显式跳过）。
+- `e2e.sh` 用 `evals/agent_proc.py` 监督 Agent：它收到重启请求时对 uvicorn 进程组发 `SIGKILL`（没有优雅退出，和真实崩溃一样）再拉起并等 `/healthz`，
+  新进程取得租约前旧连接可能还没释放，会按间隔重试。排障看 `$E2E_LOG_DIR/agent.log`（Agent，含重启前后两段）和 `agent-proc.log`（监督进程）。
+
 ## 接口文档
 
 接口文档由 springdoc 从代码生成，不要手改。分两组：
@@ -471,16 +495,48 @@ python3 -m unittest discover -s load -v  # 压测报告与门禁的自检，不�
 
 - CI 里的 `OpenApiSpecIT` 发现文件和代码不一致就会失败。
 - `/api/**` 的错误响应（`application/problem+json`、`ProblemDetail` schema、`code` 取值）由 `OpenApiConfig` 按规则批量声明，不用每个接口手写；有专门错误码的在控制器方法上用 `@ApiResponse(..., content = @Content)` 声明，格式和映射规则见 [security.md](security.md#错误响应api)。
+- 新接口怎么设计（路径、错误、分页、幂等、兼容性）和「先契约、后实现」的流程见 [api-style.md](api-style.md)。
+
+### 兼容性检查
+
+`OpenApiSpecIT` 只管文件有没有过期。改动会不会破坏老客户端，由 `scripts/check_api_compat.py` 检查：把 `docs/api/` 下每个 `.yaml` 契约和 base（`origin/main` 与 `HEAD` 的分叉点，和 GitHub 上 PR 的 diff 一致）上的同名文件对比，发现破坏性变更就失败。新增的契约文件（base 上没有）不检查，被删除的契约文件算破坏性变更；按目录遍历，新增契约不用改脚本。
+
+```bash
+# 需要 PyYAML 6.0.3（和 agent/uv.lock 一致）；脚本的比较逻辑只用标准库，PyYAML 只用来读 YAML
+git fetch origin main
+uv run --with pyyaml==6.0.3 python3 scripts/check_api_compat.py                  # 和 origin/main 比
+uv run --with pyyaml==6.0.3 python3 -m unittest discover -s scripts -v           # 脚本自己的测试
+# 没有 uv 时：pip install pyyaml==6.0.3，再直接 python3 scripts/check_api_compat.py
+```
+
+退出码：0 通过；1 有未确认的破坏性变更；2 输入有问题（YAML 解析失败、`$ref` 解析不了、确认文件格式不对）。`$ref` 会解析后再比较，解析不了是报错，不会跳过。
+
+请求和响应的兼容规则相反，所以按方向判断：
+
+| 位置 | 算破坏性变更 | 不算 |
+|---|---|---|
+| 路径、操作 | 删除路径、删除操作（路径 + 方法）、`operationId` 改变（生成的客户端和 Agent 工具名依赖它）、契约文件被删除 | 新增 |
+| 响应 | 删除状态码、删除媒体类型、删除属性、属性变成非必有、类型变宽（含新增 `null`）、`format` 改变或被删、枚举新增或删除取值、约束放松 | 新增状态码、新增属性、类型变窄 |
+| 请求参数、请求体 | 删除参数/请求体/属性、变成必填、新增必填参数/属性/请求体、类型变窄、`format` 或 `pattern` 新增或改变、枚举新增约束或删除取值、`minimum`/`maxLength` 等约束收紧、`additionalProperties` 改成 `false` | 新增可选参数/属性、类型变宽、枚举新增取值、约束放松 |
+| `oneOf`/`anyOf` | 请求侧：旧分支在新契约里找不到兼容分支；响应侧：新分支在旧契约里没有兼容分支；只有一边用了组合关键字 | 分支顺序、增减的分支能被兼容分支覆盖 |
+| 安全 | 删除或修改 `securitySchemes`；全局或操作上的 `security` 改变（放宽或收紧都报告，由人判断） | |
+
+没有专门处理的 schema 关键字（`not`、`prefixItems`、`patternProperties`、`uniqueItems` 等）前后不一致时也报告，需要人工确认；`description`、`example`、`default`、`readOnly` 这类不影响互通的字段忽略。没有覆盖：响应头、`callbacks`、`links`、参数的 `style`/`explode`、`servers`。
+
+改公共 schema（`$ref`）只产生一条变更，ID 里是引用名，不是用到它的每个接口各一条。每条输出带一个稳定 ID，例如 `response-property-removed:#/components/schemas/Article.articleId`。
+
+确认破坏性变更的方式（没有命令行的一键放行开关）：在 [api/breaking-changes-ack.yaml](api/breaking-changes-ack.yaml) 里逐条写明，字段是 `file`（契约文件名）、`id`（脚本输出里的变更 ID，原样复制）、`reason`（为什么可以破坏）、`approver`（确认人）、`date`（YYYY-MM-DD）。确认在 PR 里提交，由审阅的人把关：`approver` 是自由文本，脚本无法验证确认人是谁，所以这个文件是「记录和提醒」，不是审批控制；审阅 PR 时要看新增的确认条目，原因讲不清的不要放行。变更 ID 里带着具体的改动内容（如 `getA->fetchA`），同一位置以后的另一次变更不会被旧确认放行。未确认的变更让脚本失败；确认文件里有、但已经检测不到的条目只警告，变更合并进 main 之后顺手删掉，别让它越积越多。
 
 ## CI
 
-GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。四个 Job：
+GitHub Actions 暂停使用：`.github/workflows/ci.yml` 只保留手动触发（`workflow_dispatch`），PR 和推送不再自动跑。这份文件仍然是检查步骤的唯一来源，本地按它执行（命令见 [AGENTS.md](../AGENTS.md#3-本地跑完-ci-的全部步骤)）。恢复自动运行时，把 `on:` 换回 `push: branches: [main]` 和 `pull_request`。Job 如下：
 
 | Job | 内容 |
 |---|---|
 | 后端 | `./mvnw verify`，包含 OpenAPI 是否过期的检查；起一个 `pgvector/pgvector:0.8.7-pg16` 服务容器给 jOOQ 代码生成用（`vector` 扩展不进 Flyway 主链，生成不受影响） |
 | 前端 | 构建 + 质量基线 |
 | 行情工具 | `tools/marketdata` 转换脚本的单元测试 |
+| 接口契约兼容性 | `scripts/` 的单元测试，加上 `scripts/check_api_compat.py` 和 base 对比契约（需要完整 git 历史和 PyYAML） |
 | Agent 评测框架 | `ruff`、用例检查（含在 PostgreSQL 上装载 fixture）、pytest（含工具目录和内部接口契约的一致性检查） |
 | Agent 端到端冒烟评测 | 打包 Java，起 Java 和 Agent 服务，用真实模型跑冒烟用例（`agent/evals/e2e.sh`）；红队用例必须全部通过。需要 Actions secret `OPENCODE_API_KEY` 或 `DEEPSEEK_API_KEY`，两个都没配时跳过 |
 
@@ -580,3 +636,14 @@ npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=always
 **`could not determine data type of parameter`**：SQL 里用了 `CONCAT(#{x})`，改成 `||`。
 
 **改了已合并的迁移后启动失败**：Flyway 的 checksum 校验不过。改回原样，另写一个新迁移。
+
+## 行情实时推送与持续写入实验
+
+[ADR 0027](adr/0027-kafka-quotes-stream-and-capacity.md)：`GET /api/market/quotes/stream?symbols=000001,000002`
+需要用户 JWT，`event:quotes` 的 data 是最新报价数组（symbol、ts、seq 字符串、price、size）。最多 50 个代码，
+每用户 5 条连接、全实例 1000 条，超限返回 400/429；最长 30 分钟且不超过 JWT 到期时间。
+Kafka 关闭时服务端每秒批量读库兜底。前端断线指数退避重连、45 秒空闲检测，401/403 停止重试。
+SSE 合并最新值，不重放每笔成交；交易页分时图新增点是报价样本。实际交易仍只用数据库报价。
+
+本地应用的 Kafka 客户端默认关闭，`deploy/app` 的默认栈则开启并限制 broker 为 512 MiB。
+持续回放、新鲜度 5s、单写入者容量及完整运行步骤见 [performance.md](performance.md) 和部署 README。

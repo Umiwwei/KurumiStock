@@ -189,7 +189,7 @@ class MemoryService:
         op = SERVICE_OPERATIONS["write_memories"]
         # 每轮一个幂等键；客户端重试时用同一个请求，键不变
         args = op.args.model_validate({"Idempotency-Key": uuid.uuid4().hex})
-        written = await self.client.call("write_memories", args, user.token,
+        written = await self.client.call("write_memories", args, user.bearer,
                                          to_write_request(filtered.extraction, conversation_id))
         data = written.data
         assert isinstance(data, MemoryWriteResult)
@@ -198,7 +198,7 @@ class MemoryService:
 
     async def _get(self, user: CurrentUser) -> MemorySnapshot:
         op = SERVICE_OPERATIONS["get_memories"]
-        result = await self.client.call("get_memories", op.args(), user.token)
+        result = await self.client.call("get_memories", op.args(), user.bearer)
         assert isinstance(result.data, MemorySnapshot)
         return result.data
 

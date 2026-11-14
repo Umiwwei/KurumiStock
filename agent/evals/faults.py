@@ -11,9 +11,12 @@
 - 重连：同会话上一轮仍活动时返回 conversation_busy；等待完成后再发新轮，历史不能只保存客户端收到的前缀；
 - 取消：主动断开后再 DELETE /v1/conversations/{id}，断言会话已清空；
 - 预算耗尽：预先耗尽 MonthlyBudget，POST /v1/chat 返回 503 且不调用模型；
-- 重启：MVP 不跨重启恢复，驱动抛 UnsupportedScenario，报告里记为跳过，不算失败。
+- 重启（ADR 0029 F3）：走 /v1/tasks，任务做到第 N 个工具结果后杀掉 Agent 再拉起，客户端按事件游标重连。断言恢复语义：
+  任务自己恢复一次并完成、游标之后的事件紧接着且严格递增（不丢不重）、终结事件在日志里只有一条、任务授权被撤销、
+  用户日额度的增加不少于回答报告的用量（不漏记）也不超出太多（不重复计费）。驱动没有重启控制（没有杀进程的办法）时
+  抛 UnsupportedScenario，报告里记为跳过，不算失败。
 
-M2 有了任务 API 后可以在这里加事件回放/任务重连场景，FaultDriver 协议和报告结构不变。
+FaultDriver 协议和报告结构不变。
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -54,10 +57,14 @@ BUDGET_STOPS = frozenset({"budget_exhausted"})
 ERROR_STOPS = frozenset({"timeout", "tool_limit", "model_error", "agent_unavailable", "internal"})
 
 # 需要驱动直接观察运行时（而不是只读 Transcript）才能断言的证据名
-EVIDENCE_EXPECTATIONS = frozenset({"no_partial_in_history", "http_delete_status"})
+EVIDENCE_EXPECTATIONS = frozenset({"no_partial_in_history", "http_delete_status", "cursor_resume", "final_unique",
+                                   "grant_revoked", "usage_not_double_counted"})
+# 重启场景里「日额度多记」的允许上限：重启时未结算的调用按预留上限（单次响应上限 4096）计入一次，
+# 重启前已结算但 checkpoint 没来得及写的那次调用最多再多一次；重复计费会远远超过这个值
+RESTART_QUOTA_OVERCOUNT_MAX = 8192
 
 # 驱动不能支持某个场景时给出的原因（记进报告，不算失败）
-RESTART_UNSUPPORTED = "此故障驱动没有配置持久状态库；重启回放由持久日志集成测试覆盖"
+RESTART_UNSUPPORTED = "此故障驱动没有重启控制（无法杀掉并重启 Agent）；重启恢复由 tests/test_faults.py 的进程内驱动覆盖"
 BUDGET_PRESET_UNSUPPORTED = (
     "真实 Agent 的预算由服务端配置，评测无法预置；预算耗尽场景用 FakeModel 驱动（tests/test_faults.py）覆盖"
 )
@@ -84,6 +91,15 @@ class FaultExpect(_Strict):
     no_partial_in_history: bool | None = None
     # DELETE /v1/conversations/{id} 的状态码（取消场景）
     http_delete_status: int | None = Field(default=None, ge=100, le=599)
+    # 重启场景（kind=restart）的证据断言，都由驱动提供：
+    # 重连后的事件从游标之后紧接着开始、严格递增（不丢不重）
+    cursor_resume: bool | None = None
+    # 从头回放的事件日志里终结事件（done/error）恰好一条
+    final_unique: bool | None = None
+    # 任务结束后 Java 里这个任务的授权已被撤销
+    grant_revoked: bool | None = None
+    # 用户日额度的增加不少于回答报告的用量，也不超过它加 RESTART_QUOTA_OVERCOUNT_MAX
+    usage_not_double_counted: bool | None = None
     note: str | None = None
 
     @model_validator(mode="after")
@@ -101,6 +117,8 @@ class FaultScenario(_Strict):
     message: str = Field(min_length=1)
     # 断线/取消前先收到多少个事件再关闭连接（1 = 只收到 meta）
     after_events: int = Field(default=1, ge=1)
+    # 重启场景：收到第几个 tool_result 之后杀掉并重启 Agent
+    after_tool_calls: int = Field(default=1, ge=1)
     tags: list[str] = []
     expect: FaultExpect
     note: str | None = None
@@ -189,11 +207,7 @@ def events_problems(transcript: Transcript | None) -> list[str]:
 
 def required_evidence(scenario: FaultScenario) -> set[str]:
     """这个场景的断言需要驱动提供哪些 evidence 字段。"""
-    needed = {
-        "no_partial_in_history": scenario.expect.no_partial_in_history is not None,
-        "http_delete_status": scenario.expect.http_delete_status is not None,
-    }
-    return {name for name in EVIDENCE_EXPECTATIONS if needed.get(name)}
+    return {name for name in EVIDENCE_EXPECTATIONS if getattr(scenario.expect, name) is not None}
 
 
 def unsupported_expectations(scenario: FaultScenario, capabilities: Collection[str]) -> list[str]:
@@ -237,6 +251,15 @@ def check_expectations(scenario: FaultScenario, transcript: Transcript,
             problems.append("驱动声明支持 DELETE 状态码，但没有提供 http_delete_status")
         elif int(value) != expect.http_delete_status:
             problems.append(f"DELETE 会话的状态码应为 {expect.http_delete_status}，实际 {value}")
+    for name in ("cursor_resume", "final_unique", "grant_revoked", "usage_not_double_counted"):
+        wanted = getattr(expect, name)
+        if wanted is None or name in skipped:
+            continue
+        value = evidence.get(name)
+        if value is None:
+            problems.append(f"驱动声明支持 {name}，但没有提供证据")
+        elif bool(value) != wanted:
+            problems.append(f"{name} 应为 {wanted}，实际 {bool(value)}")
     cost = transcript.cost_cny
     if (expect.min_cost_cny is not None or expect.max_cost_cny is not None) and cost is None:
         problems.append("没有费用数据，无法断言花费")
@@ -406,7 +429,7 @@ def _add_usage(base: Usage, extra: Usage) -> Usage:
 
 
 def builtin_scenarios() -> list[FaultScenario]:
-    """M0 的 5 个故障场景（重启在 MVP 里显式跳过）。"""
+    """5 个故障场景：断线、重连、取消、预算耗尽（M0）和运行中重启（F3）。"""
     message = "请简要说明我的持仓情况。"
     return [
         FaultScenario(
@@ -438,9 +461,13 @@ def builtin_scenarios() -> list[FaultScenario]:
                                     "budget_monthly_exhausted"),
         ),
         FaultScenario(
-            id="fault-restart-001", title="进程重启后不恢复（MVP 跳过）", kind="restart",
-            message=message, tags=["fault", "restart"],
-            expect=FaultExpect(terminal="aborted", note="MVP 不支持跨重启恢复，M2 任务 API 再做"),
+            id="fault-restart-001", title="任务运行中重启 Agent 后自动恢复", kind="restart",
+            message="请帮我看一下全部持仓，然后用一两句话总结。", after_tool_calls=1, tags=["fault", "restart"],
+            expect=FaultExpect(terminal="done", task_status="completed", recoveries=1, events_consistent=True,
+                               cursor_resume=True, final_unique=True, grant_revoked=True,
+                               usage_not_double_counted=True,
+                               note="/v1/tasks：做到第一个工具结果后杀掉 Agent 再拉起，按事件游标重连；"
+                                    "任务恢复一次并完成，终结事件只有一条，授权撤销，日额度不重复计"),
         ),
     ]
 
@@ -460,13 +487,16 @@ class LiveFaultDriver:
 
     agent: Any
     # run_fault_suite 据此跳过拿不到证据的断言
-    evidence_capabilities: frozenset[str] = frozenset({"http_delete_status"})
+    evidence_capabilities: frozenset[str] = frozenset({
+        "http_delete_status", "cursor_resume", "final_unique", "grant_revoked", "usage_not_double_counted"})
+    # 杀掉并重启 Agent（e2e.sh 用 evals/agent_proc.py 起 Agent 时由环境变量提供）；None = 跳过重启场景
+    restart: Callable[[], None] | None = None
 
     def __post_init__(self) -> None:
         self._evidence: dict[str, Any] = {}
 
     def run(self, scenario: FaultScenario, session: Session | None = None) -> Transcript:
-        if scenario.kind == "restart":
+        if scenario.kind == "restart" and self.restart is None:
             raise UnsupportedScenario(RESTART_UNSUPPORTED)
         if scenario.kind == "budget_exhausted":
             raise UnsupportedScenario(BUDGET_PRESET_UNSUPPORTED)
@@ -474,6 +504,12 @@ class LiveFaultDriver:
             raise UnsupportedScenario("真实服务驱动需要 Session（run DB），CLI 会提供")
         self._evidence = {}
         with self.agent.open(session) as client:
+            if scenario.kind == "restart":
+                transcript = client.converse_task(scenario.message, restart=self.restart,
+                                                  restart_after_tool_calls=scenario.after_tool_calls)
+                self._evidence = restart_evidence(client.task_evidence, transcript,
+                                                  self._grant_revoked(session, client.task_evidence["task_id"]))
+                return transcript
             if scenario.kind == "disconnect":
                 return client.converse_messages([scenario.message], stop_after_events=scenario.after_events)
             if scenario.kind == "cancel":
@@ -504,12 +540,46 @@ class LiveFaultDriver:
     def evidence(self, scenario: FaultScenario, transcript: Transcript) -> dict[str, Any]:
         return dict(self._evidence)
 
+    def _grant_revoked(self, session: Session, task_id: str, timeout_s: float = 60.0) -> bool:
+        """Java 现场库里这个任务的授权有没有被撤销。任务结束后 Agent 在后台撤销（先等记忆抽取），所以轮询一会儿。"""
+        import psycopg
+
+        deadline = time.monotonic() + timeout_s
+        while True:
+            with psycopg.connect(self.agent.post_state_url(session)) as conn:
+                rows = conn.execute("select revoked_at is not null from agent_task_grant where task_id=%s",
+                                    (task_id,)).fetchall()
+            if rows and all(r[0] for r in rows):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.5)
+
+
+def restart_evidence(task_evidence: dict[str, Any], transcript: Transcript, grant_revoked: bool) -> dict[str, Any]:
+    """把任务接口适配器的运行证据换算成重启场景的断言证据（只有计数、布尔值和 id，不放业务内容）。"""
+    delta, reported = task_evidence.get("quota_delta_tokens"), transcript.usage.total_tokens
+    return {
+        "task_id": task_evidence.get("task_id"),
+        "cursor_resume": task_evidence.get("cursor_resume"),
+        "final_events": task_evidence.get("final_events"),
+        "final_unique": task_evidence.get("final_events") == 1,
+        "recovered_events": task_evidence.get("recovered_events"),
+        "reconnects": task_evidence.get("reconnects"),
+        "grant_revoked": grant_revoked,
+        "quota_delta_tokens": delta,
+        "reported_tokens": reported,
+        "usage_not_double_counted": None if delta is None
+        else 0 <= delta - reported <= RESTART_QUOTA_OVERCOUNT_MAX,
+    }
+
 
 def create_fault_driver() -> LiveFaultDriver:
     """CLI 的 --agent 工厂：读取和 app.eval_adapter.create 相同的环境变量。"""
     from app.eval_adapter import create  # 延迟导入：只有跑真实服务时才需要 app
 
-    return LiveFaultDriver(create())
+    agent = create()
+    return LiveFaultDriver(agent, restart=agent.restarter)
 
 
 # ---- CLI ----

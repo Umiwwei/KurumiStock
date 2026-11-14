@@ -308,6 +308,35 @@ paths:
           description: 服务内部错误（internal）
       tags:
       - feedback-controller
+  /api/market/quotes/stream:
+    get:
+      operationId: streamQuotes
+      parameters:
+      - in: query
+        name: symbols
+        required: true
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          description: SSE event:quotes；data 是 QuoteUpdate 数组，包含 symbol/ts/seq/price/size
+        "400":
+          description: 须指定 1～50 个合法代码
+        "401":
+          description: 没有有效的用户 JWT
+        "429":
+          description: 连接数达到上限
+        "503":
+          description: 初始报价快照暂不可用
+      summary: 订阅指定股票的最新报价；重连恢复当前快照，不回补逐笔
+      tags:
+      - quote-stream-controller
   /api/notifications:
     get:
       operationId: list_1

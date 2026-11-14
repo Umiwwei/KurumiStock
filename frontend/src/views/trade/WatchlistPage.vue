@@ -2,7 +2,9 @@
   <div class="kc-page">
     <KcPanel
       title="自选股"
-      :subtitle="`共 ${items.length} 只，按关注度排序；最新价每分钟刷新`"
+      :subtitle="`共 ${
+        items.length
+      } 只，按关注度排序；${quoteStream.statusText()}`"
       flush
     >
       <template #actions>
@@ -79,12 +81,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Plus, Refresh } from "@element-plus/icons-vue";
 import KcPanel from "@/components/ui/KcPanel.vue";
 import JwtService from "@/core/services/JwtService";
+import { useQuoteStream } from "@/composables/useQuoteStream";
 import { useQuotes } from "@/composables/useQuotes";
 import {
   addWatch,
@@ -186,15 +189,11 @@ async function remove(item: WatchItem) {
   }
 }
 
-let timer = 0;
-onMounted(() => {
-  load();
-  // 页面在后台标签页时不拉行情
-  timer = window.setInterval(() => {
-    if (!document.hidden) refreshPrices();
-  }, 60_000);
-});
-onBeforeUnmount(() => window.clearInterval(timer));
+const quoteStream = useQuoteStream(
+  computed(() => items.value.map((item) => item.stockNumber)),
+  (quote) => quotes.updatePrice(quote.symbol, Number(quote.price))
+);
+onMounted(load);
 </script>
 
 <style scoped lang="scss">

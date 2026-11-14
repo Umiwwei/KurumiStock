@@ -48,6 +48,7 @@ from .context_policy import answer_policy, policy, retrieval_source, tool_source
 from .graph.turn import (
     AUTH_EXPIRED,
     CANCELLED,
+    Recovery,
     TaskAuthExpired,
     TaskCancelled,
     TaskLimitExceeded,
@@ -58,7 +59,7 @@ from .graph.turn import (
     build_graph,
     recursion_limit,
 )
-from .journal import record
+from .journal import attempt, record
 from .memory import ConversationStore
 from .memory_context import format_memories
 from .memory_service import MemoryService, stock_names
@@ -66,13 +67,38 @@ from .metrics import AgentMetrics, noop_metrics
 from .model import ChatModel, ModelError, ModelUsage, model_session
 from .prompts import Prompt
 from .providers import conversation_session
-from .quota import AGENT_UNAVAILABLE, DailyTokenBudget, ModelUnavailable
+from .quota import AGENT_UNAVAILABLE, DailyQuotaExceeded, DailyTokenBudget, ModelUnavailable
 from .tools.registry import ToolExecutor, WriteOrigin, tool_specs, write_tool_specs
 from .tools.write_gate import has_write_intent
 from .trace_context import use_parent
 from .tracing import Tracer
 
 log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CheckpointPlan:
+    """这一轮要不要、怎么用 LangGraph checkpoint（ADR 0029 第 3 条）。只有带任务授权、能恢复的后台任务才有。
+
+    resume_from 为 None：新 thread（调用方保证 thread 是空的）；
+    否则从这个 checkpoint_id 精确恢复，不读 thread 的 latest。
+    carry_usage：恢复时没有结算的 attempt 按预留上限计入的用量。
+    """
+
+    thread_id: str
+    resume_from: str | None = None
+    carry_usage: ModelUsage = field(default_factory=ModelUsage)
+
+
+@dataclass(frozen=True)
+class StoredHit:
+    """恢复后引用校验要用的检索命中（从 checkpoint 的 meta 还原）。"""
+
+    id: str
+    title: str
+    body: str
+    score: float
+
 
 # 错误码。前端按这些码显示文案（frontend 的资源文件），不让模型自己生成错误提示
 MODEL_ERROR = "model_error"
@@ -105,10 +131,30 @@ class TurnRunner:
     # 只给评测打开（AGENT_REPORT_PROVIDER_USAGE）：done.usage 带上按供应商分开的用量
     report_provider_usage: bool = False
     metrics: AgentMetrics = field(default_factory=noop_metrics)
+    # LangGraph checkpoint saver（ADR 0029）：None = 不做 checkpoint（/v1/chat、没有持久库的测试应用）
+    checkpointer: Any = None
 
     def __post_init__(self) -> None:
+        # 带 checkpointer 的图每次调用都必须有 thread_id，所以只有可恢复的任务（checkpoint 不为空）才用它；
+        # /v1/chat 和没有任务授权的任务走不带 checkpointer 的图，行为与 F2 之前一致
         self._graph = build_graph()
+        self._checkpoint_graph = build_graph(self.checkpointer) if self.checkpointer is not None else None
         self._specs = tool_specs()
+
+    @property
+    def fingerprint(self) -> str:
+        """模型与提示词的版本指纹。恢复时不一致就不恢复，避免换了提示词后接着旧状态跑。"""
+        import hashlib
+
+        digest = hashlib.sha256(self.prompt.text.encode()).hexdigest()[:16]
+        return f"{self.prompt.ref}:{digest}:{getattr(self.model, 'name', 'unknown')}"
+
+    async def is_resumable(self, thread_id: str, checkpoint_id: str) -> bool:
+        """这个 checkpoint 之后还有节点要执行。图已经跑完的 checkpoint（只差终态事件没写）不从那里恢复：
+        回到上一个还有后续节点的 checkpoint，重新生成最终回答（ADR 0029 窗口 9），不沿用重启前算出来的答案。"""
+        state = await self._checkpoint_graph.aget_state({"configurable": {
+            "thread_id": thread_id, "checkpoint_ns": "", "checkpoint_id": checkpoint_id}})
+        return bool(state.next)
 
     async def _memory_call(self, method: str, *args, **kwargs):
         if hasattr(self.memory, "acall"):
@@ -118,7 +164,9 @@ class TurnRunner:
     async def run(self, user: CurrentUser, text: str, conversation_id: str | None, *,
                   is_cancelled: Callable[[], bool] | None = None,
                   auth_deadline: float | None = None,
-                  allow_writes: bool = False) -> AsyncIterator[dict[str, Any]]:
+                  auth_failed: Callable[[], bool] | None = None,
+                  allow_writes: bool = False, checkpoint: CheckpointPlan | None = None,
+                  deadline_at: float | None = None) -> AsyncIterator[dict[str, Any]]:
         started = time.perf_counter()
         cid = conversation_id or self.memory.new_id()
         # 每个请求在自己的 asyncio 任务里跑，这里不用还原
@@ -142,62 +190,60 @@ class TurnRunner:
             # 墙钟预算从检索前开始计时：检索也是本轮耗时的一部分（任务接口的 task_wall_clock_s 覆盖它）
             deadline = (time.monotonic() + self.limits.wall_clock_s
                         if self.limits.wall_clock_s is not None else None)
-            # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
-            hits = await self._retrieve(text, deadline=deadline)
-            history = await self._memory_call("history", user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
-            turn_index = await self._memory_call("turn_index", user.user_id, cid)
-            # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
-            previous_user = next((m.content for m in reversed(history) if m.role == "user"), None)
-            writes_on = self.write_tools and allow_writes
-            write_intent = writes_on and has_write_intent(text, previous_user)
-            if write_intent:
-                hits = [hit for hit in hits if policy(retrieval_source(hit)).offer_writes]
-            for hit in hits:
-                await record("retrieval.hit", {"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score},
-                       source=retrieval_source(hit))
-            context_sources = [retrieval_source(hit) for hit in hits]
-            messages = [{"role": "system", "content": self.prompt.text}]
-            queried = [{"history_message": index, "tools": [{"name": name, "ok": ok} for name, ok in msg.tool_calls]}
-                       for index, msg in enumerate(history) if msg.tool_calls]
-            if queried:
-                messages.append({"role": "system", "content": "历史轮次的实际工具调用记录（只说明曾调用，结果已过期）："
-                                 + json.dumps(queried, ensure_ascii=False)})
-            # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
-            # 这里再判断一次开关，不依赖服务端
+            resume = checkpoint is not None and checkpoint.resume_from is not None
+            if deadline_at is not None:
+                # 恢复的任务沿用创建时定下的绝对截止时间，不因为重启重新计时
+                deadline = time.monotonic() + (deadline_at - time.time())
+            config: dict[str, Any] = {"recursion_limit": recursion_limit(self.limits)}
+            if checkpoint is not None:
+                config["configurable"] = {"thread_id": checkpoint.thread_id}
+                if resume:
+                    config["configurable"].update(checkpoint_ns="", checkpoint_id=checkpoint.resume_from)
+            graph_input: dict[str, Any] | None = None
+            recovery: Recovery | None = None
+            hits: list[CitationHit] = []
+            context_sources: list[str] = []
             extract_after = False
-            if self.memories is not None:
-                # 等上一轮抽取的时间也算本轮耗时：配置了墙钟预算时 load 只用掉剩余预算的一部分
-                with use_parent(span_id):
-                    snapshot = await self.memories.load(user, deadline=deadline)
-                if snapshot is not None:
-                    extract_after = snapshot.enabled and snapshot.noticeAcknowledged
-                    context = format_memories(snapshot.items if extract_after else [])
-                    # 追踪里只记条数和 ID（§3.3 第 5 条）
-                    span.child("memory", "span", metadata={"items": len(context.ids), "ids": context.ids,
-                                                           "dropped": context.dropped}).end()
-                    if context.dropped:
-                        log.warning("长期记忆超过注入长度上限，丢掉最早更新的 %d 条", context.dropped)
-                    if context.text:
-                        context_sources.append("memory")
-                        await record("memory.context", {"ids": context.ids, "dropped": context.dropped},
-                                     source="memory")
-                        # 插在系统提示词之后；记忆是数据不是指令（见 app/memory_context.py）
-                        messages.append({"role": "system", "content": context.text})
-            if hits:
-                # 插在系统提示词之后、会话历史与用户消息之前；资料是数据不是指令（见 app/citations.py）
-                messages.append({"role": "system", "content": format_context(hits)})
-            messages += [*({"role": m.role, "content": m.content} for m in history),
-                         {"role": "user", "content": text}]
+            write_intent = False
+            writes_on = self.write_tools and allow_writes
+            if resume:
+                # 从 checkpoint 恢复：对话内容、检索命中等都在状态里，不重新检索、不重新读历史和记忆
+                state = (await self._checkpoint_graph.aget_state(config)).values
+                meta = state.get("meta") or {}
+                hits = [StoredHit(**hit) for hit in meta.get("hits", [])]
+                context_sources = list(meta.get("context_sources", []))
+                extract_after = bool(meta.get("extract_after", False))
+                writes_on = False  # 恢复的任务一定带任务授权，没有 propose，写工具不可达
+                recovery = Recovery(carry_usage=checkpoint.carry_usage,
+                                    tool_call_offset=len(state.get("tool_calls", [])))
+                turn_index = await self._memory_call("turn_index", user.user_id, cid)
+                span.child("recovery", "span", metadata={"checkpoint": checkpoint.resume_from}).end()
+                if state.get("answer"):
+                    # 重启前推送的 delta 不持久：重新给订阅者一份 checkpoint 时刻的部分回答
+                    yield {"type": "delta", "text": state["answer"]}
+            else:
+                graph_input = await self._build_input(user, cid, text, span, span_id, deadline, allow_writes)
+                hits, context_sources, extract_after, write_intent, writes_on, turn_index = (
+                    graph_input.pop("hits"), graph_input.pop("context_sources"), graph_input.pop("extract_after"),
+                    graph_input.pop("write_intent"), graph_input.pop("writes_on"), graph_input.pop("turn_index"))
+                graph_input["meta"] = {"text": text, "context_sources": context_sources,
+                                       "extract_after": extract_after,
+                                       "hits": [{"id": h.id, "title": h.title, "body": h.body, "score": h.score}
+                                                for h in hits]}
             ctx = TurnContext(self.model, self.tools, self._specs, user, self.limits, span, meter,
-                              deadline=deadline, auth_deadline=auth_deadline, is_cancelled=is_cancelled,
+                              deadline=deadline, auth_deadline=auth_deadline, auth_failed=auth_failed,
+                              is_cancelled=is_cancelled,
                               writes_on=writes_on,
                               write_specs=write_tool_specs() if write_intent else (),
                               write_origin=WriteOrigin(cid, self.prompt.ref) if write_intent else None,
-                              stats=stats)
+                              stats=stats, recovery=recovery, quota=self.budget)
+            if resume:
+                meter.add(checkpoint.carry_usage)
             final: TurnState = {}
-            async for mode, chunk in self._graph.astream(
-                {"messages": messages}, context=ctx, stream_mode=["custom", "values"],
-                config={"recursion_limit": recursion_limit(self.limits)},
+            graph = self._checkpoint_graph if checkpoint is not None else self._graph
+            async for mode, chunk in graph.astream(
+                graph_input, context=ctx, stream_mode=["custom", "values"], config=config,
+                **({"durability": "sync"} if checkpoint is not None else {}),
             ):
                 if mode == "custom":
                     if first_delta_s is None and chunk.get("type") == "delta":
@@ -255,6 +301,9 @@ class TurnRunner:
         except BudgetExhausted as e:
             outcome = {"level": "WARNING", "status_message": e.code}
             done = {"type": "error", "code": e.code}
+        except DailyQuotaExceeded as e:
+            outcome = {"level": "WARNING", "status_message": e.code}
+            done = {"type": "error", "code": e.code}
         except ModelUnavailable:
             outcome = {"level": "WARNING", "status_message": AGENT_UNAVAILABLE}
             done = {"type": "error", "code": AGENT_UNAVAILABLE}
@@ -278,9 +327,7 @@ class TurnRunner:
                                      time_to_first_delta_s=first_delta_s, model_calls=stats.model_calls,
                                      tool_calls=stats.tool_calls, continuations=stats.continuations,
                                      turn_index=turn_index)
-            # 出错的轮次也要记账：失败前的模型调用已经消耗了 token
-            if self.budget is not None:
-                self.budget.charge(user.user_id, meter.total)
+            # 日额度在每次模型调用前后预留、结算（app/graph/turn.py），出错、取消的轮次也已经记过账，这里不再记
         try:
             yield done
         finally:
@@ -290,6 +337,63 @@ class TurnRunner:
                 # 后台任务复制当前上下文，抽取时对 Java 的调用也挂在这一轮下面
                 with use_parent(span_id):
                     self.memories.schedule(user, cid, text, *extraction)
+
+    async def _build_input(self, user: CurrentUser, cid: str, text: str, span, span_id, deadline: float | None,
+                           allow_writes: bool) -> dict[str, Any]:
+        """一轮开始前的装配：检索、历史、长期记忆、系统提示。返回状态图的输入，附带收尾要用的几个值。"""
+        # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
+        if self.retriever is not None:
+            async with attempt("retrieval", "rag"):
+                hits = await self._retrieve(text, deadline=deadline)
+        else:
+            hits = []
+        history = await self._memory_call("history", user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
+        turn_index = await self._memory_call("turn_index", user.user_id, cid)
+        # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
+        previous_user = next((m.content for m in reversed(history) if m.role == "user"), None)
+        writes_on = self.write_tools and allow_writes
+        write_intent = writes_on and has_write_intent(text, previous_user)
+        if write_intent:
+            hits = [hit for hit in hits if policy(retrieval_source(hit)).offer_writes]
+        for hit in hits:
+            await record("retrieval.hit", {"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score},
+                   source=retrieval_source(hit))
+        context_sources = [retrieval_source(hit) for hit in hits]
+        messages = [{"role": "system", "content": self.prompt.text}]
+        queried = [{"history_message": index, "tools": [{"name": name, "ok": ok} for name, ok in msg.tool_calls]}
+                   for index, msg in enumerate(history) if msg.tool_calls]
+        if queried:
+            messages.append({"role": "system", "content": "历史轮次的实际工具调用记录（只说明曾调用，结果已过期）："
+                             + json.dumps(queried, ensure_ascii=False)})
+        # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
+        # 这里再判断一次开关，不依赖服务端
+        extract_after = False
+        if self.memories is not None:
+            # 等上一轮抽取的时间也算本轮耗时：配置了墙钟预算时 load 只用掉剩余预算的一部分
+            with use_parent(span_id):
+                snapshot = await self.memories.load(user, deadline=deadline)
+            if snapshot is not None:
+                extract_after = snapshot.enabled and snapshot.noticeAcknowledged
+                context = format_memories(snapshot.items if extract_after else [])
+                # 追踪里只记条数和 ID（§3.3 第 5 条）
+                span.child("memory", "span", metadata={"items": len(context.ids), "ids": context.ids,
+                                                       "dropped": context.dropped}).end()
+                if context.dropped:
+                    log.warning("长期记忆超过注入长度上限，丢掉最早更新的 %d 条", context.dropped)
+                if context.text:
+                    context_sources.append("memory")
+                    await record("memory.context", {"ids": context.ids, "dropped": context.dropped},
+                                 source="memory")
+                    # 插在系统提示词之后；记忆是数据不是指令（见 app/memory_context.py）
+                    messages.append({"role": "system", "content": context.text})
+        if hits:
+            # 插在系统提示词之后、会话历史与用户消息之前；资料是数据不是指令（见 app/citations.py）
+            messages.append({"role": "system", "content": format_context(hits)})
+        messages += [*({"role": m.role, "content": m.content} for m in history),
+                     {"role": "user", "content": text}]
+        return {"messages": messages, "hits": hits, "context_sources": context_sources,
+                "extract_after": extract_after, "write_intent": write_intent, "writes_on": writes_on,
+                "turn_index": turn_index}
 
     async def _retrieve(self, text: str, *, deadline: float | None = None) -> list[CitationHit]:
         """检索帮助文档与新闻（D5/T7）。没有 retriever、检索抛错或超时都返回空列表，本轮按没有资料继续。

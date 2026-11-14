@@ -1,0 +1,355 @@
+{
+  "date": "2026-11-13",
+  "environment": {
+    "host": "Apple M2 / Mac14,2 / 24 GiB",
+    "docker_vcpus": 4,
+    "docker_memory_bytes": 6197444608,
+    "postgres_cpus": 2,
+    "postgres_memory_bytes": 805306368,
+    "postgres_shared_buffers": "128MB",
+    "java_heap": "-Xms256m -Xmx512m; runs on host",
+    "kafka_memory_limit_bytes": 536870912,
+    "kafka_heap": "128m-256m",
+    "partitions": 3,
+    "writer_concurrency": 1,
+    "sse_connections": 0,
+    "agent_model_stack_in_this_experiment": false,
+    "other_sessions": "present; not controlled or stopped",
+    "java": "21.0.13.0.3",
+    "postgres": "16.15 / pgvector image 0.8.7-pg16"
+  },
+  "runs": [
+    {
+      "revision": "3bcdfb4224353a54006829102c9bfb84a4a2fbe8",
+      "script_sha256": "4aca3571b40ba7f9d320be335e9dc925ffd70139261ed4a66d0c5dc9d5855f7a",
+      "versions": {
+        "confluent-kafka": "2.16.1",
+        "psycopg": "3.3.9"
+      },
+      "seconds_per_stage": 60,
+      "symbols_per_stage": 500,
+      "started_at": "2026-11-12T17:38:01.975624+00:00",
+      "name": "capacity1",
+      "stages": [
+        {
+          "target_per_s": 5000,
+          "acked": 300000,
+          "produce_seconds": 60.002002582885325,
+          "actual_per_s": 4999.833123662618,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": -2.855855423778301,
+          "writer_lag_at_stop": 100,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 0.22947,
+          "symbol_prefix": "CAP.capacity1.0.",
+          "verified_ticks": 300000,
+          "verified_bar_counts": {
+            "market_bar_1m": 300000,
+            "market_bar_1d": 300000
+          },
+          "drain_seconds": 1.1001937501132488,
+          "accumulating_at_actual_rate": false
+        },
+        {
+          "target_per_s": 15000,
+          "acked": 900000,
+          "produce_seconds": 60.00076949968934,
+          "actual_per_s": 14999.80762754484,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": 15.872922396149756,
+          "writer_lag_at_stop": 1950,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 0.186504,
+          "symbol_prefix": "CAP.capacity1.1.",
+          "verified_ticks": 900000,
+          "verified_bar_counts": {
+            "market_bar_1m": 900000,
+            "market_bar_1d": 900000
+          },
+          "drain_seconds": 0.8340887501835823,
+          "accumulating_at_actual_rate": false
+        },
+        {
+          "target_per_s": 30000,
+          "acked": 1800000,
+          "produce_seconds": 66.3413209579885,
+          "actual_per_s": 27132.41120326611,
+          "producer_kept_up": false,
+          "writer_lag_slope_per_s": 13940.655543236842,
+          "writer_lag_at_stop": 910587,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 29.099859,
+          "symbol_prefix": "CAP.capacity1.2.",
+          "verified_ticks": 1800000,
+          "verified_bar_counts": {
+            "market_bar_1m": 1800000,
+            "market_bar_1d": 1800000
+          },
+          "drain_seconds": 49.079857541713864,
+          "accumulating_at_actual_rate": true
+        },
+        {
+          "target_per_s": 60000,
+          "acked": 3600000,
+          "produce_seconds": 60.00088516669348,
+          "actual_per_s": 59999.114846364995,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": 39064.106039549864,
+          "writer_lag_at_stop": 2679735,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 43.400616,
+          "symbol_prefix": "CAP.capacity1.3.",
+          "verified_ticks": 3600000,
+          "verified_bar_counts": {
+            "market_bar_1m": 3600000,
+            "market_bar_1d": 3600000
+          },
+          "drain_seconds": 107.22536150040105,
+          "accumulating_at_actual_rate": true
+        }
+      ]
+    },
+    {
+      "revision": "6ff17e6a93cd4b1626b1a7c494883e456f25a59f",
+      "script_sha256": "45a92102f03c2963dadafd826fd088b514433673542256c38327d6bc275aef21",
+      "versions": {
+        "confluent-kafka": "2.16.1",
+        "psycopg": "3.3.9"
+      },
+      "seconds_per_stage": 60,
+      "symbols_per_stage": 500,
+      "started_at": "2026-11-12T17:45:52.524713+00:00",
+      "name": "refine1",
+      "stages": [
+        {
+          "target_per_s": 20000,
+          "acked": 1200000,
+          "produce_seconds": 60.00222450029105,
+          "actual_per_s": 19999.258527393085,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": -40.6196985536203,
+          "writer_lag_at_stop": 2127,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 0.33338,
+          "symbol_prefix": "CAP.refine1.0.",
+          "verified_ticks": 1200000,
+          "verified_bar_counts": {
+            "market_bar_1m": 1200000,
+            "market_bar_1d": 1200000
+          },
+          "drain_seconds": 1.768915165681392,
+          "accumulating_at_actual_rate": false
+        },
+        {
+          "target_per_s": 25000,
+          "acked": 1500000,
+          "produce_seconds": 60.002055999822915,
+          "actual_per_s": 24999.14336276122,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": -2.5367619183054835,
+          "writer_lag_at_stop": 5500,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 0.407401,
+          "symbol_prefix": "CAP.refine1.1.",
+          "verified_ticks": 1500000,
+          "verified_bar_counts": {
+            "market_bar_1m": 1500000,
+            "market_bar_1d": 1500000
+          },
+          "drain_seconds": 1.5872993329539895,
+          "accumulating_at_actual_rate": false
+        }
+      ]
+    },
+    {
+      "revision": "6ff17e6a93cd4b1626b1a7c494883e456f25a59f",
+      "script_sha256": "45a92102f03c2963dadafd826fd088b514433673542256c38327d6bc275aef21",
+      "versions": {
+        "confluent-kafka": "2.16.1",
+        "psycopg": "3.3.9"
+      },
+      "seconds_per_stage": 90,
+      "symbols_per_stage": 500,
+      "started_at": "2026-11-12T17:50:29.675310+00:00",
+      "name": "warmcheck",
+      "stages": [
+        {
+          "target_per_s": 30000,
+          "acked": 2700000,
+          "produce_seconds": 90.0030400827527,
+          "actual_per_s": 29998.986673311287,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": -13.618795551371868,
+          "writer_lag_at_stop": 14400,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 0.885354,
+          "symbol_prefix": "CAP.warmcheck.0.",
+          "verified_ticks": 2700000,
+          "verified_bar_counts": {
+            "market_bar_1m": 2700000,
+            "market_bar_1d": 2700000
+          },
+          "drain_seconds": 2.4375554593279958,
+          "accumulating_at_actual_rate": false
+        },
+        {
+          "target_per_s": 40000,
+          "acked": 3600000,
+          "produce_seconds": 90.00429591583088,
+          "actual_per_s": 39998.09079520609,
+          "producer_kept_up": true,
+          "writer_lag_slope_per_s": 9436.576804508162,
+          "writer_lag_at_stop": 870942,
+          "quote_lag_at_stop": 0,
+          "ingest_age_p99_max_s": 23.815676,
+          "symbol_prefix": "CAP.warmcheck.1.",
+          "verified_ticks": 3600000,
+          "verified_bar_counts": {
+            "market_bar_1m": 3600000,
+            "market_bar_1d": 3600000
+          },
+          "drain_seconds": 30.081615624949336,
+          "accumulating_at_actual_rate": true
+        }
+      ]
+    }
+  ],
+  "kafka_resource_observation": {
+    "memory_max_bytes": 536870912,
+    "memory_peak_bytes": 536883200,
+    "memory_events": {
+      "low": 0,
+      "high": 0,
+      "max": 758,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    },
+    "oom_killed": false,
+    "restart_count_during_load": 0,
+    "note": "memory.max pressure triggered reclaim; peak approximately 512 MiB, no headroom claim"
+  },
+  "persistence_recreate": {
+    "partition_end_offsets_before": [
+      "market.tick.v1:0:5461008",
+      "market.tick.v1:1:5123106",
+      "market.tick.v1:2:5018886"
+    ],
+    "partition_end_offsets_after": [
+      "market.tick.v1:0:5461008",
+      "market.tick.v1:1:5123106",
+      "market.tick.v1:2:5018886"
+    ],
+    "committed_offsets_before": [
+      [
+        "kurumi-market-quotes",
+        "market.tick.v1",
+        "0",
+        "5461008"
+      ],
+      [
+        "kurumi-market-quotes",
+        "market.tick.v1",
+        "1",
+        "5123106"
+      ],
+      [
+        "kurumi-market-quotes",
+        "market.tick.v1",
+        "2",
+        "5018886"
+      ],
+      [
+        "kurumi-market-writer",
+        "market.tick.v1",
+        "0",
+        "5461008"
+      ],
+      [
+        "kurumi-market-writer",
+        "market.tick.v1",
+        "1",
+        "5123106"
+      ],
+      [
+        "kurumi-market-writer",
+        "market.tick.v1",
+        "2",
+        "5018886"
+      ]
+    ],
+    "committed_offsets_after": [
+      [
+        "kurumi-market-quotes",
+        "market.tick.v1",
+        "0",
+        "5461008"
+      ],
+      [
+        "kurumi-market-quotes",
+        "market.tick.v1",
+        "1",
+        "5123106"
+      ],
+      [
+        "kurumi-market-quotes",
+        "market.tick.v1",
+        "2",
+        "5018886"
+      ],
+      [
+        "kurumi-market-writer",
+        "market.tick.v1",
+        "0",
+        "5461008"
+      ],
+      [
+        "kurumi-market-writer",
+        "market.tick.v1",
+        "1",
+        "5123106"
+      ],
+      [
+        "kurumi-market-writer",
+        "market.tick.v1",
+        "2",
+        "5018886"
+      ]
+    ],
+    "matched": true,
+    "earliest_records_after_recreate": [
+      {
+        "partition": 0,
+        "offset": 0,
+        "symbol": "CAP.preflight3.0.000",
+        "seq": 0,
+        "ts": "2026-11-12T17:36:34.672867Z"
+      },
+      {
+        "partition": 1,
+        "offset": 0,
+        "symbol": "CAP.preflight3.0.001",
+        "seq": 1,
+        "ts": "2026-11-12T17:36:34.672867Z"
+      },
+      {
+        "partition": 2,
+        "offset": 0,
+        "symbol": "CAP.preflight3.0.002",
+        "seq": 2,
+        "ts": "2026-11-12T17:36:34.672867Z"
+      }
+    ]
+  },
+  "source_stopped_freshness": {
+    "quote_max_age": "5s",
+    "symbol": "FRESHCHK",
+    "produced_ticks": 10,
+    "fresh_order_http": 200,
+    "after_source_stopped_seconds": 6,
+    "stale_order_http": 409,
+    "stale_error": "{\"timestamp\":\"2026-11-12T17:58:34.040Z\",\"status\":409,\"error\":\"Conflict\",\"path\":\"/api/orders/market\"}",
+    "orders": 1,
+    "balance_unchanged_after_rejection": true
+  }
+}

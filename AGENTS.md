@@ -69,11 +69,29 @@ python3 -m unittest discover -s tools/marketdata -v
 ```
 
 ```bash
+# 接口契约兼容性：和 origin/main 上的 docs/api/*.yaml 对比，破坏性变更要在 docs/api/breaking-changes-ack.yaml 里确认（需要 PyYAML 6.0.3）
+git fetch origin main
+uv run --with pyyaml==6.0.3 python3 -m unittest discover -s scripts -v
+uv run --with pyyaml==6.0.3 python3 scripts/check_api_compat.py --base-ref origin/main
+```
+
+```bash
 # Agent 端到端冒烟评测：真实调用模型（OpenCode Go 为主、DeepSeek 兜底，冒烟一次约 30 轮对话），需要后端的 jar
 ./mvnw -B -DskipTests package
 cd agent
 EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out <结果文件>
 ```
+
+```bash
+# Agent 长程门禁（含运行中重启）：约 1 分钟、约 ¥0.1，前提同冒烟。触发条件见下方列表
+# 固定用 development：smoke 配置关闭了任务接口
+cd agent
+EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres AGENT_RELEASE_PROFILE=development \
+  evals/e2e.sh --suite longrun --require-suite longrun --timeout-s 600 --out <结果文件>
+```
+
+- 长程门禁只在 diff 碰到这些路径时跑：`agent/app/` 下的 `tasks.py`、`task_api.py`、`task_grants.py`、`runner.py`、`checkpointing.py`、`journal*.py`、`quota.py`、`budget.py`、`admission.py`、`sse.py`、`graph/`，以及 `agent/evals/`、`agent/db/runtime/`。
+- 长程门禁的通过条件和排障见 [development.md](docs/development.md#长程-e2e-门禁含运行中重启)。不花钱的 `fault-restart-001` 已在 `uv run pytest` 里，没改上面这些部分的 PR 不用跑长程门禁。
 
 - 改了接口要重新生成契约，见 [development.md](docs/development.md#接口文档)。
 - Maven Central 返回 429 时，等一会儿再重试，不要换镜像源。

@@ -1,0 +1,19 @@
+# 有持续逐笔文件时使用：docker compose -f docker-compose.yml -f compose.market-replay.yml up -d --build
+# 文件必须是转换脚本生成的规范 CSV/CSV.GZ；循环回放将时间移到现在，不代表真实实时行情。
+services:
+  backend:
+    environment:
+      APP_MARKETDATA_REPLAY_ENABLED: "true"
+      # 保留宿主绝对路径的 .csv / .csv.gz 后缀，读取器据此决定是否解压。
+      APP_MARKETDATA_REPLAY_FILE: /marketdata${MARKETDATA_REPLAY_FILE:?设置持续行情回放文件的绝对路径}
+      MARKETDATA_REPLAY_MODE: publish
+      APP_MARKETDATA_REPLAY_LOOP: "true"
+      APP_MARKETDATA_REPLAY_SPEED: "1"
+      TRADING_QUOTE_MAX_AGE: 5s
+    volumes:
+      - type: bind
+        source: ${MARKETDATA_REPLAY_FILE:?设置持续行情回放文件的绝对路径}
+        target: /marketdata${MARKETDATA_REPLAY_FILE}
+        read_only: true
+        bind:
+          create_host_path: false

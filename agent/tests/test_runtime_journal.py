@@ -235,7 +235,8 @@ async def test_http_delete_removes_owned_persistent_history_and_tasks(state_db, 
     other = {"Authorization": f"Bearer {make_token(1002)}"}
     with TestClient(app) as client:
         response = client.post("/v1/chat", json={"message": "问题"}, headers=owner)
-        assert response.status_code == 200
+        # 带 saver 的运行器上，/v1/chat 没有 thread_id 也必须正常完成（不是以 internal 错误结束）
+        assert response.status_code == 200 and "event: done" in response.text and "event: error" not in response.text
         tasks = client.get("/v1/tasks?status=all", headers=owner).json()["items"]
         conversation = tasks[0]["conversationId"]
         assert client.delete(f"/v1/conversations/{conversation}", headers=other).status_code == 204
@@ -243,3 +244,98 @@ async def test_http_delete_removes_owned_persistent_history_and_tasks(state_db, 
         assert client.delete(f"/v1/conversations/{conversation}", headers=owner).status_code == 204
         assert client.get("/v1/tasks?status=all", headers=owner).json()["items"] == []
         assert app.state.chat.memory.history(USER.user_id, conversation) == []
+
+
+# ---- 用户日额度（usage_daily，ADR 0029 F3） ----
+
+
+def test_concurrent_reservations_from_separate_connections_never_oversell(state_db):
+    from datetime import date
+
+    from app.journal import reserve_usage
+
+    day = date(2026, 11, 14)
+    limit, each, workers = 1000, 400, 12
+    for user_id in range(1, 6):
+        barrier = threading.Barrier(workers)
+        granted: list[bool] = []
+
+        def work(user_id=user_id, barrier=barrier, granted=granted):
+            # 每个线程自己的连接：互相之间只有数据库的行锁，没有 Python 里的串行化
+            with psycopg.connect(state_db, autocommit=True) as conn:
+                barrier.wait()
+                granted.append(reserve_usage(conn, user_id, day, each, limit))
+
+        threads = [threading.Thread(target=work) for _ in range(workers)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        with psycopg.connect(state_db) as conn:
+            tokens, reserved = conn.execute("select tokens, reserved_tokens from agent_runtime.usage_daily "
+                                            "where user_id=%s and day=%s", (user_id, day)).fetchone()
+        # 400、800 通过后已用 800 < 1000，第三笔还能通过（越过上限至多一个预留量），第四笔起全部被拒绝
+        assert sum(granted) == 3 and reserved == 1200 and tokens == 0
+
+
+def test_concurrent_settlements_do_not_lose_updates(state_db):
+    from datetime import date
+
+    from app.journal import reserve_usage, settle_usage
+
+    day = date(2026, 11, 14)
+    with psycopg.connect(state_db, autocommit=True) as conn:
+        for _ in range(10):
+            assert reserve_usage(conn, 9, day, 100, 10_000)
+
+    def settle():
+        with psycopg.connect(state_db, autocommit=True) as conn:
+            settle_usage(conn, 9, day, 100, 30)
+
+    threads = [threading.Thread(target=settle) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    with psycopg.connect(state_db) as conn:
+        assert conn.execute("select tokens, reserved_tokens from agent_runtime.usage_daily where user_id=9"
+                            ).fetchone() \
+            == (300, 0)
+
+
+def test_unsettled_reservations_become_usage_when_the_next_instance_takes_the_lease(state_db):
+    from datetime import date
+
+    day = date(2026, 11, 14)
+    first = TurnJournal(state_db)
+    assert first.usage_reserve(5, day, 4096, 200_000)
+    first.usage_settle(5, day, 0, 100)  # 另一次已经结算的调用
+    assert first.usage_used(5, day) == 4196
+    first.close()  # 进程死在调用中间：4096 的预留没有结算
+    with psycopg.connect(state_db) as conn:
+        assert conn.execute("select tokens, reserved_tokens from agent_runtime.usage_daily where user_id=5"
+                            ).fetchone() \
+            == (100, 4096)
+    second = TurnJournal(state_db)
+    try:
+        with psycopg.connect(state_db) as conn:
+            # 按预留上限计入，且不再有预留残留；重启后不清零
+            assert conn.execute("select tokens, reserved_tokens from agent_runtime.usage_daily "
+                                "where user_id=5").fetchone() == (4196, 0)
+        assert second.usage_used(5, day) == 4196
+    finally:
+        second.close()
+
+
+def test_http_quota_survives_an_agent_restart_and_gates_admission(state_db, settings):
+    configured = settings.model_copy(update={"agent_db_url": SecretStr(state_db), "daily_tokens_user": 150})
+    owner = {"Authorization": f"Bearer {make_token(USER.user_id)}"}
+    with TestClient(create_app(configured, model=FakeModel(reply("回答", input_tokens=100, output_tokens=60)))) as c:
+        assert c.post("/v1/chat", json={"message": "问题"}, headers=owner).status_code == 200
+        assert c.get("/v1/quota", headers=owner).json() == {"usedTokens": 160, "limitTokens": 150}
+    # 重启（新进程、同一个库）：额度不清零，准入仍按已用量拒绝
+    with TestClient(create_app(configured, model=FakeModel(reply("不应该被调用")))) as c:
+        assert c.get("/v1/quota", headers=owner).json() == {"usedTokens": 160, "limitTokens": 150}
+        over = c.post("/v1/chat", json={"message": "再问一个"}, headers=owner)
+        assert over.status_code == 429 and over.json() == {"code": "daily_quota_exceeded"}
+        assert c.get("/v1/quota", headers={"Authorization": f"Bearer {make_token(1002)}"}).json()["usedTokens"] == 0

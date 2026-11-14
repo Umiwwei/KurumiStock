@@ -1,0 +1,16 @@
+# Kafka 故障时使用（Compose >= 2.24.4，支持 !override）：
+# docker compose -f docker-compose.yml -f compose.no-kafka.yml up -d --build backend
+# 不等待 broker 或 kafka-init，只依赖 PostgreSQL；恢复时去掉本文件重建 backend。
+services:
+  kafka:
+    profiles: [kafka]
+  kafka-init:
+    profiles: [kafka]
+  backend:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+    networks: !override [default]
+    environment:
+      KAFKA_ENABLED: "false"
+      APP_MARKETDATA_REPLAY_ENABLED: "false"

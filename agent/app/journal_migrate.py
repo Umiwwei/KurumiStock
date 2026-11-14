@@ -8,8 +8,11 @@ from pathlib import Path
 
 import psycopg
 
+from .checkpointing import setup_saver
 
-def migrate(url: str) -> None:
+
+def migrate(url: str, *, upto: int | None = None, saver: bool = True) -> None:
+    """upto / saver 只给测试用（模拟从旧版本升级）；正式迁移总是执行全部脚本并创建 saver 表。"""
     directory = Path(__file__).resolve().parents[1] / "db" / "runtime"
     with psycopg.connect(url) as conn:
         conn.execute("select pg_advisory_xact_lock(642912408)")
@@ -19,6 +22,8 @@ def migrate(url: str) -> None:
         done = dict(conn.execute("select version,checksum from agent_runtime.schema_migration").fetchall())
         for path in sorted(directory.glob("V*__*.sql"), key=lambda p: int(p.name.split('__')[0][1:])):
             version = int(path.name.split("__")[0][1:])
+            if upto is not None and version > upto:
+                break
             sql = path.read_text()
             checksum = hashlib.sha256(sql.encode()).hexdigest()
             if version in done:
@@ -27,6 +32,10 @@ def migrate(url: str) -> None:
                 continue
             conn.execute(sql)
             conn.execute("insert into agent_runtime.schema_migration values (%s,%s)", (version, checksum))
+    if saver:
+        # LangGraph checkpoint 表：DDL 含 CREATE INDEX CONCURRENTLY，必须在事务之外、迁移账号（表所有者）下执行。
+        # 版本由锁定的 langgraph-checkpoint-postgres 决定，运行时只校验，不升级
+        setup_saver(url)
 
 
 if __name__ == "__main__":

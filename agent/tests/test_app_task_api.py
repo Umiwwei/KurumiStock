@@ -15,7 +15,7 @@ from app import prompts
 from app.config import Settings
 from app.main import create_app
 from app.model import ModelResponse, ModelUsage, TextDelta
-from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN, FakeModel, make_token, reply
+from tests.conftest import TEST_JWT_SECRET, TEST_SERVICE_TOKEN, FakeModel, GrantJava, make_token, reply
 
 USER_ID = 1001
 OTHER_ID = 1002
@@ -59,9 +59,10 @@ def app_factory(tmp_path):
                   "KURUMI_API_URL": "http://kurumi.test", "AGENT_STATE_DIR": str(tmp_path / "state"),
                   "AGENT_TASKS_ENABLED": "true"}
         values.update(settings_overrides)
-        return create_app(Settings(**values), transport=httpx.MockTransport(java), model=model,
+        return create_app(Settings(**values), transport=httpx.MockTransport(make.grants), model=model,
                           quota=quota, monthly_budget=monthly_budget)
 
+    make.grants = GrantJava(java)
     return make
 
 
@@ -561,3 +562,41 @@ def test_list_filters_paginates_and_validates_params(app_factory):
             assert response.status_code == 400 and response.json() == {"code": "invalid_cursor"}, bad
         assert client.get("/v1/tasks?limit=0", headers=auth()).status_code == 422
         assert client.get("/v1/tasks?limit=51", headers=auth()).status_code == 422
+
+
+# ---- 11. 任务级授权（ADR 0029） ----
+
+def test_task_creation_exchanges_a_grant_and_revokes_it_at_the_end(app_factory):
+    with TestClient(app_factory(FakeModel(reply("回答")))) as client:
+        task_id = create_task(client, "问题").json()["taskId"]
+        wait_status(client, task_id, {"completed"})
+        grants = app_factory.grants
+        assert grants.created == 1
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not all(g["revoked"] for g in grants.grants.values()):
+            time.sleep(0.02)
+        assert all(g["revoked"] for g in grants.grants.values())
+        assert next(iter(grants.grants.values()))["task_id"] == task_id
+
+
+def test_chat_endpoint_does_not_create_grants(app_factory):
+    with TestClient(app_factory(FakeModel(reply("回答")))) as client:
+        assert client.post("/v1/chat", json={"message": "问题"}, headers=auth()).status_code == 200
+        assert app_factory.grants.created == 0
+
+
+def test_grant_exchange_failures_map_to_http_errors(app_factory):
+    with TestClient(app_factory(FakeModel(reply("回答")))) as client:
+        grants = app_factory.grants
+        grants.create_status, grants.create_code = 401, "unauthenticated"
+        response = create_task(client, "问题")
+        assert (response.status_code, response.json()) == (401, {"code": "auth_expired"})
+        grants.create_status, grants.create_code = 409, "task_grant_revoked"
+        response = create_task(client, "问题")
+        assert (response.status_code, response.json()) == (409, {"code": "task_grant_conflict"})
+        grants.create_status, grants.create_code = 503, "internal"
+        response = create_task(client, "问题")
+        assert (response.status_code, response.json()) == (503, {"code": "backend_unavailable"})
+        assert response.headers["retry-after"] == "5"
+        # 没有创建出任务
+        assert client.get("/v1/tasks?status=all", headers=auth()).json()["items"] == []

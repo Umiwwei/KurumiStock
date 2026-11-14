@@ -35,9 +35,9 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from ..auth import CurrentUser
-from ..context_policy import tool_source
+from ..context_policy import policy, tool_source
 from ..contract.generated import WRITE_OPERATIONS
-from ..journal import record
+from ..journal import attempt, record
 from ..memory_context import MEMORY_CONTEXT_HEADER, MEMORY_TRACE_PLACEHOLDER
 from ..model import ChatModel, ModelError, ModelResponse, ModelUsage, TextDelta
 from ..tools.compact import compact_tool_result
@@ -80,6 +80,44 @@ class TurnStats:
     continuations: int = 0
 
 
+# 恢复后替换过期数据用的占位符（ADR 0029 第 3 条）
+EXPIRED_RESULT = "[结果已过期：服务重启前取得的数据不能再用，需要重新调用工具查询]"
+RECOVERY_NOTICE = ("本任务因服务重启被恢复。重启前取得的业务、行情和长期记忆数据已经过期，已替换成占位符。"
+                   "凡是依赖这些数据的结论，必须重新调用工具查询之后再回答，不要沿用重启前的数字。")
+
+
+@dataclass
+class Recovery:
+    """从 checkpoint 恢复时的上下文。过期占位和额外用量只在恢复后的第一个节点应用一次，之后随状态一起 checkpoint。"""
+
+    # 恢复时按预留上限计入的未结算 attempt 用量（ADR 0029 第 4 条：宁可多记）
+    carry_usage: ModelUsage = field(default_factory=ModelUsage)
+    # 恢复时状态里已有的工具调用数：之后允许再调与原上限等量的次数，总 token 预算不放宽
+    tool_call_offset: int = 0
+    applied: bool = False
+
+
+def expire_stale_context(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """把业务、行情、记忆类的工具结果和长期记忆注入消息换成「已过期」占位，保留调用结构和对话。
+    新闻、帮助文档类（保留期 14 天，不是账户数据）原样保留。末尾不追加消息：提示放在系统消息区。"""
+    names = {call["id"]: call["function"]["name"] for m in messages for call in m.get("tool_calls") or ()}
+    result: list[dict[str, Any]] = []
+    for m in messages:
+        if m.get("role") == "tool":
+            source = tool_source(names.get(m.get("tool_call_id"), ""))
+            if source == "memory" or policy(source).retention_days <= 1:
+                m = {**m, "content": EXPIRED_RESULT}
+        elif _is_memory_context(m):
+            m = {**m, "content": EXPIRED_RESULT}
+        result.append(m)
+    leading = 0
+    while leading < len(result) and result[leading].get("role") == "system":
+        leading += 1
+    if not any(m.get("content") == RECOVERY_NOTICE for m in result[:leading]):
+        result.insert(leading, {"role": "system", "content": RECOVERY_NOTICE})
+    return result
+
+
 @dataclass(frozen=True)
 class TurnContext:
     """一轮对话用到的依赖，不进状态（状态里只有对话内容）。"""
@@ -97,6 +135,9 @@ class TurnContext:
     # M2 后台任务的 JWT 过期时刻（单调时钟，由调用方从 user.expires_at 换算）；到点后不再发起新的
     # 模型/工具调用。None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
     auth_deadline: float | None = None
+    # 任务级授权（ADR 0029）：Java 明确告知授权已撤销/过期（续签 401）后返回 True，下一个边界按 auth_expired 结束。
+    # 和 is_cancelled 一样必须是内存里的非阻塞检查。None = 不检查
+    auth_failed: Callable[[], bool] | None = None
     # M2 后台任务的取消检查：每次发起模型调用/工具调用前调用，已取消则抛 TaskCancelled。
     # 必须是内存里的非阻塞检查（读一个标志位即可），不要在这里做 I/O 或等锁——它跑在事件循环里。
     # None = 不检查（/v1/chat 不传，行为与 M2 之前完全一致）
@@ -108,6 +149,10 @@ class TurnContext:
     write_specs: tuple[ToolSpec, ...] = ()
     write_origin: WriteOrigin | None = None
     stats: TurnStats = field(default_factory=TurnStats)
+    # 从 checkpoint 恢复的任务才有（见 Recovery）；None = 正常执行
+    recovery: Recovery | None = None
+    # 用户日额度（app/quota.py DailyTokenBudget）：每次模型调用前预留、调用后结算；None = 不限（测试、评测里的直接调用）
+    quota: Any = None
 
 
 # answered：正常答完；output_limit：输出被截断（token 预算耗尽、续写达到兜底次数或没有新内容、
@@ -166,6 +211,8 @@ def _check_cancelled(ctx: TurnContext) -> None:
 def _check_auth(ctx: TurnContext) -> None:
     if ctx.auth_deadline is not None and time.monotonic() >= ctx.auth_deadline:
         raise TaskAuthExpired()
+    if ctx.auth_failed is not None and ctx.auth_failed():
+        raise TaskAuthExpired()
 
 
 def _check_task_timeout(ctx: TurnContext) -> None:
@@ -183,7 +230,7 @@ def _output_remaining(ctx: TurnContext, usage: ModelUsage) -> int | None:
     """下一次模型调用可用的输出 token；None = 任务输出预算已经用完，不能再调用。"""
     remaining = ctx.limits.max_output_tokens
     if ctx.limits.max_task_output_tokens is not None:
-        task_left = ctx.limits.max_task_output_tokens - usage.output_tokens
+        task_left = ctx.limits.max_task_output_tokens - (usage.output_tokens - usage.carried_output_tokens)
         if task_left <= 0:
             return None
         remaining = min(remaining, task_left)
@@ -194,6 +241,30 @@ def _output_remaining(ctx: TurnContext, usage: ModelUsage) -> int | None:
             raise TaskLimitExceeded(TASK_BUDGET_EXHAUSTED)
         remaining = min(remaining, total_left)
     return remaining if remaining > 0 else None
+
+
+def _carry(ctx: TurnContext, state: TurnState) -> tuple[list[dict[str, Any]], ModelUsage]:
+    """节点的输入：恢复后的第一个节点先应用一次过期占位和额外用量，之后这些改动随节点输出一起进 checkpoint。"""
+    messages = list(state["messages"])
+    usage = state.get("usage") or ModelUsage()
+    recovery = ctx.recovery
+    if recovery is not None and not recovery.applied:
+        recovery.applied = True
+        messages = expire_stale_context(messages)
+        total = ModelUsage()
+        total.add(usage)
+        total.add(recovery.carry_usage)
+        usage = total
+    return messages, usage
+
+
+def _usage_payload(usage: ModelUsage) -> dict[str, Any]:
+    return {"inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens,
+            "cachedTokens": usage.cached_tokens, "providers": usage.providers}
+
+
+def _tool_calls_used(ctx: TurnContext, calls: list[dict[str, Any]]) -> int:
+    return len(calls) - (ctx.recovery.tool_call_offset if ctx.recovery else 0)
 
 
 def _continuation_allowed(ctx: TurnContext) -> bool:
@@ -248,6 +319,18 @@ async def _model_events(ctx: TurnContext, messages: list[dict[str, Any]], tools:
         raise TaskLimitExceeded(TASK_TIMEOUT) from None
 
 
+async def _settle_quota(ctx: TurnContext, reservation: Any, actual: int | None) -> None:
+    """日额度结算。actual=None 表示调用被取消、有没有计费未知：按预留上限计入（宁可多记，ADR 0029 第 4 条）；
+    模型报错、超时等失败没有用量，按 0 结算（释放预留）。结算本身失败不能盖住原来的异常，
+    没结算成功的预留留在库里，下次启动按上限转成用量。"""
+    if reservation is None:
+        return
+    try:
+        await ctx.quota.settle(reservation, reservation.tokens if actual is None else actual)
+    except Exception:  # noqa: BLE001
+        log.exception("日额度结算失败，预留留到下次启动按上限计入")
+
+
 async def _run_tool(ctx: TurnContext, name: str, args: dict[str, Any]) -> ToolResult:
     """单次工具调用；配置了墙钟时，工具执行本身也受 deadline 约束。"""
     if ctx.deadline is None:
@@ -270,6 +353,9 @@ class TurnState(TypedDict, total=False):
     stop: StopReason
     pending: list[dict[str, Any]]    # 上一次模型响应里待执行的工具调用
     pending_actions: list[dict[str, Any]]  # 本轮生成的待确认记录（P4）：[{"id": ...}]
+    # 收尾要用、但不在 messages 里的东西（恢复后状态图拿不到 runner 的局部变量）：
+    # hits（检索命中，引用校验要用）、context_sources、extract_after、text（用户原文）
+    meta: dict[str, Any]
 
 
 TOOL_RESULT_PLACEHOLDER = "[工具结果不写进追踪]"
@@ -300,12 +386,11 @@ def _result(messages: list[dict[str, Any]], answer: str, usage: ModelUsage, stop
 async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnState:
     ctx = runtime.context
     write = get_stream_writer()
-    usage = state.get("usage") or ModelUsage()
+    base_messages, usage = _carry(ctx, state)
     answer = state.get("answer", "")
-    base_messages = list(state["messages"])
     call_messages = base_messages
     # 工具调用达到上限后不再提供工具，让模型用已有结果作答
-    offer_tools = len(state.get("tool_calls", [])) < ctx.limits.max_tool_calls
+    offer_tools = _tool_calls_used(ctx, state.get("tool_calls", [])) < ctx.limits.max_tool_calls
     # 本次 model_node 自己产出的文字（可能跨多个续写段）；state 里的 answer 还包含之前工具循环的文字
     call_text = ""
     # 续写只会在本次 model_node 内发生：续写请求不提供工具，续写响应里的工具调用不会进入 tools 节点，
@@ -320,6 +405,10 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         remaining = _output_remaining(ctx, usage)
         if remaining is None:
             return _result(base_messages, answer, usage, "output_limit", call_text)
+        # 日额度：调用前预留单次响应上限，没有余量就在这里结束（不发请求）。放在统计和追踪之前，
+        # 没发出去的调用不算一次模型调用
+        reservation = (await ctx.quota.reserve(ctx.user.user_id, ctx.user.admin, remaining)
+                       if ctx.quota is not None else None)
         ctx.stats.model_calls += 1
         generation = ctx.span.child("model", "generation", model=ctx.model.name,
                                     input=redact_tool_results(call_messages),
@@ -329,19 +418,29 @@ async def model_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         streamed = False
         # 续写请求不再提供工具：和 CONTINUE_PROMPT 的「只输出剩余文字」一致，也避免在续写中途执行工具
         tools = _offered_tools(ctx, state) if offer_tools and first else None
-        # 第一段边收边发；续写段先收完整段，和已生成文本做重叠去重后再发，避免重复内容
+        # 第一段边收边发；续写段先收完整段，和已生成文本做重叠去重后再发，避免重复内容。
+        # attempt：调用前落 attempt_open，返回后落 attempt_close（含用量）；中途进程死掉就停在 open，
+        # 恢复时按预留的 remaining 计费（ADR 0029 第 4、5 条）
         try:
-            async for event in _model_events(ctx, call_messages, tools, remaining):
-                if isinstance(event, TextDelta):
-                    if first:
-                        streamed = True
-                        write({"type": "delta", "text": event.text})
-                else:
-                    response = event
+            async with attempt("model", getattr(ctx.model, "name", ""), reserved_tokens=remaining) as att:
+                async for event in _model_events(ctx, call_messages, tools, remaining):
+                    if isinstance(event, TextDelta):
+                        if first:
+                            streamed = True
+                            write({"type": "delta", "text": event.text})
+                    else:
+                        response = event
+                att.close(usage=_usage_payload(response.usage), finish_reason=response.finish_reason)
         except BaseException as e:
             generation.end(level="ERROR", status_message=type(e).__name__)
+            await _settle_quota(ctx, reservation, None if isinstance(e, asyncio.CancelledError) else 0)
             raise
+        # attempt_close 已经落库，月预算才记账；这个顺序让「用量已落库、预算文件没更新」的崩溃窗口可以靠事件对账
+        settle = getattr(ctx.model, "settle", None)
+        if settle is not None and att.id is not None:
+            settle(att.id, response.usage)
         ctx.meter.add(response.usage)
+        await _settle_quota(ctx, reservation, response.usage.total)
         # 发生过切换时，开始这段时记的 model 是主模型，实际的供应商以这里为准
         generation.end(output=response.text or None,
                        usage_details={"input": response.usage.input_tokens, "output": response.usage.output_tokens,
@@ -404,8 +503,8 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
     ctx = runtime.context
     write = get_stream_writer()
     _check_task_timeout(ctx)
-    _check_task_tokens(ctx, state.get("usage") or ModelUsage())
-    messages = list(state["messages"])
+    messages, usage = _carry(ctx, state)
+    _check_task_tokens(ctx, usage)
     calls = list(state.get("tool_calls", []))
     actions = list(state.get("pending_actions", []))
     write_names = {spec.name for spec in ctx.write_specs}
@@ -415,7 +514,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         _check_task_timeout(ctx)
         name, args = call["name"], call["args"]
         await record("tool.requested", {"name": name, "args": args, "call_id": call["id"]}, source=tool_source(name))
-        if len(calls) >= ctx.limits.max_tool_calls:
+        if _tool_calls_used(ctx, calls) >= ctx.limits.max_tool_calls:
             content, ok, error = json.dumps({"error": "tool_limit_reached"}), False, "tool_limit_reached"
             write({"type": "tool_result", "name": name, "ok": False, "error": error})
         elif args is None:
@@ -436,13 +535,20 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
             await record("tool.call", {"name": name, "args": args}, source=tool_source(name))
             ctx.stats.tool_calls += 1
             span = ctx.span.child(name, "tool", input=args)
+            if name in WRITE_OPERATIONS:
+                # 写工具：请求发出前先落库。恢复时有请求没有结果就是「写入未决」，永远不重放（ADR 0029 第 6 条）
+                await record("tool_write_requested", {"name": name, "call_id": call["id"]}, source=tool_source(name))
             try:
                 # Langfuse 和 Noop 的 span 没有 span_id，这时 traceparent 不变
-                with use_parent(getattr(span, "span_id", None)):
-                    result = await _run_tool(ctx, name, args)
+                async with attempt("tool", name) as att:
+                    with use_parent(getattr(span, "span_id", None)):
+                        result = await _run_tool(ctx, name, args)
+                    att.close(ok=result.ok)
             except BaseException as e:
                 span.end(level="ERROR", status_message=type(e).__name__)
                 raise
+            if name in WRITE_OPERATIONS:
+                await record("tool_write_result", {"call_id": call["id"], "ok": result.ok}, source=tool_source(name))
             content = result.content
             await record("tool.result", {"name": name, "content": content, "ok": result.ok, "error": result.error},
                    source=tool_source(name))
@@ -461,7 +567,7 @@ async def tools_node(state: TurnState, runtime: Runtime[TurnContext]) -> TurnSta
         if error != "tool_limit_reached":
             calls.append({"name": name, "args": args or {}, "ok": ok, "error": error})
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
-    return {"messages": messages, "tool_calls": calls, "pending": [], "pending_actions": actions}
+    return {"messages": messages, "tool_calls": calls, "pending": [], "pending_actions": actions, "usage": usage}
 
 
 def _offered_tools(ctx: TurnContext, state: TurnState) -> list[ToolSpec]:
@@ -486,14 +592,14 @@ def _after_model(state: TurnState) -> str:
     return END
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     graph = StateGraph(TurnState, context_schema=TurnContext)
     graph.add_node("model", model_node)
     graph.add_node("tools", tools_node)
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", _after_model, ["tools", END])
     graph.add_edge("tools", "model")
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
 def recursion_limit(limits: TurnLimits) -> int:

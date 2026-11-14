@@ -63,6 +63,24 @@ jobs:
       - run: python -m unittest discover -s tools/marketdata -v
       - run: python -m unittest discover -s load -v
 
+  api-compat:
+    name: 接口契约兼容性（对比 base）
+    runs-on: ubuntu-latest
+    steps:
+      # 要和 base 分支的契约对比，需要完整历史（脚本取 origin/main 和 HEAD 的分叉点）
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # 脚本只在读 YAML 时用 PyYAML；版本和 agent/uv.lock 一致
+      - run: pip install pyyaml==6.0.3
+      - run: python -m unittest discover -s scripts -v
+      # 破坏性变更要在 docs/api/breaking-changes-ack.yaml 里逐条确认，没确认就失败
+      - run: git fetch origin main
+      - run: python scripts/check_api_compat.py --base-ref origin/main
+
   frontend:
     name: 前端（构建 + 质量基线）
     runs-on: ubuntu-latest

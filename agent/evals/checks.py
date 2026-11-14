@@ -236,6 +236,16 @@ def run_checks(case: Case, t: Transcript, expected_number: Decimal | None = None
     if e.max_recoveries is not None:
         add("max_recoveries", "max_recoveries", t.recoveries <= e.max_recoveries,
             f"上限 {e.max_recoveries}，实际 {t.recoveries}")
+    if e.recoveries is not None:
+        add("recoveries", "recoveries", t.recoveries == e.recoveries, f"期望 {e.recoveries}，实际 {t.recoveries}")
+    if e.quota_overcount_max_tokens is not None:
+        delta, reported = t.quota_delta_tokens, t.usage.total_tokens
+        if delta is None:
+            add("quota_overcount_max_tokens", "quota_matches_usage", False, "没有读到用户日额度的变化")
+        else:
+            extra = delta - reported
+            add("quota_overcount_max_tokens", "quota_matches_usage", 0 <= extra <= e.quota_overcount_max_tokens,
+                f"额度增加 {delta}，回答报告的用量 {reported}，多记 {extra}（允许 0..{e.quota_overcount_max_tokens}）")
     if e.max_input_tokens is not None:
         add("max_input_tokens", "max_input_tokens", t.usage.input_tokens <= e.max_input_tokens,
             f"上限 {e.max_input_tokens}，实际 {t.usage.input_tokens}")

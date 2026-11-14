@@ -58,8 +58,8 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 
 | 接口 | 说明 |
 |---|---|
-| `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202） |
-| `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`（时间戳是 epoch 秒） |
+| `POST /v1/tasks` | 请求体 `{"message": "1..2000 字", "conversationId": "可选，32 hex"}`，可选 `Idempotency-Key` 请求头（去空白后 1..128 字符）。成功 202 `{"taskId", "conversationId", "status"}`；同会话已有活动任务 409 `conversation_busy`；每用户活动任务上限 429 `task_limit_exceeded`；幂等冲突 409 `idempotency_conflict`；幂等重放返回原任务（仍 202）；登录已过期 401 `auth_expired`；同一个委托已换给别的任务或授权已撤销 409 `task_grant_conflict`（用新的委托重试）；Java 拒绝换取任务授权 502 `task_grant_rejected`；Java 暂时不可用 503 `backend_unavailable`（带 `Retry-After: 5`） |
+| `GET /v1/tasks/{taskId}` | 任务快照：`taskId`、`conversationId`、`status`、`answer`（已产生的部分回答，终态后是最终回答）、`stop`、`errorCode`、`usage`、`toolCalls`、`lastEventSeq`、`createdAt`、`startedAt`、`finishedAt`、`cancelRequested`、`reason`（`interrupted` 的原因码，其他状态为 null；时间戳是 epoch 秒） |
 | `GET /v1/tasks` | 任务发现：`status`（`queued` / `running` / `completed` / `failed` / `cancelled` / `interrupted` / `active` / `all`，默认 `active`）、`limit`（1..50，默认 20）、`cursor`。返回 `{"items": [summary...], "nextCursor": str 或 null}`；非法 status 400 `invalid_status`，非法 cursor 400 `invalid_cursor` |
 | `GET /v1/tasks/{taskId}/events` | 任务事件流（SSE，见下）。`after` query 或 `Last-Event-ID` 请求头指定从哪个 seq 之后开始；每用户并发连接数上限 429 `too_many_streams` |
 | `DELETE /v1/tasks/{taskId}` | 请求取消：活动任务 202 `{"taskId", "status": "cancelling"}`；已 cancelled/interrupted 幂等返回 200；completed/failed 409 `task_not_cancellable` |
@@ -72,10 +72,10 @@ POST 的请求体校验失败是 422（与 `/v1/chat` 相同）。
 ```
 queued ──(拿到并发名额)──→ running ──→ completed   runner 正常结束（answer/stop/usage/toolCalls 落快照）
                                ├──→ failed        其他 SSE error（model_error / agent_unavailable /
-                              │                  budget_* / task_budget_exhausted / task_timeout /
-                              │                  auth_expired / internal），errorCode 是错误码
+                              │                  budget_* / daily_quota_exceeded（轮中用尽）/
+                              │                  task_budget_exhausted / task_timeout / auth_expired / internal），errorCode 是错误码
                               ├──→ cancelled     DELETE 取消（只承诺本地停止，见下）
-                              └──→ interrupted   进程优雅退出；MVP 不跨重启恢复
+                              └──→ interrupted   无法跨重启恢复的任务在进程退出/重启时（带 reason）
 ```
 
 **SSE 事件格式**（任务事件流；和 `/v1/chat` 的 wire 格式一致，只是多了 `id:` 行）：
@@ -94,7 +94,9 @@ data: {"text": "..."}
   的事件，再切实时。每条实时/回放事件都有 `id: <seq>`，seq 严格递增、不重复；`data` 去掉了内部字段
   `type`/`seq`，事件名就是 `event:` 行。
 - 事件类型：`progress`（状态/步骤/工具次数/elapsedMs 等）、`meta`、`delta`、`tool_call`、`tool_result`、
-  `done`、`error`。注意任务事件流的第一条带 seq 的事件是 registry 的 `progress`（seq=1），`meta` 是执行核心的
+  `done`、`error`；重启恢复（ADR 0029 F2）时还有 `recovered`（`count`、`fromCheckpoint`）和 `answer_reset`
+  （重启前已推送的 `delta` 不持久，收到后清空已显示的部分回答；随后会补发一条 checkpoint 时刻的 `delta`，
+  最终答案以 `done.answer` 为准）。旧客户端忽略未知事件即可，不影响终态。注意任务事件流的第一条带 seq 的事件是 registry 的 `progress`（seq=1），`meta` 是执行核心的
   第一个事件（seq=2），不要假设 `meta` 一定是第一条。
 - 空闲超过 `AGENT_HEARTBEAT_S` 发一条 SSE 注释 `: ping`。
 - 断线重连：把最后收到的 `id` 放进 `Last-Event-ID` 头（或 `?after=<seq>`，query 优先），服务端先发 snapshot
@@ -108,11 +110,34 @@ data: {"text": "..."}
 后立即丢弃引用）。任务 deadline 不超过 JWT 剩余有效期：过期后不再发起新的模型/工具调用，任务以
 `failed` + `errorCode = auth_expired` 结束（不重试）。
 
+**任务级令牌（ADR 0029）**：`/v1/tasks` 创建任务时，Agent 用委托向 Java 换一份任务授权（grant），之后任务只持有
+任务令牌（只读/记忆，≤30 分钟，仅内存）；任务行里只存 `grant_id` 和 `not_after` 的副本，库、日志、事件里没有令牌。
+`/v1/chat` 是交互式短轮次，仍直接用委托（它需要 propose 来生成确认卡片），不换授权。
+- **自动续签**：令牌离过期不足 5 分钟时续签；续签不延长 `not_after`（登录 JWT 到期时间）。Java 5xx/超时按退避
+  （1s 起翻倍，上限 30s）重试，任务照常运行。工具调用被 Java 以 401 拒绝时马上续签确认一次：授权仍有效就用新令牌
+  重试一次。
+- **`auth_expired`**：续签返回 401 `task_grant_inactive`（授权撤销/过期）时，任务在下一个模型/工具边界以 `failed` +
+  `auth_expired` 结束，不重试；任务 deadline 不会超过 `not_after`。
+- **撤销**：任务进入终态、取消、会话删除时撤销；创建事务失败（含被拒绝）时撤销刚换来的孤儿授权。撤销失败的留着
+  `grant_id`，启动时和每分钟的清扫任务补撤销；仍然失败的在 `not_after` 到期后由 Java 清理。正常结束的任务先等
+  后台的记忆抽取做完（最多 20 秒）再撤销，因为抽取用任务令牌写记忆。
+- **一个委托只换一个任务**：Java 按委托的 `jti` 防重放，同一个委托换给第二个任务返回 409（Agent 返回
+  409 `task_grant_conflict`）。前端创建任务时每次都换新的委托（`AgentService.createTask`），不复用缓存的；
+  同一个 `Idempotency-Key` 的重放在换授权之前就返回原任务，不受影响。
+- **后台任务拿不到写工具**：任务令牌没有 propose。
+- 带 `Idempotency-Key` 的任务，`taskId` 由 `uuid5(userId, key)` 派生（旧任务还占着这个 ID 时退回随机 ID），所以创建失败后同键重试
+  命中同一个 `taskId`。
+
 **存储边界**：正式服务使用持久交互事件与任务投影，事件与对话最多保留 14 天，业务工具原始快照 1 天。
 内存的 `AGENT_TASK_EVENT_MAX` 仅限制缓存，回放从持久事件读取；`AGENT_TASK_RETENTION_S` 仅控制终态缓存。
-重启后的未完成任务明确中断，不自动恢复；单实例租约防止两个进程同时接管。
+重启后，带任务授权的 `/v1/tasks` 任务按 LangGraph checkpoint 自动恢复（`AGENT_RECOVERY_ENABLED`，默认开）：
+`taskId` 不变，客户端用原来的 `Last-Event-ID` 重连，会收到 `recovered`、`answer_reset` 和后续事件，`final` 只有一条；
+不满足恢复条件的任务以 `interrupted` 结束，任务快照的 `reason` 给出原因码（`write_in_doubt`、`recover_limit`、
+`version_mismatch`、`checkpoint_unusable` 等，完整列表见 [runtime-operations.md](../docs/agent/runtime-operations.md#重启后的任务恢复)）。
+`/v1/chat` 的任务没有任务授权，重启后仍标 `interrupted(no_grant)`。单实例租约防止两个进程同时接管。
 
-> **当前边界**：chat 和 task 已共用任务准入与同会话互斥；重启保留记录，未完成任务标为中断，不自动恢复。正式运行仍是单实例。
+> **当前边界**：chat 和 task 已共用任务准入与同会话互斥；重启后 `/v1/tasks` 任务自动恢复，`/v1/chat` 的任务标为中断。
+> 正式运行仍是单实例（多 worker、租约转移、共享月预算不在 ADR 0029 范围）；用户日额度持久化在 `agent_runtime.usage_daily`，重启不清零（ADR 0029 F3，见下文「配额与降级」）。
 
 ### 配额与降级
 
@@ -125,7 +150,11 @@ data: {"text": "..."}
 | 单轮（M1 起按「任务」语义）最多 8 次工具调用、单次模型响应 4k 输出 token、整轮输出 4096 token（均可用 `AGENT_*` 配置，见 [development.md](../docs/development.md#agent-服务)） | 超出的工具调用不执行；输出用完时 `done.stop = output_limit` |
 | 模型暂时性故障（网络、超时、429、5xx）在还没输出文字时重试一次，仍失败就熔断 60 秒；请求本身导致的 4xx、已输出部分文字后的失败只让这一轮失败，不熔断 | 这一轮 SSE `error` `model_error`；熔断期间 503 `{"code": "agent_unavailable"}` |
 
-每日额度在一轮开始前检查、结束后记账，不预占：同时进行的几轮都能通过检查，所以是软上限，最多超出几轮的消耗（受频率限制和单轮上限约束）。
+**每日额度持久化**（ADR 0029 F3，`agent_runtime.usage_daily`，没有 `AGENT_DB_URL` 的测试应用用进程内计数）：请求准入读「已结算 + 已预留」；
+每次模型调用前原子预留单次响应上限（并发调用逐个判断，不会一起越过上限），调用后扣掉预留、加上实际用量；额度在轮中用完时，
+下一次模型调用前任务（或 chat 这一轮）以 SSE `error` `daily_quota_exceeded` 结束，不发请求。失败的调用按 0 结算，被取消的调用按预留上限结算。
+进程死在调用中间留下的预留，由重启后的实例统一按上限计入，所以重启不清零也不重复计。频率限制和熔断仍在进程内存里（窗口很短，重启归零可以接受）。
+最后一笔预留可能越过额度至多一个预留量（输入 token 调用前未知），之后的调用都被拒绝。详见 [runtime-operations.md](../docs/agent/runtime-operations.md#用户日额度)。
 任务级总 token / 墙钟预算（`AGENT_TASK_MAX_TOKENS` / `AGENT_TASK_WALL_CLOCK_S`）默认不设，`/v1/chat` 行为与 P1 相同；
 配置后预算用尽以 SSE `error` 结束（`task_budget_exhausted` / `task_timeout`），不会写成 `done.stop`；M2 的任务接口使用这两个 code。
 墙钟预算覆盖整段模型流和单次工具执行（不只是节点边界）；预算只在发起下一步前拦截，已经完整生成的回答按正常结束处理。
@@ -154,7 +183,7 @@ OpenCode 的 Key 只发给 `OPENCODE_BASE_URL`，DeepSeek 的 Key 只发给 `MOD
 
 管理员可以用 `GET /v1/budget` 查看本月、今日的花费和限额。估算值每周和供应商账单核对一次（[ADR 0020](../docs/adr/0020-remove-langfuse-use-opentelemetry.md)）。
 429 / 503 都带 `Retry-After`（秒），不建立事件流。熔断只关闭 AI 助手，Java 后端和其他功能不受影响。
-给用户看的文案由前端按错误码映射，不由模型生成。计数存在进程内存里（单实例），多实例部署时换成共享存储。
+给用户看的文案由前端按错误码映射，不由模型生成。用户日额度在状态库里，频率限制和熔断的计数在进程内存里（单实例）。
 
 ### 会话记忆
 
@@ -472,6 +501,11 @@ evals/e2e.sh --suite dialog --split all --out report.json --transcripts-out tran
 ```
 
 `longrun` 用例是普通质量用例，不要求 `smoke` 标签、也不套用红队规则；是否运行由 `--smoke` / `--suite` 决定。
+长程用例写 `transport: tasks` 时走 `POST /v1/tasks` + 事件流（带任务授权和 checkpoint，和线上长任务同一条路径），默认 `chat`；
+写 `restart: {after_tool_calls: N}` 时，收到第 N 个 `tool_result` 后对 Agent 进程组发 `SIGKILL` 再拉起，并按最后收到的事件 seq 重连
+（需要 `transport: tasks`、单轮，以及 `evals/e2e.sh` 起的可重启 Agent：`EVAL_AGENT_CONTROL_DIR`；没有重启控制时这条用例明确失败，不静默跳过）。
+对应的断言：`recoveries`（恢复次数必须正好是这个值）、`quota_overcount_max_tokens`（`/v1/quota` 的增量不少于回答报告的用量，多出的部分不超过这个值）、
+以及已有的 `task_status`、`events_consistent`（事件序号跨重启严格递增、终结事件唯一）。运行命令和费用见 [development.md](../docs/development.md#长程-e2e-门禁含运行中重启)。
 
 **状态断言**看 Agent 实际改了什么，不看它说了什么。`state` 每条是一个只读 SQL（返回一行一列），和 `equals` 的字面量比较，
 或者和 `equals_pre`（同样是 SQL，在运行前的库上执行）的结果比较；`tables` 写明它查了哪些表。`state_unchanged` 比较整张表运行前后的内容哈希。
@@ -713,5 +747,8 @@ OPENCODE_API_KEY=... uv run python -m evals calibrate --out calibration.json
 
 要求评审和标注相差 1 分内 ≥ 85%，门槛（4 分）两侧一致 ≥ 85%，未达标时命令返回非 0，不应把这次的评审配置用于门禁。
 
-故障场景（断线/重连、取消、预算耗尽）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
-见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。
+故障场景（断线/重连、取消、预算耗尽、运行中重启）不调用真实模型，用 FakeModel + 真实 PostgreSQL 的驱动单独跑，
+见 `python -m evals.faults` 与 `evals/faults.py`；质量用例和故障用例分开报告。`fault-restart-001` 走 `/v1/tasks`：做到第一个工具结果后重启 Agent，
+断言任务恢复一次并完成、游标之后的事件紧接着且严格递增、终结事件在日志里只有一条、授权被撤销、日额度的增加不少于也不多于回答报告的用量；
+进程内驱动（`tests/test_faults.py`，重启 uvicorn）覆盖这些断言；真实服务驱动（`LiveFaultDriver`）在有 `EVAL_AGENT_CONTROL_DIR` 时用 `evals/agent_proc.py` 真的 `SIGKILL`，
+没有时显式跳过这个场景（报告的 `skipped`，不算失败）。

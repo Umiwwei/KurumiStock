@@ -7,7 +7,9 @@
 | 单轮上限 | 8 次工具调用、4k 输出 token | 见 app/graph/turn.py |
 | 模型故障 | 重试一次后熔断 60 秒 | 503 / SSE error agent_unavailable |
 
-P1 的计数存在进程内存里（单实例部署）；多实例时换成 Redis 等共享存储，接口不变。
+用户日额度持久化在 agent_runtime.usage_daily（ADR 0029 F3）：调用前预留、调用后结算，重启后不清零；
+没有持久库的测试应用用进程内计数。频率限制（RateLimiter）和熔断（CircuitBreaker）仍在进程内存里：
+窗口只有几十秒，重启归零可以接受，ADR 没有要求持久化。
 「每日」按北京时间（Asia/Shanghai）的自然日计算。
 """
 
@@ -18,7 +20,7 @@ import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from datetime import time as dtime
 from typing import Any
 
@@ -76,43 +78,110 @@ class RateLimiter:
         return None
 
 
-class DailyTokenBudget:
-    """每用户每日 token 额度。开始一轮前检查是否已用完，结束后记账，不预占。
+@dataclass(frozen=True)
+class Reservation:
+    """一次模型调用在日额度里预留的 token（调用前预留，调用后按实际用量结算）。"""
 
-    所以额度只是软上限：同一用户同时进行的几轮都能通过检查，最多超出「并发轮数 × 单轮消耗」。
-    并发轮数受频率限制（10 次/分钟）约束，单轮输出受 4k token 上限约束，超出量有界。
+    user_id: int
+    day: date
+    tokens: int
+
+
+class DailyQuotaExceeded(Exception):
+    """日额度用完：在模型调用前预留失败时抛出，不是模型故障（不重试、不熔断）。任务以 daily_quota_exceeded 结束。"""
+
+    code = DAILY_QUOTA_EXCEEDED
+
+    def __init__(self, retry_after_s: int = 1):
+        super().__init__(DAILY_QUOTA_EXCEEDED)
+        self.retry_after_s = retry_after_s
+
+
+class MemoryUsageStore:
+    """进程内的日额度计数。只给没有持久库的测试应用用；正式服务用 JournalUsageStore（重启后不清零）。"""
+
+    def __init__(self) -> None:
+        self._tokens: dict[tuple[int, date], int] = {}
+        self._reserved: dict[tuple[int, date], int] = {}
+
+    async def used(self, user_id: int, day: date) -> int:
+        key = (user_id, day)
+        return self._tokens.get(key, 0) + self._reserved.get(key, 0)
+
+    async def reserve(self, user_id: int, day: date, tokens: int, limit: int) -> bool:
+        key = (user_id, day)
+        # 没有 await：单线程事件循环里判断和累加之间不会被打断
+        if self._tokens.get(key, 0) + self._reserved.get(key, 0) >= limit:
+            return False
+        self._reserved[key] = self._reserved.get(key, 0) + tokens
+        return True
+
+    async def settle(self, user_id: int, day: date, reserved: int, actual: int) -> None:
+        key = (user_id, day)
+        self._reserved[key] = max(self._reserved.get(key, 0) - reserved, 0)
+        self._tokens[key] = self._tokens.get(key, 0) + max(actual, 0)
+        for stale in [k for k in {*self._tokens, *self._reserved} if k[1] < day]:
+            self._tokens.pop(stale, None)
+            self._reserved.pop(stale, None)
+
+
+class JournalUsageStore:
+    """持久的日额度计数（agent_runtime.usage_daily，经 TurnJournal 的专用连接和线程访问）。"""
+
+    def __init__(self, journal: Any):
+        self._journal = journal
+
+    async def used(self, user_id: int, day: date) -> int:
+        return await self._journal.acall("usage_used", user_id, day)
+
+    async def reserve(self, user_id: int, day: date, tokens: int, limit: int) -> bool:
+        return await self._journal.acall("usage_reserve", user_id, day, tokens, limit)
+
+    async def settle(self, user_id: int, day: date, reserved: int, actual: int) -> None:
+        await self._journal.acall("usage_settle", user_id, day, reserved, actual)
+
+
+class DailyTokenBudget:
+    """每用户每日 token 额度（ADR 0029 第 4 条）。
+
+    - 准入（check）读 已结算 + 已预留；
+    - 每次模型调用前 reserve：这一天还有余量才把单次响应上限预留进去，没有就抛 DailyQuotaExceeded，
+      并发的调用在存储层逐个判断，不会一起越过上限；
+    - 调用后 settle：扣掉预留、加上实际用量。调用中途失败按 0 结算，被取消按预留上限结算（宁可多记）。
+
+    「每日」按北京时间的自然日；预留和结算用同一个 Reservation.day，跨零点的调用记在它开始的那一天。
     """
 
-    def __init__(self, user_limit: int, admin_limit: int, now: Callable[[], datetime] = lambda: datetime.now(TZ)):
+    def __init__(self, user_limit: int, admin_limit: int, now: Callable[[], datetime] = lambda: datetime.now(TZ),
+                 store: MemoryUsageStore | JournalUsageStore | None = None):
         self._limits = (user_limit, admin_limit)
         self._now = now
-        self._day = self._now().date()
-        self._used: dict[int, int] = {}
-
-    def _roll(self) -> datetime:
-        now = self._now()
-        if now.date() != self._day:
-            self._day, self._used = now.date(), {}
-        return now
+        self._store = store or MemoryUsageStore()
 
     def limit(self, admin: bool) -> int:
         return self._limits[1] if admin else self._limits[0]
 
-    def used(self, user_id: int) -> int:
-        self._roll()
-        return self._used.get(user_id, 0)
+    def _rejection(self, now: datetime) -> Rejection:
+        midnight = datetime.combine(now.date() + timedelta(days=1), dtime.min, TZ)
+        return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int((midnight - now).total_seconds())))
 
-    def check(self, user_id: int, admin: bool) -> Rejection | None:
-        now = self._roll()
-        if self._used.get(user_id, 0) >= self.limit(admin):
-            midnight = datetime.combine(now.date() + timedelta(days=1), dtime.min, TZ)
-            return Rejection(DAILY_QUOTA_EXCEEDED, max(1, int((midnight - now).total_seconds())))
+    async def used(self, user_id: int) -> int:
+        return await self._store.used(user_id, self._now().date())
+
+    async def check(self, user_id: int, admin: bool) -> Rejection | None:
+        now = self._now()
+        if await self._store.used(user_id, now.date()) >= self.limit(admin):
+            return self._rejection(now)
         return None
 
-    def charge(self, user_id: int, tokens: int) -> None:
-        self._roll()
-        if tokens > 0:
-            self._used[user_id] = self._used.get(user_id, 0) + tokens
+    async def reserve(self, user_id: int, admin: bool, tokens: int) -> Reservation:
+        now = self._now()
+        if not await self._store.reserve(user_id, now.date(), tokens, self.limit(admin)):
+            raise DailyQuotaExceeded(self._rejection(now).retry_after_s)
+        return Reservation(user_id, now.date(), tokens)
+
+    async def settle(self, reservation: Reservation, actual_tokens: int) -> None:
+        await self._store.settle(reservation.user_id, reservation.day, reservation.tokens, actual_tokens)
 
 
 class ModelUnavailable(ModelError):

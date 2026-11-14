@@ -1,5 +1,6 @@
 import JwtService from "@/core/services/JwtService";
 import { TRACEPARENT_HEADER, newTraceparent } from "@/core/services/traceparent";
+import { routeTaskEvent } from "@/core/services/agent-task-events.mjs";
 
 // 智能助手服务（agent/），接口说明见 agent/README.md「对话接口」和「任务接口（M2）」。
 // 用户身份只靠登录拿到的 JWT（Authorization 头），请求体里不带 userId。
@@ -10,27 +11,31 @@ const BACKEND_API_URL: string = import.meta.env.VITE_APP_API_URL || "http://loca
 // 登录 JWT 只发给 Java。委托凭据只存在内存里，换账号后不能复用。
 let delegation: { login: string; token: string; expiresAt: number } | null = null;
 let delegationRequest: { login: string; promise: Promise<string> } | null = null;
-const agentToken = async (): Promise<string> => {
+const fetchDelegation = async (login: string): Promise<string> => {
+  const response = await fetch(`${BACKEND_API_URL.replace(/\/$/, "")}/api/v1/agent/delegations`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${login}`, [TRACEPARENT_HEADER]: newTraceparent() },
+  });
+  if (!response.ok) throw new AgentServiceError(
+    response.status === 429 ? "too_many_requests" : response.status === 401 ? "unauthenticated" : "unavailable",
+    response.status
+  );
+  const body = await response.json();
+  if (typeof body.token !== "string" || typeof body.expiresAt !== "number" || JwtService.getToken() !== login) {
+    throw new AgentServiceError("unauthenticated", 401);
+  }
+  delegation = { login, token: body.token, expiresAt: body.expiresAt };
+  return body.token as string;
+};
+// fresh：创建后台任务（POST /v1/tasks）每次都换新的委托。Java 的任务授权按委托 jti 防重放，
+// 同一个委托只能换给一个任务（ADR 0029），复用缓存的委托创建第二个任务会得到 409 task_grant_conflict。
+const agentToken = async (fresh = false): Promise<string> => {
   const login = JwtService.getToken() ?? "";
   if (!login) throw new AgentServiceError("unauthenticated", 401);
+  if (fresh) return fetchDelegation(login);
   if (delegation?.login === login && delegation.expiresAt > Date.now() / 1000 + 30) return delegation.token;
   if (delegationRequest?.login === login) return delegationRequest.promise;
-  const promise = (async () => {
-    const response = await fetch(`${BACKEND_API_URL.replace(/\/$/, "")}/api/v1/agent/delegations`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${login}`, [TRACEPARENT_HEADER]: newTraceparent() },
-    });
-    if (!response.ok) throw new AgentServiceError(
-      response.status === 429 ? "too_many_requests" : response.status === 401 ? "unauthenticated" : "unavailable",
-      response.status
-    );
-    const body = await response.json();
-    if (typeof body.token !== "string" || typeof body.expiresAt !== "number" || JwtService.getToken() !== login) {
-      throw new AgentServiceError("unauthenticated", 401);
-    }
-    delegation = { login, token: body.token, expiresAt: body.expiresAt };
-    return body.token as string;
-  })();
+  const promise = fetchDelegation(login);
   const pending = { login, promise };
   delegationRequest = pending;
   try {
@@ -101,6 +106,10 @@ export interface AgentHandlers {
   }) => void;
   // 任务事件流（/v1/tasks/{id}/events）的进度事件；/v1/chat 不会发
   onProgress?: (data: AgentTaskProgress) => void;
+  // 服务重启后任务被恢复（ADR 0029 F2）：只用来提示用户，不改回答
+  onRecovered?: (data: { count: number; fromCheckpoint: boolean }) => void;
+  // 恢复时重启前推送的部分回答作废：清空已显示的回答，之后的 delta 从空开始累积
+  onAnswerReset?: () => void;
   onDone?: (data: AgentDone) => void;
   // code 是错误码，文案由 agentMessages.ts 映射
   onError?: (code: string) => void;
@@ -122,6 +131,12 @@ const dispatch = (event: string, data: any, h: AgentHandlers): boolean => {
       return false;
     case "progress":
       h.onProgress?.(data);
+      return false;
+    case "recovered":
+      h.onRecovered?.(data);
+      return false;
+    case "answer_reset":
+      h.onAnswerReset?.();
       return false;
     case "done":
       h.onDone?.(data);
@@ -292,6 +307,8 @@ export interface AgentTaskDetail {
   startedAt: number | null;
   finishedAt: number | null;
   cancelRequested: boolean;
+  /** interrupted 的原因码（write_in_doubt、recover_limit ……），其他状态为 null；旧服务端没有这个字段。 */
+  reason?: string | null;
 }
 
 /** GET /v1/tasks 的列表项（不含回答正文）。 */
@@ -370,9 +387,9 @@ export const isTerminalTaskStatus = (
   status: AgentTaskStatus | string
 ): boolean => TERMINAL_TASK_STATUSES.indexOf(status as AgentTaskStatus) >= 0;
 
-const jsonHeaders = async (): Promise<Record<string, string>> => ({
+const jsonHeaders = async (fresh = false): Promise<Record<string, string>> => ({
   Accept: "application/json",
-  Authorization: `Bearer ${await agentToken()}`,
+  Authorization: `Bearer ${await agentToken(fresh)}`,
   [TRACEPARENT_HEADER]: newTraceparent(),
 });
 
@@ -404,6 +421,8 @@ interface JsonRequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  // 换一个新的委托（创建后台任务用，见 agentToken）
+  freshDelegation?: boolean;
 }
 
 const requestJson = async <T>(
@@ -415,7 +434,7 @@ const requestJson = async <T>(
     response = await fetch(`${AGENT_API_URL}${path}`, {
       method: options.method ?? "GET",
       headers: {
-        ...await jsonHeaders(),
+        ...await jsonHeaders(options.freshDelegation),
         ...(options.body === undefined
           ? {}
           : { "Content-Type": "application/json" }),
@@ -458,6 +477,7 @@ export async function createTask(
     headers,
     body: conversationId ? { message, conversationId } : { message },
     signal: options.signal,
+    freshDelegation: true,
   });
 }
 
@@ -587,8 +607,16 @@ export async function streamTaskEvents(
     }
     if (parsed.id !== null) {
       result.lastEventSeq = Math.max(result.lastEventSeq, parsed.id);
-      // 重连去重：snapshot.partialAnswer 已包含这些回放事件渲染出的内容，重复分发会重复追加
-      if (snapshotSeq >= 0 && parsed.id <= snapshotSeq) return;
+    }
+    // 重连去重：snapshot.partialAnswer 已包含 seq <= 边界的回放事件渲染出的内容，重复分发会重复追加
+    // （含 answer_reset：它的效果已经在 snapshot 里）；回放里的 recovered 只提示，任务已终态就不提示了
+    const route = routeTaskEvent(parsed.event, parsed.id, snapshotSeq);
+    if (route === "skip") return;
+    if (route === "notice") {
+      if (!result.snapshot || !isTerminalTaskStatus(result.snapshot.status)) {
+        handlers.onRecovered?.(parsed.data);
+      }
+      return;
     }
     options.onEvent?.(parsed.event, parsed.data);
     if (dispatch(parsed.event, parsed.data, handlers)) {

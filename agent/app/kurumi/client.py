@@ -19,6 +19,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from ..attempts import current_attempt
 from ..contract.generated import OPERATIONS, SERVICE_OPERATIONS, WRITE_OPERATIONS, Operation
 from ..trace_context import TRACEPARENT_HEADER, current_traceparent
 
@@ -26,6 +27,7 @@ log = logging.getLogger(__name__)
 
 SERVICE_TOKEN_HEADER = "X-Service-Token"
 IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
+ATTEMPT_HEADER = "X-Agent-Attempt"
 # 重试前等一小会儿：Java 抖动或重启时，立刻重试大概率再碰上同样的错误
 RETRY_DELAY_S = 0.2
 
@@ -58,7 +60,9 @@ class KurumiClient:
         self._http = http
         self._service_token = service_token
 
-    async def call(self, name: str, args: BaseModel, user_token: str, body: BaseModel | None = None) -> ApiResult:
+    async def call(self, name: str, args: BaseModel, user_token: str | None,
+                   body: BaseModel | None = None) -> ApiResult:
+        """user_token 为 None 时不带 Authorization（任务授权的续签和撤销只凭服务令牌）。"""
         op = OPERATIONS.get(name) or WRITE_OPERATIONS.get(name) or SERVICE_OPERATIONS[name]
         if not isinstance(args, op.args):
             raise TypeError(f"{name} 的参数应为 {op.args.__name__}")
@@ -82,7 +86,8 @@ class KurumiClient:
             return self._parse(op, response)
         raise AssertionError("unreachable")
 
-    def _build(self, op: Operation, args: BaseModel, user_token: str, body: BaseModel | None = None) -> httpx.Request:
+    def _build(self, op: Operation, args: BaseModel, user_token: str | None,
+               body: BaseModel | None = None) -> httpx.Request:
         values: dict[str, Any] = args.model_dump(mode="json", by_alias=True, exclude_none=True)
         path = op.path
         query = {}
@@ -99,12 +104,17 @@ class KurumiClient:
             **extra_headers,
             # 固定的认证头放在后面：参数里同名的头不能覆盖它们
             SERVICE_TOKEN_HEADER: self._service_token,
-            "Authorization": f"Bearer {user_token}",
             "Accept": "application/json, application/problem+json",
         }
+        if user_token is not None:
+            headers["Authorization"] = f"Bearer {user_token}"
         traceparent = current_traceparent()
         if traceparent:
             headers[TRACEPARENT_HEADER] = traceparent
+        # 恢复协议的 attempt（app/attempts.py）：Java 日志里能和 Agent 的事件对账；Java 不读它，也不影响幂等
+        attempt = current_attempt.get()
+        if attempt:
+            headers[ATTEMPT_HEADER] = attempt
         content = None
         if body is not None:
             content = body.model_dump_json(by_alias=True, exclude_none=True).encode()

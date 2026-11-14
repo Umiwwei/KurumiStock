@@ -57,8 +57,67 @@ services:
       timeout: 3s
       retries: 20
 
+  # 默认运行行情 Kafka，单节点 KRaft，仅 compose 内网监听；内存硬上限包含堆、原生内存与页缓存。
+  kafka:
+    image: apache/kafka:4.2.2
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    networks: [market]
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_RETENTION_BYTES: 1073741824
+      KAFKA_LOG_SEGMENT_BYTES: 33554432
+      KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 16777216
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+      KAFKA_OPTS: -XX:MaxDirectMemorySize=64m -XX:MaxMetaspaceSize=96m -Xss256k
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xms16m -Xmx64m' /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+
+  kafka-init:
+    image: apache/kafka:4.2.2
+    logging: *default-logging
+    mem_limit: 256m
+    networks: [market]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_HEAP_OPTS: -Xms32m -Xmx128m
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic market.tick.v1 --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic market.tick.v1.dlq --partitions 1 --replication-factor 1
+    restart: "no"
+
   backend:
     logging: *default-logging
+    networks: [default, market]
     build:
       context: ../..
       dockerfile: deploy/app/backend.Dockerfile
@@ -67,6 +126,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
       MANAGEMENT_SERVER_PORT: "8081"
@@ -82,6 +143,9 @@ services:
       AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN}
       CORS_ALLOWED_ORIGINS: ${PUBLIC_ORIGIN:-http://localhost}
       SCHEDULING_ENABLED: "true"
+      KAFKA_ENABLED: ${KAFKA_ENABLED:-true}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TRADING_QUOTE_MAX_AGE: ${TRADING_QUOTE_MAX_AGE:-0s}
       # 默认 Outbox + 进程内通知/统计，不需要 broker；显式启用以免环境误配导致静默关闭。
       MESSAGING_EVENTS_ENABLED: "true"
     healthcheck:
@@ -292,7 +356,13 @@ services:
     ports:
       - ${HTTP_BIND:-127.0.0.1}:${HTTP_PORT:-8088}:80
 
+networks:
+  # 仅 backend、Kafka 和一次性建主题任务可见；nginx/Agent 不接入。
+  market:
+    internal: true
+
 volumes:
+  kafka_data:
   pg_data:
   models:
   agent_state:
