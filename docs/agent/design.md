@@ -48,7 +48,9 @@ M0 的评测与故障底座代码已完成（FakeModel+真实 PG 驱动已跑通
 [ADR 0013](../adr/0013-long-horizon-mvp-in-process-tasks.md)。
 
 - **MVP 不落库、不引入 checkpointer、不改表结构**：任务状态在进程内存里；重启后运行中的任务标为
-  `interrupted`（明确失败），不自动恢复。
+  `interrupted`（明确失败），不自动恢复。（这是 MVP 的边界；Full 阶段 F2 起，带任务授权的后台任务按
+  LangGraph checkpoint 跨重启恢复，见 [ADR 0029](../adr/0029-agent-single-instance-recovery.md) 与
+  [runtime-operations.md](runtime-operations.md#重启后的任务恢复)。）
 - **身份不持久化**：任务期间只在内存里持有本次请求的 JWT；Full 阶段若要跨重启恢复，由 Java 签发
   绑定 user/task/只读/期限的任务级受限令牌，绝不持久化登录 JWT。
 - **取消只承诺本地停止**：取消协程、关闭上游流、不再发起新调用；上游已开始的模型调用是否计费不保证。

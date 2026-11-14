@@ -151,6 +151,15 @@ ts,symbol,seq,price,size,side
 
 Agent 侧只有引用：`agent_runtime.task_projection.grant_id`、`grant_not_after`（V2，`python -m app.journal_migrate`），撤销成功后 `grant_id` 置空。
 
+## Agent 的 checkpoint 与恢复状态（`agent_runtime`，V3）
+
+仍由 `python -m app.journal_migrate` 迁移，不进 Java 的 Flyway / jOOQ（[ADR 0029](adr/0029-agent-single-instance-recovery.md)）。
+
+- **`task_projection` 新增列**：`epoch`（取得租约时 +1，所有写入带 `WHERE epoch = :mine`）、`recover_count`（已自动恢复次数，上限 2）、`cancel_requested`（取消标志，停机期间的取消靠它）、`deadline_at`（任务墙钟截止）、`fingerprint`（模型与提示词版本指纹，不一致不恢复）、`username`、`is_admin`（恢复时重建身份，令牌从 grant 续签，库里没有）。
+- **`turn_event` 新增事件种类**：`checkpoint_committed`（引用一个 checkpoint，恢复只信任被引用的）、`attempt_open` / `attempt_close`（每次模型、工具、检索调用，close 带用量）、`task_recovered`、`final`（终结消息，`(task_id)` 上有唯一部分索引 `runtime_one_final`，保证只有一条）、`tool_write_requested` / `tool_write_result`（写工具恢复时不重放的依据，P4 才会真正出现）。`turn.completed` 也有唯一部分索引：恢复后重新生成会覆盖，不会在会话历史里留两份。
+- **LangGraph saver 的表**（`checkpoints`、`checkpoint_blobs`、`checkpoint_writes`、`checkpoint_migrations`）：DDL 含 `CREATE INDEX CONCURRENTLY`，只能由 `journal_migrate` 调 saver 自己的 `setup()` 在自动提交连接上创建，**不是 Flyway 或事务脚本**。运行账号只授 DML（见 `deploy/app/seed/runtime_grants.sql`），启动时校验 `checkpoint_migrations` 的版本与锁定的 `langgraph-checkpoint-postgres` 一致，不一致拒绝启动、不自动升级。审计账号不授权：checkpoint 里有业务数据快照。
+- **保留与清理**：thread_id 就是 task_id。任务进入终态的同一事务里删除其 thread；未终态任务的 thread 与 1 天业务快照保留期对齐，到期由每分钟的清理任务删除；任务行已不存在的孤儿 thread 一并删；删除会话时在同一事务里级联删除其下所有任务的 thread。
+
 ## 规划中的表（P1 起）
 
 Agent 的待确认操作、审计日志、用量统计也放在 `biz` schema，因为真正执行写操作的是 Java。表结构见 [agent/design.md](agent/design.md)。
