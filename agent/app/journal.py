@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -22,6 +23,7 @@ from .checkpointing import check_saver_schema
 from .context_policy import EXTERNAL_ANSWER_PLACEHOLDER, answer_policy, policy
 from .memory import Message
 
+log = logging.getLogger(__name__)
 _active_turn: ContextVar[tuple[TurnJournal, str] | None] = ContextVar("journal_turn", default=None)
 _LEASE = 642_912_407
 SCHEMA_VERSION = 4
@@ -172,8 +174,12 @@ class TurnJournal:
         租约保证此刻没有别的实例，所以库里残留的预留都来自已经死掉的进程：调用有没有计费未知，按上限算。
         恢复任务的未结算 attempt 在任务注册表里再作废并记月预算，但**不再**重复记日额度（这里已经计入）。
         """
-        self._conn.execute("update agent_runtime.usage_daily set tokens = tokens + reserved_tokens, "
-                           "reserved_tokens = 0 where reserved_tokens > 0")
+        rows = self._conn.execute("update agent_runtime.usage_daily set tokens = tokens + reserved_tokens, "
+                                  "reserved_tokens = 0 where reserved_tokens > 0 "
+                                  "returning user_id, day, reserved_tokens").fetchall()
+        if rows:
+            # 只记条数和总量：额度突然变多时排障用
+            log.info("启动时把 %d 条未结算的日额度预留按上限转成用量，共 %d token", len(rows), sum(r[2] for r in rows))
 
     def usage_used(self, user_id: int, day: date) -> int:
         row = self._conn.execute("select tokens + reserved_tokens from agent_runtime.usage_daily "
