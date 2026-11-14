@@ -72,8 +72,8 @@ POST 的请求体校验失败是 422（与 `/v1/chat` 相同）。
 ```
 queued ──(拿到并发名额)──→ running ──→ completed   runner 正常结束（answer/stop/usage/toolCalls 落快照）
                                ├──→ failed        其他 SSE error（model_error / agent_unavailable /
-                              │                  budget_* / task_budget_exhausted / task_timeout /
-                              │                  auth_expired / internal），errorCode 是错误码
+                              │                  budget_* / daily_quota_exceeded（轮中用尽）/
+                              │                  task_budget_exhausted / task_timeout / auth_expired / internal），errorCode 是错误码
                               ├──→ cancelled     DELETE 取消（只承诺本地停止，见下）
                               └──→ interrupted   无法跨重启恢复的任务在进程退出/重启时（带 reason）
 ```
