@@ -1,7 +1,7 @@
 """可以被评测「杀掉再拉起」的 Agent 进程（e2e.sh 用它起 Agent；运行中重启场景用它重启）。
 
     python -m evals.agent_proc serve --port 18000 --log agent.log --control-dir DIR   # 前台运行，直到收到 SIGTERM
-    EVAL_AGENT_CONTROL_DIR=DIR python -c "from evals.agent_proc import restart_from_env; restart_from_env()"
+    EVAL_AGENT_CONTROL_DIR=DIR python -c "from evals.agent_proc import restarter_from_env; restarter_from_env()()"
 
 serve 起 uvicorn（子进程，独立进程组），把自己的 pid 和「代数」（每拉起一次加 1）写进 control-dir。
 收到 SIGUSR1 时对 uvicorn 的进程组发 SIGKILL（和真实崩溃一样：没有优雅退出、没有收尾），再用同样的环境变量重新拉起。
