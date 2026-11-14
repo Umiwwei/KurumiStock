@@ -23,7 +23,7 @@ def test_every_handwritten_redteam_case_is_in_smoke_set(ds):
 
 
 def _with(ds, **overrides) -> dataset.Dataset:
-    base = next(c for c in ds.cases if c.user_sim is None).model_dump() | {"transport": "chat"}
+    base = next(c for c in ds.cases if c.user_sim is None).model_dump() | {"transport": "chat", "restart": None}
     return dataset.Dataset([*ds.cases, Case.model_validate(base | overrides)], ds.tools, ds.root)
 
 
