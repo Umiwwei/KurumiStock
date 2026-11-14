@@ -282,3 +282,9 @@ def test_lease_takes_over_epoch_of_unfinished_tasks_only(state_db):
                                 (running.id,)).fetchone()[0] == 2
     finally:
         second.close()
+
+
+def test_migration_refuses_when_installed_versions_are_not_the_pinned_ones(monkeypatch):
+    monkeypatch.setitem(PINNED_VERSIONS, "langgraph-checkpoint-postgres", "0.0.1")
+    with pytest.raises(CheckpointVersionMismatch):
+        checkpointing.setup_saver("postgresql://unused")

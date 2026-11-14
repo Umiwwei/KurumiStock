@@ -149,6 +149,8 @@ def setup_saver(url: str) -> None:
     """迁移账号执行：创建/升级 saver 表。自动提交连接（含 CREATE INDEX CONCURRENTLY），不进事务脚本。"""
     from langgraph.checkpoint.postgres import PostgresSaver
 
+    # 迁移用的包版本也必须是锁定的：否则会按另一个版本建出运行时不接受的表
+    check_package_versions()
     with psycopg.connect(url, autocommit=True, row_factory=dict_row, options=SEARCH_PATH_OPTIONS) as conn:
         conn.execute("select pg_advisory_lock(642912409)")
         try:
