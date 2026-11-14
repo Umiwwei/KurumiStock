@@ -157,6 +157,10 @@ async function load() {
       (item) => item.status !== "pending" && !pendingIds.has(item.id)
     );
     items.value = [...pending.map(remember), ...terminal].slice(0, 20);
+    const visibleIds = new Set(items.value.map((item) => item.id));
+    for (const id of clocks.keys()) {
+      if (!visibleIds.has(id)) clocks.delete(id);
+    }
     error.value = "";
   } catch {
     if (!disposed && current === generation)
