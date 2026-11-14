@@ -1035,3 +1035,23 @@ async def test_final_error_interrupted_short_circuit_keeps_interrupted_and_reaso
     new, tasks = await reboot(rig, ScriptedModel())
     restored = tasks._tasks[task.id]
     assert (restored.status, restored.error_code, restored.reason) == ("interrupted", "interrupted", "write_in_doubt")
+
+
+async def test_epoch_lost_while_finishing_does_not_revoke_the_grant_the_new_instance_uses(rigs, state_db):
+    rig = await rigs(ScriptedModel(reply("回答")))
+    original = rig.journal.append
+
+    def lose_epoch_before_finish(task_id, kind, *args, **kwargs):
+        if kind == "task.finished":
+            with psycopg.connect(state_db, autocommit=True) as conn:
+                conn.execute("update agent_runtime.task_projection set epoch=epoch+1 where task_id=%s", (task_id,))
+        return original(task_id, kind, *args, **kwargs)
+
+    rig.journal.append = lose_epoch_before_finish
+    task = await rig.submit()
+    await finished(task)
+    await asyncio.gather(*rig.tasks._finalizers)
+    # done/final 已经写下，task.finished 因为 epoch 被取走而失败：旧进程不通知、不撤销授权，行仍是 running
+    assert kinds(state_db, task.id).count("final") == 1
+    assert rows(state_db, "select status from agent_runtime.task_projection")[0][0] == "running"
+    assert not any(g["revoked"] for g in rig.java.grant.grants.values())

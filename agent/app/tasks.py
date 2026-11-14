@@ -1025,6 +1025,9 @@ class TaskRegistry:
             task._worker = None
         if task.status in TERMINAL_STATUSES or task._released:
             return
+        if not worker.cancelled() and isinstance(worker.exception(), EpochLost):
+            self._release(task)  # 新实例已经接管，这里什么也不写
+            return
         if worker.cancelled() or task.cancel_requested:
             work = self._afinish_cancelled(task)
         else:
@@ -1162,8 +1165,14 @@ class TaskRegistry:
         try:
             if self._journal is not None:
                 self._journal.append(task.id, "task.finished", payload, source="system", snapshot=task.snapshot())
-        finally:
+        except EpochLost:
+            # 新实例已经接管：这个进程不能通知、更不能撤销新实例还在用的授权
+            self._release(task)
+            raise
+        except BaseException:
             self._notify_finished(task)
+            raise
+        self._notify_finished(task)
 
     async def _afinish(self, task: Task, status: TaskStatus, error_code: str | None = None,
                        reason: str | None = None) -> None:
@@ -1174,8 +1183,13 @@ class TaskRegistry:
             if self._journal is not None:
                 await self._journal.acall("append", task.id, "task.finished", payload,
                                          source="system", snapshot=task.snapshot())
-        finally:
+        except EpochLost:
+            self._release(task)
+            raise
+        except BaseException:
             self._notify_finished(task)
+            raise
+        self._notify_finished(task)
 
     async def _afinish_cancelled(self, task: Task) -> None:
         if task.status not in TERMINAL_STATUSES:
