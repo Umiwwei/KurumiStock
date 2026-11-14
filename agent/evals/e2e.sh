@@ -52,13 +52,21 @@ if ! $GROUND_TRUTH_ONLY && [ "$AGENT_RELEASE_PROFILE" != development ]; then
   uv run python -m app.release > /dev/null
 fi
 
-case " $* " in
-  *" longrun "*|*" --suite=longrun "*)
-    if [ "$AGENT_RELEASE_PROFILE" = smoke ]; then
-      echo "长程用例走 /v1/tasks，smoke 配置关闭了任务接口；用 AGENT_RELEASE_PROFILE=development（或 production）运行" >&2
-      exit 2
-    fi ;;
-esac
+# 只看 --suite 的取值（逗号分隔也算），不看 --out 之类的路径
+prev=""
+for arg in "$@"; do
+  suite=""
+  case "$prev" in --suite) suite=$arg ;; esac
+  case "$arg" in --suite=*) suite=${arg#--suite=} ;; esac
+  case ",$suite," in
+    *,longrun,*)
+      if [ "$AGENT_RELEASE_PROFILE" = smoke ]; then
+        echo "长程用例走 /v1/tasks，smoke 配置关闭了任务接口；用 AGENT_RELEASE_PROFILE=development（或 production）运行" >&2
+        exit 2
+      fi ;;
+  esac
+  prev=$arg
+done
 
 pids=()
 cleanup() {
