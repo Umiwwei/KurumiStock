@@ -84,7 +84,7 @@ EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --sm
 
 ```bash
 # Agent 长程门禁（含运行中重启）：只在改了 agent/ 里的任务、恢复、事件、额度或评测时跑，约 1 分钟、约 ¥0.1，前提同冒烟
-# 必须用 development（或 production / candidate-go）：smoke 配置关闭了任务接口
+# 固定用 development：smoke 配置关闭了任务接口
 cd agent
 EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres AGENT_RELEASE_PROFILE=development \
   evals/e2e.sh --suite longrun --require-suite longrun --timeout-s 600 --out <结果文件>
