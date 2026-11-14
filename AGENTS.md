@@ -82,6 +82,16 @@ cd agent
 EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres evals/e2e.sh --smoke --out <结果文件>
 ```
 
+```bash
+# Agent 长程门禁（含运行中重启）：只在改了 agent/ 里的任务、恢复、事件、额度或评测时跑，约 1 分钟、约 ¥0.1，前提同冒烟
+# 必须用 development（或 production / candidate-go）：smoke 配置关闭了任务接口
+cd agent
+EVAL_DB_URL=postgresql://kurumi:kurumi@localhost:5432/postgres AGENT_RELEASE_PROFILE=development \
+  evals/e2e.sh --suite longrun --require-suite longrun --timeout-s 600 --out <结果文件>
+```
+
+- 长程门禁的通过条件和排障见 [development.md](docs/development.md#长程-e2e-门禁含运行中重启)。不花钱的 `fault-restart-001` 已在 `uv run pytest` 里，没改上面这些部分的 PR 不用跑长程门禁。
+
 - 改了接口要重新生成契约，见 [development.md](docs/development.md#接口文档)。
 - Maven Central 返回 429 时，等一会儿再重试，不要换镜像源。
 
