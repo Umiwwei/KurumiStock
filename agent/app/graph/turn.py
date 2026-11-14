@@ -228,7 +228,7 @@ def _output_remaining(ctx: TurnContext, usage: ModelUsage) -> int | None:
     """下一次模型调用可用的输出 token；None = 任务输出预算已经用完，不能再调用。"""
     remaining = ctx.limits.max_output_tokens
     if ctx.limits.max_task_output_tokens is not None:
-        task_left = ctx.limits.max_task_output_tokens - usage.output_tokens
+        task_left = ctx.limits.max_task_output_tokens - (usage.output_tokens - usage.carried_output_tokens)
         if task_left <= 0:
             return None
         remaining = min(remaining, task_left)

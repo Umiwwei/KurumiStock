@@ -798,7 +798,7 @@ class TaskRegistry:
             if opened.get("type") != "model":
                 continue
             reserved = int(opened.get("reserved_tokens", 0))
-            usage = ModelUsage(output_tokens=reserved)
+            usage = ModelUsage(output_tokens=reserved, carried_output_tokens=reserved)
             await self._journal.acall(
                 "append", task.id, "attempt_close",
                 {"attempt_id": opened["attempt_id"], "ok": False, "error": "voided_on_recovery",
@@ -834,8 +834,15 @@ class TaskRegistry:
             except Exception as exc:  # noqa: BLE001
                 log.warning("读取 checkpoint 失败，跳过 task=%s error=%s", task.id, type(exc).__name__)
                 continue
-            if found is not None and found.checkpoint["id"] == checkpoint_id:
-                return checkpoint_id
+            if found is None or found.checkpoint["id"] != checkpoint_id:
+                continue
+            try:
+                if not await self._runner.is_resumable(task.id, checkpoint_id):
+                    continue
+            except Exception as exc:  # noqa: BLE001
+                log.warning("checkpoint 无法还原成状态，跳过 task=%s error=%s", task.id, type(exc).__name__)
+                continue
+            return checkpoint_id
         return None
 
     async def _renew_for_recovery(self, task: Task, grant_id: str) -> TaskCredentials | None:

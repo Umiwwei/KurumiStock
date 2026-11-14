@@ -146,6 +146,13 @@ class TurnRunner:
         digest = hashlib.sha256(self.prompt.text.encode()).hexdigest()[:16]
         return f"{self.prompt.ref}:{digest}:{getattr(self.model, 'name', 'unknown')}"
 
+    async def is_resumable(self, thread_id: str, checkpoint_id: str) -> bool:
+        """这个 checkpoint 之后还有节点要执行。图已经跑完的 checkpoint（只差终态事件没写）不从那里恢复：
+        回到上一个还有后续节点的 checkpoint，重新生成最终回答（ADR 0029 窗口 9），不沿用重启前算出来的答案。"""
+        state = await self._graph.aget_state({"configurable": {
+            "thread_id": thread_id, "checkpoint_ns": "", "checkpoint_id": checkpoint_id}})
+        return bool(state.next)
+
     async def _memory_call(self, method: str, *args, **kwargs):
         if hasattr(self.memory, "acall"):
             return await self.memory.acall(method, *args, **kwargs)
@@ -330,8 +337,11 @@ class TurnRunner:
                            allow_writes: bool) -> dict[str, Any]:
         """一轮开始前的装配：检索、历史、长期记忆、系统提示。返回状态图的输入，附带收尾要用的几个值。"""
         # RAG（D5）：检索失败/超时只降级成本轮没有资料，不影响回答；hits 为空时不插入资料消息
-        async with attempt("retrieval", "rag"):
-            hits = await self._retrieve(text, deadline=deadline)
+        if self.retriever is not None:
+            async with attempt("retrieval", "rag"):
+                hits = await self._retrieve(text, deadline=deadline)
+        else:
+            hits = []
         history = await self._memory_call("history", user.user_id, cid, max_chars=HISTORY_MAX_CHARS)
         turn_index = await self._memory_call("turn_index", user.user_id, cid)
         # 写工具的门控只看用户消息。命中写意图时本轮不带新闻资料：不可信内容不能和写工具同时出现
