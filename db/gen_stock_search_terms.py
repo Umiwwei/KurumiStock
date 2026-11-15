@@ -13,7 +13,7 @@ search_stocks 按代码、名称、别名、拼音搜索股票（docs/adr/0030-s
     uv run --with pypinyin==0.55.0 --with 'psycopg[binary]' python3 db/gen_stock_search_terms.py \\
         --db-url postgresql://user@host:5432/kurumi --schema biz --output /tmp/stock_search_terms.sql
 
-生成的 SQL 是幂等的（ON CONFLICT DO NOTHING），只给 stock_info 里存在的股票写搜索词，所以可以重复执行。
+生成的 SQL 可以重复执行，只给 stock_info 里已经存在的股票写搜索词，所以要在股票写入之后执行。
 多音字读错时不要改生成结果：在 db/stock_aliases.csv 里给这只股票加一行正确的拼音。
 """
 from __future__ import annotations
@@ -151,7 +151,8 @@ def render(rows: list[tuple[str, str, str]]) -> str:
     out = [
         "-- 股票搜索词（别名、拼音全拼、拼音首字母）。由 db/gen_stock_search_terms.py 生成，不要手改：",
         "-- 改别名编辑 db/stock_aliases.csv，然后重新运行脚本。",
-        "-- 幂等；只给 stock_info 里存在的股票写（JOIN），所以不依赖和 afterMigrate.sql 的执行先后。",
+        "-- 要在 stock_info 写入之后执行：dev 启动时 Flyway 先执行 afterMigrate.sql，再按描述顺序执行带描述的回调（本文件）。",
+        "-- JOIN 只是让库里没有的股票不触发外键错误；如果先于 stock_info 执行，一条也写不进去。可以重复执行。",
     ]
     for start in range(0, len(rows), ROWS_PER_INSERT):
         values = ",\n".join(f"({_q(n)}, {_q(k)}, {_q(t)})" for n, k, t in rows[start:start + ROWS_PER_INSERT])

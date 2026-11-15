@@ -1,6 +1,7 @@
 -- 股票搜索词（别名、拼音全拼、拼音首字母）。由 db/gen_stock_search_terms.py 生成，不要手改：
 -- 改别名编辑 db/stock_aliases.csv，然后重新运行脚本。
--- 幂等；只给 stock_info 里存在的股票写（JOIN），所以不依赖和 afterMigrate.sql 的执行先后。
+-- 要在 stock_info 写入之后执行：dev 启动时 Flyway 先执行 afterMigrate.sql，再按描述顺序执行带描述的回调（本文件）。
+-- JOIN 只是让库里没有的股票不触发外键错误；如果先于 stock_info 执行，一条也写不进去。可以重复执行。
 INSERT INTO stock_search_term (stock_number, kind, term)
 SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('000001', 'initials', 'payh'),
