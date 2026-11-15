@@ -36,9 +36,9 @@ ROWS_PER_INSERT = 500
 # afterMigrate.sql 里 stock_info 的一行：('600519', '贵州茅台', '上海证券交易所'),
 _STOCK_ROW = re.compile(r"^\('(\d{6})', '((?:[^']|'')*)', '(?:[^']|'')*'\)[,]?$")
 # 名称前面的交易状态标记（后面必须跟汉字，避免误伤 TCL科技 这类以字母开头的名称）
-_PREFIX = re.compile(r"^(?:S\*ST|\*ST|SST|ST|XD|XR|DR|N|C)(?=[一-鿿])", re.IGNORECASE)
-# 名称后面的标记：万科A、深物业B、埃夫特-U、九号公司-WD
-_SUFFIX = re.compile(r"(?:-[A-Z]{1,2}|(?<=[一-鿿])[AB])$", re.IGNORECASE)
+_PREFIX = re.compile(r"^(?:退市|S\*ST|\*ST|SST|ST|PT|XD|XR|DR|N|C)(?=[一-鿿])", re.IGNORECASE)
+# 名称后面的标记：万科A、深物业B、埃夫特-U、九号公司-WD、左江退（至少留两个字，不动「进退」这类两个字的名称）
+_SUFFIX = re.compile(r"(?:-[A-Z]{1,2}|(?<=[一-鿿])[AB]|(?<=[一-鿿]{2})退)$", re.IGNORECASE)
 _NOT_TERM = re.compile(r"[^a-z0-9]")
 
 
@@ -48,7 +48,7 @@ def normalize(text: str) -> str:
 
 
 def strip_markers(name: str) -> str:
-    """去掉名称里的交易状态标记，只留公司简称：*ST国华 → 国华，万科A → 万科，埃夫特-U → 埃夫特。"""
+    """去掉名称里的交易状态标记，只留公司简称：*ST国华 → 国华，退市泽达 → 泽达，万科A → 万科，埃夫特-U → 埃夫特。"""
     stripped = _SUFFIX.sub("", _PREFIX.sub("", unicodedata.normalize("NFKC", name).strip()))
     return stripped or name
 

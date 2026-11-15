@@ -15,7 +15,8 @@ class NormalizeTest(unittest.TestCase):
 
     def test_strip_markers(self):
         cases = {"*ST国华": "国华", "ST三圣": "三圣", "C佳驰": "佳驰", "万科A": "万科", "埃夫特-U": "埃夫特",
-                 "奥比中光-UW": "奥比中光", "TCL科技": "TCL科技", "贵州茅台": "贵州茅台", "ST": "ST"}
+                 "奥比中光-UW": "奥比中光", "退市泽达": "泽达", "PT水仙": "水仙", "左江退": "左江",
+                 "进退": "进退", "TCL科技": "TCL科技", "贵州茅台": "贵州茅台", "ST": "ST"}
         for name, expected in cases.items():
             self.assertEqual(gen.strip_markers(name), expected, name)
 
