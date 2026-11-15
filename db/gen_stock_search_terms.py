@@ -204,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(render(rows), encoding="utf-8")
     counts = {kind: sum(1 for _, k, _ in rows if k == kind) for kind in ("alias", "pinyin", "initials")}
     print(f"{len(stocks)} 只股票，{len(rows)} 条搜索词（{counts}）→ {args.output}")
