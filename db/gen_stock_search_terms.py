@@ -8,9 +8,10 @@ search_stocks 按代码、名称、别名、拼音搜索股票（docs/adr/0030-s
     # 开发环境：从演示数据里的股票列表生成 src/main/resources/db/demo/afterMigrate__stock_search_terms.sql
     uv run --with pypinyin==0.55.0 python3 db/gen_stock_search_terms.py
 
-    # 其他环境：从一个现成的库读 stock_info，生成的 SQL 自己拿去执行
+    # 其他环境：从一个现成的库读 stock_info，生成的 SQL 自己拿去执行。
+    # 连接串里不要写密码（会进 shell 历史和进程列表）：用 ~/.pgpass，或者事先 export PGPASSWORD
     uv run --with pypinyin==0.55.0 --with 'psycopg[binary]' python3 db/gen_stock_search_terms.py \\
-        --db-url postgresql://user:pass@host:5432/kurumi --schema biz --output /tmp/stock_search_terms.sql
+        --db-url postgresql://user@host:5432/kurumi --schema biz --output /tmp/stock_search_terms.sql
 
 生成的 SQL 是幂等的（ON CONFLICT DO NOTHING），只给 stock_info 里存在的股票写搜索词，所以可以重复执行。
 多音字读错时不要改生成结果：在 db/stock_aliases.csv 里给这只股票加一行正确的拼音。
@@ -165,7 +166,7 @@ def render(rows: list[tuple[str, str, str]]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="生成股票搜索词的种子 SQL")
-    parser.add_argument("--db-url", help="从这个库的 stock_info 读股票列表；不传则读演示数据 afterMigrate.sql")
+    parser.add_argument("--db-url", help="从这个库的 stock_info 读股票列表（密码用 ~/.pgpass 或 PGPASSWORD，不要写在连接串里）；不传则读演示数据 afterMigrate.sql")
     parser.add_argument("--schema", default="biz", help="--db-url 时 stock_info 所在的 schema（默认 biz）")
     parser.add_argument("--aliases", type=Path, default=ALIASES, help="手工别名文件（默认 db/stock_aliases.csv）")
     parser.add_argument("--output", type=Path, default=OUT, help="输出的 SQL 文件")
