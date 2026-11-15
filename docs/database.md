@@ -160,8 +160,9 @@ ts,symbol,seq,price,size,side
     uv run --with pypinyin==0.55.0 python3 db/gen_stock_search_terms.py
     ```
 
-  - 其他环境：加 `--db-url … --output …` 从现成的库读 `stock_info`，生成的 SQL 自己执行（用法见脚本开头）。SQL 幂等，新增股票后重新跑一遍即可。
-  - 多音字读错时不要改生成结果，在 `db/stock_aliases.csv` 里给这只股票补一行正确的拼音（例：重药控股 `chongyaokonggu`）。
+  - 其他环境：加 `--db-url … --output …` 从现成的库读 `stock_info`，生成的 SQL 自己执行（用法见脚本开头）。连接串里不要写密码，用 `~/.pgpass` 或 `PGPASSWORD`。
+  - 生成的 SQL 可以重复执行，要在 `stock_info` 写入之后执行。新增股票、股票改名后重新生成并执行：旧名称的拼音会被删掉。别名只增不删，从文件里去掉的别名要自己到库里删。
+  - 多音字读错时不要改生成结果，在 `db/stock_aliases.csv` 里给这只股票补一行正确的拼音，`kind` 写 `pinyin` 或 `initials`（例：重药控股 `chongyaokonggu`）。它们和生成的拼音同等对待；只有 `kind` 留空的别名才要求不指向别的股票。
   - 脚本的单测：`uv run --with pypinyin==0.55.0 python3 -m unittest discover -s db -v`。
 - **pg_trgm 扩展**装在 `public`。SQL 里要写全名：`public.gin_trgm_ops`、`public.similarity(...)`、`OPERATOR(public.%)`，因为运行时的 `search_path` 只有 `biz`。库的所有者可以直接安装（trusted 扩展），不需要超级用户。
 - 库里**已经装过 pg_trgm 但不在 `public`** 时，V16 会在建索引那一步失败（找不到 `public.gin_trgm_ops`）。迁移不会替你移动扩展，先确认没有别的对象依赖它所在的 schema，再手动执行 `ALTER EXTENSION pg_trgm SET SCHEMA public`，然后重跑迁移。
