@@ -60,28 +60,42 @@ class AliasesTest(unittest.TestCase):
     def load(self, body: str):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "aliases.csv"
-            path.write_text("# 注释\nstock_number,alias,note\n" + body, encoding="utf-8")
+            path.write_text("# 注释\nstock_number,term,kind,note\n" + body, encoding="utf-8")
             return gen.load_aliases(path, self.STOCKS)
 
-    def test_aliases_are_normalized(self):
-        self.assertEqual(self.load("600519,茅 台,\n300750,ＣＡＴＬ,英文简称\n"), [("600519", "茅台"), ("300750", "catl")])
+    def test_terms_are_normalized_and_kind_defaults_to_alias(self):
+        self.assertEqual(self.load("600519,茅 台,,\n300750,ＣＡＴＬ,,英文简称\n"),
+                         [("600519", "alias", "茅台"), ("300750", "alias", "catl")])
 
-    def test_rejects_unknown_code_duplicate_and_conflict(self):
+    def test_pinyin_corrections_keep_their_kind_and_may_repeat_across_stocks(self):
+        self.assertEqual(self.load("600519,gzmt,initials,\n300750,gzmt,initials,\n300750,NingDe,pinyin,\n"),
+                         [("600519", "initials", "gzmt"), ("300750", "initials", "gzmt"), ("300750", "pinyin", "ningde")])
+
+    def test_rejects_bad_rows(self):
         for body, message in [
-            ("999999,不存在,\n", "不在股票列表里"),
-            ("600519,王,\n300750,王,\n", "已经指向 600519"),
-            ("600519,茅台,\n600519,茅台,\n", "重复的行"),
-            ("600519,贵州茅台,\n", "和股票名称相同"),
-            ("600519, ,\n", "别名为空"),
+            ("999999,不存在,,\n", "不在股票列表里"),
+            ("600519,王,,\n300750,王,,\n", "已经指向 600519"),
+            ("600519,茅台,,\n600519,茅台,alias,\n", "重复的行"),
+            ("600519,贵州茅台,,\n", "和股票名称相同"),
+            ("600519, ,,\n", "词为空"),
+            ("600519,茅台,nickname,\n", "kind 只能是"),
+            ("600519,茅台,pinyin,\n", "拼音只能有小写字母和数字"),
         ]:
             with self.assertRaises(ValueError) as ctx:
                 self.load(body)
             self.assertIn(message, str(ctx.exception), body)
 
+    def test_old_header_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "aliases.csv"
+            path.write_text("stock_number,alias,note\n600519,茅台,\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                gen.load_aliases(path, self.STOCKS)
+
 
 class RenderTest(unittest.TestCase):
     def test_rows_are_sorted_and_sql_is_idempotent_and_fk_safe(self):
-        rows = gen.build_rows({"600519": "贵州茅台", "000001": "平安银行"}, [("600519", "茅台")])
+        rows = gen.build_rows({"600519": "贵州茅台", "000001": "平安银行"}, [("600519", "alias", "茅台")])
         self.assertEqual(rows, sorted(rows))
         self.assertIn(("600519", "alias", "茅台"), rows)
         sql = gen.render(rows)

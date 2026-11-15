@@ -14,7 +14,7 @@ search_stocks 按代码、名称、别名、拼音搜索股票（docs/adr/0030-s
         --db-url postgresql://user@host:5432/kurumi --schema biz --output /tmp/stock_search_terms.sql
 
 生成的 SQL 可以重复执行，只给 stock_info 里已经存在的股票写搜索词，所以要在股票写入之后执行。
-多音字读错时不要改生成结果：在 db/stock_aliases.csv 里给这只股票加一行正确的拼音。
+多音字读错时不要改生成结果：在 db/stock_aliases.csv 里给这只股票加一行正确的拼音（kind 写 pinyin 或 initials）。
 """
 from __future__ import annotations
 
@@ -100,46 +100,55 @@ def read_db_stocks(db_url: str, schema: str) -> dict[str, str]:
     return {number: name for number, name in rows}
 
 
-def load_aliases(path: Path, stocks: dict[str, str]) -> list[tuple[str, str]]:
-    """读手工别名文件，返回 [(代码, 归一化后的别名), ...]。
+def load_aliases(path: Path, stocks: dict[str, str]) -> list[tuple[str, str, str]]:
+    """读手工维护的搜索词文件，返回 [(代码, kind, 归一化后的词), ...]。kind 留空是 alias。
 
-    校验：代码必须在股票列表里；别名归一化后非空且不超长；同一个别名不能指向两只股票（搜索时分不出该排谁）。
-    和股票名称完全相同的别名没有意义，也报错。
+    校验：代码必须在股票列表里；词归一化后非空且不超长；kind 只能是 alias / pinyin / initials。
+    别名（alias）还要求：不能和股票名称相同（没有意义）；同一个别名不能指向两只股票（别名完全相等时排在最前，
+    指向两只就分不出该排谁）。拼音更正（pinyin / initials）允许和别的股票重复，首字母本来就会重复。
     """
     problems: list[str] = []
-    seen: dict[str, str] = {}
-    aliases: list[tuple[str, str]] = []
+    owner: dict[str, str] = {}
+    seen: set[tuple[str, str, str]] = set()
+    terms: list[tuple[str, str, str]] = []
     with path.open(encoding="utf-8", newline="") as f:
         rows = csv.DictReader(line for line in f if line.strip() and not line.startswith("#"))
-        if rows.fieldnames is None or rows.fieldnames[:2] != ["stock_number", "alias"]:
-            raise ValueError(f"{path.name} 的表头必须以 stock_number,alias 开头")
+        if rows.fieldnames is None or rows.fieldnames[:3] != ["stock_number", "term", "kind"]:
+            raise ValueError(f"{path.name} 的表头必须以 stock_number,term,kind 开头")
         for row in rows:
-            number, alias = (row["stock_number"] or "").strip(), normalize(row["alias"] or "")
-            where = f"{number},{row['alias']}"
+            number, term = (row["stock_number"] or "").strip(), normalize(row["term"] or "")
+            kind = (row["kind"] or "").strip() or "alias"
+            where = f"{number},{row['term']}"
             if number not in stocks:
                 problems.append(f"{where}：股票代码不在股票列表里")
-            elif not alias:
-                problems.append(f"{where}：别名为空")
-            elif len(alias) > MAX_TERM:
-                problems.append(f"{where}：别名超过 {MAX_TERM} 个字符")
-            elif alias == normalize(stocks[number]):
-                problems.append(f"{where}：别名和股票名称相同，不需要写")
-            elif seen.get(alias, number) != number:
-                problems.append(f"{where}：别名已经指向 {seen[alias]}")
-            elif alias in seen:
+            elif kind not in ("alias", "pinyin", "initials"):
+                problems.append(f"{where}：kind 只能是 alias、pinyin、initials 或留空")
+            elif not term:
+                problems.append(f"{where}：词为空")
+            elif len(term) > MAX_TERM:
+                problems.append(f"{where}：超过 {MAX_TERM} 个字符")
+            elif kind != "alias" and _NOT_TERM.search(term):
+                problems.append(f"{where}：拼音只能有小写字母和数字")
+            elif (number, kind, term) in seen:
                 problems.append(f"{where}：重复的行")
+            elif kind == "alias" and term == normalize(stocks[number]):
+                problems.append(f"{where}：别名和股票名称相同，不需要写")
+            elif kind == "alias" and owner.get(term, number) != number:
+                problems.append(f"{where}：别名已经指向 {owner[term]}")
             else:
-                seen[alias] = number
-                aliases.append((number, alias))
+                if kind == "alias":
+                    owner[term] = number
+                seen.add((number, kind, term))
+                terms.append((number, kind, term))
     if problems:
-        raise ValueError("别名文件有问题：\n  " + "\n  ".join(problems))
-    return aliases
+        raise ValueError("手工搜索词文件有问题：\n  " + "\n  ".join(problems))
+    return terms
 
 
-def build_rows(stocks: dict[str, str], aliases: list[tuple[str, str]]) -> list[tuple[str, str, str]]:
+def build_rows(stocks: dict[str, str], manual: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
     """全部搜索词：[(代码, kind, term), ...]，按代码、kind、term 排序，生成结果稳定。"""
     rows = {(number, kind, term) for number, name in stocks.items() for kind, term in pinyin_terms(name)}
-    rows.update((number, "alias", alias) for number, alias in aliases)
+    rows.update(manual)
     return sorted(rows)
 
 
@@ -169,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="生成股票搜索词的种子 SQL")
     parser.add_argument("--db-url", help="从这个库的 stock_info 读股票列表（密码用 ~/.pgpass 或 PGPASSWORD，不要写在连接串里）；不传则读演示数据 afterMigrate.sql")
     parser.add_argument("--schema", default="biz", help="--db-url 时 stock_info 所在的 schema（默认 biz）")
-    parser.add_argument("--aliases", type=Path, default=ALIASES, help="手工别名文件（默认 db/stock_aliases.csv）")
+    parser.add_argument("--aliases", type=Path, default=ALIASES, help="手工维护的别名和拼音更正（默认 db/stock_aliases.csv）")
     parser.add_argument("--output", type=Path, default=OUT, help="输出的 SQL 文件")
     args = parser.parse_args(argv)
     try:
