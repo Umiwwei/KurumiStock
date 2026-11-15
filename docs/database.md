@@ -8,6 +8,7 @@ PostgreSQL 16，业务表都在 `biz` schema，表结构只由 Flyway 迁移管�
 |---|---|---|
 | `src/main/resources/db/migration/V{n}__说明.sql` | 表结构迁移 | 所有环境 |
 | `src/main/resources/db/demo/afterMigrate.sql` | 演示账号和行情假数据，由 `db/gen_demo_data.py` 生成 | 只有 dev |
+| `src/main/resources/db/demo/afterMigrate__stock_search_terms.sql` | 股票搜索词（别名、拼音），由 `db/gen_stock_search_terms.py` 生成 | 只有 dev |
 | `agent/evals/fixtures/` | 评测用例的初始数据 | 只有评测 |
 
 ## 连接
@@ -152,6 +153,16 @@ ts,symbol,seq,price,size,side
 - `stock_search_term(stock_number, kind, term)`：`kind` 是 `alias`（俗称、简称）、`pinyin`（名称全拼）、`initials`（拼音首字母）。`term` 入库前要归一化：NFKC、小写、去空白，和 `StockSearchQuery` 对查询词做的处理一致，否则匹配不上。
 - 删除 `stock_info` 里的股票时，它的搜索词跟着删除（外键 `ON DELETE CASCADE`）。
 - 没有搜索词的股票仍然能按代码和名称查到。
+- **数据怎么来**：拼音全拼和首字母由 `db/gen_stock_search_terms.py` 从股票名称生成（去掉 `*ST`、`-U`、末尾的 `A`/`B` 等标记后再转）；俗称手工维护在 `db/stock_aliases.csv`。
+  - dev：脚本读 `afterMigrate.sql` 里的股票列表，生成 `afterMigrate__stock_search_terms.sql`，启动时在 `afterMigrate.sql` 之后执行。改了别名或股票列表后重新生成并提交：
+
+    ```bash
+    uv run --with pypinyin==0.55.0 python3 db/gen_stock_search_terms.py
+    ```
+
+  - 其他环境：加 `--db-url … --output …` 从现成的库读 `stock_info`，生成的 SQL 自己执行（用法见脚本开头）。SQL 幂等，新增股票后重新跑一遍即可。
+  - 多音字读错时不要改生成结果，在 `db/stock_aliases.csv` 里给这只股票补一行正确的拼音（例：重药控股 `chongyaokonggu`）。
+  - 脚本的单测：`uv run --with pypinyin==0.55.0 python3 -m unittest discover -s db -v`。
 - **pg_trgm 扩展**装在 `public`。SQL 里要写全名：`public.gin_trgm_ops`、`public.similarity(...)`、`OPERATOR(public.%)`，因为运行时的 `search_path` 只有 `biz`。库的所有者可以直接安装（trusted 扩展），不需要超级用户。
 - 库里**已经装过 pg_trgm 但不在 `public`** 时，V16 会在建索引那一步失败（找不到 `public.gin_trgm_ops`）。迁移不会替你移动扩展，先确认没有别的对象依赖它所在的 schema，再手动执行 `ALTER EXTENSION pg_trgm SET SCHEMA public`，然后重跑迁移。
 - **数据库的 `lc_ctype` 不能是 `C` / `POSIX`**：那样中文字符不产生三元组，中文错别字的模糊匹配会失效。用 `SELECT datctype FROM pg_database WHERE datname = current_database()` 查看。
