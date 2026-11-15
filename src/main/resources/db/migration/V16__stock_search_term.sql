@@ -21,5 +21,8 @@ CREATE TABLE stock_search_term (
 CREATE INDEX stock_search_term_term ON stock_search_term (term text_pattern_ops);
 -- 别名的子串匹配和拼音的模糊匹配
 CREATE INDEX stock_search_term_term_trgm ON stock_search_term USING gin (term public.gin_trgm_ops);
--- 名称的子串匹配（ILIKE '%q%'）和模糊匹配。原来的 idx_stock_info_name 是 B-tree，对 '%q%' 无效
-CREATE INDEX stock_info_name_trgm ON stock_info USING gin (stock_name public.gin_trgm_ops);
+-- 名称的子串匹配和模糊匹配。原来的 idx_stock_info_name 是 B-tree，对 '%q%' 无效。
+-- 建在 lower(stock_name) 上：jOOQ 的 containsIgnoreCase 生成的是 lower(stock_name) LIKE ...，
+-- 直接建在 stock_name 上的索引用不上；模糊匹配也统一写成 lower(stock_name)，共用这一个索引
+-- 注意三元组索引只对 3 个字以上的子串有用；更短的查询词（如「茅台」）仍是顺序扫描，约 5500 行，开销可以忽略
+CREATE INDEX stock_info_name_trgm ON stock_info USING gin (lower(stock_name) public.gin_trgm_ops);

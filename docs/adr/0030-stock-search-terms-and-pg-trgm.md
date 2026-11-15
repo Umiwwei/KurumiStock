@@ -19,7 +19,7 @@ Agent 查股票只有 `search_stocks` 一个入口，原来是一条 SQL：代�
 ## 决策
 
 - **搜索词表**：新表 `stock_search_term(stock_number, kind, term)`，`kind` 是 `alias`（俗称、简称，手工维护）、`pinyin`（名称全拼）、`initials`（拼音首字母）。`term` 入库前归一化（NFKC、小写、去空白），查询词按同样的规则归一化。
-- **pg_trgm**：给 `stock_info.stock_name` 和 `stock_search_term.term` 建三元组 GIN 索引，用于子串匹配（`ILIKE '%q%'`）和模糊匹配（相似度）。扩展固定装在 `public`，SQL 里写全名（`public.gin_trgm_ops`、`public.similarity`、`OPERATOR(public.%)`）：运行时的 `search_path` 只有 `biz`，jOOQ 代码生成用 `jooq_codegen`（ADR 0007），不写全名的话其中一个 schema 找不到。
+- **pg_trgm**：给 `lower(stock_info.stock_name)` 和 `stock_search_term.term` 建三元组 GIN 索引，用于子串匹配（`LIKE '%q%'`）和模糊匹配（相似度）。名称的索引建在 `lower(stock_name)` 上，是因为 jOOQ 的 `containsIgnoreCase` 生成的是 `lower(stock_name) LIKE ...`。扩展固定装在 `public`，SQL 里写全名（`public.gin_trgm_ops`、`public.similarity`、`OPERATOR(public.%)`）：运行时的 `search_path` 只有 `biz`，jOOQ 代码生成用 `jooq_codegen`（ADR 0007），不写全名的话其中一个 schema 找不到。
 - **分档排序**：每只股票取最好的一档；档内按代码命中的按代码排，其余按名称长度、代码排序。
 
   | 档 | 匹配方式 |

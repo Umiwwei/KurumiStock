@@ -140,8 +140,9 @@ public class MarketRepository {
         Field<String> text = val(q.text());
 
         Select<Record3<String, Float, String>> candidates = select(
-                s.STOCK_NUMBER, similarity(s.STOCK_NAME, text), castNull(SQLDataType.VARCHAR))
-                .from(s).where(similar(s.STOCK_NAME, text));
+                s.STOCK_NUMBER, similarity(lower(s.STOCK_NAME), text), castNull(SQLDataType.VARCHAR))
+                // 写成 lower(stock_name) 才能用上 stock_info_name_trgm（表达式索引，见 V16）
+                .from(s).where(similar(lower(s.STOCK_NAME), text));
         if (q.letters()) {
             candidates = candidates.unionAll(select(t.STOCK_NUMBER, similarity(t.TERM, text), t.TERM)
                     .from(t).where(t.KIND.eq("pinyin").and(similar(t.TERM, text))));
