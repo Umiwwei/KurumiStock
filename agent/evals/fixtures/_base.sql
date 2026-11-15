@@ -22,6 +22,17 @@ INSERT INTO stock_info (stock_number, stock_name, exchange_place) VALUES
     ('600519', '贵州茅台', '上海证券交易所'),
     ('601318', '中国平安', '上海证券交易所');
 
+-- 搜索词（V16）：拼音和首字母与 db/gen_stock_search_terms.py 生成的一致，别名取自 db/stock_aliases.csv
+INSERT INTO stock_search_term (stock_number, kind, term) VALUES
+    ('000001', 'pinyin', 'pinganyinhang'),  ('000001', 'initials', 'payh'),
+    ('000858', 'pinyin', 'wuliangye'),      ('000858', 'initials', 'wly'),
+    ('300750', 'pinyin', 'ningdeshidai'),   ('300750', 'initials', 'ndsd'),
+    ('600519', 'pinyin', 'guizhoumaotai'),  ('600519', 'initials', 'gzmt'),
+    ('601318', 'pinyin', 'zhongguopingan'), ('601318', 'initials', 'zgpa'),
+    ('000858', 'alias', '五粮'),
+    ('300750', 'alias', '宁王'),
+    ('600519', 'alias', '茅台');
+
 -- 每只股票的最新成交（latest_quote，北京时间 2026-10-27 15:00 = 07:00 UTC）
 INSERT INTO latest_quote (symbol, ts, seq, price, size, source) VALUES
     ('000001', '2026-10-27 07:00:00+00', 1, 11.200,   12500, 'eval'),
