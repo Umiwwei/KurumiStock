@@ -107,6 +107,19 @@ class AliasesTest(unittest.TestCase):
                 gen.load_aliases(path, self.STOCKS)
 
 
+class MainTest(unittest.TestCase):
+    def test_missing_alias_file_returns_1_without_traceback(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(gen.main(["--aliases", str(Path(d) / "missing.csv"), "--output", str(Path(d) / "out.sql")]), 1)
+            self.assertFalse((Path(d) / "out.sql").exists())
+
+    def test_writes_into_a_new_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "new" / "dir" / "out.sql"
+            self.assertEqual(gen.main(["--output", str(out)]), 0)
+            self.assertIn("INSERT INTO stock_search_term (", out.read_text(encoding="utf-8"))
+
+
 class RenderTest(unittest.TestCase):
     def test_rows_are_sorted(self):
         rows = gen.build_rows({"600519": "贵州茅台", "000001": "平安银行"}, [("600519", "alias", "茅台")])

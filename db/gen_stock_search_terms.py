@@ -103,9 +103,14 @@ def read_db_stocks(db_url: str, schema: str) -> dict[str, str]:
     import psycopg
     from psycopg import sql
 
-    with psycopg.connect(db_url) as conn:
-        rows = conn.execute(sql.SQL("SELECT stock_number, stock_name FROM {}.stock_info WHERE stock_name IS NOT NULL")
-                            .format(sql.Identifier(schema))).fetchall()
+    try:
+        with psycopg.connect(db_url, connect_timeout=10) as conn:
+            rows = conn.execute(
+                sql.SQL("SELECT stock_number, stock_name FROM {}.stock_info WHERE stock_name IS NOT NULL")
+                .format(sql.Identifier(schema))).fetchall()
+    except psycopg.Error as e:
+        # 只报异常类型：异常消息里可能带连接串
+        raise ValueError(f"读取 {schema}.stock_info 失败（{type(e).__name__}），检查 --db-url 和 --schema") from None
     return {number: name for number, name in rows}
 
 
@@ -209,11 +214,14 @@ def main(argv: list[str] | None = None) -> int:
         stocks = (read_db_stocks(args.db_url, args.schema) if args.db_url
                   else parse_demo_stocks(DEMO_SQL.read_text(encoding="utf-8")))
         rows = build_rows(stocks, load_aliases(args.aliases, stocks))
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(render(rows), encoding="utf-8")
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(render(rows), encoding="utf-8")
+    except OSError as e:
+        print(f"读写文件失败：{e}", file=sys.stderr)
+        return 1
     counts = {kind: sum(1 for _, k, _ in rows if k == kind) for kind in ("alias", "pinyin", "initials")}
     print(f"{len(stocks)} 只股票，{len(rows)} 条搜索词（{counts}）→ {args.output}")
     return 0
