@@ -153,6 +153,7 @@ ts,symbol,seq,price,size,side
 - 删除 `stock_info` 里的股票时，它的搜索词跟着删除（外键 `ON DELETE CASCADE`）。
 - 没有搜索词的股票仍然能按代码和名称查到。
 - **pg_trgm 扩展**装在 `public`。SQL 里要写全名：`public.gin_trgm_ops`、`public.similarity(...)`、`OPERATOR(public.%)`，因为运行时的 `search_path` 只有 `biz`。库的所有者可以直接安装（trusted 扩展），不需要超级用户。
+- 库里**已经装过 pg_trgm 但不在 `public`** 时，V16 会在建索引那一步失败（找不到 `public.gin_trgm_ops`）。迁移不会替你移动扩展，先确认没有别的对象依赖它所在的 schema，再手动执行 `ALTER EXTENSION pg_trgm SET SCHEMA public`，然后重跑迁移。
 - **数据库的 `lc_ctype` 不能是 `C` / `POSIX`**：那样中文字符不产生三元组，中文错别字的模糊匹配会失效。用 `SELECT datctype FROM pg_database WHERE datname = current_database()` 查看。
 
 ## Agent 任务授权（V15）
