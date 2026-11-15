@@ -2,8 +2,9 @@
 -- 改别名编辑 db/stock_aliases.csv，然后重新运行脚本。
 -- 要在 stock_info 写入之后执行：dev 启动时 Flyway 先执行 afterMigrate.sql，再按描述顺序执行带描述的回调（本文件）。
 -- JOIN 只是让库里没有的股票不触发外键错误；如果先于 stock_info 执行，一条也写不进去。可以重复执行。
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+DROP TABLE IF EXISTS pg_temp.stock_search_term_seed;
+CREATE TEMP TABLE stock_search_term_seed (stock_number VARCHAR(16), kind VARCHAR(16), term VARCHAR(64));
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('000001', 'initials', 'payh'),
 ('000001', 'pinyin', 'pinganyinhang'),
 ('000002', 'alias', '万科'),
@@ -503,11 +504,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('000660', 'initials', 'nh'),
 ('000660', 'pinyin', 'nanhua'),
 ('000661', 'initials', 'ccgx'),
-('000661', 'pinyin', 'changchungaoxin')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('000661', 'pinyin', 'changchungaoxin');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('000662', 'initials', 'tx'),
 ('000662', 'pinyin', 'tianxia'),
 ('000663', 'initials', 'yaly'),
@@ -1007,11 +1005,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('000987', 'initials', 'yxzb'),
 ('000987', 'pinyin', 'yuexiuziben'),
 ('000988', 'initials', 'hgkj'),
-('000988', 'pinyin', 'huagongkeji')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('000988', 'pinyin', 'huagongkeji');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('000989', 'initials', 'jz'),
 ('000989', 'pinyin', 'jiuzhi'),
 ('000990', 'initials', 'czgf'),
@@ -1511,11 +1506,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('002145', 'initials', 'zhtb'),
 ('002145', 'pinyin', 'zhonghetaibai'),
 ('002146', 'initials', 'rsfz'),
-('002146', 'pinyin', 'rongshengfazhan')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('002146', 'pinyin', 'rongshengfazhan');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('002147', 'initials', 'xg'),
 ('002147', 'pinyin', 'xinguang'),
 ('002148', 'initials', 'bwkj'),
@@ -2015,11 +2007,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('002395', 'initials', 'sxgf'),
 ('002395', 'pinyin', 'shuangxianggufen'),
 ('002396', 'initials', 'xwrj'),
-('002396', 'pinyin', 'xingwangruijie')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('002396', 'pinyin', 'xingwangruijie');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('002397', 'initials', 'mjgf'),
 ('002397', 'pinyin', 'mengjiegufen'),
 ('002398', 'initials', 'lzjt'),
@@ -2519,11 +2508,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('002645', 'initials', 'hhkj'),
 ('002645', 'pinyin', 'huahongkeji'),
 ('002646', 'initials', 'tydj'),
-('002646', 'pinyin', 'tianyoudejiu')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('002646', 'pinyin', 'tianyoudejiu');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('002647', 'initials', 'rdkg'),
 ('002647', 'pinyin', 'rendongkonggu'),
 ('002648', 'initials', 'wxhx'),
@@ -3023,11 +3009,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('002911', 'initials', 'frny'),
 ('002911', 'pinyin', 'furannengyuan'),
 ('002912', 'initials', 'zxsk'),
-('002912', 'pinyin', 'zhongxinsaike')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('002912', 'pinyin', 'zhongxinsaike');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('002913', 'initials', 'ask'),
 ('002913', 'pinyin', 'aoshikang'),
 ('002915', 'initials', 'zxfc'),
@@ -3527,11 +3510,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('300128', 'pinyin', 'jinfujishu'),
 ('300129', 'initials', 'tsfn'),
 ('300129', 'pinyin', 'taishengfengneng'),
-('300130', 'initials', 'xgd')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('300130', 'initials', 'xgd');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('300130', 'pinyin', 'xinguodu'),
 ('300131', 'initials', 'ytzk'),
 ('300131', 'pinyin', 'yingtangzhikong'),
@@ -4031,11 +4011,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('300379', 'pinyin', 'dongfangtong'),
 ('300380', 'initials', 'asxx'),
 ('300380', 'pinyin', 'anshuoxinxi'),
-('300381', 'initials', 'ydl')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('300381', 'initials', 'ydl');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('300381', 'pinyin', 'yiduoli'),
 ('300382', 'initials', 'slk'),
 ('300382', 'pinyin', 'silaike'),
@@ -4535,11 +4512,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('300632', 'pinyin', 'guangpugufen'),
 ('300633', 'initials', 'klyl'),
 ('300633', 'pinyin', 'kailiyiliao'),
-('300634', 'initials', 'cxgf')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('300634', 'initials', 'cxgf');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('300634', 'pinyin', 'caixungufen'),
 ('300635', 'initials', 'zda'),
 ('300635', 'pinyin', 'zhongdaan'),
@@ -5039,11 +5013,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('300891', 'pinyin', 'huiyuntaiye'),
 ('300892', 'initials', 'pwsp'),
 ('300892', 'pinyin', 'pinwoshipin'),
-('300893', 'initials', 'sygf')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('300893', 'initials', 'sygf');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('300893', 'pinyin', 'songyuangufen'),
 ('300894', 'initials', 'hxr'),
 ('300894', 'pinyin', 'huoxingren'),
@@ -5543,11 +5514,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('301168', 'pinyin', 'tonglinggufen'),
 ('301169', 'initials', 'ldys'),
 ('301169', 'pinyin', 'lingdianyoushu'),
-('301170', 'initials', 'xnkj')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('301170', 'initials', 'xnkj');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('301170', 'pinyin', 'xinankeji'),
 ('301171', 'initials', 'ydtx'),
 ('301171', 'pinyin', 'yidiantianxia'),
@@ -6047,11 +6015,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('301586', 'pinyin', 'jialiqi'),
 ('301587', 'initials', 'zrgf'),
 ('301587', 'pinyin', 'zhongruigufen'),
-('301588', 'initials', 'mxkj')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('301588', 'initials', 'mxkj');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('301588', 'pinyin', 'meixinkeji'),
 ('301589', 'initials', 'nwxy'),
 ('301589', 'pinyin', 'nuowaxingyun'),
@@ -6551,11 +6516,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('600255', 'pinyin', 'xinkecailiao'),
 ('600256', 'initials', 'ghny'),
 ('600256', 'pinyin', 'guanghuinengyuan'),
-('600257', 'initials', 'dhgf')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('600257', 'initials', 'dhgf');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('600257', 'pinyin', 'dahugufen'),
 ('600258', 'initials', 'sljd'),
 ('600258', 'pinyin', 'shoulvjiudian'),
@@ -7055,11 +7017,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('600561', 'pinyin', 'jiangxizhangyun'),
 ('600562', 'initials', 'grkj'),
 ('600562', 'pinyin', 'guoruikeji'),
-('600563', 'initials', 'fldz')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('600563', 'initials', 'fldz');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('600563', 'pinyin', 'faladianzi'),
 ('600565', 'initials', 'dm'),
 ('600565', 'pinyin', 'dima'),
@@ -7559,11 +7518,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('600813', 'initials', 'ayg'),
 ('600813', 'pinyin', 'anyigong'),
 ('600814', 'initials', 'hzjb'),
-('600814', 'pinyin', 'hangzhoujiebai')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('600814', 'pinyin', 'hangzhoujiebai');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('600815', 'initials', 'sggf'),
 ('600815', 'pinyin', 'shagonggufen'),
 ('600816', 'initials', 'jyxt'),
@@ -8063,11 +8019,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('601330', 'pinyin', 'lvsedongli'),
 ('601333', 'initials', 'gstl'),
 ('601333', 'pinyin', 'guangshentielu'),
-('601336', 'initials', 'xhbx')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('601336', 'initials', 'xhbx');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('601336', 'pinyin', 'xinhuabaoxian'),
 ('601339', 'initials', 'bldf'),
 ('601339', 'pinyin', 'bailongdongfang'),
@@ -8567,11 +8520,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('603132', 'initials', 'jhgf'),
 ('603132', 'pinyin', 'jinhuigufen'),
 ('603133', 'initials', 'ty'),
-('603133', 'pinyin', 'tanyuan')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('603133', 'pinyin', 'tanyuan');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('603135', 'initials', 'zzkj'),
 ('603135', 'pinyin', 'zhongzhongkeji'),
 ('603136', 'initials', 'tmh'),
@@ -9071,11 +9021,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('603588', 'pinyin', 'gaonenghuanjing'),
 ('603589', 'initials', 'kzj'),
 ('603589', 'pinyin', 'kouzijiao'),
-('603590', 'initials', 'kcyy')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('603590', 'initials', 'kcyy');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('603590', 'pinyin', 'kangchenyaoye'),
 ('603595', 'initials', 'dndz'),
 ('603595', 'pinyin', 'dongnidianzi'),
@@ -9575,11 +9522,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('605066', 'pinyin', 'tianzhengdianqi'),
 ('605068', 'initials', 'mxxt'),
 ('605068', 'pinyin', 'mingxinxuteng'),
-('605069', 'initials', 'zhst')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('605069', 'initials', 'zhst');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('605069', 'pinyin', 'zhengheshengtai'),
 ('605077', 'initials', 'hkgf'),
 ('605077', 'pinyin', 'huakanggufen'),
@@ -10079,11 +10023,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('688178', 'pinyin', 'wandesi'),
 ('688179', 'initials', 'ald'),
 ('688179', 'pinyin', 'alading'),
-('688180', 'initials', 'jssw')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('688180', 'initials', 'jssw');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('688180', 'pinyin', 'junshishengwu'),
 ('688181', 'initials', 'bysk'),
 ('688181', 'pinyin', 'bayishikong'),
@@ -10583,11 +10524,8 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('688517', 'initials', 'jgdq'),
 ('688517', 'pinyin', 'jinguandianqi'),
 ('688518', 'initials', 'lyjg'),
-('688518', 'pinyin', 'lianyingjiguang')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
-ON CONFLICT DO NOTHING;
-INSERT INTO stock_search_term (stock_number, kind, term)
-SELECT v.stock_number, v.kind, v.term FROM (VALUES
+('688518', 'pinyin', 'lianyingjiguang');
+INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES
 ('688519', 'initials', 'nyxc'),
 ('688519', 'pinyin', 'nanyaxincai'),
 ('688520', 'initials', 'szxb'),
@@ -10940,6 +10878,15 @@ SELECT v.stock_number, v.kind, v.term FROM (VALUES
 ('688981', 'initials', 'zxgj'),
 ('688981', 'pinyin', 'zhongxinguoji'),
 ('689009', 'initials', 'jhgs'),
-('689009', 'pinyin', 'jiuhaogongsi')
-) AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number
+('689009', 'pinyin', 'jiuhaogongsi');
+-- 股票改名后，旧名称的拼音不在这次的结果里，删掉；别名不动
+DELETE FROM stock_search_term t
+WHERE t.kind IN ('pinyin', 'initials')
+  AND t.stock_number IN (SELECT stock_number FROM stock_search_term_seed)
+  AND NOT EXISTS (SELECT 1 FROM stock_search_term_seed v
+                  WHERE v.stock_number = t.stock_number AND v.kind = t.kind AND v.term = t.term);
+INSERT INTO stock_search_term (stock_number, kind, term)
+SELECT v.stock_number, v.kind, v.term
+FROM stock_search_term_seed v JOIN stock_info s ON s.stock_number = v.stock_number
 ON CONFLICT DO NOTHING;
+DROP TABLE pg_temp.stock_search_term_seed;

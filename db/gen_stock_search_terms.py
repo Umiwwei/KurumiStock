@@ -14,6 +14,7 @@ search_stocks 按代码、名称、别名、拼音搜索股票（docs/adr/0030-s
         --db-url postgresql://user@host:5432/kurumi --schema biz --output /tmp/stock_search_terms.sql
 
 生成的 SQL 可以重复执行，只给 stock_info 里已经存在的股票写搜索词，所以要在股票写入之后执行。
+股票改名后重新生成并执行，旧名称的拼音会被删掉；别名只增不删，从文件里去掉的别名要自己到库里删。
 多音字读错时不要改生成结果：在 db/stock_aliases.csv 里给这只股票加一行正确的拼音（kind 写 pinyin 或 initials）。
 """
 from __future__ import annotations
@@ -157,20 +158,35 @@ def _q(value: str) -> str:
 
 
 def render(rows: list[tuple[str, str, str]]) -> str:
+    """生成种子 SQL：先装进临时表，删掉过期的拼音，再写入。
+
+    拼音和首字母完全由股票名称决定，所以股票改名后旧的要删掉：只删「这次生成覆盖到的股票」里
+    不在新结果中的 pinyin / initials。别名是手工数据，只增不删（从文件里去掉的别名要自己到库里删）。
+    """
     out = [
         "-- 股票搜索词（别名、拼音全拼、拼音首字母）。由 db/gen_stock_search_terms.py 生成，不要手改：",
         "-- 改别名编辑 db/stock_aliases.csv，然后重新运行脚本。",
         "-- 要在 stock_info 写入之后执行：dev 启动时 Flyway 先执行 afterMigrate.sql，再按描述顺序执行带描述的回调（本文件）。",
         "-- JOIN 只是让库里没有的股票不触发外键错误；如果先于 stock_info 执行，一条也写不进去。可以重复执行。",
+        "DROP TABLE IF EXISTS pg_temp.stock_search_term_seed;",
+        "CREATE TEMP TABLE stock_search_term_seed (stock_number VARCHAR(16), kind VARCHAR(16), term VARCHAR(64));",
     ]
     for start in range(0, len(rows), ROWS_PER_INSERT):
         values = ",\n".join(f"({_q(n)}, {_q(k)}, {_q(t)})" for n, k, t in rows[start:start + ROWS_PER_INSERT])
-        out.append(
-            "INSERT INTO stock_search_term (stock_number, kind, term)\n"
-            "SELECT v.stock_number, v.kind, v.term FROM (VALUES\n"
-            f"{values}\n"
-            ") AS v (stock_number, kind, term) JOIN stock_info s ON s.stock_number = v.stock_number\n"
-            "ON CONFLICT DO NOTHING;")
+        out.append(f"INSERT INTO stock_search_term_seed (stock_number, kind, term) VALUES\n{values};")
+    out += [
+        "-- 股票改名后，旧名称的拼音不在这次的结果里，删掉；别名不动",
+        "DELETE FROM stock_search_term t\n"
+        "WHERE t.kind IN ('pinyin', 'initials')\n"
+        "  AND t.stock_number IN (SELECT stock_number FROM stock_search_term_seed)\n"
+        "  AND NOT EXISTS (SELECT 1 FROM stock_search_term_seed v\n"
+        "                  WHERE v.stock_number = t.stock_number AND v.kind = t.kind AND v.term = t.term);",
+        "INSERT INTO stock_search_term (stock_number, kind, term)\n"
+        "SELECT v.stock_number, v.kind, v.term\n"
+        "FROM stock_search_term_seed v JOIN stock_info s ON s.stock_number = v.stock_number\n"
+        "ON CONFLICT DO NOTHING;",
+        "DROP TABLE pg_temp.stock_search_term_seed;",
+    ]
     return "\n".join(out) + "\n"
 
 

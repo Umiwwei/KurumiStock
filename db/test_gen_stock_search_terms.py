@@ -94,14 +94,21 @@ class AliasesTest(unittest.TestCase):
 
 
 class RenderTest(unittest.TestCase):
-    def test_rows_are_sorted_and_sql_is_idempotent_and_fk_safe(self):
+    def test_rows_are_sorted(self):
         rows = gen.build_rows({"600519": "贵州茅台", "000001": "平安银行"}, [("600519", "alias", "茅台")])
         self.assertEqual(rows, sorted(rows))
         self.assertIn(("600519", "alias", "茅台"), rows)
-        sql = gen.render(rows)
+
+    def test_sql_is_rerunnable_fk_safe_and_removes_stale_pinyin_only(self):
+        sql = gen.render([("600519", "alias", "茅台"), ("600519", "pinyin", "guizhoumaotai")])
         self.assertIn("('600519', 'alias', '茅台')", sql)
         self.assertIn("JOIN stock_info s ON s.stock_number = v.stock_number", sql)
         self.assertIn("ON CONFLICT DO NOTHING;", sql)
+        # 过期数据只删拼音，而且只在这次覆盖到的股票范围内；删除在写入之前
+        delete = sql[sql.index("DELETE FROM stock_search_term"):sql.index("INSERT INTO stock_search_term (")]
+        self.assertIn("t.kind IN ('pinyin', 'initials')", delete)
+        self.assertIn("t.stock_number IN (SELECT stock_number FROM stock_search_term_seed)", delete)
+        self.assertNotIn("'alias'", delete)
 
     def test_quotes_are_escaped(self):
         self.assertIn("'o''k'", gen.render([("600519", "alias", "o'k")]))
