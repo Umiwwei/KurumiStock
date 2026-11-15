@@ -14,7 +14,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -162,16 +164,21 @@ class AgentStockSearchIT extends IntegrationTest {
 
     @Test
     void fuzzyOnlyFillsUpToLimitAfterExactMatches() throws Exception {
-        // 「平安银行」精确命中 1 条；limit=1 时不再补模糊结果
-        mvc.perform(get(AgentApi.PREFIX + "/stocks").param("q", "平安银行").param("limit", "1")
+        // 平安银河的拼音和 pinganyinhang 只是相似：平安银行按拼音精确命中，平安银河只能进模糊档
+        stock("000002", "平安银河", "深圳证券交易所", "pinganyinhe", "payh2");
+        // 不足 limit 时补模糊结果：排在精确命中之后、按相似度降序（其他带 yinhang 的拼音也会进来，但更靠后），同一只股票不重复
+        search("pinganyinhang")
+                .andExpect(jsonPath("$.items[0].stockNumber").value("000001"))
+                .andExpect(jsonPath("$.items[0].matchedBy").value("pinyin"))
+                .andExpect(jsonPath("$.items[1].stockNumber").value("000002"))
+                .andExpect(jsonPath("$.items[1:].matchedBy", everyItem(is("fuzzy"))))
+                .andExpect(jsonPath("$.items[?(@.stockNumber == '000001')]", hasSize(1)));
+        // 精确命中已经够 limit 条时不补
+        mvc.perform(get(AgentApi.PREFIX + "/stocks").param("q", "pinganyinhang").param("limit", "1")
                         .header(AgentApi.SERVICE_TOKEN_HEADER, serviceToken)
                         .header("Authorization", "Bearer " + token))
-                .andExpect(jsonPath("$.items[*].matchedBy", contains("name")));
-        // 不限制时，精确命中仍排第一，模糊结果（如有）排在后面且不重复
-        search("平安银行")
-                .andExpect(jsonPath("$.items[0].stockNumber").value("000001"))
-                .andExpect(jsonPath("$.items[0].matchedBy").value("name"))
-                .andExpect(jsonPath("$.items[?(@.stockNumber == '000001')]", hasSize(1)));
+                .andExpect(jsonPath("$.items[*].stockNumber", contains("000001")))
+                .andExpect(jsonPath("$.items[*].matchedBy", contains("pinyin")));
     }
 
     @Test
