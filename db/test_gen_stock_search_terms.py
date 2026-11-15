@@ -49,6 +49,20 @@ class DemoStocksTest(unittest.TestCase):
                "ON CONFLICT (stock_number) DO NOTHING;\n('999999', '不该读到', 'x'),\n")
         self.assertEqual(gen.parse_demo_stocks(sql), {"600519": "贵州茅台", "000001": "平安银行"})
 
+    def test_blank_lines_and_comments_are_skipped(self):
+        sql = ("INSERT INTO stock_info (stock_number, stock_name, exchange_place) VALUES\n"
+               "('600519', '贵州茅台', '上海证券交易所'),\n\n-- 注释\n('000001', '平安银行', '深圳证券交易所');\n"
+               "('999999', '不该读到', 'x'),\n")
+        self.assertEqual(gen.parse_demo_stocks(sql), {"600519": "贵州茅台", "000001": "平安银行"})
+
+    def test_unrecognized_row_is_an_error_instead_of_a_silent_stop(self):
+        sql = ("INSERT INTO stock_info (stock_number, stock_name, exchange_place) VALUES\n"
+               "('600519', '贵州茅台', '上海证券交易所'),\n('60051', '代码不是六位', 'x'),\n"
+               "('000001', '平安银行', '深圳证券交易所')\nON CONFLICT (stock_number) DO NOTHING;\n")
+        with self.assertRaises(ValueError) as ctx:
+            gen.parse_demo_stocks(sql)
+        self.assertIn("第 3 行", str(ctx.exception))
+
     def test_missing_block_is_an_error(self):
         with self.assertRaises(ValueError):
             gen.parse_demo_stocks("SELECT 1;")

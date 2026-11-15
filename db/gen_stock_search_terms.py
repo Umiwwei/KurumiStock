@@ -73,19 +73,27 @@ def pinyin_terms(name: str) -> list[tuple[str, str]]:
 
 
 def parse_demo_stocks(sql: str) -> dict[str, str]:
-    """从 afterMigrate.sql 里取出 stock_info 的 代码 → 名称。"""
+    """从 afterMigrate.sql 里取出 stock_info 的 代码 → 名称。
+
+    空行和注释跳过；读到 ON CONFLICT 或分号结束。中间有认不出来的行就报错，不能悄悄只读一部分股票。
+    """
     stocks: dict[str, str] = {}
     inside = False
-    for line in sql.splitlines():
-        if line.startswith("INSERT INTO stock_info "):
+    for number, raw in enumerate(sql.splitlines(), start=1):
+        line = raw.strip()
+        if raw.startswith("INSERT INTO stock_info "):
             inside = True
             continue
-        if not inside:
+        if not inside or not line or line.startswith("--"):
             continue
-        match = _STOCK_ROW.match(line.strip())
-        if match is None:
+        if line.startswith("ON CONFLICT") or line == ";":
             break
+        match = _STOCK_ROW.match(line.rstrip(";"))
+        if match is None:
+            raise ValueError(f"演示数据第 {number} 行不是 stock_info 的一行数据：{line[:60]}")
         stocks[match.group(1)] = match.group(2).replace("''", "'")
+        if line.endswith(";"):
+            break
     if not stocks:
         raise ValueError("没有在演示数据里找到 stock_info 的插入语句")
     return stocks
