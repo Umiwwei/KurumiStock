@@ -29,8 +29,13 @@ public class MarketService {
     }
 
     public List<Stock> search(String q, int limit) {
-        return market.searchStocks(q, limit).stream()
-                .map(s -> new Stock(s.getStockNumber(), s.getStockName(), s.getExchangePlace()))
+        StockSearchQuery query = StockSearchQuery.parse(q);
+        if (query.text().isEmpty()) {
+            // 空查询词会匹配所有股票，按参数错误处理，让 Agent 换关键词
+            throw new AgentApiException(AgentError.INVALID_ARGUMENT, "q: 不能只有空白");
+        }
+        return market.searchStocks(query, limit).stream()
+                .map(s -> new Stock(s.stockNumber(), s.stockName(), s.exchange(), s.matchedBy(), s.matchedTerm()))
                 .toList();
     }
 

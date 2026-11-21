@@ -849,9 +849,10 @@ paths:
       x-agent-content-source: business
   /internal/agent/v1/stocks:
     get:
+      description: 结果按匹配程度排序，最可能的排在最前。matchedBy 为 fuzzy 的结果只是和查询词相似，要先向用户确认是不是这只股票。
       operationId: search_stocks
       parameters:
-      - description: 股票代码或名称的一部分，例如 600519、茅台
+      - description: 股票代码、名称、俗称、拼音全拼或拼音首字母，可以只给一部分，例如 600519、茅台、宁王、gzmt
         in: query
         name: q
         required: true
@@ -900,7 +901,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
           description: 服务内部错误（internal），读接口可以重试一次
-      summary: 按代码前缀或名称模糊搜索股票，返回代码、名称和交易所
+      summary: 按代码、名称、俗称或拼音搜索股票，返回代码、名称和交易所
       tags:
       - Agent：行情
       x-agent-content-source: market
@@ -1736,6 +1737,20 @@ components:
           - string
           - "null"
           description: 交易所
+        matchedBy:
+          type: string
+          description: 这只股票是怎么匹配上的。code：代码；name：名称；alias：俗称、简称；pinyin：拼音全拼或首字母；fuzzy：只是和查询词相似（可能是错别字，也可能不是用户想找的股票），使用前要向用户确认
+          enum:
+          - code
+          - name
+          - alias
+          - pinyin
+          - fuzzy
+        matchedTerm:
+          type:
+          - string
+          - "null"
+          description: 命中的别名或拼音；按代码、名称命中时为 null
         stockName:
           type:
           - string

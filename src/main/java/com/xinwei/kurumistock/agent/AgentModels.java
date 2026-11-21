@@ -84,7 +84,11 @@ public final class AgentModels {
     public record Stock(
             String stockNumber,
             @Schema(nullable = true) String stockName,
-            @Schema(description = "交易所", nullable = true) String exchange) {
+            @Schema(description = "交易所", nullable = true) String exchange,
+            @Schema(description = "这只股票是怎么匹配上的。code：代码；name：名称；alias：俗称、简称；pinyin：拼音全拼或首字母；"
+                    + "fuzzy：只是和查询词相似（可能是错别字，也可能不是用户想找的股票），使用前要向用户确认",
+                    allowableValues = {"code", "name", "alias", "pinyin", "fuzzy"}) String matchedBy,
+            @Schema(description = "命中的别名或拼音；按代码、名称命中时为 null", nullable = true) String matchedTerm) {
     }
 
     public record StockList(List<Stock> items) {
