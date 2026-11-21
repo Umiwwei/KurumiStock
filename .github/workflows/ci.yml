@@ -99,6 +99,8 @@ jobs:
       - run: npm run build-only
       # 类型错误和 lint 错误只能比 quality-baseline.json 少
       - run: npm run check-baseline
+      # 接口类型是从 docs/api/openapi.yaml 生成的，契约变了要重新生成并提交
+      - run: npm run check-api-types
       - run: node --test ../load/test_*.mjs
 
   evals:

@@ -18,12 +18,15 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 | `npm run dev` | 开发服务器 |
 | `npm run build-only` | 生产构建，输出到 `dist/` |
 | `npm run check-baseline` | 类型错误和 lint 错误不能超过 `quality-baseline.json`（CI 也跑这个） |
+| `npm run check-api-types` | `src/api/generated/openapi.d.ts` 要和 `docs/api/openapi.yaml` 一致（CI 也跑这个） |
+| `npm run gen:api` | 契约变了之后重新生成 `src/api/generated/openapi.d.ts`，和契约一起提交 |
 | `npm run type-check` | 只做类型检查 |
 | `npm run lint` | ESLint，**带 `--fix`，会直接改文件** |
 | `npm run build` | 类型检查 + 构建 |
 
 ## 约定
 
+- **接口类型**：来自契约，`src/api/generated/openapi.d.ts` 由 `npm run gen:api` 从 `docs/api/openapi.yaml` 生成，不要手改；`src/api/*.ts` 通过 `contract.ts` 的 `Schemas` / `RequireKeys` 引用它（`trading`、`notifications`、`memory` 已迁移，其余仍是手写类型，迁移时同理）。契约变了要重新生成并一起提交，`npm run check-api-types` 检查是否过期。
 - **请求后端**：按领域写在 `src/api/`（`trading`、`community`、`personal`、`admin`）里，页面只调这些函数；新接口也加到这里。全局 axios 拦截器会自动带上 `Authorization: Bearer <token>`，令牌过期时跳回登录页。后端地址取 `.env` 里的 `VITE_APP_API_URL`。
 - **显示别人的用户名、头像**：用 `core/services/ProfileService.ts` 的 `fetchProfile` / `fetchProfiles`，不要请求 `/users`（只有管理员能用）或 `/users/{id}`（只能看本人）。
 - **不要在前端放任何密钥**：`VITE_` 开头的变量会被打包进浏览器代码。前端也不直接调用大模型，智能助手由后端提供。
@@ -47,4 +50,4 @@ npm run dev               # http://localhost:5173，后端需要在 :8080 运行
 | `src/router/` | 路由 |
 | `src/layouts/` | 布局外壳：`AppLayout`、`AuthLayout`、`SystemLayout`，菜单 `menu.ts` |
 | `src/styles/` | `theme.scss`（设计变量）、`page.scss`（全局基础样式和工具类） |
-| `scripts/` | `check-baseline.mjs` |
+| `scripts/` | `check-baseline.mjs`；`gen-api-types.mjs`、`check-api-types.mjs`（共用 `api-types.mjs`）生成和检查接口类型 |

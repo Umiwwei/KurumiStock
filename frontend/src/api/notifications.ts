@@ -4,26 +4,30 @@ import {
   TRACEPARENT_HEADER,
   newTraceparent,
 } from "@/core/services/traceparent";
+import type { RequireKeys, Schemas } from "./contract";
 
 // 站内通知接口（后端 /api/notifications，用户从 JWT 取，路径里没有 userId）。
 // 分页规则：按 notificationId 倒序，before 是上一页最后一条的 notificationId（不包含），
 // 返回条数小于 limit 表示没有更多。
 
+// 类型来自契约（generated/openapi.d.ts）。契约没标 required、type 也没声明枚举取值，
+// 所以用 RequireKeys 重新断言必填字段，type 在这里收窄（见 PR 描述里的契约缺口）。
+
 export type NotificationType = "ORDER_FILLED" | "ORDER_CANCELLED";
 
-export interface NotificationDto {
-  notificationId: number;
-  type: NotificationType;
-  title: string;
-  content: string;
-  isRead: boolean;
-  /** ISO-8601 带时区，例如 2026-11-09T09:30:00+08:00 */
-  createTime: string;
-}
+/** createTime 是 ISO-8601 带时区，例如 2026-11-09T09:30:00+08:00 */
+export type NotificationDto = Omit<
+  RequireKeys<
+    Schemas["NotificationDto"],
+    "notificationId" | "title" | "content" | "isRead" | "createTime"
+  >,
+  "type"
+> & { type: NotificationType };
 
-export interface UnreadCount {
-  count: number;
-}
+export type UnreadCount = RequireKeys<Schemas["UnreadCount"], "count">;
+
+/** 全部已读的返回：本次标记的条数 */
+export type ReadAllResult = RequireKeys<Schemas["ReadAllResult"], "count">;
 
 /** 本人通知，倒序；unread=true 时只取未读 */
 export const listNotifications = (
@@ -50,7 +54,7 @@ export const markRead = (notificationId: number) =>
 /** 全部标为已读，返回本次标记的条数 */
 export const markAllRead = () =>
   axios
-    .post<UnreadCount>("/api/notifications/read-all")
+    .post<ReadAllResult>("/api/notifications/read-all")
     .then((r) => r.data?.count ?? 0);
 
 // —— 实时推送（ADR 0023）——
