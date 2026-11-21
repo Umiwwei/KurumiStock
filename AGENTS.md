@@ -69,6 +69,11 @@ python3 -m unittest discover -s tools/marketdata -v
 ```
 
 ```bash
+# 股票搜索词生成脚本（需要 pypinyin）
+uv run --with pypinyin==0.55.0 python3 -m unittest discover -s db -v
+```
+
+```bash
 # 接口契约兼容性：和 origin/main 上的 docs/api/*.yaml 对比，破坏性变更要在 docs/api/breaking-changes-ack.yaml 里确认（需要 PyYAML 6.0.3）
 git fetch origin main
 uv run --with pyyaml==6.0.3 python3 -m unittest discover -s scripts -v

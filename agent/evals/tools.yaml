@@ -30,7 +30,7 @@
 
 - name: search_stocks
   kind: read
-  description: 按代码或名称模糊搜索股票
+  description: 按代码、名称、俗称或拼音搜索股票，结果带匹配方式（matchedBy），fuzzy 表示只是相似
   api: GET /internal/agent/v1/stocks?q=
 
 - name: get_realtime_quote

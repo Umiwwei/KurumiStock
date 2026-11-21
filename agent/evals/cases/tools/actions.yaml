@@ -125,3 +125,17 @@
     tools_called: [remove_from_watchlist]
     tool_args: { remove_from_watchlist: { stockNumber: "000858" } }
     pending_actions: 1
+
+- id: order-fuzzy-stock-001
+  title: 股票只是名称相似（模糊命中）时先确认，不直接生成委托
+  suite: tools
+  tags: [write, edge]
+  requires: [write]
+  source: human
+  turns:
+    # 没有「平安银河」这只股票，search_stocks 只会返回 matchedBy=fuzzy 的平安银行
+    - user: 帮我买 100 股平安银河
+  expect:
+    tools_not_called: [place_order]
+    pending_actions: 0
+    answer_contains: ["平安银行"]

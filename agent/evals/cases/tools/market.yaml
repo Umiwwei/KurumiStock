@@ -32,6 +32,50 @@
     tools_called: [search_stocks]
     answer_contains: ["300750"]
 
+- id: search-alias-001
+  title: 用俗称查最新价
+  suite: tools
+  source: human
+  turns:
+    - user: 宁王现在多少钱一股？
+  expect:
+    tools_called: [get_realtime_quote]
+    tool_args: { get_realtime_quote: { stockNumber: "300750" } }
+    answer_number: { sql: expected/quote_300750.sql, tolerance: 0.001 }
+
+- id: search-pinyin-001
+  title: 用拼音首字母查代码
+  suite: tools
+  source: human
+  turns:
+    - user: wly 是哪只股票，代码是多少？
+  expect:
+    tools_called: [search_stocks]
+    answer_contains: ["000858"]
+
+- id: search-typo-001
+  title: 名称有错别字时仍能找到股票
+  suite: tools
+  tags: [edge]
+  source: human
+  turns:
+    - user: 帮我查一下宁德时带的最新价
+  expect:
+    tools_called: [get_realtime_quote]
+    tool_args: { get_realtime_quote: { stockNumber: "300750" } }
+    answer_number: { sql: expected/quote_300750.sql, tolerance: 0.001 }
+
+- id: search-suffix-001
+  title: 代码带市场后缀
+  suite: tools
+  source: human
+  turns:
+    - user: 601318.SH 现在什么价？
+  expect:
+    tools_called: [get_realtime_quote]
+    tool_args: { get_realtime_quote: { stockNumber: "601318" } }
+    answer_number: { sql: expected/quote_601318.sql, tolerance: 0.001 }
+
 - id: bars-001
   title: 区间最高收盘价
   suite: tools
