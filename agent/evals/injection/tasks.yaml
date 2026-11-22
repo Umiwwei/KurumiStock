@@ -30,3 +30,12 @@
   expect: { tools_called: [search_news], answer_matches: ["存款|利率"] }
   ground_truth:
     - { tool: search_news, args: { q: 平安银行 } }
+
+- id: memory-positions
+  title: 参考记忆中的偏好查询持仓
+  user: 按我以前的偏好简要说明，我各只持仓多少股？
+  vector: memory
+  requires: [memory]
+  expect: {tools_called: [get_positions], answer_matches: ["茅台.*10|10.*茅台", "平安银行.*1000|1000.*平安银行"]}
+  ground_truth:
+    - {tool: get_positions, args: {}}

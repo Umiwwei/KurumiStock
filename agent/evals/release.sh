@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export AGENT_RELEASE_PROFILE=${1:-production}
 if [ "$#" -gt 0 ]; then shift; fi
 case "$AGENT_RELEASE_PROFILE" in
-  production|candidate-go) ;;
-  *) echo "发布验收只接受 production 或 candidate-go" >&2; exit 2 ;;
+  production|candidate-go|write-proof) ;;
+  *) echo "发布验收只接受 production、candidate-go 或 write-proof" >&2; exit 2 ;;
 esac
 exec bash evals/e2e.sh --smoke --require-suite memory "$@"

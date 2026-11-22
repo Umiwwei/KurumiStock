@@ -60,7 +60,7 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
 };
 
 export const AGENT_WELCOME =
-  "你好，我是小祥。可以问我你的持仓、资金、成交记录、自选股，或者某只股票的行情和新闻。目前我只能查询，不能代你下单。";
+  "你好，我是小祥。可以问我你的持仓、资金、成交记录、自选股，或者某只股票的行情和新闻。操作需要你核对卡片并确认，助手不能自行执行。";
 
 export const agentErrorMessage = (code?: string | null): string =>
   (code && AGENT_ERROR_MESSAGES[code]) || AGENT_UNKNOWN_ERROR;

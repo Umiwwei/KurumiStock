@@ -67,3 +67,46 @@ def test_invalid_profile_does_not_echo_secret_inputs():
                  DEEPSEEK_API_KEY="sensitive-model-key", RAG_TOP_K=6)
     assert "sensitive-service-token" not in str(caught.value)
     assert "sensitive-model-key" not in str(caught.value)
+
+
+def test_write_proof_is_named_and_fingerprints_the_actual_write_prompt():
+    from app.release import profile_environment
+    env = profile_environment(environment("write-proof"))
+    assert env["AGENT_WRITE_TOOLS_ENABLED"] == env["AGENT_WRITES_ENABLED"] == "true"
+    assert env["MEMORY_ENABLED"] == "true"
+    assert env["RAG_ENABLED"] == env["AGENT_TASKS_ENABLED"] == "false"
+    record = manifest(environment("write-proof"))
+    assert "system_write" in record["prompts"]
+    assert record["fingerprint"] != manifest(environment("smoke"))["fingerprint"]
+
+
+@pytest.mark.parametrize(("profile", "capabilities", "accepted"), [
+    ("production", {"memory"}, False),
+    ("candidate-go", {"memory", "write"}, False),
+    ("write-proof", {"memory"}, False),
+    ("write-proof", {"write"}, False),
+    ("write-proof", {"memory", "write"}, True),
+    ("production", {"rag", "memory"}, True),
+])
+def test_cli_requires_its_named_profile_capabilities(monkeypatch, profile, capabilities, accepted):
+    from types import SimpleNamespace
+
+    from evals import __main__ as cli
+
+    class ReachedJudge(Exception):
+        pass
+
+    def at_judge():
+        raise ReachedJudge
+
+    monkeypatch.setattr(cli, "manifest", lambda: {"profile": profile})
+    monkeypatch.setattr(cli.dataset, "load", lambda: SimpleNamespace())
+    monkeypatch.setattr(cli.dataset, "lint", lambda ds: [])
+    monkeypatch.setattr(cli, "load_agent", lambda _: SimpleNamespace(capabilities=capabilities))
+    monkeypatch.setattr(cli.judge, "from_env", at_judge)
+    args = SimpleNamespace(baseline=None, suite=None, agent="controlled:agent", judge=True)
+    if accepted:
+        with pytest.raises(ReachedJudge):
+            cli.run(args)
+    else:
+        assert cli.run(args) == 1

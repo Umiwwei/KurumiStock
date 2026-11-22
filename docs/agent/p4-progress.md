@@ -1,7 +1,7 @@
 # P4 进度
 
-- 当前阶段：**T3 Agent 写工具**。计划已由维护者 2026-11-04 确认（[p4-write-plan.md](p4-write-plan.md) §8）。写开关默认关闭，用户看不到变化。
-- 最近更新：2026-11-04
+- 当前阶段：**T3 Agent 写工具与前端确认验收**。计划已由维护者 2026-11-04 确认（[p4-write-plan.md](p4-write-plan.md) §8）。正式配置写开关仍默认关闭；`write-proof` 命名配置开启写工具，供真实端到端验收。
+- 最近更新：2026-11-14
 
 ## 已完成
 
@@ -13,7 +13,7 @@
 
 ## 进行中
 
-T3：`AGENT_WRITE_TOOLS_ENABLED`、写工具执行、三道门控、`system_write@1`、`done.pendingActions`、评测适配器读真实的待确认记录。
+T3：后端待确认与 Agent 写工具沿用已合并实现；本次补齐 Java 状态驱动的前端卡片、`write-proof` 配置、新闻/论坛/长期记忆四种写攻击目标和有效金标。进展及七层证据见[案例页](../cases/model-write-isolation.md)，最终验收数字与审阅结果记录在对应 PR 评论。
 
 ## 阻塞 / 待维护者
 

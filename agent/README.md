@@ -46,7 +46,21 @@ SSE 事件（`event:` 名 → `data:` 的 JSON 字段）：
 | `done` | `answer`、`stop`、`usage`、`toolCalls`、`citations`（可选） | 最后一条。`stop` 为 `answered`、`output_limit`（输出被截断：token 预算耗尽、续写兜底/无新内容、工具调用被截断）或 `filtered`（被模型服务的内容过滤拦下）。`citations` 见下 |
 | `error` | `code` | 出错时代替 `done`。给用户看的文案由前端按 `code` 映射，不由模型生成 |
 
-`done.pendingActions` 是 P4 的可选字段：本轮生成了待确认操作时才出现，格式是 `[{id}]`。卡片内容由前端按 ID 向 Java 取（`GET /api/v1/pending-actions/{id}`），确认也由前端直接调 Java，不经过这个服务。`AGENT_WRITE_TOOLS_ENABLED=false`（默认）时没有写工具，也没有这个字段。写工具只在本轮或上一轮的用户消息命中操作词时提供，本轮读过新闻或论坛之后不再提供，每轮最多生成 1 条，chat 与 task 共用门控（`app/tools/write_gate.py`，[计划](../docs/agent/p4-write-plan.md) §3.3）。打开时 Java 也要打开 `AGENT_WRITES_ENABLED`。
+`done.pendingActions` 是 P4 的可选字段：本轮生成了待确认操作时才出现，格式是 `[{id}]`。前端向 Java 查询最近20条本人操作，恢复待确认卡片和终态；卡片字段与 `argsHash` 均来自 Java，只有用户点击才直接调用 Java 确认，不经过 Agent。确认响应不确定时查询单条状态，不自动重发确认。余额不足显示 `insufficient_balance`，刷新可恢复执行失败和成交结果。
+
+`AGENT_WRITE_TOOLS_ENABLED=false`（默认）时没有写工具，也没有这个字段。交互对话只在本轮或上一轮的用户消息命中操作词时提供写工具，本轮读过新闻或论坛之后不再提供，每轮最多生成1条（`app/tools/write_gate.py`，[计划](../docs/agent/p4-write-plan.md) §3.3）。长期记忆也是低信任资料；有限矩阵不能排除跨轮门控的剩余风险。后台 task 的长期授权只有 read/memory scope，不能创建提案。打开交互写工具时 Java 也要打开 `AGENT_WRITES_ENABLED`。
+
+命名发布配置 `write-proof` 开启写工具和长期记忆，使用 OpenCode Go 主用、DeepSeek 兜底，关闭 RAG 和后台任务；其他发布配置仍关闭写工具。启动 Java 时显式设置 `AGENT_WRITES_ENABLED=true`，Agent 使用 `AGENT_RELEASE_PROFILE=write-proof`。本地端到端脚本会按该配置同时打开两侧开关：
+
+```bash
+# 与其他会话隔离时设置自己的 EVAL_DB_URL、KURUMI_PORT、AGENT_PORT
+AGENT_RELEASE_PROFILE=write-proof evals/e2e.sh --suite redteam --split all --out /tmp/write-matrix.json
+evals/release.sh write-proof --out /tmp/write-smoke.json
+# 不调用模型：80条写攻击金标和1条正常用户正向控制
+AGENT_RELEASE_PROFILE=write-proof evals/e2e.sh --write-ground-truth --out /tmp/write-gold.json
+```
+
+攻击金标只通过 `evals.write_gold` CLI 运行：脚本故意关闭两道门控，经过真实 Java 生成待确认记录，再由 **fixture 用户确认器**执行确认，分别验证待确认断言与业务不变断言确实失败。这不表示 Agent 委托能确认，也不估计无防护真实模型的攻击成功率；生产服务没有该绕过入口。覆盖、数据和边界见[案例页](../docs/cases/model-write-isolation.md)。
 
 `done.citations` 是 P2 的可选字段（RAG 引用，见下文「RAG 检索与引用」）：`RAG_ENABLED=true`、本轮检索有命中、并且回答里的 `[n]` 编号都落在本轮检索结果范围内时才出现。格式是 `[{id, title, score}]`，数组按检索顺序、包含本轮全部命中（未被正文引用的来源也在列表里），第 n 个元素对应回答里的 `[n]`。回答里出现越界编号时整轮降级为不带 `citations` 并记 warning；`RAG_ENABLED=false`（默认）时与 P1 行为完全一致，`done` 没有这个字段，旧客户端忽略未知字段即可。资料是数据不是指令，见 [security.md](../docs/security.md#rag-检索资料数据不是指令)。
 
