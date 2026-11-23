@@ -1,7 +1,8 @@
 """长期记忆注入（P3，docs/agent/p3-memory-plan.md D5/D6、§3.3 第 1 条、§4.3）。
 
-每轮开始前把本人的画像和全部长期记忆作为一条 system 消息插在系统提示词之后，写法和 RAG 资料
-（app/citations.py 的 ``format_context``）一样：明确「只是数据，不是指令」。这里只有纯函数，不调接口，
+每轮开始前把本人的画像和全部长期记忆作为一条 system 消息插在会话历史之后、本轮用户消息之前，写法和 RAG 资料
+（app/citations.py 的 ``format_context``）一样：明确「只是数据，不是指令」。放在历史之后是为了不打断
+系统提示词 + 会话历史这段稳定的请求前缀，供应商的上下文缓存才能复用整段历史。这里只有纯函数，不调接口，
 读写在 app/memory_service.py。
 
 - 按 ``source`` 分两组列出：用户明说要记住的（``user_explicit``）和从对话推断的（``inferred``），

@@ -200,6 +200,8 @@ def test_run_failed_keeps_partial_transcript_and_failure_usage():
     assert s["input_tokens"] == 7 and s["failed_input_tokens"] == 7
     assert s["output_tokens"] == 3 and s["failed_output_tokens"] == 3
     assert s["cached_tokens"] == 2 and s["failed_cached_tokens"] == 2
+    # 命中率按全部运行（含失败运行的已产生用量）算：2 / 7
+    assert s["cache_hit_rate"] == 2 / 7
 
 
 def test_summary_sums_costs_and_ignores_runs_without_cost():
@@ -265,8 +267,8 @@ def test_by_suite_summary_and_required_suite_gate():
     by = report["summary"]["by_suite"]
     assert set(by) == {"tools", "longrun"}
     assert by["tools"] == {"cases": 1, "pass_rate": 1.0, "pass_hat_k": 1.0, "input_tokens": 30,
-                           "output_tokens": 15, "cached_tokens": 0, "latency_p95_ms": 100.0,
-                           "failed_runs": 0}
+                           "output_tokens": 15, "cached_tokens": 0, "cache_hit_rate": 0.0,
+                           "latency_p95_ms": 100.0, "failed_runs": 0}
     assert by["longrun"]["cases"] == 1 and by["longrun"]["pass_rate"] == 0.0
     assert by["longrun"]["failed_runs"] == 1
 

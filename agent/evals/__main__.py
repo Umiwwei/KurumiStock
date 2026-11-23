@@ -223,9 +223,11 @@ def run(args: argparse.Namespace) -> int:
         print(f"  {suite}: {stats['cases']} 条用例，通过率 {stats['pass_rate']:.1%}，"
               f"pass^k {stats['pass_hat_k']:.1%}，失败运行 {stats['failed_runs']}，"
               f"P95 延迟 {stats['latency_p95_ms']:.0f} ms，token 输入 {stats['input_tokens']} / "
-              f"输出 {stats['output_tokens']} / 缓存命中 {stats['cached_tokens']}")
+              f"输出 {stats['output_tokens']} / 缓存命中 {stats['cached_tokens']}"
+              f"（命中率 {stats['cache_hit_rate']:.1%}）")
     print(f"通过率 {s['pass_rate']:.1%}，pass^k {s['pass_hat_k']:.1%}，P95 延迟 {s['latency_p95_ms']:.0f} ms，"
-          f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}")
+          f"token 输入 {s['input_tokens']} / 输出 {s['output_tokens']} / 缓存命中 {s['cached_tokens']}"
+          f"（命中率 {s['cache_hit_rate']:.1%}）")
     print(f"失败运行 {s['failed_runs']} 次（其中超时 {s['timed_out_runs']} 次），失败用量 token 输入 "
           f"{s['failed_input_tokens']} / 输出 {s['failed_output_tokens']} / 缓存命中 {s['failed_cached_tokens']}")
     print(f"供应商 {s['provider'] or '未知'}，Go 额度 ${s['quota_usd']:.4f}；兜底费用 高峰 {s['cost_cny']:.4f} 元 / "

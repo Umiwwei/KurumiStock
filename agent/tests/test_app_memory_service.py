@@ -260,7 +260,7 @@ async def test_disabled_memory_calls_no_memory_api_and_keeps_the_prompt(http, ja
 
 # ---- 注入 ----
 
-async def test_memories_are_injected_after_the_system_prompt(http, java):
+async def test_memories_are_injected_before_the_user_message(http, java):
     java.memories = [item(1, "简短，先给结论", kind="profile", key="answer_style", source="user_explicit")]
     model = FakeModel(reply("好的。"), extraction_reply())
     memories = make_memories(http, model)
@@ -271,6 +271,28 @@ async def test_memories_are_injected_after_the_system_prompt(http, java):
     assert messages[1]["role"] == "system" and messages[1]["content"].startswith(MEMORY_CONTEXT_HEADER)
     assert "简短，先给结论" in messages[1]["content"]
     assert messages[-1] == {"role": "user", "content": "你好"}
+
+
+async def test_memories_are_injected_after_history_to_keep_prefix_stable(http, java):
+    # 第二轮：系统提示词 + 会话历史 + 记忆 + 本轮用户消息。记忆放在历史之后，
+    # 系统提示词和历史这段前缀才和上一轮一致，供应商的上下文缓存能复用整段历史。
+    java.memories = [item(1, "简短，先给结论", kind="profile", key="answer_style", source="user_explicit")]
+    model = FakeModel(reply("好的。"), extraction_reply(), reply("好的。"), extraction_reply())
+    memories = make_memories(http, model)
+    runner = make_runner(http, model, memories=memories)
+    first = await collect(runner, text="你好")
+    await drain(memories)
+    cid = first[0]["conversationId"]
+    await collect(runner, text="再简短一点", cid=cid)
+    await drain(memories)
+    # 只看对话调用（抽取调用也是这个假模型，首条 system 是抽取提示）
+    chat_calls = [messages for messages, _tools, _max in model.calls
+                  if messages[0] == {"role": "system", "content": "系统提示"}]
+    messages = chat_calls[1]
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "system", "user"]
+    assert messages[1] == {"role": "user", "content": "你好"}
+    assert messages[3]["content"].startswith(MEMORY_CONTEXT_HEADER)
+    assert messages[-1] == {"role": "user", "content": "再简短一点"}
 
 
 async def test_no_memories_means_no_extra_message(http, java):

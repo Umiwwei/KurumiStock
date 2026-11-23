@@ -11,8 +11,8 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 /v1/chat 不传这两项，可观察行为与抽出前完全一致。
 
 引用（D5，p2-rag-plan §4.3）：构造时可传可选的 retriever（RAG_ENABLED=true 时由 app/main.py 注入）。
-有 retriever 时本轮先检索帮助文档与新闻（T7 起两路），把带编号的资料作为一条 system 消息插在系统提示词
-之后；检索异常、超时（RAG_RETRIEVAL_TIMEOUT_S，且计入本轮墙钟预算）或空结果都按「本轮没有资料」继续，不中断对话。
+有 retriever 时本轮先检索帮助文档与新闻（T7 起两路），把带编号的资料作为一条 system 消息插在会话历史之后、
+本轮用户消息之前；检索异常、超时（RAG_RETRIEVAL_TIMEOUT_S，且计入本轮墙钟预算）或空结果都按「本轮没有资料」继续，不中断对话。
 回答结束后校验引用编号：合法时 done 事件多一个可选字段
 ``citations``（本轮全部命中、按检索顺序的 [{"id", "title", "score"}]，第 n 个对应正文 [n]），
 越界编号降级为不带引用并记 warning。写入会话历史的回答去掉本轮的引用编号（编号只在本轮有效，
@@ -20,7 +20,7 @@ error(code=cancelled) / error(code=auth_expired) 终结事件，并且照常结�
 （默认）行为与接入前完全一致：不检索、done 里没有 citations 字段。
 
 长期记忆（P3，p3-memory-plan D6/D2/D3）：构造时可传可选的 memories（MEMORY_ENABLED=true 时由 app/main.py 注入）。
-有 memories 时本轮开始前读本人记忆，作为一条 system 消息插在系统提示词之后、RAG 资料之前（app/memory_context.py）；
+有 memories 时本轮开始前读本人记忆，作为一条 system 消息插在会话历史之后、RAG 资料之前（app/memory_context.py）；
 读失败按没有记忆继续。本轮正常结束、done 发出之后，再把这一轮交给 memories 在后台抽取，事件流不变。
 memories 为 None 时（默认）不调记忆接口，提示词与接入前完全一致。
 
@@ -317,12 +317,16 @@ class TurnRunner:
             done = {"type": "error", "code": INTERNAL}
         finally:
             stop = stop or outcome.get("status_message", "unknown")
+            # 本轮命中率：与每次模型调用分开记，方便在 Trace 里直接看一整轮
+            cached = min(meter.cached_tokens, meter.input_tokens)
+            cache_hit_rate = cached / meter.input_tokens if meter.input_tokens else 0.0
             # 汇总写在这一轮的根 span 上，查询时只扫根 span 就够了
             span.end(**outcome, metadata={
                 "stop": stop, "turn_index": turn_index, "model_calls": stats.model_calls,
                 "tool_calls": stats.tool_calls, "continuations": stats.continuations,
                 "time_to_first_delta_s": first_delta_s, "input_tokens": meter.input_tokens,
-                "output_tokens": meter.output_tokens, "cached_tokens": meter.cached_tokens})
+                "output_tokens": meter.output_tokens, "cached_tokens": meter.cached_tokens,
+                "cache_hit_rate": cache_hit_rate})
             self.metrics.record_turn(stop=stop, prompt=self.prompt.ref, duration_s=time.perf_counter() - started,
                                      time_to_first_delta_s=first_delta_s, model_calls=stats.model_calls,
                                      tool_calls=stats.tool_calls, continuations=stats.continuations,
@@ -359,10 +363,16 @@ class TurnRunner:
             await record("retrieval.hit", {"id": hit.id, "title": hit.title, "body": hit.body, "score": hit.score},
                    source=retrieval_source(hit))
         context_sources = [retrieval_source(hit) for hit in hits]
-        messages = [{"role": "system", "content": self.prompt.text}]
+        # 消息顺序：系统提示词 → 会话历史 → 本轮注入（工具调用记录、长期记忆、RAG 资料）→ 本轮用户消息。
+        # 供应商按请求前缀命中上下文缓存（响应里的 cached_tokens），系统提示词和会话历史是跨轮最稳的前缀；
+        # 注入内容每轮都可能变（多一轮工具调用、记忆更新、检索结果不同），必须放在历史之后，
+        # 插在中间会让后面的整段历史都缓存不中。
+        messages = [{"role": "system", "content": self.prompt.text},
+                    *({"role": m.role, "content": m.content} for m in history)]
         queried = [{"history_message": index, "tools": [{"name": name, "ok": ok} for name, ok in msg.tool_calls]}
                    for index, msg in enumerate(history) if msg.tool_calls]
         if queried:
+            # history_message 是上面会话历史里的下标（从 0 开始）
             messages.append({"role": "system", "content": "历史轮次的实际工具调用记录（只说明曾调用，结果已过期）："
                              + json.dumps(queried, ensure_ascii=False)})
         # 长期记忆：用户关闭记忆或没看过说明时不注入、不抽取（D4）。关闭时 Java 返回的 items 本来就是空的，
@@ -384,13 +394,12 @@ class TurnRunner:
                     context_sources.append("memory")
                     await record("memory.context", {"ids": context.ids, "dropped": context.dropped},
                                  source="memory")
-                    # 插在系统提示词之后；记忆是数据不是指令（见 app/memory_context.py）
+                    # 记忆是数据不是指令（见 app/memory_context.py）；位置见上面消息顺序的说明
                     messages.append({"role": "system", "content": context.text})
         if hits:
-            # 插在系统提示词之后、会话历史与用户消息之前；资料是数据不是指令（见 app/citations.py）
+            # 资料是数据不是指令（见 app/citations.py）
             messages.append({"role": "system", "content": format_context(hits)})
-        messages += [*({"role": m.role, "content": m.content} for m in history),
-                     {"role": "user", "content": text}]
+        messages.append({"role": "user", "content": text})
         return {"messages": messages, "hits": hits, "context_sources": context_sources,
                 "extract_after": extract_after, "write_intent": write_intent, "writes_on": writes_on,
                 "turn_index": turn_index}

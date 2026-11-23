@@ -183,7 +183,7 @@ async def collect(runner, text="市价单和限价单有什么区别？"):
     return [event async for event in runner.run(USER, text, None)]
 
 
-async def test_runner_injects_numbered_context_before_history_and_user(http):
+async def test_runner_injects_numbered_context_before_user(http):
     model = FakeModel(reply("市价单按最新价成交[1]，限价单撮合时按最新价成交[2]。"))
     events = await collect(make_runner(http, model, retriever=lambda text: list(HITS)))
     assert events[-1]["type"] == "done"
@@ -192,10 +192,28 @@ async def test_runner_injects_numbered_context_before_history_and_user(http):
         {"id": "trading#limit-order", "title": "限价单是怎么成交的？", "score": 0.81},
     ]
     messages = model.calls[0][0]
-    # 系统提示词之后插入一条资料 system 消息，再是用户消息
+    # 没有历史时：系统提示词之后插入一条资料 system 消息，再是用户消息
     assert messages[0] == {"role": "system", "content": "系统提示"}
     assert messages[1]["role"] == "system" and "[1] 市价单是怎么成交的？" in messages[1]["content"]
     assert messages[2] == {"role": "user", "content": "市价单和限价单有什么区别？"}
+
+
+async def test_runner_injects_numbered_context_after_history_to_keep_prefix_stable(http):
+    # 第二轮：系统提示词 + 会话历史 + 资料 + 本轮用户消息。资料放在历史之后，
+    # 系统提示词和历史这段前缀才和上一轮一致，供应商的上下文缓存（cached_tokens）能复用整段历史。
+    model = FakeModel(reply("市价单按最新价成交[1]。"), reply("限价单撮合时按最新价成交[1]。"))
+    runner = make_runner(http, model, retriever=lambda text: list(HITS))
+    first = await collect(runner, "市价单怎么成交？")
+    cid = first[0]["conversationId"]
+    history = runner.memory.history(USER.user_id, cid)  # 第一轮结束后存下的历史
+    events = [event async for event in runner.run(USER, "那限价单呢？", cid)]
+    assert events[-1]["type"] == "done"
+    messages = model.calls[1][0]
+    assert messages[0] == {"role": "system", "content": "系统提示"}
+    assert messages[1:1 + len(history)] == [{"role": m.role, "content": m.content} for m in history]
+    assert [m["role"] for m in messages] == ["system", "user", "assistant", "system", "user"]
+    assert "[1] 市价单是怎么成交的？" in messages[-2]["content"]
+    assert messages[-1] == {"role": "user", "content": "那限价单呢？"}
 
 
 async def test_runner_returns_all_hits_in_retrieval_order_when_answered_with_a_subset(http):
