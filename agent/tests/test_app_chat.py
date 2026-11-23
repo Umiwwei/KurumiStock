@@ -69,8 +69,9 @@ async def test_memory_keeps_only_conversation_text_not_tool_results(make_service
                                                    ("assistant", EXTERNAL_ANSWER_PLACEHOLDER)]
     await collect(service, "谢谢", cid)
     second_call_messages = service.model.calls[-1][0]
-    assert [m["role"] for m in second_call_messages] == ["system", "system", "user", "assistant", "user"]
-    assert "get_positions" in second_call_messages[1]["content"]
+    # 工具调用记录在会话历史之后（保住「系统提示词 + 历史」这段可复用的请求前缀）
+    assert [m["role"] for m in second_call_messages] == ["system", "user", "assistant", "system", "user"]
+    assert "get_positions" in second_call_messages[3]["content"]
     assert "10.5" not in json.dumps(second_call_messages, ensure_ascii=False)
 
 

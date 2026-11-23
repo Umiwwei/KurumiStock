@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from .context_policy import EXTERNAL_ANSWER_PLACEHOLDER, answer_policy
+from .history_window import HISTORY_DROP_STEP, HISTORY_MAX_TURNS, stable_window
 
 Role = Literal["user", "assistant"]
 
@@ -36,11 +37,16 @@ class _Conversation:
 
 
 class ConversationStore:
-    def __init__(self, *, max_turns: int = 10, idle_ttl_s: float = 2 * 3600, max_per_user: int = 20,
-                 clock: Callable[[], float] = time.monotonic):
+    def __init__(self, *, max_turns: int = HISTORY_MAX_TURNS, idle_ttl_s: float = 2 * 3600, max_per_user: int = 20,
+                 clock: Callable[[], float] = time.monotonic, drop_step: int = HISTORY_DROP_STEP):
         if max_turns < 1:
             raise ValueError("max_turns 至少为 1")
+        if drop_step < 1:
+            raise ValueError("drop_step 至少为 1")
+        # 历史起点一次后移的轮数（app/history_window.py），不超过 max_turns；1 = 逐轮滑动
+        self._drop_step = min(drop_step, max_turns)
         # 按轮（一问一答）保留，裁剪后历史总是从用户消息开始
+        self._max_turns = max_turns
         self._max_messages = 2 * max_turns
         self._idle_ttl_s = idle_ttl_s
         self._max_per_user = max_per_user
@@ -74,17 +80,19 @@ class ConversationStore:
             self._expire(user_id, now)
 
     def history(self, user_id: int, conversation_id: str, max_chars: int | None = None) -> list[Message]:
-        """会话历史。给了 max_chars 时，从最早的一轮开始丢，直到总字数不超过它（每轮都会重新发给模型，计入 token）。
+        """会话历史。给了 max_chars 时，从最早的轮次开始丢，直到总字数不超过它（每轮都会重新发给模型，计入 token）。
+        丢的时候按块丢，起点不逐轮移动，见 app/history_window.py。
 
         最后一轮始终保留：如果单轮（例如 M1 的长回答）本身就超过预算，按整轮丢弃会让上下文里
         只剩更早的问题，甚至空历史；所以字符预算只约束更早的轮次。
         """
         convs = self._expire(user_id, self._clock())
         conv = convs.get(conversation_id) if convs else None
-        messages = list(conv.messages) if conv else []
-        if max_chars is not None:
-            while len(messages) > 2 and sum(len(m.content) for m in messages) > max_chars:
-                del messages[:2]
+        stored = list(conv.messages) if conv else []
+        turns = [(stored[i], stored[i + 1]) for i in range(0, len(stored), 2)]
+        # 起点按块移动，保持请求前缀稳定（app/history_window.py）；已完成轮数减去保留的轮数就是第一轮的绝对轮次
+        messages = stable_window(turns, (conv.turns if conv else 0) - len(turns), max_turns=self._max_turns,
+                                 max_chars=max_chars, step=self._drop_step)
         return [Message(m.role, EXTERNAL_ANSWER_PLACEHOLDER, m.sources, m.tool_calls)
                 if m.role == "assistant" and not answer_policy(m.sources).retain_context else m for m in messages]
 

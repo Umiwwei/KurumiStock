@@ -604,6 +604,7 @@ Agent 的指标都写在 `agent/app/metrics.py`，这是唯一写指标名的地
 | `kurumi.client.time_to_first_delta` | 用户 TTFT：前端发出请求到处理首个 `delta`，由前端上报 |
 | `kurumi.llm.time_per_output_token` | TPOT：`(末 chunk − 首 chunk) / (输出 token − 1)`。看 `gen_ai.output.type=text`；纯工具调用往往一次到达，数值没有意义 |
 | `gen_ai.client.inference.duration`、`.usage.*` | 单次模型调用的耗时和 token，`gen_ai.operation.name` 区分对话和记忆抽取 |
+| `kurumi.llm.cache_hit_ratio` | 单次模型调用的上下文缓存命中率：`cached_tokens / input_tokens`；绝对命中量看 `gen_ai.client.inference.usage.cache_read.input_tokens` |
 | `kurumi.llm.cost` | 按 `MODEL_PRICE_*` 估算的费用，不是账单 |
 | `kurumi.agent.turn.duration`、`.model_calls`、`.tool_calls`、`.continuations` | 一轮的耗时和循环次数，`kurumi.stop` 区分结果 |
 | `kurumi.agent.conversation.turn_index` | 这一轮是会话的第几轮。正式服务从持久事件计数；记录过期或删除后重置 |

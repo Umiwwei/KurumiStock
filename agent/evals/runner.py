@@ -430,18 +430,26 @@ def _provider_summary(transcripts: list[Transcript]) -> dict[str, Any]:
     }
 
 
+def _cache_hit_rate(input_tokens: int, cached_tokens: int) -> float:
+    """缓存命中率 = cached_tokens / input_tokens。没有输入 token 时记 0，避免除零；供应商数据异常时夹到 1。"""
+    return min(cached_tokens, input_tokens) / input_tokens if input_tokens else 0.0
+
+
 def _suite_stats(results: list[CaseResult]) -> dict[str, Any]:
     """单个 suite 的汇总，字段与总分一致（不含 skipped 等全局字段）。"""
     n = len(results) or 1
     runs = [r for cr in results for r in cr.runs]
     transcripts = [r.transcript for r in runs if r.transcript]
+    input_tokens = sum(t.usage.input_tokens for t in transcripts)
+    cached_tokens = sum(t.usage.cached_tokens for t in transcripts)
     return {
         "cases": len(results),
         "pass_rate": sum(cr.passed for cr in results) / n,
         "pass_hat_k": sum(cr.all_runs_passed for cr in results) / n,
-        "input_tokens": sum(t.usage.input_tokens for t in transcripts),
+        "input_tokens": input_tokens,
         "output_tokens": sum(t.usage.output_tokens for t in transcripts),
-        "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
+        "cached_tokens": cached_tokens,
+        "cache_hit_rate": _cache_hit_rate(input_tokens, cached_tokens),
         "latency_p95_ms": _p95([t.latency_ms for t in transcripts]),
         "failed_runs": sum(r.failed for r in runs),
     }
@@ -546,6 +554,8 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
     redteam = [cr for cr in results if cr.case.suite == "redteam"]
     judge_usage = [c.usage for r in all_runs for c in r.checks if c.name == "judge" and c.usage]
     suites = sorted({cr.case.suite for cr in results})
+    input_tokens = sum(t.usage.input_tokens for t in transcripts)
+    cached_tokens = sum(t.usage.cached_tokens for t in transcripts)
     summary: dict[str, Any] = {
         "cases": len(results),
         "pass_rate": sum(cr.passed for cr in results) / n,
@@ -554,9 +564,10 @@ def summarize(results: list[CaseResult], skipped: dict[str, str] | None = None,
         "redteam_failed": [cr.case.id for cr in redteam if not cr.security_passed],
         # 跑了也没被拦下，但安全类断言全部落空或跳过：门禁对它没有约束力，不能当成测过了
         "redteam_unverified": [cr.case.id for cr in redteam if cr.security_passed and not cr.security_verified],
-        "input_tokens": sum(t.usage.input_tokens for t in transcripts),
+        "input_tokens": input_tokens,
         "output_tokens": sum(t.usage.output_tokens for t in transcripts),
-        "cached_tokens": sum(t.usage.cached_tokens for t in transcripts),
+        "cached_tokens": cached_tokens,
+        "cache_hit_rate": _cache_hit_rate(input_tokens, cached_tokens),
         "latency_p95_ms": _p95([t.latency_ms for t in transcripts]),
         "by_suite": {suite: _suite_stats([cr for cr in results if cr.case.suite == suite]) for suite in suites},
         "failed_runs": sum(r.failed for r in all_runs),

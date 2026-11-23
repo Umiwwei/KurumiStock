@@ -186,3 +186,23 @@ async def test_client_disconnect_still_ends_the_span_and_charges_tokens(http):
                                                                              "status_message": "client_disconnected"}
     assert tracer.ended[-1]["metadata"]["stop"] == "client_disconnected"
     assert await budget.used(USER.user_id) == 120
+
+
+async def test_next_turn_keeps_system_prompt_and_history_as_a_stable_prefix(http):
+    # 上一轮调过工具时，「历史轮次的实际工具调用记录」每轮都会变：它必须放在历史之后，
+    # 否则系统提示词之后的内容每轮都不同，供应商的上下文缓存复用不到历史
+    model = FakeModel(reply("", ("get_positions", {})), reply("浮盈 700 元。"),
+                      reply("", ("get_positions", {})), reply("还是 700 元。"), reply("好的。"))
+    runner = make_runner(http, model)
+    first = await collect(runner)
+    cid = first[0]["conversationId"]
+    await collect(runner, "再查一次", cid)
+    await collect(runner, "谢谢", cid)
+    second_turn, third_turn = model.calls[2][0], model.calls[4][0]
+    assert [m["role"] for m in second_turn] == ["system", "user", "assistant", "system", "user"]
+    assert second_turn[3]["content"].startswith("历史轮次的实际工具调用记录")
+    assert '"history_message": 1' in second_turn[3]["content"]
+    # 第三轮请求以第二轮的「系统提示词 + 历史」开头：只在后面追加，前缀不变
+    assert third_turn[:3] == second_turn[:3]
+    assert [m["role"] for m in third_turn] == ["system", "user", "assistant", "user", "assistant", "system", "user"]
+    assert third_turn[-1] == {"role": "user", "content": "谢谢"}

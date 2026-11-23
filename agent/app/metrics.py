@@ -28,6 +28,8 @@ from .tools.registry import ToolSpec
 _SECONDS = (0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 300)
 _TOKEN_SECONDS = (0.001, 0.002, 0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.075, 0.1, 0.2, 0.5, 1)
 _COUNTS = (0, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, 100)
+# 缓存命中率是 0..1 的比例，桶按 10% 一档
+_RATIOS = (0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1)
 
 _SSE_EVENT = re.compile(r"^event: (\S+)", re.MULTILINE)
 _SSE_KINDS = frozenset({"meta", "delta", "tool_call", "tool_result", "progress", "snapshot", "done", "error"})
@@ -80,6 +82,11 @@ class AgentMetrics:
         self._output_tokens = meter.create_counter("gen_ai.client.inference.usage.output_tokens", unit="{token}")
         self._cached_tokens = meter.create_counter("gen_ai.client.inference.usage.cache_read.input_tokens",
                                                    unit="{token}")
+        # 只看绝对值分不清是请求变长了还是命中变好了，所以另记一个比例
+        self._cache_hit_ratio = meter.create_histogram(
+            "kurumi.llm.cache_hit_ratio", unit="1",
+            description="一次模型调用的缓存命中输入 token / 输入 token（供应商 prompt cache）",
+            explicit_bucket_boundaries_advisory=list(_RATIOS))
         self._cost = meter.create_counter("kurumi.llm.cost", unit="{CNY}", description="按配置的单价估算的费用")
 
         self._turn_time_to_first_delta = seconds("kurumi.agent.turn.time_to_first_delta",
@@ -114,6 +121,10 @@ class AgentMetrics:
         self._input_tokens.add(usage.input_tokens, attributes)
         self._output_tokens.add(usage.output_tokens, attributes)
         self._cached_tokens.add(usage.cached_tokens, attributes)
+        if usage.input_tokens > 0:
+            # cached_tokens 是 input_tokens 的子集；供应商返回异常时夹到 0..1，比例才不会越界
+            cached = min(usage.cached_tokens, usage.input_tokens)
+            self._cache_hit_ratio.record(cached / usage.input_tokens, attributes)
         if cost > 0:
             self._cost.add(cost, attributes)
         first, last = response.first_chunk_s, response.last_chunk_s

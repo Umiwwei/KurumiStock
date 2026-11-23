@@ -187,8 +187,8 @@ OpenCode 的 Key 只发给 `OPENCODE_BASE_URL`，DeepSeek 的 Key 只发给 `MOD
 
 ### 会话记忆
 
-正式服务从持久事件派生最近 10 个完成轮次，按委托里的 userId 与 conversationId 隔离。
-上下文字符预算仍约 16000 字；原始工具结果不进入后续模型输入，业务数据每轮重查。
+正式服务从持久事件取最近 10 个完成轮次，按委托里的 userId 与 conversationId 隔离；
+按块截断后发给模型的通常是其中 6–10 轮，上下文字符预算仍约 16000 字（见「上下文缓存」）；原始工具结果不进入后续模型输入，业务数据每轮重查。
 历史带实际工具名和成功状态，`system@3` 与 `system_write@3` 据此说明先前查询情况。
 新闻、论坛或未知来源的转述不提升信任，后续只保留占位符；完整回答仍按日志保留策略用于回放。
 显式构造的单元测试应用可以使用 `ConversationStore` 内存后端，正式启动必须配置状态库。
@@ -297,6 +297,25 @@ uv run python -m mcp_server        # Streamable HTTP，默认监听 127.0.0.1:19
 - 把 `registry.yaml` 切到新版本的 PR 必须附带评测结果，且不低于当前基线。
 - 紧急回滚：设 `PROMPT_OVERRIDE_<名称大写>=<版本>`（例如 `PROMPT_OVERRIDE_SYSTEM=1`）后重启服务。版本不存在时服务启动失败，不会悄悄换版本。
 - 每次模型调用都把「名称@版本」写进 Langfuse 追踪和 SSE 的 `meta` 事件。
+
+### 上下文缓存（prompt cache）
+
+供应商按请求前缀命中上下文缓存（响应里的 `prompt_tokens_details.cached_tokens`）。为了让可复用前缀尽量长：
+
+- 消息顺序固定为「系统提示词 → 会话历史 → 本轮注入（历史轮次的工具调用记录、长期记忆、RAG 资料）→ 本轮用户消息」。
+  注入内容每轮都可能变，放在历史之后才不会在中间打断前缀；`app/runner.py` 的注释和 `tests/test_app_citations.py`、
+  `tests/test_app_memory_service.py`、`tests/test_app_runner.py` 钉住了这个顺序。
+- 会话历史最多 10 轮、约 16000 字，超出时**按块截断**（`app/history_window.py`）：起点对齐到 5 轮的整数倍，
+  一次丢 5 轮，之后几轮只在末尾追加。原来的滑动窗口在对话超过上限后每轮都移动起点，整段历史每轮都缓存不中；
+  现在窗口满了以后每 5 轮才有一次。代价是保留的历史在 6–10 轮之间，平均比原来少。
+  最近 5 轮合计就超过字数预算时（平均每轮 3200 字以上）在最后一块里逐轮丢：每 5 轮缓存不中 2 次，
+  但块刚切换时历史只剩 1 轮，平均保留的轮数比滑动窗口少得多。
+- 不改的一处：命中写意图后，一轮中途会从只读工具切到「只读 + 写工具」（`app/graph/turn.py` 的 `_offered_tools`），
+  工具定义在请求最前面，切换后的那次调用整段缓存不中。只在确有写意图时才给写工具是安全设计（P4），写操作的轮次也少，所以保留。
+- 系统提示词按版本锁定、工具定义从契约生成且顺序固定，同一会话的 `x-opencode-session` 也保持稳定（`app/providers.py`）。
+- 命中量记在 `gen_ai.client.inference.usage.cache_read.input_tokens`，命中率记在 `kurumi.llm.cache_hit_ratio`
+  （每次模型调用的 `cached_tokens / input_tokens`），本轮根 span 的 `metadata.cache_hit_rate` 也有一份；
+  评测报告的 `summary.cache_hit_rate` 和 `by_suite.*.cache_hit_rate` 是整轮/套件的比例，会和「缓存命中」绝对值一起打印。
 
 ### 链路追踪
 
@@ -698,8 +717,9 @@ Java 以非 dev profile、关掉 Flyway 启动（表由评测框架建好）；A
 用例里的 `timeout_s` 更具体、优先）；`--require-suite longrun`（可重复）要求该套件 100% 通过，用于发布前跑长程用例。
 超时由 runner 记录为 `timed_out`，若 Agent 对象有 `abort()` 会被调用一次。
 
-报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、P95、失败运行数）、
+报告（`--out` 的 JSON）的 `summary` 在原有字段外新增：`by_suite`（每个套件的用例数、通过率、pass^k、token、缓存命中率、P95、失败运行数）、
 `failed_runs` / `timed_out_runs`、失败运行的 token 用量（`failed_input_tokens` 等，同时计入总量）、
+`cache_hit_rate`（缓存命中 token / 输入 token，`by_suite` 里每套件也有一份）、
 以及 `cost_cny` / `failed_cost_cny`（费用按 Decimal 求和转 float；没有费用数据的运行不计入）。
 另有 `redteam_security_skipped`（安全断言被跳过的红队用例，门禁不通过）、`redteam_unverified`（红队用例跑了也没失败，但安全类断言全部落空或跳过，门禁对它没有约束力）、
 `vacuous_cases`（没有有效断言而没运行的用例）、`judge_skipped`（运行了但评审没打分的用例）、

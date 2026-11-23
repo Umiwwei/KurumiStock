@@ -130,6 +130,15 @@ def test_root_span_summarizes_the_turn(settings, telemetry, spans):
     assert "gen_ai.conversation.id" in attributes
 
 
+def test_root_span_has_turn_cache_hit_rate(settings, telemetry, spans):
+    response = reply("好", input_tokens=100, output_tokens=5)
+    response.usage.cached_tokens = 75
+    run_chat(settings, telemetry, response)
+    attributes = by_name(spans, "chat_turn")[0].attributes
+    assert attributes["kurumi.cached_tokens"] == 75
+    assert attributes["kurumi.cache_hit_rate"] == 0.75
+
+
 def test_tool_results_stay_out_of_spans(settings, telemetry, spans):
     secret = "持仓明细-不能进追踪"
 
@@ -260,6 +269,18 @@ async def test_model_metrics_ttft_and_tpot(metrics, reader):
     assert points(reader, "gen_ai.client.inference.usage.input_tokens")[0].value == 100
     assert points(reader, "gen_ai.client.inference.usage.output_tokens")[0].value == 11
     assert points(reader, "gen_ai.client.inference.usage.cache_read.input_tokens")[0].value == 80
+    # 命中率单独记一个比例：80 / 100，和绝对值一样按供应商标
+    ratio = points(reader, "kurumi.llm.cache_hit_ratio")
+    assert ratio[0].sum == pytest.approx(0.8) and ratio[0].count == 1
+    assert ratio[0].attributes["gen_ai.provider.name"] == "deepseek"
+
+
+async def test_cache_hit_ratio_clamped_to_one(metrics, reader):
+    # 供应商返回的 cached_tokens 大于 input_tokens 时比例夹到 1，不能越过直方图上界
+    response = ModelResponse("答案", [], ModelUsage(100, 11, 120), "stop", first_chunk_s=0.5, last_chunk_s=1.5)
+    await drain(MeteredModel(TimedModel(response), metrics, provider="deepseek").stream([], None, 10))
+    row = points(reader, "kurumi.llm.cache_hit_ratio")[0]
+    assert row.sum == pytest.approx(1.0) and row.count == 1
 
 
 @pytest.mark.parametrize("output_tokens", [0, 1])
@@ -333,7 +354,7 @@ def test_failed_turn_records_stop_code(settings, telemetry, reader):
 
 
 def test_turn_index_is_counted_past_the_history_window():
-    store = ConversationStore(max_turns=2)
+    store = ConversationStore(max_turns=2, drop_step=1)
     assert store.turn_index(1, "c") == 1
     for _ in range(5):
         store.append_turn(1, "c", "问", "答")

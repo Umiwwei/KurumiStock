@@ -17,7 +17,7 @@ def test_conversations_are_per_user():
 
 
 def test_keeps_only_the_latest_turns():
-    store = ConversationStore(max_turns=2)
+    store = ConversationStore(max_turns=2, drop_step=1)
     for i in range(3):
         store.append_turn(1, "c", f"q{i}", f"a{i}")
     assert [m.content for m in store.history(1, "c")] == ["q1", "a1", "q2", "a2"]
@@ -62,6 +62,9 @@ def test_max_turns_must_be_positive():
 
     with pytest.raises(ValueError):
         ConversationStore(max_turns=0)
+    # drop_step 在构造时就校验，不要等到第一次读历史才报错
+    with pytest.raises(ValueError):
+        ConversationStore(drop_step=0)
 
 
 def test_history_char_budget_drops_oldest_turns():
@@ -78,3 +81,27 @@ def test_history_budget_keeps_the_latest_turn_even_if_it_alone_exceeds():
     store.append_turn(1, "c", "旧问题", "旧回答")
     store.append_turn(1, "c", "新问题", "长" * 200)
     assert [m.content for m in store.history(1, "c", max_chars=50)] == ["新问题", "长" * 200]
+
+
+def test_history_start_moves_in_blocks_once_the_turn_cap_is_reached():
+    # 默认保留 10 轮、5 轮一块：第 11 轮起点跳到第 5 轮，之后 4 轮只在末尾追加
+    store = ConversationStore()
+    for i in range(11):
+        store.append_turn(1, "c", f"q{i}", f"a{i}")
+    first = store.history(1, "c")
+    assert first[0].content == "q5" and len(first) == 12
+    for i in range(11, 15):
+        store.append_turn(1, "c", f"q{i}", f"a{i}")
+        assert store.history(1, "c")[:len(first)] == first
+    store.append_turn(1, "c", "q15", "a15")
+    assert store.history(1, "c")[0].content == "q10"
+
+
+def test_small_turn_cap_still_drops_in_blocks_by_default():
+    # max_turns=2 时块大小被夹到 2：第 3 轮起点跳到第 2 轮，只剩 1 轮；第 4 轮再追加 1 轮
+    store = ConversationStore(max_turns=2)
+    for i in range(3):
+        store.append_turn(1, "c", f"q{i}", f"a{i}")
+    assert [m.content for m in store.history(1, "c")] == ["q2", "a2"]
+    store.append_turn(1, "c", "q3", "a3")
+    assert [m.content for m in store.history(1, "c")] == ["q2", "a2", "q3", "a3"]
