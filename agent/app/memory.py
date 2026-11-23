@@ -41,6 +41,8 @@ class ConversationStore:
                  clock: Callable[[], float] = time.monotonic, drop_step: int = HISTORY_DROP_STEP):
         if max_turns < 1:
             raise ValueError("max_turns 至少为 1")
+        if drop_step < 1:
+            raise ValueError("drop_step 至少为 1")
         # 历史起点一次后移的轮数（app/history_window.py），不超过 max_turns；1 = 逐轮滑动
         self._drop_step = min(drop_step, max_turns)
         # 按轮（一问一答）保留，裁剪后历史总是从用户消息开始

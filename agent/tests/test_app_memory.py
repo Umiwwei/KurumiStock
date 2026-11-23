@@ -62,6 +62,9 @@ def test_max_turns_must_be_positive():
 
     with pytest.raises(ValueError):
         ConversationStore(max_turns=0)
+    # drop_step 在构造时就校验，不要等到第一次读历史才报错
+    with pytest.raises(ValueError):
+        ConversationStore(drop_step=0)
 
 
 def test_history_char_budget_drops_oldest_turns():
