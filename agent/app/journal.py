@@ -485,7 +485,11 @@ class TurnJournal:
     def history(self, user_id: int, conversation_id: str, max_chars: int | None = None) -> list[Message]:
         active = _active_turn.get()
         # 恢复后重新生成的任务自己的 turn.completed（上一次生成留下的）不能进它自己的历史
-        # total 是窗口函数，在 limit 之前算：会话里可见的全部轮数，用来定出最近几轮的绝对轮次
+        # total 是窗口函数，在 limit 之前算：会话里可见的全部轮数，用来定出最近几轮的绝对轮次。
+        # 和 turn_index() 每轮已经做的 count(*) 是同一个范围，不多扫数据。
+        # 可见轮数不是严格单调的：超过 14 天的 turn.completed 过期后 total 变小，块边界跟着平移一次，
+        # 那一轮历史前缀缓存不中（可能把刚丢掉的一轮重新带上）。只影响缓存，不影响历史内容的正确性；
+        # 会话跨了保留期才会遇到，没有为此单独存一个只增不减的轮次号。
         rows = self._conn.execute("select e.payload, count(*) over () from agent_runtime.turn_event e "
                                   "join agent_runtime.task_projection t using(task_id) where t.user_id=%s "
                                   "and t.conversation_id=%s and e.kind='turn.completed' and e.expires_at>now() "
