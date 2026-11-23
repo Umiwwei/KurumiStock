@@ -69,6 +69,17 @@ def test_last_block_over_budget_falls_back_to_dropping_turn_by_turn():
     assert [m.content for m in stable_window(*recent(turns), max_chars=50)] == ["长问题", "长" * 200]
 
 
+def test_long_turns_drop_inside_the_last_block_even_when_each_turn_fits():
+    # 每轮 100 字、预算 450 字：单轮都不超，但一整块（5 轮 500 字）合计超了。
+    # 块填满的那一轮在块里逐轮丢（剩 4 轮），下一轮起点跳到新块（剩 1 轮）：每 5 轮打断 2 次
+    windows = [stable_window(*recent(conversation(n, size=50)), max_chars=450) for n in range(1, 31)]
+    assert [len(w) // 2 for w in windows] == [1, 2, 3, 4, 4] * 6
+    assert prefix_breaks(windows) == 11
+    # 滑动窗口一直保留 4 轮，但第 5 轮起每轮都打断
+    slide = [sliding(conversation(n, size=50), 10, 450) for n in range(1, 31)]
+    assert all(len(w) == 8 for w in slide[4:]) and prefix_breaks(slide) == 26
+
+
 def test_step_one_matches_the_old_sliding_window():
     rng = random.Random(20261123)
     for _ in range(200):
