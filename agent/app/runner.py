@@ -366,7 +366,7 @@ class TurnRunner:
         # 消息顺序：系统提示词 → 会话历史 → 本轮注入（工具调用记录、长期记忆、RAG 资料）→ 本轮用户消息。
         # 供应商按请求前缀命中上下文缓存（响应里的 cached_tokens），系统提示词和会话历史是跨轮最稳的前缀；
         # 注入内容每轮都可能变（多一轮工具调用、记忆更新、检索结果不同），必须放在历史之后，
-        # 插在中间会让后面的整段历史都缓存不中。
+        # 插在中间会让后面的整段历史都缓存不中。历史本身按块截断，起点不逐轮移动（app/history_window.py）。
         messages = [{"role": "system", "content": self.prompt.text},
                     *({"role": m.role, "content": m.content} for m in history)]
         queried = [{"history_message": index, "tools": [{"name": name, "ok": ok} for name, ok in msg.tool_calls]}

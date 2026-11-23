@@ -21,6 +21,7 @@ from psycopg.types.json import Jsonb
 from .attempts import attempts_enabled, current_attempt
 from .checkpointing import check_saver_schema
 from .context_policy import EXTERNAL_ANSWER_PLACEHOLDER, answer_policy, policy
+from .history_window import HISTORY_MAX_TURNS, stable_window
 from .memory import Message
 
 log = logging.getLogger(__name__)
@@ -484,22 +485,23 @@ class TurnJournal:
     def history(self, user_id: int, conversation_id: str, max_chars: int | None = None) -> list[Message]:
         active = _active_turn.get()
         # 恢复后重新生成的任务自己的 turn.completed（上一次生成留下的）不能进它自己的历史
-        rows = self._conn.execute("select e.payload from agent_runtime.turn_event e "
+        # total 是窗口函数，在 limit 之前算：会话里可见的全部轮数，用来定出最近几轮的绝对轮次
+        rows = self._conn.execute("select e.payload, count(*) over () from agent_runtime.turn_event e "
                                   "join agent_runtime.task_projection t using(task_id) where t.user_id=%s "
                                   "and t.conversation_id=%s and e.kind='turn.completed' and e.expires_at>now() "
                                   "and t.expires_at>now() and t.task_id<>%s "
-                                  "order by t.created_at desc,t.task_id desc limit 10",
-                                  (user_id, conversation_id, active[1] if active else "")).fetchall()
-        result: list[Message] = []
-        for (payload,) in reversed(rows):
+                                  "order by t.created_at desc,t.task_id desc limit %s",
+                                  (user_id, conversation_id, active[1] if active else "",
+                                   HISTORY_MAX_TURNS)).fetchall()
+        turns: list[tuple[Message, Message]] = []
+        for payload, _ in reversed(rows):
             sources = tuple(payload.get("sources", ()))
             answer = payload["answer"] if answer_policy(sources).retain_context else EXTERNAL_ANSWER_PLACEHOLDER
             calls = tuple((call[0], call[1]) for call in payload.get("tool_calls", ()))
-            result += [Message("user", payload["user"]), Message("assistant", answer, sources, calls)]
-        if max_chars is not None:
-            while len(result) > 2 and sum(len(m.content) for m in result) > max_chars:
-                del result[:2]
-        return result
+            turns.append((Message("user", payload["user"]), Message("assistant", answer, sources, calls)))
+        total = rows[0][1] if rows else 0
+        # 起点按块移动，保持请求前缀稳定（app/history_window.py）
+        return stable_window(turns, total - len(turns), max_chars=max_chars)
 
     def turn_index(self, user_id: int, conversation_id: str) -> int:
         active = _active_turn.get()

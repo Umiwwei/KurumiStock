@@ -354,7 +354,7 @@ def test_failed_turn_records_stop_code(settings, telemetry, reader):
 
 
 def test_turn_index_is_counted_past_the_history_window():
-    store = ConversationStore(max_turns=2)
+    store = ConversationStore(max_turns=2, drop_step=1)
     assert store.turn_index(1, "c") == 1
     for _ in range(5):
         store.append_turn(1, "c", "问", "答")
