@@ -14,5 +14,6 @@ Ran 22 tests in 0.018s
 OK
 ```
 
-## Commit
-`8e0c9d6f` - tools/marketdata/test_convert.py: add 3 boundary tests for empty zip, invalid side, and negative/zero price
+## Commits
+- `8e0c9d6f` - tools/marketdata/test_convert.py: add 3 boundary tests for empty zip, invalid side, and negative/zero price
+- `95aad774` - chore: add DRAFT_PR.md for tools/marketdata/test_convert.py tests
