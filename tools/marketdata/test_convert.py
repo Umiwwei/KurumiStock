@@ -219,6 +219,38 @@ class ConvertTest(unittest.TestCase):
         for text in ("2026-10-27T13:30:00Z", "2026-10-27T13:30:00.5Z", "2026-10-27T13:30:00.000000001Z"):
             self.assertEqual(convert.format_ts(convert.parse_iso_ns(text)), text)
 
+    def test_binance_empty_input_zip(self):
+        # zip 空文件或没有 csv 时应报错
+        empty_zip = self.dir / "empty.zip"
+        with zipfile.ZipFile(empty_zip, "w") as z:
+            pass
+        code, _, err = self.run_cli("binance-trades", empty_zip, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        # 空 zip 无法推断 symbol，报错先于检查 csv 个数
+        self.assertIn("symbol", err)
+
+    def test_databento_invalid_side_is_rejected(self):
+        src = self.write("trades.csv",
+                         "ts_recv,ts_event,publisher_id,side,price,size,sequence,symbol\n"
+                         "2025-10-27T13:30:00Z,2025-10-27T13:30:00Z,2,X,1.5,100,1,AAPL\n")
+        code, _, err = self.run_cli("databento-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("side 应为 A/B/N", err)
+
+    def test_binance_negative_or_zero_price_is_rejected(self):
+        src = self.write("AAA-trades-x.csv",
+                         "1,-1,1,1,1700000000001,true,true\n")
+        code, _, err = self.run_cli("binance-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("必须大于 0", err)
+
+    def test_databento_missing_required_columns(self):
+        # 缺少必须列时应报错
+        src = self.write("trades.csv", "ts_recv,ts_event,symbol\n")
+        code, _, err = self.run_cli("databento-trades", src, "-o", self.dir / "o.csv")
+        self.assertEqual(code, 1)
+        self.assertIn("缺少列", err)
+
 
 if __name__ == "__main__":
     unittest.main()
